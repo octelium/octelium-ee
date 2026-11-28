@@ -232,6 +232,35 @@ spec:
     mock.method(clients.getClientVisibilityCore(), "listService", () => undefined);
     await assert.rejects(picker.listResourcesForSelect("core", "Service"), /returned no response/);
   });
+  it("loads every Config page through the core API and searches Config metadata", async () => {
+    const first = core.Config.create({ metadata: { name: "unrelated", uid: "config-1" } });
+    const second = core.Config.create({ metadata: { name: "brand-icon", displayName: "Company logo", uid: "config-2" } });
+    const third = core.Config.create({ metadata: { name: "geo-database", description: "Company geolocation", uid: "config-3" } });
+    const list = mock.method(clients.getClientCore(), "listConfig", (req) => ({
+      response: core.ConfigList.create({
+        items: req.common.page === 0 ? [first] : [second, third],
+        listResponseMeta: { hasMore: req.common.page === 0 },
+      }),
+    }));
+    const signal = new AbortController().signal;
+    assert.deepEqual(await picker.listResourcesForSelect("core", "Config", "  COMPANY  ", signal), [second, third]);
+    assert.equal(list.mock.calls.length, 2);
+    for (const [page, call] of list.mock.calls.entries()) {
+      const [req, options] = call.arguments;
+      assert.equal(req.common.page, page);
+      assert.equal(req.common.itemsPerPage, 100);
+      assert.equal(req.common.orderBy.type, 1);
+      assert.equal(options.abort, signal);
+    }
+    assert.deepEqual(await picker.listResourcesForSelect("core", "Config", "brand"), [second]);
+    assert.deepEqual(await picker.listResourcesForSelect("core", "Config"), [first, second, third]);
+  });
+  it("reports Config picker API failures", async () => {
+    const list = mock.method(clients.getClientCore(), "listConfig", () => undefined);
+    await assert.rejects(picker.listResourcesForSelect("core", "Config"), /returned no response/);
+    list.mock.mockImplementation(() => Promise.reject(new Error("Config access denied")));
+    await assert.rejects(picker.listResourcesForSelect("core", "Config"), /Config access denied/);
+  });
   it("does not invent clients for unsupported resource routes", () => {
     assert.equal(pb.getResourceClient({ apiVersion: "unknown/v1", kind: "Service" }), undefined);
     assert.equal(pb.getPathClient("/missing"), undefined);

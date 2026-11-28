@@ -11,6 +11,7 @@ import SelectInlinePolicies from "@/components/ResourceLayout/SelectInlinePolici
 import SelectPolicies from "@/components/ResourceLayout/SelectPolicies";
 import { getClientCore } from "@/utils/client";
 import { strToNum } from "@/utils/convert";
+import { useListKeys } from "@/utils/forms";
 import { invalidateKey } from "@/utils/pb";
 import {
   Alert,
@@ -22,7 +23,6 @@ import {
   Select,
   Switch,
   Tabs,
-  TagsInput,
   TextInput,
 } from "@mantine/core";
 import { AlertTriangle, Network } from "lucide-react";
@@ -30,6 +30,7 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { notifications } from "@mantine/notifications";
 import { match } from "ts-pattern";
+import { CertificateList, DNSZoneFields, LoginIcon } from "./fields";
 
 const Edit = (props: {
   item: CoreP.ClusterConfig;
@@ -42,7 +43,11 @@ const Edit = (props: {
     return next;
   }, []);
   const [req, setReq] = React.useState(() => cloneForEdit(item));
+  const rows = useListKeys();
   const mmdbAuthTypes = React.useRef<Record<string, unknown>>({});
+  const mmdbTypes = React.useRef<
+    Record<string, CoreP.ClusterConfig_Spec_Authentication_Geolocation_MMDB["type"]>
+  >({});
   const ruleIDs = React.useRef<Record<string, string[]>>({
     post: [],
     authentication: [],
@@ -59,6 +64,7 @@ const Edit = (props: {
     const next = cloneForEdit(item);
     setReq(next);
     mmdbAuthTypes.current = {};
+    mmdbTypes.current = {};
     ruleIDs.current = { post: [], authentication: [], registration: [] };
   }, [cloneForEdit, itemKey]);
 
@@ -69,7 +75,7 @@ const Edit = (props: {
   };
 
   return (
-    <div className="w-full">
+    <div className="min-w-0 w-full">
       <div className="w-full py-2">
         <div className="w-full">
           <EditItem
@@ -107,30 +113,48 @@ const Edit = (props: {
                   }}
                 >
                   {req.spec!.dns!.fallbackZone && (
-                    <Group grow>
-                      <TagsInput
-                        label="Servers"
-                        placeholder="1.1.1.1, tls://8.8.8.8"
-                        description="Upstream DNS servers; supports raw DNS addresses and DNS-over-TLS endpoints."
-                        value={req.spec!.dns!.fallbackZone!.servers}
-                        onChange={(v) => {
-                          req.spec!.dns!.fallbackZone!.servers = v;
-                          updateReq();
-                        }}
-                      />
-
-                      <DurationPicker
-                        value={req.spec!.dns!.fallbackZone.cacheDuration}
-                        title="Cache Duration"
-                        description="How long answers from the fallback zone remain cached."
-                        onChange={(v) => {
-                          req.spec!.dns!.fallbackZone!.cacheDuration = v;
-                          updateReq();
-                        }}
-                      />
-                    </Group>
+                    <DNSZoneFields
+                      zone={req.spec!.dns!.fallbackZone}
+                      onUpdate={(v) => {
+                        req.spec!.dns!.fallbackZone = v;
+                        updateReq();
+                      }}
+                    />
                   )}
                 </EditItem>
+                <ItemMessage
+                  title="Zones"
+                  description="Resolve matching domain suffixes with dedicated upstream DNS servers."
+                  obj={req.spec!.dns.zones}
+                  isList
+                  onAddListItem={() => {
+                    req.spec!.dns!.zones.push(
+                      CoreP.ClusterConfig_Spec_DNS_Zone.create(),
+                    );
+                    updateReq();
+                  }}
+                >
+                  {req.spec!.dns.zones.map((zone, index) => (
+                    <EditItem
+                      key={rows.keyAt("dns.zones", index)}
+                      title={`Zone ${index + 1}`}
+                      obj={zone}
+                      onUnset={() => {
+                        rows.removeAt("dns.zones", index);
+                        req.spec!.dns!.zones.splice(index, 1);
+                        updateReq();
+                      }}
+                    >
+                      <DNSZoneFields
+                        zone={zone}
+                        onUpdate={(v) => {
+                          req.spec!.dns!.zones[index] = v;
+                          updateReq();
+                        }}
+                      />
+                    </EditItem>
+                  ))}
+                </ItemMessage>
               </>
             )}
           </EditItem>
@@ -260,6 +284,10 @@ const Edit = (props: {
                           description="Attestation conveyance preference used during WebAuthn registration."
                           data={[
                             {
+                              label: "Default",
+                              value: "ATTESTATION_CONVEYANCE_PREFERENCE_UNSET",
+                            },
+                            {
                               label: "Direct",
                               value:
                                 CoreP
@@ -319,8 +347,107 @@ const Edit = (props: {
                             updateReq();
                           }}
                         />
+                        <Select
+                          label="User Verification"
+                          description="User verification during FIDO registration and MFA. Passkey login always requires verification."
+                          allowDeselect={false}
+                          data={[
+                            { value: "USER_VERIFICATION_UNSET", label: "Default (Preferred)" },
+                            { value: "REQUIRED", label: "Required" },
+                            { value: "PREFERRED", label: "Preferred" },
+                            { value: "DISCOURAGED", label: "Discouraged" },
+                          ]}
+                          value={
+                            CoreP.ClusterConfig_Spec_Authenticator_FIDO_UserVerification[
+                              req.spec!.authenticator!.fido!.userVerification
+                            ]
+                          }
+                          onChange={(v) => {
+                            if (!v) return;
+                            req.spec!.authenticator!.fido!.userVerification =
+                              CoreP.ClusterConfig_Spec_Authenticator_FIDO_UserVerification[v as "REQUIRED"];
+                            updateReq();
+                          }}
+                        />
                       </Group>
                     </div>
+                  )}
+                </EditItem>
+
+                <EditItem
+                  title="TPM"
+                  description="Configure TPM 2.0 Authenticator registration."
+                  obj={req.spec!.authenticator.tpm}
+                  onSet={() => {
+                    req.spec!.authenticator!.tpm =
+                      CoreP.ClusterConfig_Spec_Authenticator_TPM.create();
+                    updateReq();
+                  }}
+                  onUnset={() => {
+                    req.spec!.authenticator!.tpm = undefined;
+                    updateReq();
+                  }}
+                >
+                  {req.spec!.authenticator.tpm && (
+                    <EditItem
+                      title="Endorsement Trust"
+                      description="Verify TPM endorsement key certificates during registration."
+                      obj={req.spec!.authenticator.tpm.endorsementTrust}
+                      onSet={() => {
+                        req.spec!.authenticator!.tpm!.endorsementTrust =
+                          CoreP.ClusterConfig_Spec_Authenticator_TPM_EndorsementTrust.create();
+                        updateReq();
+                      }}
+                      onUnset={() => {
+                        req.spec!.authenticator!.tpm!.endorsementTrust = undefined;
+                        updateReq();
+                      }}
+                    >
+                      {req.spec!.authenticator.tpm.endorsementTrust && (
+                        <>
+                          <Select
+                            label="Verification Mode"
+                            description="Disabled records verification results. Verify if present rejects invalid certificates. Require verified also rejects missing certificates."
+                            allowDeselect={false}
+                            data={[
+                              { value: "MODE_UNKNOWN", label: "Default (Disabled)" },
+                              { value: "DISABLED", label: "Disabled" },
+                              { value: "VERIFY_IF_PRESENT", label: "Verify if present" },
+                              { value: "REQUIRE_VERIFIED", label: "Require verified" },
+                            ]}
+                            value={
+                              CoreP.ClusterConfig_Spec_Authenticator_TPM_EndorsementTrust_Mode[
+                                req.spec!.authenticator.tpm.endorsementTrust.mode
+                              ]
+                            }
+                            onChange={(v) => {
+                              if (!v) return;
+                              req.spec!.authenticator!.tpm!.endorsementTrust!.mode =
+                                CoreP.ClusterConfig_Spec_Authenticator_TPM_EndorsementTrust_Mode[v as "DISABLED"];
+                              updateReq();
+                            }}
+                          />
+                          <CertificateList
+                            title="Trusted CAs"
+                            description="TPM manufacturer root certificates trusted to issue endorsement key certificates."
+                            values={req.spec!.authenticator.tpm.endorsementTrust.trustedCAs}
+                            onUpdate={(v) => {
+                              req.spec!.authenticator!.tpm!.endorsementTrust!.trustedCAs = v;
+                              updateReq();
+                            }}
+                          />
+                          <CertificateList
+                            title="Intermediate CAs"
+                            description="Intermediate certificates used to build a path to a trusted root. These certificates are not trusted on their own."
+                            values={req.spec!.authenticator.tpm.endorsementTrust.intermediateCAs}
+                            onUpdate={(v) => {
+                              req.spec!.authenticator!.tpm!.endorsementTrust!.intermediateCAs = v;
+                              updateReq();
+                            }}
+                          />
+                        </>
+                      )}
+                    </EditItem>
                   )}
                 </EditItem>
 
@@ -1244,10 +1371,58 @@ const Edit = (props: {
             {req.spec!.authentication && (
               <div>
                 <EditItem
+                  title="Login"
+                  description="Configure the Cluster's web login page."
+                  obj={req.spec!.authentication.login}
+                  onSet={() => {
+                    req.spec!.authentication!.login =
+                      CoreP.ClusterConfig_Spec_Authentication_Login.create();
+                    updateReq();
+                  }}
+                  onUnset={() => {
+                    req.spec!.authentication!.login = undefined;
+                    updateReq();
+                  }}
+                >
+                  {req.spec!.authentication.login && (
+                    <EditItem
+                      title="Icon"
+                      description="Replace the default Octelium logo on the login page."
+                      obj={req.spec!.authentication.login.icon}
+                      onSet={() => {
+                        req.spec!.authentication!.login!.icon =
+                          CoreP.ClusterConfig_Spec_Authentication_Login_Icon.create({
+                            type: {
+                              oneofKind: "inlineBytes",
+                              inlineBytes: new Uint8Array(),
+                            },
+                          });
+                        updateReq();
+                      }}
+                      onUnset={() => {
+                        req.spec!.authentication!.login!.icon = undefined;
+                        updateReq();
+                      }}
+                    >
+                      {req.spec!.authentication.login.icon && (
+                        <LoginIcon
+                          icon={req.spec!.authentication.login.icon}
+                          onUpdate={(v) => {
+                            req.spec!.authentication!.login!.icon!.type = v;
+                            updateReq();
+                          }}
+                        />
+                      )}
+                    </EditItem>
+                  )}
+                </EditItem>
+                <EditItem
                   title="Geolocation"
                   description="Resolve client geolocation during authentication for use in Policies."
                   onUnset={() => {
                     req.spec!.authentication!.geolocation = undefined;
+                    mmdbTypes.current = {};
+                    mmdbAuthTypes.current = {};
                     updateReq();
                   }}
                   obj={req.spec!.authentication!.geolocation}
@@ -1281,7 +1456,50 @@ const Edit = (props: {
                           (mmdb) => {
                             return (
                               <div>
+                                <Select
+                                  label="Database source"
+                                  description="Load the MaxMind MMDB database from a URL or a Config."
+                                  allowDeselect={false}
+                                  data={[
+                                    { value: "upstream", label: "Upstream URL" },
+                                    { value: "fromConfig", label: "Config" },
+                                  ]}
+                                  value={mmdb.mmdb.type.oneofKind ?? null}
+                                  onChange={(v) => {
+                                    if (!v) return;
+                                    const current = mmdb.mmdb.type;
+                                    if (current.oneofKind)
+                                      mmdbTypes.current[current.oneofKind] = structuredClone(current);
+                                    mmdb.mmdb.type = structuredClone(
+                                      mmdbTypes.current[v] ??
+                                        (v === "fromConfig"
+                                          ? { oneofKind: "fromConfig", fromConfig: "" }
+                                          : {
+                                              oneofKind: "upstream",
+                                              upstream: CoreP.ClusterConfig_Spec_Authentication_Geolocation_MMDB_Upstream.create(),
+                                            }),
+                                    );
+                                    updateReq();
+                                  }}
+                                />
                                 {match(mmdb.mmdb.type)
+                                  .when(
+                                    (x) => x.oneofKind === "fromConfig",
+                                    (config) => (
+                                      <SelectResource
+                                        api="core"
+                                        kind="Config"
+                                        label="Database Config"
+                                        description="Select the Config containing the MaxMind MMDB database."
+                                        required
+                                        defaultValue={config.fromConfig}
+                                        onChange={(v) => {
+                                          config.fromConfig = v?.metadata?.name ?? "";
+                                          updateReq();
+                                        }}
+                                      />
+                                    ),
+                                  )
                                   .when(
                                     (x) => x.oneofKind === `upstream`,
                                     (upstream) => {
@@ -1644,7 +1862,7 @@ export default () => {
   const mode = networkConfig ? CoreP.ClusterConfig_Status_NetworkConfig_Mode[networkConfig.mode] : undefined;
 
   return (
-    <div className="space-y-5">
+    <div className="min-w-0 space-y-5 [&_fieldset]:min-w-0">
       {status && <section className="rounded-xl border border-slate-200 bg-white p-4"><div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-800"><Network size={15} /> Cluster status</div><div className="grid gap-x-6 gap-y-3 sm:grid-cols-2 lg:grid-cols-3 [&>div>:last-child]:font-bold">
         {status.domain && <div><div className="text-micro font-semibold uppercase tracking-wide text-slate-500">Domain</div><CopyText value={status.domain} /></div>}
         {mode && <div><div className="text-micro font-semibold uppercase tracking-wide text-slate-500">Network mode</div><div className="mt-1 text-sm font-semibold text-slate-700">{mode.replaceAll("_", " ")}</div></div>}
