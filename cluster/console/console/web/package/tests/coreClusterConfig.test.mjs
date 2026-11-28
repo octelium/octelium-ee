@@ -90,6 +90,7 @@ describe("Core ClusterConfig", () => {
     await load();
     await choose("Icon source", "Inline bytes");
     await upload("Icon", { name: "logo.png", mimeType: "image/png", buffer: png });
+    await page.waitForFunction((value) => [...document.querySelectorAll("textarea")].some((element) => element.value === value), png.toString("base64"));
     assert.equal(await page.getByLabel("Icon content (Base64)", { exact: true }).inputValue(), png.toString("base64"));
     await choose("Icon source", "Config");
     await pickConfig("Icon", "brand-icon");
@@ -288,7 +289,7 @@ describe("Core ClusterConfig", () => {
             })
             .map((child) => child.textContent));
           assert.deepEqual(overflow, []);
-          assert.equal(await dialog.getByRole("button", { name: "Create a Config", exact: true }).count(), 0);
+          assert.equal(await dialog.getByRole("button", { name: "Create a Config", exact: true }).count(), 1);
           await dialog.getByRole("option").filter({ has: page.getByText(name, { exact: true }) }).click();
         }
         const saved = await save();

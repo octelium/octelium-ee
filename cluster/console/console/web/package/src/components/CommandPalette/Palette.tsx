@@ -87,6 +87,7 @@ const searchKinds: SearchKind[] = [
     aliases: ["idp", "idps", "identityprovider"],
   },
   { api: "core", kind: "Secret", aliases: ["secret", "secrets"] },
+  { api: "core", kind: "Config", aliases: ["config", "configs"] },
   { api: "core", kind: "Gateway", aliases: ["gateway", "gateways"] },
   { api: "core", kind: "Region", aliases: ["region", "regions"] },
   {
@@ -111,6 +112,7 @@ const createKinds: { api: API; kind: string }[] = [
   { api: "core", kind: "Group" },
   { api: "core", kind: "Policy" },
   { api: "core", kind: "Secret" },
+  { api: "core", kind: "Config" },
   { api: "core", kind: "Credential" },
 ];
 
@@ -241,12 +243,15 @@ const Palette = (props: {
       retry: false,
       refetchOnWindowFocus: false,
       queryFn: async ({ signal }: { signal: AbortSignal }) => {
+        const request = getListOptionsPB(itm.api, itm.kind)["create"]({
+          common: { query: search.term, itemsPerPage: 5 },
+        });
+        if (itm.api === "core" && itm.kind === "Config")
+          request.common.query = search.term;
         const { response } = await listResourcesPB(
           itm.api,
           itm.kind,
-          getListOptionsPB(itm.api, itm.kind)["create"]({
-            common: { query: search.term, itemsPerPage: 5 },
-          }),
+          request,
           { abort: signal },
         );
         return ((response as ResourceList).items ?? []) as Resource[];

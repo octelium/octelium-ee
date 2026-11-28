@@ -1,5 +1,4 @@
 export const NON_CREATABLE = new Set([
-  "core/Config",
   "core/Region",
   "core/Session",
   "core/Gateway",

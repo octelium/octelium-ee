@@ -1,7 +1,10 @@
 import { Resource } from "@/utils/pb";
+import * as React from "react";
 import ResourcePicker from "./resourcePicker/ResourcePicker";
 import TriggerField, { SelectedChip } from "./resourcePicker/TriggerField";
 import { useResourcePicker } from "./resourcePicker/useResourcePicker";
+
+const CreateConfigDrawer = React.lazy(() => import("@/pages/core/Config/CreateDrawer"));
 
 const SelectResource = (props: {
   api: string;
@@ -15,6 +18,7 @@ const SelectResource = (props: {
   onChange: (item?: Resource) => void;
 }) => {
   const { api, kind } = props;
+  const [creating, setCreating] = React.useState(false);
 
   const picker = useResourcePicker({
     api,
@@ -74,8 +78,26 @@ const SelectResource = (props: {
               }
             : undefined
         }
-        onCreate={picker.canCreate ? picker.openCreate : undefined}
+        onCreate={picker.canCreate
+          ? api === "core" && kind === "Config"
+            ? () => {
+                picker.close();
+                setCreating(true);
+              }
+            : picker.openCreate
+          : undefined}
       />
+      {creating && (
+        <React.Suspense fallback={null}>
+          <CreateConfigDrawer
+            onClose={() => setCreating(false)}
+            onCreated={(item) => {
+              props.onChange(item);
+              picker.refetch();
+            }}
+          />
+        </React.Suspense>
+      )}
     </div>
   );
 };

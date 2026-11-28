@@ -1490,7 +1490,7 @@ const Edit = (props: {
                                         api="core"
                                         kind="Config"
                                         label="Database Config"
-                                        description="Select the Config containing the MaxMind MMDB database."
+                                        description="Select or create a Config containing the MaxMind MMDB database."
                                         required
                                         defaultValue={config.fromConfig}
                                         onChange={(v) => {

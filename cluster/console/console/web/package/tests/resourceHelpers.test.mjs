@@ -172,7 +172,7 @@ spec:
     ]);
   });
 
-  for (const [api, kind] of [["core", "Service"], ["enterprise", "CollectorExporter"], ["access", "Catalog"]]) {
+  for (const [api, kind] of [["core", "Service"], ["core", "Config"], ["enterprise", "CollectorExporter"], ["access", "Catalog"]]) {
     it(`dispatches ${api}/${kind} create, get, update and delete through the resource client`, () => {
       const client = pb.getClient(api);
       const value = resource(api, kind);
@@ -260,6 +260,36 @@ spec:
     await assert.rejects(picker.listResourcesForSelect("core", "Config"), /returned no response/);
     list.mock.mockImplementation(() => Promise.reject(new Error("Config access denied")));
     await assert.rejects(picker.listResourcesForSelect("core", "Config"), /Config access denied/);
+  });
+  it("lists Configs through the core API with the requested pagination and ordering", async () => {
+    const req = core.ListConfigOptions.create({ common: { page: 2, itemsPerPage: 10, orderBy: { type: 1, mode: 2 } } });
+    const result = { response: core.ConfigList.create({ items: [] }) };
+    const list = mock.method(clients.getClientCore(), "listConfig", () => result);
+    const signal = new AbortController().signal;
+    assert.equal(pb.getListOptionsPB("core", "Config"), core.ListConfigOptions);
+    assert.equal(await pb.listResourcesPB("core", "Config", req, { abort: signal }), result);
+    assert.deepEqual(list.mock.calls[0].arguments, [req, { abort: signal }]);
+  });
+  it("searches all Config pages before paginating the matches", async () => {
+    const items = Array.from({ length: 103 }, (_, index) => core.Config.create({ metadata: { name: `config-${index}`, uid: `${index}`, description: index >= 99 ? "Matching configuration" : "Other data" } }));
+    const list = mock.method(clients.getClientCore(), "listConfig", (req) => ({ response: core.ConfigList.create({
+      items: items.slice(req.common.page * 100, (req.common.page + 1) * 100),
+      listResponseMeta: { hasMore: req.common.page === 0 },
+    }) }));
+    const req = core.ListConfigOptions.create({ common: { page: 1, itemsPerPage: 2, orderBy: { type: 1 } } });
+    req.common.query = " matching ";
+    const signal = new AbortController().signal;
+    const { response } = await pb.listResourcesPB("core", "Config", req, { abort: signal });
+    assert.deepEqual(response.items, items.slice(101, 103));
+    assert.deepEqual(response.listResponseMeta, { page: 1, itemsPerPage: 2, totalCount: 4, hasMore: false });
+    assert.equal(list.mock.calls.length, 2);
+    for (const call of list.mock.calls) {
+      assert.equal(Object.hasOwn(call.arguments[0].common, "query"), false);
+      assert.equal(call.arguments[0].common.itemsPerPage, 100);
+      assert.equal(call.arguments[0].common.orderBy.type, 1);
+      assert.equal(call.arguments[1].abort, signal);
+    }
+    assert.equal(req.common.page, 1);
   });
   it("does not invent clients for unsupported resource routes", () => {
     assert.equal(pb.getResourceClient({ apiVersion: "unknown/v1", kind: "Service" }), undefined);

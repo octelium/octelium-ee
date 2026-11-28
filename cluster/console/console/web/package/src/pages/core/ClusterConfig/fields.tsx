@@ -194,7 +194,7 @@ export const LoginIcon = (props: {
           api="core"
           kind="Config"
           label="Icon Config"
-          description="Select a Config containing an SVG, PNG, JPEG or WebP icon, up to 128 KiB. Recommended for icons larger than 32 KiB."
+          description="Select or create a Config containing an SVG, PNG, JPEG or WebP icon, up to 128 KiB. Recommended for icons larger than 32 KiB."
           required
           defaultValue={type.fromConfig}
           onChange={(v) => {

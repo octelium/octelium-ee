@@ -9,6 +9,7 @@ import { ResourceComponentInfo } from "../utils/types";
 
 import authenticatorRouter from "./Authenticator/router";
 import clusterConfigRouter from "./ClusterConfig/router";
+import configRouter from "./Config/router";
 import credentialRouter from "./Credential/router";
 import deviceRouter from "./Device/router";
 import gatewayRouter from "./Gateway/router";
@@ -80,6 +81,7 @@ export const resourceList = [
   regionRouter,
   gatewayRouter,
   secretRouter,
+  configRouter,
   deviceRouter,
   authenticatorRouter,
 ];

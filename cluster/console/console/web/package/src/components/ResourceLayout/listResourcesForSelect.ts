@@ -1,4 +1,4 @@
-import { Config, ListConfigOptions } from "@/apis/corev1/corev1";
+import { ListConfigOptions } from "@/apis/corev1/corev1";
 import { CommonListOptions_OrderBy_Type as CoreOrderByType } from "@/apis/metav1/metav1";
 import {
   CommonListOptions,
@@ -11,7 +11,7 @@ import {
   Resource,
   ResourceList,
 } from "@/utils/pb";
-import { getClientCore } from "@/utils/client";
+import { listAllConfigs } from "@/utils/pb/config";
 
 export const SELECT_PAGE_SIZE = 100;
 
@@ -22,38 +22,11 @@ export const listResourcesForSelect = async (
   signal?: AbortSignal,
 ): Promise<Resource[]> => {
   if (api === "core" && kind === "Config") {
-    const items: Config[] = [];
-    let page = 0;
-    let hasMore: boolean;
-    do {
-      const result = await getClientCore().listConfig(
-        ListConfigOptions.create({
-          common: {
-            page,
-            itemsPerPage: SELECT_PAGE_SIZE,
-            orderBy: { type: CoreOrderByType.NAME },
-          },
-        }),
-        { abort: signal },
-      );
-      const response = result?.response;
-      if (!response) {
-        throw new Error("The core/Config list API returned no response");
-      }
-      items.push(...response.items);
-      hasMore = response.listResponseMeta?.hasMore ?? false;
-      page++;
-    } while (hasMore);
-    const search = query?.trim().toLowerCase() ?? "";
-    return search
-      ? items.filter((item) =>
-          [
-            item.metadata?.name,
-            item.metadata?.displayName,
-            item.metadata?.description,
-          ].some((value) => value?.toLowerCase().includes(search)),
-        )
-      : items;
+    return listAllConfigs(
+      ListConfigOptions.create({ common: { orderBy: { type: CoreOrderByType.NAME } } }),
+      query,
+      { abort: signal },
+    );
   }
 
   const requestType = getListOptionsPB(api as API, kind);

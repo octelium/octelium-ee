@@ -1,5 +1,6 @@
 import * as Yaml from "js-yaml";
 import { loadYAML } from "./yaml";
+import { listConfigs } from "./config";
 
 import * as AccessP from "../../apis/accessv1/accessv1";
 import * as CordiumP from "../../apis/cordiumv1/cordiumv1";
@@ -473,9 +474,11 @@ type AnyClient = Record<string, (...args: any[]) => any>;
 type AnyMessageType = Record<string, (...args: any[]) => any>;
 
 export const getListOptionsPB = (api: API, kind: string): AnyMessageType =>
-  (getClientResourceListP(api) as unknown as Record<string, AnyMessageType>)[
-    `List${kind}Options`
-  ];
+  api === "core" && kind === "Config"
+    ? CoreP.ListConfigOptions as unknown as AnyMessageType
+    : (getClientResourceListP(api) as unknown as Record<string, AnyMessageType>)[
+        `List${kind}Options`
+      ];
 
 export const listResourcesPB = (
   api: API,
@@ -483,7 +486,9 @@ export const listResourcesPB = (
   req: unknown,
   options?: RpcOptions,
 ) =>
-  (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
+  api === "core" && kind === "Config"
+    ? listConfigs(req as CoreP.ListConfigOptions, options)
+    : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
 
 const getResourceFromListPB = async (
   api: API,

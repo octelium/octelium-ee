@@ -1,7 +1,7 @@
 import { API, Resource, ResourceName } from "@/utils/pb";
 import { Drawer } from "@mantine/core";
 import * as React from "react";
-import { approveNextNavigation, useHasDirtyForm } from "@/utils/forms";
+import { approveNextNavigation } from "@/utils/forms";
 import { useLocation, useNavigate } from "react-router";
 import ResourceCreatePage from "./ResourceCreate";
 
@@ -19,15 +19,18 @@ type Props = {
     onUpdate: (item: Resource) => void;
   }>;
   createResource?: () => Resource;
+  inline?: boolean;
+  onCreated?: (item: Resource) => void;
+  onClose?: () => void;
 };
 
 const ResourceCreateRoute = (props: Props) => {
   const location = useLocation();
   const navigate = useNavigate();
   const state = (location.state as CreateRouteState | null) ?? undefined;
-  const inDrawer = state?.createInDrawer === true;
+  const inDrawer = props.inline || state?.createInDrawer === true;
   const [opened, setOpened] = React.useState(false);
-  const hasDirtyForm = useHasDirtyForm();
+  const [hasDirtyForm, setHasDirtyForm] = React.useState(false);
   const createdName = React.useRef<string | undefined>(undefined);
 
   React.useEffect(() => {
@@ -54,7 +57,7 @@ const ResourceCreateRoute = (props: Props) => {
 
   const returnTo = state?.returnTo ?? `/${props.api}`;
   const close = () => {
-    approveNextNavigation();
+    if (!props.inline) approveNextNavigation();
     setOpened(false);
   };
   const requestClose = () => {
@@ -64,6 +67,10 @@ const ResourceCreateRoute = (props: Props) => {
     close();
   };
   const handleExited = () => {
+    if (props.inline) {
+      props.onClose?.();
+      return;
+    }
     const returnState =
       state?.returnState && typeof state.returnState === "object"
         ? { ...(state.returnState as Record<string, unknown>) }
@@ -116,13 +123,17 @@ const ResourceCreateRoute = (props: Props) => {
       }}
     >
       <ResourceCreatePage
+        apiKind={{ api: props.api, kind: props.kind }}
         specComponent={props.specComponent}
         createResource={props.createResource}
+        blockNavigation={!props.inline}
+        onDirtyChange={setHasDirtyForm}
         onCreated={(item) => {
           createdName.current = item.metadata?.name;
+          props.onCreated?.(item);
           close();
         }}
-        onCancel={close}
+        onCancel={requestClose}
       />
     </Drawer>
   );

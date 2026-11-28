@@ -32,17 +32,20 @@ const blankResource = (apiKind: APIKind): Resource =>
   });
 
 const ResourceCreatePage = (props: {
+  apiKind?: APIKind;
   specComponent: SpecComponent;
   dataComponent?: SpecComponent;
   createResource?: () => Resource;
   onCreated?: (item: Resource) => void;
   onCancel?: () => void;
+  blockNavigation?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }) => {
   const loc = useLocation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
-  const apiKind = getAPIKindFromPath(loc.pathname)!;
+  const apiKind = props.apiKind ?? getAPIKindFromPath(loc.pathname)!;
   const cloneUID = searchParams.get("cloneRef.uid") ?? undefined;
 
   const [seed, setSeed] = React.useState<Resource>(() => {
@@ -109,6 +112,8 @@ const ResourceCreatePage = (props: {
       item={seed}
       specComponent={props.specComponent}
       dataComponent={props.dataComponent}
+      blockNavigation={props.blockNavigation}
+      onDirtyChange={props.onDirtyChange}
       submitIcon={<Plus size={13} strokeWidth={2.25} />}
       submitLabel={`Create ${apiKind.kind}`}
       submitPendingLabel="Creating…"

@@ -789,6 +789,7 @@ const buildListReq = (pathname: string, search: string) => {
   if (!apiKind) return { apiKind: undefined, req: undefined };
 
   const optionsPB = getListOptionsPB(apiKind.api, apiKind.kind);
+  const isConfig = apiKind.api === "core" && apiKind.kind === "Config";
   const req = optionsPB["create"]({ common: CommonListOptions.create({}) });
   const searchParams = new URLSearchParams(search);
   let requestWarning: string | undefined;
@@ -840,6 +841,7 @@ const buildListReq = (pathname: string, search: string) => {
 
       const parsedReq = optionsPB["fromJsonString"](
         JSON.stringify(parsedQry),
+        { ignoreUnknownFields: isConfig },
       );
       optionsPB["mergePartial"](req, parsedReq);
     }
@@ -849,6 +851,7 @@ const buildListReq = (pathname: string, search: string) => {
   }
 
   if (!req.common!.itemsPerPage) req.common!.itemsPerPage = 25;
+  if (isConfig) req.common!.query = searchParams.get("common.query") ?? "";
   return { apiKind, req, requestWarning };
 };
 
@@ -917,7 +920,9 @@ const ResourceListContent = (props: { info: ResourceComponentInfo }) => {
     queryKey: [
       listKey,
       apiKind && req
-        ? getListOptionsPB(apiKind.api, apiKind.kind)["toJsonString"](req)
+        ? apiKind.api === "core" && apiKind.kind === "Config"
+          ? JSON.stringify(req)
+          : getListOptionsPB(apiKind.api, apiKind.kind)["toJsonString"](req)
         : "",
     ],
     enabled: !!apiKind && !!req,

@@ -4,6 +4,7 @@ import ResourceEditor from "@/components/ResourceEditor";
 import {
   consumeNavigationApproval,
   FormIssuesContext,
+  useHasDirtyForm,
   useRegisterDirtyForm,
   validateResourceName,
 } from "@/utils/forms";
@@ -39,6 +40,8 @@ export interface ResourceFormProps {
   onSubmit: (item: Resource, yaml: string, isYAML: boolean) => void;
   onCancel: () => void;
   requireDirty?: boolean;
+  blockNavigation?: boolean;
+  onDirtyChange?: (dirty: boolean) => void;
 }
 
 const YAML_PARSE_DELAY = 300;
@@ -97,7 +100,27 @@ const DiscardModal = (props: {
   </Modal>
 );
 
+const NavigationGuard = (props: {
+  readOnly?: boolean;
+  submitting: React.RefObject<boolean>;
+}) => {
+  const dirty = useHasDirtyForm();
+  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
+    if (props.submitting.current || consumeNavigationApproval()) return false;
+    return dirty && !props.readOnly && currentLocation.pathname !== nextLocation.pathname;
+  });
+
+  return (
+    <DiscardModal
+      opened={blocker.state === "blocked"}
+      onStay={() => blocker.reset?.()}
+      onDiscard={() => blocker.proceed?.()}
+    />
+  );
+};
+
 const ResourceForm = (props: ResourceFormProps) => {
+  const { onDirtyChange } = props;
   const [req, setReq] = React.useState<Resource>(() =>
     cloneResource(props.item),
   );
@@ -148,6 +171,7 @@ const ResourceForm = (props: ResourceFormProps) => {
 
   const current = React.useMemo(() => resourceFingerprint(req), [req]);
   const isDirty = current !== baseline;
+  React.useEffect(() => onDirtyChange?.(isDirty), [isDirty, onDirtyChange]);
   const nameError = validateResourceName(req.metadata?.name ?? "");
   const canSubmit =
     !props.readOnly &&
@@ -168,15 +192,6 @@ const ResourceForm = (props: ResourceFormProps) => {
     }
     prevPending.current = props.isPending;
   }, [props.isPending]);
-
-  const blocker = useBlocker(({ currentLocation, nextLocation }) => {
-    if (submitting.current || consumeNavigationApproval()) return false;
-    return (
-      isDirty &&
-      !props.readOnly &&
-      currentLocation.pathname !== nextLocation.pathname
-    );
-  });
 
   const yamlTimer = React.useRef<number | undefined>(undefined);
 
@@ -201,6 +216,7 @@ const ResourceForm = (props: ResourceFormProps) => {
   };
 
   const handleTabChange = (value: string) => {
+    if (yamlTimer.current) window.clearTimeout(yamlTimer.current);
     const nextTab = value as "main" | "yaml";
     if (nextTab === "yaml") {
       setCurYAML(resourceToYAML(req));
@@ -220,7 +236,7 @@ const ResourceForm = (props: ResourceFormProps) => {
   const updateSpec = (item: Resource) => {
     const next = cloneResource(req);
     next.spec = item.spec;
-    if (item.kind.endsWith("Secret")) {
+    if (item.kind.endsWith("Secret") || item.kind === "Config") {
       const withData = next as Resource & { data?: unknown };
       withData.data = (item as Resource & { data?: unknown }).data;
     }
@@ -234,7 +250,7 @@ const ResourceForm = (props: ResourceFormProps) => {
   };
 
   return (
-    <div className="flex w-full flex-col gap-6">
+    <div className="flex min-w-0 w-full flex-col gap-6 [&_fieldset]:min-w-0">
       <div className="flex items-center">
         <SegmentedControl
           value={activeTab}
@@ -408,6 +424,7 @@ const ResourceForm = (props: ResourceFormProps) => {
             disabled={!canSubmit}
             loading={props.isPending}
             onClick={() => {
+              if (yamlTimer.current) window.clearTimeout(yamlTimer.current);
               submitting.current = true;
               props.onSubmit(req, curYAML, activeTab === "yaml");
             }}
@@ -417,11 +434,9 @@ const ResourceForm = (props: ResourceFormProps) => {
         </div>
       </div>
 
-      <DiscardModal
-        opened={blocker.state === "blocked"}
-        onStay={() => blocker.reset?.()}
-        onDiscard={() => blocker.proceed?.()}
-      />
+      {props.blockNavigation !== false && (
+        <NavigationGuard readOnly={props.readOnly} submitting={submitting} />
+      )}
     </div>
   );
 };

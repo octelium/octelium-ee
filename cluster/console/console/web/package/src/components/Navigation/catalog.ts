@@ -15,6 +15,7 @@ import {
   Crown,
   DoorClosed,
   Eye,
+  FileCog,
   Fingerprint,
   Folder,
   GitBranch,
@@ -107,6 +108,12 @@ export const itemsCore: NavItem[] = [
     keywords: ["idp", "sso", "oidc", "saml", "github"],
   },
   { title: "Secrets", url: "/core/secrets", icon: KeyRound },
+  {
+    title: "Configs",
+    url: "/core/configs",
+    icon: FileCog,
+    keywords: ["configuration data", "logo", "mmdb", "geolocation"],
+  },
   {
     title: "Credentials",
     url: "/core/credentials",
