@@ -24,6 +24,7 @@ import (
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -1072,4 +1073,39 @@ func tstDeviceManagerSentinelOneSpec(secretName string) *enterprisev1.DeviceMana
 			},
 		},
 	}
+}
+
+func TestResetDeviceBindingReplayPreservesReplacementBinding(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	srv := NewServer(tst.C.OcteliumC)
+	firstUID, secondUID := utilrand.GetRandomStringCanonical(32), utilrand.GetRandomStringCanonical(32)
+	device, err := tst.C.OcteliumC.CoreC().CreateDevice(t.Context(), &corev1.Device{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)}, Spec: &corev1.Device_Spec{State: corev1.Device_Spec_ACTIVE},
+		Status: &corev1.Device_Status{OsType: corev1.Device_Status_LINUX, Binding: &corev1.Device_Status_Binding{Uid: firstUID, State: corev1.Device_Status_Binding_ACCEPTED}},
+	})
+	require.NoError(t, err)
+	request := &enterprisev1.ResetDeviceBindingRequest{DeviceRef: umetav1.GetObjectReference(device), BindingUID: firstUID}
+	_, err = srv.ResetDeviceBinding(t.Context(), request)
+	require.NoError(t, err)
+	device, err = tst.C.OcteliumC.CoreC().GetDevice(t.Context(), &rmetav1.GetOptions{Uid: device.Metadata.Uid})
+	require.NoError(t, err)
+	device.Status.Binding = &corev1.Device_Status_Binding{Uid: secondUID, ExternalID: "replacement-agent", State: corev1.Device_Status_Binding_ACCEPTED}
+	device.Status.Posture = &corev1.Device_Status_Posture{Compliant: corev1.Device_Status_Posture_PASS}
+	device, err = tst.C.OcteliumC.CoreC().UpdateDevice(t.Context(), device)
+	require.NoError(t, err)
+	_, err = srv.ResetDeviceBinding(t.Context(), request)
+	require.Error(t, err)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+	stored, err := tst.C.OcteliumC.CoreC().GetDevice(t.Context(), &rmetav1.GetOptions{Uid: device.Metadata.Uid})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(device, stored))
+	request.BindingUID = secondUID
+	_, err = srv.ResetDeviceBinding(t.Context(), request)
+	require.NoError(t, err)
+	stored, err = tst.C.OcteliumC.CoreC().GetDevice(t.Context(), &rmetav1.GetOptions{Uid: device.Metadata.Uid})
+	require.NoError(t, err)
+	assert.Nil(t, stored.Status.Binding)
+	assert.Nil(t, stored.Status.Posture)
 }

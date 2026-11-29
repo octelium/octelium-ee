@@ -187,3 +187,48 @@ users:
 		assert.Error(t, err)
 	}
 }
+
+func TestKubeconfigRejectsUnusedExternalCredentials(t *testing.T) {
+	for _, tc := range []struct{ name, user string }{
+		{"Exec", "    exec:\n      apiVersion: client.authentication.k8s.io/v1\n      command: /bin/sh"},
+		{"TokenFile", "    tokenFile: /var/run/secrets/token"},
+		{"ClientCertificateFile", "    client-certificate: /tmp/client.crt\n    client-key: /tmp/client.key"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tst, err := otests.Initialize(nil)
+			require.NoError(t, err)
+			t.Cleanup(func() { tst.Destroy() })
+			value := getTestKubeconfig(getTestCA(t), "    token: safe-token") + "- name: unused\n  user:\n" + tc.user + "\n"
+			_, err = tst.C.OcteliumC.EnterpriseC().CreateSecret(t.Context(), &enterprisev1.Secret{
+				Metadata: &metav1.Metadata{Name: "credentials"}, Spec: &enterprisev1.Secret_Spec{},
+				Data: &enterprisev1.Secret_Data{Type: &enterprisev1.Secret_Data_Value{Value: value}},
+			})
+			require.NoError(t, err)
+			config, err := GetRESTConfig(t.Context(), tst.C.OcteliumC, getTestKubeconfigK8s("credentials", "west"))
+			require.Error(t, err)
+			assert.Nil(t, config)
+		})
+	}
+}
+
+func TestKubeconfigContextAndCAIsolation(t *testing.T) {
+	tst, err := otests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	ca := getTestCA(t)
+	_, err = tst.C.OcteliumC.EnterpriseC().CreateSecret(t.Context(), &enterprisev1.Secret{
+		Metadata: &metav1.Metadata{Name: "credentials"}, Spec: &enterprisev1.Secret_Spec{},
+		Data: &enterprisev1.Secret_Data{Type: &enterprisev1.Secret_Data_Value{Value: getTestKubeconfig(ca, "    token: safe-token")}},
+	})
+	require.NoError(t, err)
+	east, err := GetRESTConfig(t.Context(), tst.C.OcteliumC, getTestKubeconfigK8s("credentials", "east"))
+	require.NoError(t, err)
+	east.TLSClientConfig.CAData[0] = '!'
+	east.BearerToken = "changed"
+	west, err := GetRESTConfig(t.Context(), tst.C.OcteliumC, getTestKubeconfigK8s("credentials", ""))
+	require.NoError(t, err)
+	assert.Equal(t, "https://203.0.113.10:6443", west.Host)
+	assert.Equal(t, "safe-token", west.BearerToken)
+	assert.Equal(t, ca, string(west.TLSClientConfig.CAData))
+	assert.Equal(t, requestTimeout, west.Timeout)
+}

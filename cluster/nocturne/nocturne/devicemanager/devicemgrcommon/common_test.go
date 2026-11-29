@@ -26,6 +26,7 @@ import (
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -1401,4 +1402,35 @@ func TestSnippet(t *testing.T) {
 	assert.Equal(t, "body", Snippet([]byte("  body\n")))
 	assert.Equal(t, strings.Repeat("x", 300), Snippet([]byte(strings.Repeat("x", 300))))
 	assert.Equal(t, strings.Repeat("x", 300)+"...", Snippet([]byte(strings.Repeat("x", 301))))
+}
+
+func TestFleetInputAndPostureSnapshots(t *testing.T) {
+	seenAt := time.Now().UTC().Truncate(time.Second)
+	entry := &Entry{ExternalID: "original", Aliases: []string{"alias"}, Serial: "serial", MACs: []string{"a4:bb:cc:dd:ee:01"}, OwnerEmails: []string{"owner@example.com"},
+		Posture: &corev1.Device_Status_Posture{LastSeenAt: pbutils.Timestamp(seenAt), Compliant: corev1.Device_Status_Posture_PASS}}
+	fleet := NewFleet([]*Entry{entry})
+	entry.ExternalID = "changed"
+	entry.Aliases[0] = "changed"
+	entry.MACs[0] = "a4:bb:cc:dd:ee:02"
+	entry.OwnerEmails[0] = "changed@example.com"
+	entry.Posture.Compliant = corev1.Device_Status_Posture_FAIL
+	entry.Posture.LastSeenAt.Seconds = 0
+	match := fleet.MatchProbeID("alias")
+	require.Equal(t, MatchStateUnique, match.State)
+	assert.Equal(t, "original", match.Entry.ExternalID)
+	assert.Equal(t, corev1.Device_Status_Posture_PASS, match.Entry.Posture.Compliant)
+	assert.Equal(t, seenAt, match.Entry.Posture.LastSeenAt.AsTime())
+	assert.Len(t, fleet.OwnedEntries("owner@example.com"), 1)
+	assert.Empty(t, fleet.OwnedEntries("changed@example.com"))
+	assert.Equal(t, MatchStateUnique, fleet.MatchIdentity("", []string{"a4:bb:cc:dd:ee:01"}).State)
+	copy := fleet.Entries()
+	copy[0].Posture.LastSeenAt.Seconds = 0
+	copy[0].OwnerEmails[0] = "changed@example.com"
+	owner := NewOwner(nil, &enterprisev1.DeviceManager{Spec: &enterprisev1.DeviceManager_Spec{}}, fleet, seenAt, time.Hour)
+	posture := MaterializePosture(owner, match.Entry)
+	require.NotNil(t, posture)
+	posture.LastSeenAt.Seconds = 0
+	posture.Compliant = corev1.Device_Status_Posture_FAIL
+	assert.Equal(t, seenAt, fleet.MatchExternalID("original").Entry.Posture.LastSeenAt.AsTime())
+	assert.Equal(t, corev1.Device_Status_Posture_PASS, fleet.MatchExternalID("original").Entry.Posture.Compliant)
 }

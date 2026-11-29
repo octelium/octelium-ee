@@ -898,3 +898,27 @@ func TestSecretListRejectsCorruptedCiphertext(t *testing.T) {
 		assert.Error(t, err)
 	}
 }
+
+func TestSecretRepeatedWriteReencryptsWithoutSharingPlaintext(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	ref := &metav1.ObjectReference{Uid: vutils.UUIDv4(), ResourceVersion: vutils.UUIDv7()}
+	value := []byte{0, 255, 's', 'e', 'c', 'r', 'e', 't'}
+	write := func() []byte {
+		require.NoError(t, srv.doSetDataSecret(t.Context(), &csecretmanv1.SetSecretRequest{SecretRef: ref, Data: value}))
+		var ciphertext []byte
+		require.NoError(t, srv.db.QueryRowContext(t.Context(), "SELECT ciphertext FROM "+dataTable+" WHERE uid = $1", ref.Uid).Scan(&ciphertext))
+		return ciphertext
+	}
+	first := write()
+	second := write()
+	assert.NotEqual(t, first, second)
+	list, err := srv.doListDataSecret(t.Context(), &csecretmanv1.ListSecretRequest{SecretRefs: []*metav1.ObjectReference{ref, ref}})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 2)
+	require.Equal(t, value, list.Items[0].Data)
+	list.Items[0].Data[0] = 1
+	assert.Equal(t, value, list.Items[1].Data)
+	stored, err := srv.doGetDataSecret(t.Context(), &csecretmanv1.GetSecretRequest{SecretRef: ref})
+	require.NoError(t, err)
+	assert.Equal(t, value, stored.Data)
+}

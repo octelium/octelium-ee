@@ -20,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 func testMockCounterQuery(from, to time.Time, step *metav1.Duration) *vmetricsv1.QueryMetricsRequest {
@@ -93,4 +94,54 @@ func TestMockQueryRejectsARangeShorterThanASingleStep(t *testing.T) {
 			minute.Add(-time.Minute).Add(50*time.Second), step))
 	require.Error(t, err)
 	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+}
+
+func TestMockQueryPointLimitsKeepNewestPoints(t *testing.T) {
+	srv := &tstMetricsService{}
+	to := time.Now().UTC().Truncate(time.Minute)
+	req := testMockCounterQuery(to.Add(-10*time.Minute), to, &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 1}})
+	req.LimitPointsPerSeries = 3
+	before := proto.Clone(req)
+	response, err := srv.QueryMetrics(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, response.Series, 1)
+	points := response.Series[0].GetNumber().Points
+	require.Len(t, points, 3)
+	for i, point := range points {
+		assert.Equal(t, to.Add(time.Duration(i-2)*time.Minute), point.Timestamp.AsTime())
+	}
+	assert.True(t, response.Truncation.PointsTruncated)
+	assert.False(t, response.Truncation.SeriesTruncated)
+	assert.EqualValues(t, 3, response.Truncation.ReturnedPoints)
+	assert.Equal(t, []vmetricsv1.TruncationInfo_Reason{vmetricsv1.TruncationInfo_POINTS_PER_SERIES_LIMIT}, response.Truncation.Reasons)
+	assert.True(t, proto.Equal(before, req))
+	for _, behavior := range []vmetricsv1.QueryMetricsRequest_LimitBehavior{vmetricsv1.QueryMetricsRequest_ERROR, vmetricsv1.QueryMetricsRequest_LIMIT_BEHAVIOR_UNSET} {
+		req.LimitBehavior = behavior
+		response, err := srv.QueryMetrics(t.Context(), req)
+		require.Error(t, err)
+		assert.Nil(t, response)
+		assert.Equal(t, codes.ResourceExhausted, status.Code(err))
+	}
+}
+
+func TestMockQueryTotalPointBudgetUsesStableSeriesOrder(t *testing.T) {
+	srv := &tstMetricsService{}
+	to := time.Now().UTC().Truncate(time.Minute)
+	req := testMockCounterQuery(to.Add(-5*time.Minute), to, &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 1}})
+	req.GroupBy = []string{"octelium.vigil.svc.name"}
+	req.LimitTotalPoints = 7
+	req.IncludeTotalSeries = true
+	response, err := srv.QueryMetrics(t.Context(), req)
+	require.NoError(t, err)
+	require.Len(t, response.Series, 3)
+	assert.EqualValues(t, 3, response.GetTotalSeries())
+	assert.EqualValues(t, 7, response.Truncation.ReturnedPoints)
+	assert.True(t, response.Truncation.PointsTruncated)
+	assert.Contains(t, response.Truncation.Reasons, vmetricsv1.TruncationInfo_TOTAL_POINTS_LIMIT)
+	assert.Less(t, response.Series[0].Id, response.Series[1].Id)
+	assert.Less(t, response.Series[1].Id, response.Series[2].Id)
+	assert.Len(t, response.Series[0].GetNumber().Points, 5)
+	require.Len(t, response.Series[1].GetNumber().Points, 2)
+	assert.Equal(t, to.Add(-time.Minute), response.Series[1].GetNumber().Points[0].Timestamp.AsTime())
+	assert.Empty(t, response.Series[2].GetNumber().Points)
 }

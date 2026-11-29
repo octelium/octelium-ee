@@ -96,3 +96,53 @@ func TestExplicitHistogramQuantileBoundaryBuckets(t *testing.T) {
 	assert.True(t, buckets[2].IsInf)
 	assert.Nil(t, cumulativeExplicitBuckets([]float64{1}, []uint64{math.MaxUint64, 1}))
 }
+
+func TestExplicitHistogramRestartDoesNotSubtractPreviousProcess(t *testing.T) {
+	start := time.Now().UTC().Add(-time.Hour)
+	restarted := start.Add(time.Minute)
+	minimum, maximum := float64(1), float64(20)
+	previous := explicitHistogramRawPoint{startTimestamp: &start, count: 10, hasSum: true, sum: 50, bucketCounts: []uint64{3, 7}}
+	current := explicitHistogramRawPoint{startTimestamp: &restarted, count: 20, hasSum: true, sum: 120, bucketCounts: []uint64{8, 12}, min: &minimum, max: &maximum}
+	for _, from := range []*time.Time{&restarted, nil} {
+		current.startTimestamp = from
+		delta := deltaExplicitHistogramPoint(previous, current)
+		assert.EqualValues(t, 20, delta.count)
+		assert.Equal(t, []uint64{8, 12}, delta.bucketCounts)
+		assert.Equal(t, float64(120), delta.sum)
+		assert.True(t, delta.hasSum)
+		assert.Nil(t, delta.min)
+		assert.Nil(t, delta.max)
+	}
+	current.startTimestamp = &start
+	current.bucketCounts = []uint64{2, 18}
+	delta := deltaExplicitHistogramPoint(previous, current)
+	assert.EqualValues(t, 20, delta.count)
+	assert.Equal(t, []uint64{2, 18}, delta.bucketCounts)
+	assert.Equal(t, []uint64{3, 7}, previous.bucketCounts)
+}
+
+func TestExponentialHistogramDeltaKeepsNegativeAndZeroBuckets(t *testing.T) {
+	previous := exponentialHistogramRawPoint{count: 10, zeroCount: 2, scale: 2, hasSum: true, sum: -5,
+		positive: map[int32]uint64{1: 3}, negative: map[int32]uint64{-2: 5}}
+	current := exponentialHistogramRawPoint{count: 18, zeroCount: 4, scale: 2, hasSum: true, sum: -12,
+		positive: map[int32]uint64{1: 3, 2: 2}, negative: map[int32]uint64{-2: 9}}
+	delta := deltaExponentialHistogramPoint(previous, current)
+	assert.EqualValues(t, 8, delta.count)
+	assert.EqualValues(t, 2, delta.zeroCount)
+	assert.Equal(t, map[int32]uint64{2: 2}, delta.positive)
+	assert.Equal(t, map[int32]uint64{-2: 4}, delta.negative)
+	assert.Equal(t, float64(-7), delta.sum)
+	delta.positive[2] = 99
+	delta.negative[-2] = 99
+	assert.EqualValues(t, 2, current.positive[2])
+	assert.EqualValues(t, 9, current.negative[-2])
+	current.hasSum = false
+	delta = deltaExponentialHistogramPoint(previous, current)
+	assert.False(t, delta.hasSum)
+	assert.Zero(t, delta.sum)
+	current.negative = map[int32]uint64{-2: 4}
+	delta = deltaExponentialHistogramPoint(previous, current)
+	assert.EqualValues(t, current.count, delta.count)
+	assert.Equal(t, current.positive, delta.positive)
+	assert.Equal(t, current.negative, delta.negative)
+}

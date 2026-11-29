@@ -1358,3 +1358,24 @@ func TestHasReviewBeenApplied(t *testing.T) {
 	req.Status.Review.CurrentStep = 0
 	assert.False(t, HasReviewBeenApplied(req, review))
 }
+
+func TestRedactRequestListRemovesGrantErrorsWithoutChangingStoredRequests(t *testing.T) {
+	request := &accessv1.Request{Metadata: &metav1.Metadata{Name: "request"}, Status: &accessv1.Request_Status{
+		Grant:      &accessv1.Request_Status_Grant{LastError: "internal-storage-password"},
+		Evaluation: &accessv1.Request_Status_Evaluation{LastError: "internal-policy-details"},
+	}}
+	list := &accessv1.RequestList{ApiVersion: "access/v1", Kind: "RequestList", Items: []*accessv1.Request{request, nil},
+		ListResponseMeta: &metav1.ListResponseMeta{Page: 2, ItemsPerPage: 10, TotalCount: 12}}
+	before := pbutils.Clone(list)
+	redacted := RedactRequestList(list)
+	require.Len(t, redacted.Items, 2)
+	assert.Equal(t, "access/v1", redacted.ApiVersion)
+	assert.Equal(t, "RequestList", redacted.Kind)
+	assert.Equal(t, list.ListResponseMeta, redacted.ListResponseMeta)
+	assert.Nil(t, redacted.Items[1])
+	assert.Empty(t, redacted.Items[0].Status.Grant.LastError)
+	assert.Empty(t, redacted.Items[0].Status.Evaluation.LastError)
+	redacted.Items[0].Metadata.Name = "changed"
+	assert.True(t, pbutils.IsEqual(before, list))
+	assert.Nil(t, RedactRequestList(nil))
+}

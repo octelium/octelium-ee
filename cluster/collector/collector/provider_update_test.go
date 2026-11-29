@@ -324,3 +324,18 @@ func TestCollectorControllerOnlyNotifiesForCollectorChanges(t *testing.T) {
 	require.NoError(t, ctl.OnUpdate(t.Context(), changed, old))
 	require.Eventually(t, func() bool { return calls.Load() == 1 }, time.Second, time.Millisecond)
 }
+
+func TestProviderPanicDoesNotInterruptOtherWatchers(t *testing.T) {
+	p := &provider{updateDebounce: 5 * time.Millisecond}
+	var panics, delivered atomic.Int32
+	first := p.registerWatcher(func(*confmap.ChangeEvent) { panics.Add(1); panic("failed consumer") })
+	second := p.registerWatcher(func(*confmap.ChangeEvent) { delivered.Add(1) })
+	t.Cleanup(func() {
+		require.NoError(t, p.unregisterWatcher(context.Background(), first))
+		require.NoError(t, p.unregisterWatcher(context.Background(), second))
+	})
+	for round := int32(1); round <= 2; round++ {
+		p.sendUpdate()
+		require.Eventually(t, func() bool { return delivered.Load() == round && panics.Load() == round }, time.Second, time.Millisecond)
+	}
+}

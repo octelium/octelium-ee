@@ -10,6 +10,8 @@ package acmec
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
@@ -756,4 +758,43 @@ func TestCertificate(t *testing.T) {
 	t.Run("Resync", func(t *testing.T) {
 		assert.Nil(t, c.resync(ctx))
 	})
+}
+
+func TestIssuedCertificateValidityAndWildcardDepth(t *testing.T) {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	keyDER, err := x509.MarshalECPrivateKey(key)
+	require.NoError(t, err)
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER})
+	for _, tc := range []struct {
+		name      string
+		domain    string
+		notBefore time.Duration
+		valid     bool
+	}{
+		{"OneLabel", "api.example.com", -time.Hour, true},
+		{"CaseInsensitive", "API.EXAMPLE.COM", -time.Hour, true},
+		{"ApexNotCovered", "example.com", -time.Hour, false},
+		{"TwoLabelsNotCovered", "deep.api.example.com", -time.Hour, false},
+		{"WrongSuffix", "api.other.com", -time.Hour, false},
+		{"ClockSkew", "api.example.com", 5 * time.Minute, true},
+		{"FutureCertificate", "api.example.com", 15 * time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			now := time.Now()
+			template := &x509.Certificate{SerialNumber: big.NewInt(1), DNSNames: []string{"*.example.com"}, NotBefore: now.Add(tc.notBefore), NotAfter: now.Add(time.Hour)}
+			der, err := x509.CreateCertificate(rand.Reader, template, template, &key.PublicKey, key)
+			require.NoError(t, err)
+			info, certificate, err := validateIssuedCertificate(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}), keyPEM, []string{tc.domain})
+			if tc.valid {
+				require.NoError(t, err)
+				require.NotNil(t, info)
+				assert.Equal(t, []string{"*.example.com"}, certificate.DNSNames)
+			} else {
+				require.Error(t, err)
+				assert.Nil(t, info)
+				assert.Nil(t, certificate)
+			}
+		})
+	}
 }

@@ -24,6 +24,8 @@ import (
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -236,4 +238,48 @@ func TestSummaryComparisonWindow(t *testing.T) {
 		assert.Nil(t, err, "%+v", err)
 		assert.NotNil(t, resp.Previous)
 	}
+}
+
+func TestSummaryWindowBoundariesAndHiddenResourceTransitions(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+	from := time.Date(2026, time.November, 28, 10, 0, 0, 0, time.UTC)
+	to := from.Add(time.Hour)
+	create := func(name string, at time.Time, kind corev1.User_Spec_Type, hidden bool) *corev1.User {
+		user := &corev1.User{ApiVersion: "core/v1", Kind: "User", Metadata: newRscStoreMetadata(name, at), Spec: &corev1.User_Spec{Type: kind, IsDisabled: kind == corev1.User_Spec_HUMAN}}
+		user.Metadata.IsSystemHidden = hidden
+		require.NoError(t, env.srv.insertResource(env.ctx, user))
+		return user
+	}
+	create("previous", from.Add(-time.Minute), corev1.User_Spec_WORKLOAD, false)
+	first := create("at-from", from, corev1.User_Spec_HUMAN, false)
+	create("at-to", to, corev1.User_Spec_WORKLOAD, false)
+	create("after", to.Add(time.Minute), corev1.User_Spec_HUMAN, false)
+	create("hidden", from.Add(time.Minute), corev1.User_Spec_HUMAN, true)
+	options := &vmetav1.CommonSummaryOptions{From: pbutils.Timestamp(from), To: pbutils.Timestamp(to), CompareFrom: pbutils.Timestamp(from.Add(-time.Hour)), CompareTo: pbutils.Timestamp(from.Add(-time.Second))}
+	before := proto.Clone(options)
+	response, err := env.srv.getSummaryCoreUser(env.ctx, &vcorev1.GetUserSummaryRequest{Common: options})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, response.TotalNumber)
+	assert.EqualValues(t, 1, response.TotalHuman)
+	assert.EqualValues(t, 1, response.TotalWorkload)
+	assert.EqualValues(t, 1, response.TotalDisabled)
+	require.NotNil(t, response.Previous)
+	assert.EqualValues(t, 1, response.Previous.TotalNumber)
+	assert.True(t, proto.Equal(before, options))
+	first.Metadata.IsSystemHidden = true
+	first.Metadata.ResourceVersion = vutils.UUIDv7()
+	require.NoError(t, env.srv.insertResource(env.ctx, first))
+	response, err = env.srv.getSummaryCoreUser(env.ctx, &vcorev1.GetUserSummaryRequest{Common: options})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, response.TotalNumber)
+	assert.Zero(t, response.TotalHuman)
+	assert.Zero(t, response.TotalDisabled)
+	first.Metadata.IsSystemHidden = false
+	first.Metadata.ResourceVersion = vutils.UUIDv7()
+	require.NoError(t, env.srv.insertResource(env.ctx, first))
+	response, err = env.srv.getSummaryCoreUser(env.ctx, &vcorev1.GetUserSummaryRequest{Common: &vmetav1.CommonSummaryOptions{From: pbutils.Timestamp(from), To: pbutils.Timestamp(from)}})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, response.TotalNumber)
+	assert.Nil(t, response.Previous)
 }

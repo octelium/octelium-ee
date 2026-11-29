@@ -94,3 +94,37 @@ func TestFleetServeHTTP(t *testing.T) {
 		assert.Len(t, getHosts(do(hostsPath, "token")), 2)
 	}
 }
+
+func TestFleetSnapshotsAndBearerRotation(t *testing.T) {
+	f := &Fleet{}
+	hosts := []FleetHost{{ID: 1, HardwareSerial: "original", SeenTime: "2026-01-02T03:04:05Z"}, {ID: 2, HardwareSerial: "second"}}
+	f.SetHosts(hosts)
+	f.SetBearer("first")
+	hosts[0].HardwareSerial = "changed"
+	request := func(token string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/fleet/hosts?page=0&per_page=1", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		f.ServeHTTP(w, req)
+		return w
+	}
+	w := request("first")
+	require.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		Hosts []FleetHost `json:"hosts"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.Len(t, body.Hosts, 1)
+	assert.Equal(t, "original", body.Hosts[0].HardwareSerial)
+	assert.Equal(t, "2026-01-02T03:04:05Z", body.Hosts[0].SeenTime)
+	f.SetBearer("second")
+	assert.Equal(t, http.StatusUnauthorized, request("first").Code)
+	assert.Equal(t, http.StatusOK, request("second").Code)
+	failures := []int{http.StatusTooManyRequests}
+	f.SetFailures(failures...)
+	failures[0] = http.StatusInternalServerError
+	w = request("second")
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	assert.Equal(t, "1", w.Header().Get("Retry-After"))
+	assert.Equal(t, http.StatusOK, request("second").Code)
+}

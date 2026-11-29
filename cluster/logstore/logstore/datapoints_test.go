@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -24,6 +25,7 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
@@ -306,4 +308,44 @@ func TestLogSeriesDisplayNameResolution(t *testing.T) {
 	assert.Empty(t, ts.srv.resolveDisplayName(ts.ctx, "", "uid"))
 	assert.Empty(t, ts.srv.resolveDisplayName(ts.ctx, "User", ""))
 	assert.Empty(t, ts.srv.resolveDisplayName(ts.ctx, "Unknown", "uid"))
+}
+
+func TestAdjacentLogWindowsCountEachEventOnce(t *testing.T) {
+	ts := newTestServer(t)
+	require.NotNil(t, ts)
+	from := time.Date(2026, time.November, 28, 10, 0, 0, 0, time.UTC)
+	interval := &intervalDataPoint{Unit: "minute", Value: 1}
+	for _, table := range []string{"access_logs", "authentication_logs", "audit_logs", "component_logs"} {
+		t.Run(table, func(t *testing.T) {
+			for _, offset := range []time.Duration{-time.Millisecond, 0, 30 * time.Second, time.Minute, 2 * time.Minute} {
+				at := from.Add(offset)
+				var log proto.Message
+				switch table {
+				case "access_logs":
+					log = newAccessLog(&accessLogOptions{CreatedAt: at, Status: corev1.AccessLog_Entry_Common_ALLOWED})
+				case "authentication_logs":
+					log = newAuthenticationLog(&authenticationLogOptions{CreatedAt: at, Status: enterprisev1.AuthenticationLog_Entry_SUCCESS, Type: corev1.Session_Status_Authentication_Info_CREDENTIAL})
+				case "audit_logs":
+					log = newAuditLog(&auditLogOptions{CreatedAt: at})
+				case "component_logs":
+					log = newComponentLog(at, corev1.ComponentLog_Entry_INFO, "window-boundary")
+				}
+				insertLogJSON(t, ts.srv, table, marshalLog(t, log))
+			}
+			first, err := ts.srv.getDataPoints(ts.ctx, table, from, from.Add(time.Minute), interval, nil)
+			require.NoError(t, err)
+			require.Len(t, first, 1)
+			assert.EqualValues(t, 2, first[0].Count)
+			second, err := ts.srv.getDataPoints(ts.ctx, table, from.Add(time.Minute), from.Add(2*time.Minute), interval, nil)
+			require.NoError(t, err)
+			require.Len(t, second, 1)
+			assert.EqualValues(t, 1, second[0].Count)
+			combined, err := ts.srv.getDataPoints(ts.ctx, table, from, from.Add(2*time.Minute), interval, nil)
+			require.NoError(t, err)
+			require.Len(t, combined, 2)
+			assert.Equal(t, first[0].Count+second[0].Count, combined[0].Count+combined[1].Count)
+			assert.Equal(t, from.Format(time.RFC3339), combined[0].Timestamp)
+			assert.Equal(t, from.Add(time.Minute).Format(time.RFC3339), combined[1].Timestamp)
+		})
+	}
 }

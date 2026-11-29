@@ -25,10 +25,13 @@ import (
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	utils_cert "github.com/octelium/octelium/pkg/utils/cert"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestCertificate(t *testing.T) {
@@ -484,4 +487,77 @@ func tstCertificatePEM(t *testing.T, notBefore time.Time, notAfter time.Time) (s
 	assert.Nil(t, err, "%+v", err)
 
 	return string(cert.MustGetCertPEM()), string(cert.MustGetPrivateKeyPEM()), cert.Certificate
+}
+
+func TestIssueCertificateKeepsBoundedOrderedHistory(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	srv := NewServer(tst.C.OcteliumC)
+	certificate, err := srv.CreateCertificate(t.Context(), tstCertificate(enterprisev1.Certificate_Spec_MANAGED))
+	require.NoError(t, err)
+	base := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	certificate.Status.Issuance = &enterprisev1.Certificate_Status_Issuance{State: enterprisev1.Certificate_Status_Issuance_FAILED, CreatedAt: pbutils.Timestamp(base)}
+	for i := range 201 {
+		certificate.Status.LastIssuances = append(certificate.Status.LastIssuances, &enterprisev1.Certificate_Status_Issuance{
+			State: enterprisev1.Certificate_Status_Issuance_SUCCESS, CreatedAt: pbutils.Timestamp(base.Add(-time.Duration(i+1) * time.Minute)),
+		})
+	}
+	certificate.Status.SuccessfulIssuances = 201
+	certificate.Status.FailedIssuances = 1
+	certificate, err = tst.C.OcteliumC.EnterpriseC().UpdateCertificate(t.Context(), certificate)
+	require.NoError(t, err)
+	_, err = srv.IssueCertificate(t.Context(), &enterprisev1.IssueCertificateRequest{CertificateRef: umetav1.GetObjectReference(certificate)})
+	require.NoError(t, err)
+	stored, err := tst.C.OcteliumC.EnterpriseC().GetCertificate(t.Context(), &rmetav1.GetOptions{Uid: certificate.Metadata.Uid})
+	require.NoError(t, err)
+	require.Len(t, stored.Status.LastIssuances, 200)
+	assert.True(t, proto.Equal(certificate.Status.Issuance, stored.Status.LastIssuances[0]))
+	assert.True(t, proto.Equal(certificate.Status.LastIssuances[198], stored.Status.LastIssuances[199]))
+	assert.Equal(t, enterprisev1.Certificate_Status_Issuance_ISSUANCE_REQUESTED, stored.Status.Issuance.State)
+	assert.True(t, stored.Status.Issuance.CreatedAt.AsTime().After(base))
+	assert.EqualValues(t, 201, stored.Status.SuccessfulIssuances)
+	assert.EqualValues(t, 1, stored.Status.FailedIssuances)
+}
+
+func TestSetCertificateRotationRejectsInvalidReplacementAtomically(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	srv := NewServer(tst.C.OcteliumC)
+	certificate, err := srv.CreateCertificate(t.Context(), tstCertificate(enterprisev1.Certificate_Spec_MANUAL))
+	require.NoError(t, err)
+	firstCert, firstKey, _ := tstCertificatePEM(t, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))
+	secondCert, secondKey, secondLeaf := tstCertificatePEM(t, time.Now().Add(-time.Hour), time.Now().Add(48*time.Hour))
+	set := func(cert, key string) error {
+		_, err := srv.SetCertificate(t.Context(), &enterprisev1.SetCertificateRequest{CertificateRef: umetav1.GetObjectReference(certificate), Certificate: cert, PrivateKey: key})
+		return err
+	}
+	require.NoError(t, set(firstCert, firstKey))
+	secret, err := tst.C.OcteliumC.CoreC().GetSecret(t.Context(), &rmetav1.GetOptions{Name: uenterprisev1.ToCertificate(certificate).GetSecretName()})
+	require.NoError(t, err)
+	before, err := srv.GetCertificate(t.Context(), &metav1.GetOptions{Uid: certificate.Metadata.Uid})
+	require.NoError(t, err)
+	require.Error(t, set(secondCert, firstKey))
+	unchanged, err := tst.C.OcteliumC.CoreC().GetSecret(t.Context(), &rmetav1.GetOptions{Uid: secret.Metadata.Uid})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(secret, unchanged))
+	after, err := srv.GetCertificate(t.Context(), &metav1.GetOptions{Uid: certificate.Metadata.Uid})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(before, after))
+	require.NoError(t, set(secondCert, secondKey))
+	rotated, err := tst.C.OcteliumC.CoreC().GetSecret(t.Context(), &rmetav1.GetOptions{Uid: secret.Metadata.Uid})
+	require.NoError(t, err)
+	chain, key, err := ucorev1.ToSecret(rotated).GetCertificateChainAndKey()
+	require.NoError(t, err)
+	pair, err := tls.X509KeyPair(chain, key)
+	require.NoError(t, err)
+	leaf, err := x509.ParseCertificate(pair.Certificate[0])
+	require.NoError(t, err)
+	assert.True(t, secondLeaf.Equal(leaf))
+	after, err = srv.GetCertificate(t.Context(), &metav1.GetOptions{Uid: certificate.Metadata.Uid})
+	require.NoError(t, err)
+	assert.Equal(t, secret.Metadata.Uid, after.Status.SecretRef.Uid)
+	assert.Equal(t, rotated.Metadata.ResourceVersion, after.Status.SecretRef.ResourceVersion)
+	assert.Equal(t, secondLeaf.NotAfter, after.Status.Info.NotAfter.AsTime())
 }

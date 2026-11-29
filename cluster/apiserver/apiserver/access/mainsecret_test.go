@@ -9,6 +9,7 @@
 package access
 
 import (
+	"bytes"
 	"testing"
 
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
@@ -18,6 +19,8 @@ import (
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 func tstSecret(name, value string) *accessv1.Secret {
@@ -168,4 +171,38 @@ func TestIntegrationUnknownSecretIsRefused(t *testing.T) {
 	})
 	assert.NotNil(t, err)
 	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+}
+
+func TestBinarySecretSizeBoundaryAndRejectedRotation(t *testing.T) {
+	ctx, srv, client := newIntegrationTest(t)
+	name := utilrand.GetRandomStringCanonical(8)
+	request := tstSecret(name, "original")
+	created, err := srv.CreateSecret(ctx, request)
+	require.NoError(t, err)
+	before, err := client.AccessC().GetSecret(ctx, &rmetav1.GetOptions{Uid: created.Metadata.Uid})
+	require.NoError(t, err)
+	request.Data = &accessv1.Secret_Data{Type: &accessv1.Secret_Data_ValueBytes{ValueBytes: bytes.Repeat([]byte{0xff}, maxSecretDataBytes+1)}}
+	response, err := srv.UpdateSecret(ctx, request)
+	require.Error(t, err)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+	assert.Nil(t, response)
+	stored, err := client.AccessC().GetSecret(ctx, &rmetav1.GetOptions{Uid: created.Metadata.Uid})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(before, stored))
+	value := bytes.Repeat([]byte{0, 0xff}, maxSecretDataBytes/2)
+	request.Data = &accessv1.Secret_Data{Type: &accessv1.Secret_Data_ValueBytes{ValueBytes: value}}
+	response, err = srv.UpdateSecret(ctx, request)
+	require.NoError(t, err)
+	assert.Nil(t, response.Data)
+	assert.Equal(t, created.Metadata.Uid, response.Metadata.Uid)
+	stored, err = client.AccessC().GetSecret(ctx, &rmetav1.GetOptions{Uid: created.Metadata.Uid})
+	require.NoError(t, err)
+	assert.Equal(t, value, uaccessv1.ToSecret(stored).GetValueBytes())
+	public, err := srv.GetSecret(ctx, &metav1.GetOptions{Uid: created.Metadata.Uid})
+	require.NoError(t, err)
+	assert.Nil(t, public.Data)
+	list, err := srv.ListSecret(ctx, &accessv1.ListSecretOptions{})
+	require.NoError(t, err)
+	require.Len(t, list.Items, 1)
+	assert.Nil(t, list.Items[0].Data)
 }

@@ -129,3 +129,29 @@ func TestCheckJoinCoreVersion(t *testing.T) {
 		})
 	}
 }
+
+func TestRegionExtInfoSnapshotsPreserveOtherExtensions(t *testing.T) {
+	other, err := structpb.NewStruct(map[string]any{"state": "ready"})
+	require.NoError(t, err)
+	region := &corev1.Region{Status: &corev1.Region_Status{Ext: map[string]*structpb.Struct{"other": other}}}
+	input := &enterprisev1.RegionExtInfo{Kubernetes: &enterprisev1.JoinClusterRequest_Kubernetes{
+		Type: &enterprisev1.JoinClusterRequest_Kubernetes_BearerToken_{BearerToken: &enterprisev1.JoinClusterRequest_Kubernetes_BearerToken{
+			Server: "https://first.example.com", TrustedCAs: []string{"first-ca"},
+		}},
+	}}
+	require.NoError(t, SetRegionExtInfo(region, input))
+	input.Kubernetes.GetBearerToken().TrustedCAs[0] = "changed-input"
+	first, err := GetRegionExtInfo(region)
+	require.NoError(t, err)
+	assert.Equal(t, "first-ca", first.Kubernetes.GetBearerToken().TrustedCAs[0])
+	first.Kubernetes.GetBearerToken().Server = "https://changed.example.com"
+	first.Kubernetes.GetBearerToken().TrustedCAs[0] = "changed-output"
+	second, err := GetRegionExtInfo(region)
+	require.NoError(t, err)
+	assert.Equal(t, "https://first.example.com", second.Kubernetes.GetBearerToken().Server)
+	assert.Equal(t, "first-ca", second.Kubernetes.GetBearerToken().TrustedCAs[0])
+	require.NoError(t, SetRegionExtInfo(region, &enterprisev1.RegionExtInfo{}))
+	assert.Same(t, other, region.Status.Ext["other"])
+	assert.False(t, IsJoinedRegion(region))
+	assert.Equal(t, "https://first.example.com", second.Kubernetes.GetBearerToken().Server)
+}

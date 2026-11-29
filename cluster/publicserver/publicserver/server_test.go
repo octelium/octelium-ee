@@ -21,6 +21,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -28,6 +29,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 )
 
 func TestServer(t *testing.T) {
@@ -270,4 +272,58 @@ func TestOIDCRefreshLoopCancellation(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("OIDC refresh loop did not stop")
 	}
+}
+
+func TestOIDCRefreshKeepsRegionsIsolated(t *testing.T) {
+	ctx := t.Context()
+	tst, err := otests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	srv, err := newServer(ctx, tst.C.OcteliumC)
+	require.NoError(t, err)
+	t.Cleanup(srv.integrationSrv.Close)
+	first, err := tst.C.OcteliumC.CoreC().GetRegion(ctx, &rmetav1.GetOptions{Name: "default"})
+	require.NoError(t, err)
+	second := proto.Clone(first).(*corev1.Region)
+	second.Metadata = &metav1.Metadata{Name: "edge"}
+	second, err = tst.C.OcteliumC.CoreC().CreateRegion(ctx, second)
+	require.NoError(t, err)
+	var edgeConfig *enterprisev1.Secret
+	for _, region := range []*corev1.Region{first, second} {
+		for name, value := range map[string]string{
+			ovutils.GetOIDCConfigSecretName(region.Metadata.Name): fmt.Sprintf(`{"issuer":"https://%s.example.com"}`, region.Metadata.Name),
+			ovutils.GetOIDC_JWKSSecretName(region.Metadata.Name):  fmt.Sprintf(`{"keys":[{"kty":"RSA","kid":"%s","e":"AQAB","n":"AQAB"}]}`, region.Metadata.Name),
+		} {
+			secret, err := tst.C.OcteliumC.EnterpriseC().CreateSecret(ctx, &enterprisev1.Secret{
+				Metadata: &metav1.Metadata{Name: name}, Spec: &enterprisev1.Secret_Spec{},
+				Data: &enterprisev1.Secret_Data{Type: &enterprisev1.Secret_Data_Value{Value: value}},
+			})
+			require.NoError(t, err)
+			if name == ovutils.GetOIDCConfigSecretName("edge") {
+				edgeConfig = secret
+			}
+		}
+	}
+	require.NoError(t, srv.setupK8sOIDC(ctx))
+	previous := srv.oidcInfo.Load().(map[string]*oidcInfo)
+	require.Len(t, previous, 2)
+	for _, region := range []*corev1.Region{first, second} {
+		w := httptest.NewRecorder()
+		srv.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/.well-known/regions/"+region.Metadata.Uid+"/openid-configuration", nil))
+		require.Equal(t, http.StatusOK, w.Code)
+		var doc map[string]any
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
+		assert.Equal(t, "https://"+region.Metadata.Name+".example.com", doc["issuer"])
+		assert.Contains(t, doc["jwks_uri"], "/regions/"+region.Metadata.Uid+"/jwks")
+	}
+	require.NotNil(t, edgeConfig)
+	_, err = tst.C.OcteliumC.EnterpriseC().DeleteSecret(ctx, &rmetav1.DeleteOptions{Uid: edgeConfig.Metadata.Uid})
+	require.NoError(t, err)
+	require.NoError(t, srv.setupK8sOIDC(ctx))
+	_, ok := srv.getOIDCInfo(second.Metadata.Uid)
+	assert.False(t, ok)
+	current, ok := srv.getOIDCInfo(first.Metadata.Uid)
+	require.True(t, ok)
+	assert.Equal(t, previous[first.Metadata.Uid].oidc, current.oidc)
+	assert.Len(t, previous, 2)
 }

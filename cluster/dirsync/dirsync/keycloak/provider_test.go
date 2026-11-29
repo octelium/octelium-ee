@@ -20,6 +20,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -195,4 +196,26 @@ func TestKeycloakCancellationAndResponseLimits(t *testing.T) {
 	cancel()
 	_, err = p.ListUsers(ctx)
 	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestKeycloakStaleUnauthorizedDoesNotInvalidateRefreshedToken(t *testing.T) {
+	p, calls := newKeycloakHTTPTestProvider(t, func(w http.ResponseWriter, r *http.Request) { io.WriteString(w, "[]") })
+	first, err := p.tokenSrc.get(t.Context())
+	require.NoError(t, err)
+	p.tokenSrc.invalidate(first)
+	second, err := p.tokenSrc.get(t.Context())
+	require.NoError(t, err)
+	require.NotEqual(t, first, second)
+	p.tokenSrc.invalidate(first)
+	current, err := p.tokenSrc.get(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, second, current)
+	assert.EqualValues(t, 2, calls.Load())
+	p.tokenSrc.mu.Lock()
+	p.tokenSrc.expiresAt = time.Now().Add(-time.Minute)
+	p.tokenSrc.mu.Unlock()
+	current, err = p.tokenSrc.get(t.Context())
+	require.NoError(t, err)
+	assert.NotEqual(t, second, current)
+	assert.EqualValues(t, 3, calls.Load())
 }

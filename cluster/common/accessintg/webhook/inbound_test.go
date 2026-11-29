@@ -12,12 +12,14 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/accessintg"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func tstProvider() *Provider {
@@ -184,4 +186,52 @@ func TestDecodeNormalizesExternalActorID(t *testing.T) {
 	res, err := p.DecodeInbound(ctx, in)
 	assert.Nil(t, err, "%+v", err)
 	assert.Equal(t, "bob@example.com", res.Action.ExternalActorID)
+}
+
+func TestInboundSignatureClockSkewBoundaries(t *testing.T) {
+	p := tstProvider()
+	now := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
+	for _, skew := range []time.Duration{-maxTimestampSkew - time.Second, -maxTimestampSkew, 0, maxTimestampSkew, maxTimestampSkew + time.Second} {
+		t.Run(skew.String(), func(t *testing.T) {
+			in := tstRequest(p, now.Add(skew), `{"action":"createRequest","externalActorID":"actor","resource":"cat:prod"}`)
+			in.Now = now
+			result, err := p.DecodeInbound(t.Context(), in)
+			if skew < -maxTimestampSkew || skew > maxTimestampSkew {
+				require.Error(t, err)
+				assert.Nil(t, result)
+			} else {
+				require.NoError(t, err)
+				require.NotNil(t, result.Action)
+				assert.Equal(t, "actor", result.Action.ExternalActorID)
+			}
+		})
+	}
+}
+
+func TestInboundSignatureBindsExactBodyAndTimestamp(t *testing.T) {
+	p := tstProvider()
+	now := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
+	body := `{"action":"setReviewDecision","externalActorID":"actor","bindingName":"binding","decision":"APPROVE"}`
+	for _, tc := range []struct {
+		name   string
+		change func(in *accessintg.InboundRequest)
+	}{
+		{"Body", func(in *accessintg.InboundRequest) { in.Body = []byte(strings.ReplaceAll(body, "APPROVE", "REJECT")) }},
+		{"Timestamp", func(in *accessintg.InboundRequest) {
+			in.Header.Set("X-Octelium-Timestamp", fmt.Sprintf("%d", now.Add(time.Second).Unix()))
+		}},
+		{"WrongSecret", func(in *accessintg.InboundRequest) {
+			in.Header.Set("X-Octelium-Signature", sign(p.signingSecret, in.Header.Get("X-Octelium-Timestamp"), in.Body))
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			in := tstRequest(p, now, body)
+			_, err := p.DecodeInbound(t.Context(), in)
+			require.NoError(t, err)
+			tc.change(in)
+			result, err := p.DecodeInbound(t.Context(), in)
+			require.Error(t, err)
+			assert.Nil(t, result)
+		})
+	}
 }

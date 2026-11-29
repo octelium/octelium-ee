@@ -657,3 +657,28 @@ func TestPolicyPortalCanceledRequest(t *testing.T) {
 	assert.Nil(t, res)
 	assert.Equal(t, codes.Canceled, status.Code(err))
 }
+
+func TestPolicyPortalAdditionalAuthorizationDoesNotPersist(t *testing.T) {
+	env := newPolicyPortalTestEnv(t)
+	require.NotNil(t, env)
+	beforeSession, err := env.srv.octeliumC.CoreC().GetSession(env.ctx, &rmetav1.GetOptions{Uid: env.session.Metadata.Uid})
+	require.NoError(t, err)
+	beforeNamespace, err := env.srv.octeliumC.CoreC().GetNamespace(env.ctx, &rmetav1.GetOptions{Uid: env.namespace.Metadata.Uid})
+	require.NoError(t, err)
+	for _, effect := range []corev1.Policy_Spec_Rule_Effect{corev1.Policy_Spec_Rule_ALLOW, corev1.Policy_Spec_Rule_DENY, corev1.Policy_Spec_Rule_ALLOW} {
+		response, err := env.srv.IsAuthorized(env.ctx, policyPortalSessionNamespaceRequest(env, policyPortalInlinePolicy("temporary", effect)))
+		require.NoError(t, err)
+		assert.Equal(t, effect == corev1.Policy_Spec_Rule_ALLOW, response.IsAuthorized)
+		response, err = env.srv.IsAuthorized(env.ctx, policyPortalSessionNamespaceRequest(env))
+		require.NoError(t, err)
+		assert.False(t, response.IsAuthorized)
+		require.NotNil(t, response.Reason)
+		assert.Equal(t, corev1.AccessLog_Entry_Common_Reason_NO_POLICY_MATCH, response.Reason.Type)
+	}
+	afterSession, err := env.srv.octeliumC.CoreC().GetSession(env.ctx, &rmetav1.GetOptions{Uid: env.session.Metadata.Uid})
+	require.NoError(t, err)
+	afterNamespace, err := env.srv.octeliumC.CoreC().GetNamespace(env.ctx, &rmetav1.GetOptions{Uid: env.namespace.Metadata.Uid})
+	require.NoError(t, err)
+	assert.True(t, proto.Equal(beforeSession, afterSession))
+	assert.True(t, proto.Equal(beforeNamespace, afterNamespace))
+}
