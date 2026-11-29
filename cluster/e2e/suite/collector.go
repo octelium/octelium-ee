@@ -149,6 +149,8 @@ func testCollectorLiveUpdate(t *testing.T, ch *harness.H) {
 
 	restartsBefore := h.EnterpriseRestarts(t, "collector")
 	driver := newTrafficDriver(t, h)
+	sink.WaitQuiet(t, "logs.json", settleWindow, eeharness.PropagationBudget)
+	sink.Truncate(t)
 	driver.drive(t)
 	sink.MustStayEmpty(t, "logs.json", settleWindow)
 

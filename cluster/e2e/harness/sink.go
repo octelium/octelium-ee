@@ -11,6 +11,7 @@ package harness
 import (
 	"context"
 	"fmt"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +134,47 @@ func (s *Sink) Truncate(t *testing.T) {
 	s.run(t, fmt.Sprintf(
 		`kubectl exec -n %s %s -- sh -c ': > %s/logs.json; : > %s/metrics.json'`,
 		s.namespace, s.pod, s.dir, s.dir), time.Minute)
+}
+
+func (s *Sink) WaitQuiet(t *testing.T, file string, window, budget time.Duration) {
+	t.Helper()
+
+	ctx, cancel := s.h.CtxWithin(t, budget)
+	defer cancel()
+
+	if err := s.waitQuiet(ctx, file, window, budget); err != nil {
+		t.Fatalf("%+v", err)
+	}
+}
+
+func (s *Sink) waitQuiet(ctx context.Context, file string, window, budget time.Duration) error {
+	var lastSize uint64
+	var quietSince time.Time
+
+	return s.h.EventuallyErr(ctx,
+		fmt.Sprintf("the OTLP sink %s to stop receiving data for %s", file, window), budget,
+		func(ctx context.Context) error {
+			out, err := s.h.Output(ctx, fmt.Sprintf(
+				`kubectl exec -n %s %s -- stat -c %%s %s/%s`,
+				s.namespace, s.pod, s.dir, file))
+			if err != nil {
+				quietSince = time.Time{}
+				return errors.Wrapf(err, "Could not stat the sink %s: %s", file, strings.TrimSpace(string(out)))
+			}
+			size, err := strconv.ParseUint(strings.TrimSpace(string(out)), 10, 64)
+			if err != nil {
+				quietSince = time.Time{}
+				return err
+			}
+			if quietSince.IsZero() || size != lastSize {
+				lastSize = size
+				quietSince = time.Now()
+			}
+			if time.Since(quietSince) < window {
+				return errors.Errorf("the sink %s has not been quiet for %s", file, window)
+			}
+			return nil
+		})
 }
 
 func (s *Sink) WaitContains(t *testing.T, file, needle string, budget time.Duration) {
