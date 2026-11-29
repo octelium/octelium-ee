@@ -304,11 +304,12 @@ func testSecretConsumersAfterRotation(t *testing.T, ch *harness.H) {
 	sink.WaitLogs(t, "resourceLogs", eeharness.IngestionBudget)
 
 	t.Cleanup(func() {
-		h.SetSecretStoreSpec(t, "default", &enterprisev1.SecretStore_Spec{
+		ss := h.SetSecretStoreSpec(t, "default", &enterprisev1.SecretStore_Spec{
 			Type: &enterprisev1.SecretStore_Spec_Kubernetes_{
 				Kubernetes: &enterprisev1.SecretStore_Spec_Kubernetes{},
 			},
 		})
+		synchronizeCurrentSecretStore(t, h, ss)
 	})
 
 	ss := h.SetSecretStoreSpec(t, "default", vault.SecretStoreSpec())

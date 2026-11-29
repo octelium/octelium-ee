@@ -89,18 +89,25 @@ func readVaultKeyInfo(t *testing.T, vault *eeharness.Vault) *eeharness.VaultKeyI
 func synchronizeCurrentSecretStore(t *testing.T, h *eeharness.H, ss *enterprisev1.SecretStore) {
 	t.Helper()
 
+	synchronizeSecretStore(t, h, h.EnterpriseC(), ss)
+}
+
+func synchronizeSecretStore(t *testing.T, h *eeharness.H,
+	c enterprisev1.MainServiceClient, ss *enterprisev1.SecretStore) {
+	t.Helper()
+
 	before := ss.GetStatus().GetSynchronization().GetCreatedAt().AsTime()
 	ctx, cancel := h.CtxWithin(t, eeharness.SyncBudget)
 	defer cancel()
 	callCtx, callCancel := context.WithTimeout(ctx, 30*time.Second)
-	_, err := h.EnterpriseC().SynchronizeSecretStore(callCtx, &enterprisev1.SynchronizeSecretStoreRequest{
+	_, err := c.SynchronizeSecretStore(callCtx, &enterprisev1.SynchronizeSecretStoreRequest{
 		SecretStoreRef: &metav1.ObjectReference{Uid: ss.Metadata.Uid},
 	})
 	callCancel()
 	require.Nil(t, err)
 	err = h.EventuallyErr(ctx, "a new SecretStore synchronization to complete", eeharness.SyncBudget,
 		func(ctx context.Context) error {
-			cur, err := h.EnterpriseC().GetSecretStore(ctx, &metav1.GetOptions{Uid: ss.Metadata.Uid})
+			cur, err := c.GetSecretStore(ctx, &metav1.GetOptions{Uid: ss.Metadata.Uid})
 			if err != nil {
 				return err
 			}

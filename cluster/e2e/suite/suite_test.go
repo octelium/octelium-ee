@@ -9,13 +9,21 @@
 package suite
 
 import (
+	"context"
 	"slices"
 	"testing"
+	"time"
 
+	eeharness "github.com/octelium/octelium-ee/cluster/e2e/harness"
+	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/cluster/e2e/harness"
 	"github.com/octelium/octelium/cluster/e2e/suite"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
 	k8scorev1 "k8s.io/api/core/v1"
@@ -208,4 +216,68 @@ func TestGetGenesisContainers(t *testing.T) {
 		newJob("cordium-genesis", batchv1.JobComplete),
 	}))
 	assert.Empty(t, getGenesisContainers(nil))
+}
+
+type secretStoreSynchronizationClient struct {
+	enterprisev1.MainServiceClient
+	t        *testing.T
+	ss       *enterprisev1.SecretStore
+	requests int
+	calls    int
+}
+
+func (c *secretStoreSynchronizationClient) SynchronizeSecretStore(ctx context.Context,
+	req *enterprisev1.SynchronizeSecretStoreRequest, opts ...grpc.CallOption) (*enterprisev1.SynchronizeSecretStoreResponse, error) {
+	require.Nil(c.t, ctx.Err())
+	deadline, ok := ctx.Deadline()
+	require.True(c.t, ok)
+	assert.True(c.t, time.Until(deadline) <= 30*time.Second)
+	assert.Equal(c.t, c.ss.Metadata.Uid, req.GetSecretStoreRef().GetUid())
+	c.requests++
+	return &enterprisev1.SynchronizeSecretStoreResponse{}, nil
+}
+
+func (c *secretStoreSynchronizationClient) GetSecretStore(ctx context.Context,
+	req *metav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.SecretStore, error) {
+	require.Nil(c.t, ctx.Err())
+	_, ok := ctx.Deadline()
+	require.True(c.t, ok)
+	require.Equal(c.t, 1, c.requests)
+	assert.Equal(c.t, c.ss.Metadata.Uid, req.Uid)
+	c.calls++
+	ret := pbutils.Clone(c.ss).(*enterprisev1.SecretStore)
+	if c.calls > 1 {
+		ret.Status.Synchronization.CreatedAt = timestamppb.New(
+			c.ss.Status.Synchronization.CreatedAt.AsTime().Add(time.Second))
+		ret.Status.Synchronization.CompletedAt = pbutils.Now()
+	}
+	return ret, nil
+}
+
+func TestSynchronizeSecretStoreDuringCleanup(t *testing.T) {
+	h := eeharness.Wrap(&harness.H{})
+	c := &secretStoreSynchronizationClient{
+		t: t,
+		ss: &enterprisev1.SecretStore{
+			Metadata: &metav1.Metadata{Uid: "default-store", Name: "default"},
+			Status: &enterprisev1.SecretStore_Status{
+				Type:  enterprisev1.SecretStore_Status_KUBERNETES,
+				State: enterprisev1.SecretStore_Status_OK,
+				Synchronization: &enterprisev1.SecretStore_Status_Synchronization{
+					State:       enterprisev1.SecretStore_Status_Synchronization_SUCCESS,
+					CreatedAt:   timestamppb.New(time.Now().Add(-time.Minute)),
+					CompletedAt: pbutils.Now(),
+				},
+			},
+		},
+	}
+
+	t.Run("Restore", func(t *testing.T) {
+		t.Cleanup(func() {
+			require.NotNil(t, t.Context().Err())
+			synchronizeSecretStore(t, h, c, c.ss)
+		})
+	})
+	assert.Equal(t, 1, c.requests)
+	assert.Equal(t, 2, c.calls)
 }
