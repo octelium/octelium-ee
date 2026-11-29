@@ -160,7 +160,7 @@ func testAccessActorTrail(t *testing.T, ch *harness.H) {
 		require.NotNil(t, review.Metadata.ActorRef)
 		assert.Equal(t, "Session", review.Metadata.ActorRef.Kind)
 		assert.NotEmpty(t, review.Metadata.ActorRef.Uid)
-		assert.Equal(t, "octelium.api.main.access.v1.ReviewerService/CreateReview",
+		assert.Equal(t, "octelium.api.main.access.v1.ReviewerService/SetReviewDecision",
 			review.Metadata.ActorOperation)
 
 		assert.Equal(t, c.rita.User.Metadata.Uid,
@@ -183,7 +183,7 @@ func testAccessActorTrail(t *testing.T, ch *harness.H) {
 	t.Run("TheAuditLogCarriesTheReviewActor", func(t *testing.T) {
 		waitAccessAudit(t, h, umetav1.GetObjectReference(review), from,
 			c.rita.User.Metadata.Uid,
-			"octelium.api.main.access.v1", "ReviewerService", "CreateReview")
+			"octelium.api.main.access.v1", "ReviewerService", "SetReviewDecision")
 	})
 }
 
