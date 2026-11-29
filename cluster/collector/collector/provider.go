@@ -1044,6 +1044,7 @@ const (
 	internalExporterBatchMinSizeBytes    = 256 << 10
 	internalExporterBatchMaxSizeBytes    = 4 << 20
 	internalExporterBatchFlushTimeout    = "200ms"
+	internalMetricstoreBatchFlushTimeout = "2s"
 	internalExporterConsumers            = 1
 	internalExporterMaxRecvMessageMiB    = 4
 	internalLogstoreMaxSendMessageMiB    = 16
@@ -1053,6 +1054,7 @@ const (
 func (c *provider) getInternalExporterConfig(
 	endpoint string,
 	maxSendMessageMiB int,
+	flushTimeout string,
 ) map[string]any {
 	ret := mt{
 		"endpoint":                   endpoint,
@@ -1069,7 +1071,7 @@ func (c *provider) getInternalExporterConfig(
 			"sizer":             "bytes",
 			"queue_size":        internalExporterQueueSizeBytes,
 			"batch": mt{
-				"flush_timeout": internalExporterBatchFlushTimeout,
+				"flush_timeout": flushTimeout,
 				"min_size":      internalExporterBatchMinSizeBytes,
 				"max_size":      internalExporterBatchMaxSizeBytes,
 				"sizer":         "bytes",
@@ -1103,10 +1105,12 @@ func (c *provider) getInitConfig(ctx context.Context) (map[string]any, error) {
 			"octelium_otlp/logstore": c.getInternalExporterConfig(
 				c.getInternalLogstoreEndpoint(),
 				internalLogstoreMaxSendMessageMiB,
+				internalExporterBatchFlushTimeout,
 			),
 			"octelium_otlp/metricstore": c.getInternalExporterConfig(
 				c.getInternalMetricstoreEndpoint(),
 				internalMetricstoreMaxSendMessageMiB,
+				internalMetricstoreBatchFlushTimeout,
 			),
 		},
 		"extensions": mt{},

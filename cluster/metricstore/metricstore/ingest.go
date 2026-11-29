@@ -12,10 +12,10 @@ import (
 	"context"
 	"database/sql"
 	"database/sql/driver"
-	"errors"
 	"fmt"
 	"math"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -51,6 +51,10 @@ const (
 	maxIngestBatchPoints  = 100000
 	ingestBatchDelay      = 20 * time.Millisecond
 	ingestCommitTimeout   = 2 * time.Minute
+
+	pointDedupeWindowGap             = 15 * time.Minute
+	maxPointDedupeWindows            = 8
+	maxAttributeKindCheckDescriptors = 500
 )
 
 type srvMetric struct {
@@ -68,6 +72,8 @@ type srvMetric struct {
 	acceptedExports atomic.Uint64
 	rejectedExports atomic.Uint64
 	storedPoints    atomic.Uint64
+	storedBatches   atomic.Uint64
+	upsertedSeries  atomic.Uint64
 }
 
 type pendingMetricExport struct {
@@ -693,8 +699,8 @@ func appendHistogramMetric(batch *metricWriteBatch, metric pmetric.Metric, sm pm
 	dps := histogram.DataPoints()
 	for i := 0; i < dps.Len(); i++ {
 		dp := dps.At(i)
-		bounds := append([]float64(nil), dp.ExplicitBounds().AsRaw()...)
-		counts := append([]uint64(nil), dp.BucketCounts().AsRaw()...)
+		bounds := dp.ExplicitBounds().AsRaw()
+		counts := dp.BucketCounts().AsRaw()
 		if err := validateExplicitHistogram(counts, bounds, dp.Count()); err != nil {
 			return err
 		}
@@ -753,8 +759,8 @@ func appendExponentialHistogramMetric(batch *metricWriteBatch, metric pmetric.Me
 	dps := histogram.DataPoints()
 	for i := 0; i < dps.Len(); i++ {
 		dp := dps.At(i)
-		positiveCounts := append([]uint64(nil), dp.Positive().BucketCounts().AsRaw()...)
-		negativeCounts := append([]uint64(nil), dp.Negative().BucketCounts().AsRaw()...)
+		positiveCounts := dp.Positive().BucketCounts().AsRaw()
+		negativeCounts := dp.Negative().BucketCounts().AsRaw()
 		if err := validateExponentialHistogram(positiveCounts, negativeCounts, dp.ZeroCount(), dp.Count()); err != nil {
 			return err
 		}
@@ -857,18 +863,22 @@ func ensureSeries(batch *metricWriteBatch, descriptor *descriptorRecord, resourc
 	if len(labels) > maxAttributesPerPoint {
 		return nil, status.Error(codes.InvalidArgument, "metric series has too many effective attributes")
 	}
-	labelsJSON, err := storedAttributesJSON(labels)
-	if err != nil {
-		return nil, err
-	}
-	if len(labelsJSON) > maxSeriesLabelsBytes {
-		return nil, status.Error(codes.InvalidArgument, "metric series labels are too large")
-	}
 	labelsKey := storedAttributesKey(labels)
 	id := seriesID(descriptor.id, labelsKey)
 
 	series := batch.series[id]
 	if series == nil {
+		labelsJSON := ""
+		if storedAttributesJSONSizeBound(labels) > maxSeriesLabelsBytes {
+			labelsJSON, err = storedAttributesJSON(labels)
+			if err != nil {
+				return nil, err
+			}
+			if len(labelsJSON) > maxSeriesLabelsBytes {
+				return nil, status.Error(codes.InvalidArgument, "metric series labels are too large")
+			}
+		}
+
 		componentType, componentNamespace, componentName := componentValues(labels)
 		series = &seriesRecord{
 			id:                 id,
@@ -1020,6 +1030,15 @@ func optionalFloat(ok bool, value float64) *float64 {
 }
 
 func (s *srvMetric) storeMetricWriteBatch(ctx context.Context, batch *metricWriteBatch) error {
+	s.s.metadataMu.Lock()
+	defer s.s.metadataMu.Unlock()
+
+	now := time.Now().UTC()
+	metadata, err := s.s.metadataCache.pending(batch, now)
+	if err != nil {
+		return err
+	}
+
 	conn, err := s.s.database().Conn(ctx)
 	if err != nil {
 		return err
@@ -1038,7 +1057,7 @@ func (s *srvMetric) storeMetricWriteBatch(ctx context.Context, batch *metricWrit
 		}
 	}()
 
-	if err := upsertMetricMetadata(ctx, conn, batch); err != nil {
+	if err := upsertMetricMetadata(ctx, conn, metadata); err != nil {
 		return err
 	}
 	if err := replaceNumberPoints(ctx, conn, batch.numberPoints); err != nil {
@@ -1055,12 +1074,19 @@ func (s *srvMetric) storeMetricWriteBatch(ctx context.Context, batch *metricWrit
 		return err
 	}
 	committed = true
+
+	s.s.metadataCache.commit(metadata, now)
+	s.storedBatches.Add(1)
+	s.upsertedSeries.Add(uint64(len(metadata.series)))
 	return nil
 }
 
 func upsertMetricMetadata(ctx context.Context, conn *sql.Conn, batch *metricWriteBatch) error {
 	now := metricTimeToDB(time.Now().UTC())
 
+	if err := checkMetricAttributeKeyKinds(ctx, conn, batch); err != nil {
+		return err
+	}
 	if err := upsertMetricDescriptors(ctx, conn, batch, now); err != nil {
 		return err
 	}
@@ -1074,42 +1100,112 @@ func upsertMetricMetadata(ctx context.Context, conn *sql.Conn, batch *metricWrit
 	return upsertMetricAttributeKeys(ctx, conn, batch, now)
 }
 
-func stageRows(ctx context.Context, conn *sql.Conn, table string, fn func(*duckdb.Appender) error) error {
-	if _, err := conn.ExecContext(ctx, fmt.Sprintf(`DELETE FROM %s`, table)); err != nil {
-		return err
-	}
-
-	return appendRows(conn, table, fn)
+type stagedColumn struct {
+	name string
+	kind duckdb.Type
 }
+
+var (
+	stagedDescriptorColumns = []stagedColumn{
+		{"id", duckdb.TYPE_VARCHAR},
+		{"name", duckdb.TYPE_VARCHAR},
+		{"kind", duckdb.TYPE_VARCHAR},
+		{"number_value_type", duckdb.TYPE_VARCHAR},
+		{"unit", duckdb.TYPE_VARCHAR},
+		{"description", duckdb.TYPE_VARCHAR},
+		{"temporality", duckdb.TYPE_VARCHAR},
+		{"scope_name", duckdb.TYPE_VARCHAR},
+		{"scope_version", duckdb.TYPE_VARCHAR},
+		{"scope_schema_url", duckdb.TYPE_VARCHAR},
+		{"explicit_bounds", duckdb.TYPE_VARCHAR},
+		{"exp_min_scale", duckdb.TYPE_INTEGER},
+		{"exp_max_scale", duckdb.TYPE_INTEGER},
+		{"exp_zero_threshold_min", duckdb.TYPE_DOUBLE},
+		{"exp_zero_threshold_max", duckdb.TYPE_DOUBLE},
+		{"created_at", duckdb.TYPE_BIGINT},
+		{"updated_at", duckdb.TYPE_BIGINT},
+	}
+	stagedSeriesColumns = []stagedColumn{
+		{"id", duckdb.TYPE_VARCHAR},
+		{"descriptor_id", duckdb.TYPE_VARCHAR},
+		{"labels", duckdb.TYPE_VARCHAR},
+		{"labels_key", duckdb.TYPE_VARCHAR},
+		{"component_type", duckdb.TYPE_VARCHAR},
+		{"component_namespace", duckdb.TYPE_VARCHAR},
+		{"component_name", duckdb.TYPE_VARCHAR},
+		{"created_at", duckdb.TYPE_BIGINT},
+		{"updated_at", duckdb.TYPE_BIGINT},
+	}
+	stagedSeriesAttributeColumns = []stagedColumn{
+		{"series_id", duckdb.TYPE_VARCHAR},
+		{"descriptor_id", duckdb.TYPE_VARCHAR},
+		{"key", duckdb.TYPE_VARCHAR},
+		{"value_kind", duckdb.TYPE_VARCHAR},
+		{"value_key", duckdb.TYPE_VARCHAR},
+		{"value_string", duckdb.TYPE_VARCHAR},
+		{"value_bool", duckdb.TYPE_BOOLEAN},
+		{"value_int", duckdb.TYPE_BIGINT},
+		{"value_double", duckdb.TYPE_DOUBLE},
+		{"source_mask", duckdb.TYPE_INTEGER},
+		{"updated_at", duckdb.TYPE_BIGINT},
+	}
+	stagedAttributeKeyColumns = []stagedColumn{
+		{"descriptor_id", duckdb.TYPE_VARCHAR},
+		{"key", duckdb.TYPE_VARCHAR},
+		{"value_kind", duckdb.TYPE_VARCHAR},
+		{"source_mask", duckdb.TYPE_INTEGER},
+		{"first_seen_at", duckdb.TYPE_BIGINT},
+		{"last_seen_at", duckdb.TYPE_BIGINT},
+	}
+	stagedNumberPointColumns = []stagedColumn{
+		{"point_id", duckdb.TYPE_VARCHAR},
+		{"timestamp", duckdb.TYPE_BIGINT},
+		{"ingested_at", duckdb.TYPE_BIGINT},
+		{"start_timestamp", duckdb.TYPE_BIGINT},
+		{"series_id", duckdb.TYPE_VARCHAR},
+		{"number_int", duckdb.TYPE_BIGINT},
+		{"number_double", duckdb.TYPE_DOUBLE},
+	}
+	stagedHistogramPointColumns = []stagedColumn{
+		{"point_id", duckdb.TYPE_VARCHAR},
+		{"timestamp", duckdb.TYPE_BIGINT},
+		{"ingested_at", duckdb.TYPE_BIGINT},
+		{"start_timestamp", duckdb.TYPE_BIGINT},
+		{"series_id", duckdb.TYPE_VARCHAR},
+		{"count", duckdb.TYPE_UBIGINT},
+		{"has_sum", duckdb.TYPE_BOOLEAN},
+		{"sum", duckdb.TYPE_DOUBLE},
+		{"min", duckdb.TYPE_DOUBLE},
+		{"max", duckdb.TYPE_DOUBLE},
+		{"bucket_counts", duckdb.TYPE_VARCHAR},
+	}
+	stagedExponentialHistogramPointColumns = []stagedColumn{
+		{"point_id", duckdb.TYPE_VARCHAR},
+		{"timestamp", duckdb.TYPE_BIGINT},
+		{"ingested_at", duckdb.TYPE_BIGINT},
+		{"start_timestamp", duckdb.TYPE_BIGINT},
+		{"series_id", duckdb.TYPE_VARCHAR},
+		{"count", duckdb.TYPE_UBIGINT},
+		{"has_sum", duckdb.TYPE_BOOLEAN},
+		{"sum", duckdb.TYPE_DOUBLE},
+		{"min", duckdb.TYPE_DOUBLE},
+		{"max", duckdb.TYPE_DOUBLE},
+		{"scale", duckdb.TYPE_INTEGER},
+		{"zero_count", duckdb.TYPE_UBIGINT},
+		{"zero_threshold", duckdb.TYPE_DOUBLE},
+		{"positive_offset", duckdb.TYPE_INTEGER},
+		{"positive_counts", duckdb.TYPE_VARCHAR},
+		{"negative_offset", duckdb.TYPE_INTEGER},
+		{"negative_counts", duckdb.TYPE_VARCHAR},
+	}
+)
 
 func upsertMetricDescriptors(ctx context.Context, conn *sql.Conn, batch *metricWriteBatch, now int64) error {
 	if len(batch.descriptors) == 0 {
 		return nil
 	}
 
-	if err := stageRows(ctx, conn, "metric_descriptors_staging", func(appender *duckdb.Appender) error {
-		for _, descriptor := range batch.descriptors {
-			var explicitBounds any
-			if descriptor.kind == vmetricsv1.MetricDescriptor_HISTOGRAM {
-				explicitBounds = marshalFloat64Slice(descriptor.explicitBounds)
-			}
-
-			if err := appender.AppendRow(descriptor.id, descriptor.name, kindToString(descriptor.kind),
-				numberValueTypeToString(descriptor.numberValueType), descriptor.unit, descriptor.description,
-				temporalityToString(descriptor.temporality), descriptor.scopeName, descriptor.scopeVersion,
-				descriptor.scopeSchemaURL, explicitBounds,
-				nullableInt32(descriptor.expMinimumScale), nullableInt32(descriptor.expMaximumScale),
-				nullableFloat64(descriptor.expMinimumThreshold), nullableFloat64(descriptor.expMaximumThreshold),
-				now, now); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	if _, err := conn.ExecContext(ctx, `
+	return appendStagedRows(ctx, conn, `
 INSERT INTO metric_descriptors (
 	id, name, kind, number_value_type, unit, description, temporality,
 	scope_name, scope_version, scope_schema_url, explicit_bounds,
@@ -1121,7 +1217,7 @@ SELECT
 	scope_name, scope_version, scope_schema_url, CAST(explicit_bounds AS JSON),
 	exp_min_scale, exp_max_scale, exp_zero_threshold_min, exp_zero_threshold_max,
 	created_at, updated_at
-FROM metric_descriptors_staging
+FROM staged
 ON CONFLICT (id) DO UPDATE SET
 	description = CASE
 		WHEN EXCLUDED.description = '' THEN metric_descriptors.description
@@ -1148,12 +1244,25 @@ ON CONFLICT (id) DO UPDATE SET
 		ELSE GREATEST(metric_descriptors.exp_zero_threshold_max, EXCLUDED.exp_zero_threshold_max)
 	END,
 	updated_at = EXCLUDED.updated_at
-`); err != nil {
-		return err
-	}
+`, stagedDescriptorColumns, func(appender *duckdb.Appender) error {
+		for _, descriptor := range batch.descriptors {
+			var explicitBounds any
+			if descriptor.kind == vmetricsv1.MetricDescriptor_HISTOGRAM {
+				explicitBounds = marshalFloat64Slice(descriptor.explicitBounds)
+			}
 
-	_, err := conn.ExecContext(ctx, `DELETE FROM metric_descriptors_staging`)
-	return err
+			if err := appender.AppendRow(descriptor.id, descriptor.name, kindToString(descriptor.kind),
+				numberValueTypeToString(descriptor.numberValueType), descriptor.unit, descriptor.description,
+				temporalityToString(descriptor.temporality), descriptor.scopeName, descriptor.scopeVersion,
+				descriptor.scopeSchemaURL, explicitBounds,
+				nullableInt32(descriptor.expMinimumScale), nullableInt32(descriptor.expMaximumScale),
+				nullableFloat64(descriptor.expMinimumThreshold), nullableFloat64(descriptor.expMaximumThreshold),
+				now, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func upsertMetricSeries(ctx context.Context, conn *sql.Conn, batch *metricWriteBatch, now int64) error {
@@ -1161,19 +1270,7 @@ func upsertMetricSeries(ctx context.Context, conn *sql.Conn, batch *metricWriteB
 		return nil
 	}
 
-	if err := stageRows(ctx, conn, "metric_series_staging", func(appender *duckdb.Appender) error {
-		for _, series := range batch.series {
-			if err := appender.AppendRow(series.id, series.descriptorID, series.labelsJSON, series.labelsKey,
-				series.componentType, series.componentNamespace, series.componentName, now, now); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	if _, err := conn.ExecContext(ctx, `
+	return appendStagedRows(ctx, conn, `
 INSERT INTO metric_series (
 	id, descriptor_id, labels, labels_key,
 	component_type, component_namespace, component_name,
@@ -1183,14 +1280,21 @@ SELECT
 	id, descriptor_id, CAST(labels AS JSON), labels_key,
 	component_type, component_namespace, component_name,
 	created_at, updated_at
-FROM metric_series_staging
+FROM staged
 ON CONFLICT (id) DO UPDATE SET updated_at = EXCLUDED.updated_at
-`); err != nil {
-		return err
-	}
-
-	_, err := conn.ExecContext(ctx, `DELETE FROM metric_series_staging`)
-	return err
+`, stagedSeriesColumns, func(appender *duckdb.Appender) error {
+		for _, series := range batch.series {
+			labelsJSON, err := series.storedLabelsJSON()
+			if err != nil {
+				return err
+			}
+			if err := appender.AppendRow(series.id, series.descriptorID, labelsJSON, series.labelsKey,
+				series.componentType, series.componentNamespace, series.componentName, now, now); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 }
 
 func upsertMetricSeriesAttributes(ctx context.Context, conn *sql.Conn, batch *metricWriteBatch, now int64) error {
@@ -1202,7 +1306,21 @@ func upsertMetricSeriesAttributes(ctx context.Context, conn *sql.Conn, batch *me
 		return nil
 	}
 
-	if err := stageRows(ctx, conn, "metric_series_attributes_staging", func(appender *duckdb.Appender) error {
+	return appendStagedRows(ctx, conn, `
+INSERT INTO metric_series_attributes (
+	series_id, descriptor_id, key, value_kind, value_key,
+	value_string, value_bool, value_int, value_double,
+	source_mask, updated_at
+)
+SELECT
+	series_id, descriptor_id, key, value_kind, value_key,
+	value_string, value_bool, value_int, value_double,
+	source_mask, updated_at
+FROM staged
+ON CONFLICT (series_id, key) DO UPDATE SET
+	source_mask = metric_series_attributes.source_mask | EXCLUDED.source_mask,
+	updated_at = EXCLUDED.updated_at
+`, stagedSeriesAttributeColumns, func(appender *duckdb.Appender) error {
 		for _, series := range batch.series {
 			for _, attr := range series.labels {
 				var stringValue any
@@ -1227,30 +1345,65 @@ func upsertMetricSeriesAttributes(ctx context.Context, conn *sql.Conn, batch *me
 			}
 		}
 		return nil
-	}); err != nil {
-		return err
+	})
+}
+
+func checkMetricAttributeKeyKinds(ctx context.Context, conn *sql.Conn, batch *metricWriteBatch) error {
+	if len(batch.attributes) == 0 {
+		return nil
 	}
 
-	if _, err := conn.ExecContext(ctx, `
-INSERT INTO metric_series_attributes (
-	series_id, descriptor_id, key, value_kind, value_key,
-	value_string, value_bool, value_int, value_double,
-	source_mask, updated_at
-)
-SELECT
-	series_id, descriptor_id, key, value_kind, value_key,
-	value_string, value_bool, value_int, value_double,
-	source_mask, updated_at
-FROM metric_series_attributes_staging
-ON CONFLICT (series_id, key) DO UPDATE SET
-	source_mask = metric_series_attributes.source_mask | EXCLUDED.source_mask,
-	updated_at = EXCLUDED.updated_at
-`); err != nil {
-		return err
+	seen := map[string]struct{}{}
+	descriptorIDs := make([]string, 0, len(batch.descriptors))
+	for _, attr := range batch.attributes {
+		if _, ok := seen[attr.descriptorID]; ok {
+			continue
+		}
+		seen[attr.descriptorID] = struct{}{}
+		descriptorIDs = append(descriptorIDs, attr.descriptorID)
+	}
+	sort.Strings(descriptorIDs)
+
+	for len(descriptorIDs) > 0 {
+		chunk := descriptorIDs[:min(len(descriptorIDs), maxAttributeKindCheckDescriptors)]
+		descriptorIDs = descriptorIDs[len(chunk):]
+
+		placeholders := make([]string, 0, len(chunk))
+		args := make([]any, 0, len(chunk))
+		for _, descriptorID := range chunk {
+			placeholders = append(placeholders, "?")
+			args = append(args, descriptorID)
+		}
+
+		if err := func() error {
+			rows, err := conn.QueryContext(ctx, `
+SELECT descriptor_id, key, value_kind
+FROM metric_attribute_keys
+WHERE descriptor_id IN (`+strings.Join(placeholders, ",")+`)
+`, args...)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+
+			for rows.Next() {
+				var descriptorID, key, storedKind string
+				if err := rows.Scan(&descriptorID, &key, &storedKind); err != nil {
+					return err
+				}
+				attr := batch.attributes[attributeRecordKey(descriptorID, key)]
+				if attr != nil && attr.valueKind != storedKind {
+					return status.Errorf(codes.InvalidArgument,
+						"metric attribute %s changed value kind from %s to %s", key, storedKind, attr.valueKind)
+				}
+			}
+			return rows.Err()
+		}(); err != nil {
+			return err
+		}
 	}
 
-	_, err := conn.ExecContext(ctx, `DELETE FROM metric_series_attributes_staging`)
-	return err
+	return nil
 }
 
 func upsertMetricAttributeKeys(ctx context.Context, conn *sql.Conn, batch *metricWriteBatch, now int64) error {
@@ -1258,7 +1411,17 @@ func upsertMetricAttributeKeys(ctx context.Context, conn *sql.Conn, batch *metri
 		return nil
 	}
 
-	if err := stageRows(ctx, conn, "metric_attribute_keys_staging", func(appender *duckdb.Appender) error {
+	return appendStagedRows(ctx, conn, `
+INSERT INTO metric_attribute_keys (
+	descriptor_id, key, value_kind, source_mask, first_seen_at, last_seen_at
+)
+SELECT
+	descriptor_id, key, value_kind, source_mask, first_seen_at, last_seen_at
+FROM staged
+ON CONFLICT (descriptor_id, key) DO UPDATE SET
+	source_mask = metric_attribute_keys.source_mask | EXCLUDED.source_mask,
+	last_seen_at = EXCLUDED.last_seen_at
+`, stagedAttributeKeyColumns, func(appender *duckdb.Appender) error {
 		for _, attr := range batch.attributes {
 			if err := appender.AppendRow(attr.descriptorID, attr.key, attr.valueKind,
 				int32(attr.sourceMask), now, now); err != nil {
@@ -1266,101 +1429,56 @@ func upsertMetricAttributeKeys(ctx context.Context, conn *sql.Conn, batch *metri
 			}
 		}
 		return nil
-	}); err != nil {
-		return err
-	}
-
-	var conflictKey string
-	var storedKind string
-	var stagedKind string
-	err := conn.QueryRowContext(ctx, `
-SELECT s.key, k.value_kind, s.value_kind
-FROM metric_attribute_keys_staging s
-JOIN metric_attribute_keys k ON k.descriptor_id = s.descriptor_id AND k.key = s.key
-WHERE k.value_kind <> s.value_kind
-LIMIT 1
-`).Scan(&conflictKey, &storedKind, &stagedKind)
-	switch {
-	case err == nil:
-		_, _ = conn.ExecContext(ctx, `DELETE FROM metric_attribute_keys_staging`)
-		return status.Errorf(codes.InvalidArgument,
-			"metric attribute %s changed value kind from %s to %s", conflictKey, storedKind, stagedKind)
-	case !errors.Is(err, sql.ErrNoRows):
-		return err
-	}
-
-	if _, err := conn.ExecContext(ctx, `
-INSERT INTO metric_attribute_keys (
-	descriptor_id, key, value_kind, source_mask, first_seen_at, last_seen_at
-)
-SELECT
-	descriptor_id, key, value_kind, source_mask, first_seen_at, last_seen_at
-FROM metric_attribute_keys_staging
-ON CONFLICT (descriptor_id, key) DO UPDATE SET
-	source_mask = metric_attribute_keys.source_mask | EXCLUDED.source_mask,
-	last_seen_at = EXCLUDED.last_seen_at
-`); err != nil {
-		return err
-	}
-
-	_, err = conn.ExecContext(ctx, `DELETE FROM metric_attribute_keys_staging`)
-	return err
+	})
 }
 
 func replaceNumberPoints(ctx context.Context, conn *sql.Conn, points []numberPointRecord) error {
 	if len(points) == 0 {
 		return nil
 	}
-	if _, err := conn.ExecContext(ctx, `DELETE FROM metric_number_staging`); err != nil {
-		return err
-	}
-	if err := appendRows(conn, "metric_number_staging", func(appender *duckdb.Appender) error {
-		for _, point := range points {
-			if err := appender.AppendRow(point.pointID, metricTimeToDB(point.timestamp), metricTimeToDB(point.ingestedAt),
-				nullableMetricTimeToDB(point.startTimestamp),
-				point.seriesID, nullableInt64(point.intValue), nullableFloat64(point.doubleValue)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	from, to := metricPointTimeRange(points, func(point numberPointRecord) time.Time { return point.timestamp })
-	if _, err := conn.ExecContext(ctx, `INSERT INTO metric_number_points
-SELECT s.* FROM metric_number_staging s
+
+	for _, window := range splitMetricPointWindows(points, func(point numberPointRecord) time.Time {
+		return point.timestamp
+	}) {
+		from, to := metricPointTimeRange(window, func(point numberPointRecord) time.Time { return point.timestamp })
+		if err := appendStagedRows(ctx, conn, fmt.Sprintf(`
+INSERT INTO metric_number_points (
+	point_id, timestamp, ingested_at, start_timestamp, series_id, number_int, number_double
+)
+SELECT
+	s.point_id, s.timestamp, s.ingested_at, s.start_timestamp, s.series_id, s.number_int, s.number_double
+FROM staged s
 WHERE NOT EXISTS (
 	SELECT 1 FROM metric_number_points p
-	WHERE p.timestamp >= ? AND p.timestamp <= ? AND p.point_id = s.point_id
-)`, from, to); err != nil {
-		return err
+	WHERE p.timestamp >= %d AND p.timestamp <= %d AND p.point_id = s.point_id
+)
+`, from, to), stagedNumberPointColumns, func(appender *duckdb.Appender) error {
+			for _, point := range window {
+				if err := appender.AppendRow(point.pointID, metricTimeToDB(point.timestamp),
+					metricTimeToDB(point.ingestedAt), nullableMetricTimeToDB(point.startTimestamp),
+					point.seriesID, nullableInt64(point.intValue), nullableFloat64(point.doubleValue)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
-	_, err := conn.ExecContext(ctx, `DELETE FROM metric_number_staging`)
-	return err
+
+	return nil
 }
 
 func replaceHistogramPoints(ctx context.Context, conn *sql.Conn, points []histogramPointRecord) error {
 	if len(points) == 0 {
 		return nil
 	}
-	if _, err := conn.ExecContext(ctx, `DELETE FROM metric_histogram_staging`); err != nil {
-		return err
-	}
-	if err := appendRows(conn, "metric_histogram_staging", func(appender *duckdb.Appender) error {
-		for _, point := range points {
-			if err := appender.AppendRow(point.pointID, metricTimeToDB(point.timestamp), metricTimeToDB(point.ingestedAt),
-				nullableMetricTimeToDB(point.startTimestamp), point.seriesID, point.count, point.hasSum,
-				nullableFloat64(point.sum), nullableFloat64(point.min), nullableFloat64(point.max),
-				marshalUint64Slice(point.bucketCounts)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	from, to := metricPointTimeRange(points, func(point histogramPointRecord) time.Time { return point.timestamp })
-	if _, err := conn.ExecContext(ctx, `
+
+	for _, window := range splitMetricPointWindows(points, func(point histogramPointRecord) time.Time {
+		return point.timestamp
+	}) {
+		from, to := metricPointTimeRange(window, func(point histogramPointRecord) time.Time { return point.timestamp })
+		if err := appendStagedRows(ctx, conn, fmt.Sprintf(`
 INSERT INTO metric_histogram_points (
 	point_id, timestamp, ingested_at, start_timestamp, series_id,
 	count, has_sum, sum, min, max, bucket_counts
@@ -1368,16 +1486,28 @@ INSERT INTO metric_histogram_points (
 SELECT
 	s.point_id, s.timestamp, s.ingested_at, s.start_timestamp, s.series_id,
 	s.count, s.has_sum, s.sum, s.min, s.max, CAST(s.bucket_counts AS JSON)
-FROM metric_histogram_staging s
+FROM staged s
 WHERE NOT EXISTS (
 	SELECT 1 FROM metric_histogram_points p
-	WHERE p.timestamp >= ? AND p.timestamp <= ? AND p.point_id = s.point_id
+	WHERE p.timestamp >= %d AND p.timestamp <= %d AND p.point_id = s.point_id
 )
-`, from, to); err != nil {
-		return err
+`, from, to), stagedHistogramPointColumns, func(appender *duckdb.Appender) error {
+			for _, point := range window {
+				if err := appender.AppendRow(point.pointID, metricTimeToDB(point.timestamp),
+					metricTimeToDB(point.ingestedAt), nullableMetricTimeToDB(point.startTimestamp),
+					point.seriesID, point.count, point.hasSum,
+					nullableFloat64(point.sum), nullableFloat64(point.min), nullableFloat64(point.max),
+					marshalUint64Slice(point.bucketCounts)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
-	_, err := conn.ExecContext(ctx, `DELETE FROM metric_histogram_staging`)
-	return err
+
+	return nil
 }
 
 func replaceExponentialHistogramPoints(ctx context.Context, conn *sql.Conn,
@@ -1385,27 +1515,14 @@ func replaceExponentialHistogramPoints(ctx context.Context, conn *sql.Conn,
 	if len(points) == 0 {
 		return nil
 	}
-	if _, err := conn.ExecContext(ctx, `DELETE FROM metric_exponential_histogram_staging`); err != nil {
-		return err
-	}
-	if err := appendRows(conn, "metric_exponential_histogram_staging", func(appender *duckdb.Appender) error {
-		for _, point := range points {
-			if err := appender.AppendRow(point.pointID, metricTimeToDB(point.timestamp), metricTimeToDB(point.ingestedAt),
-				nullableMetricTimeToDB(point.startTimestamp), point.seriesID, point.count, point.hasSum,
-				nullableFloat64(point.sum), nullableFloat64(point.min), nullableFloat64(point.max), point.scale,
-				point.zeroCount, point.zeroThreshold, point.positiveOffset, marshalUint64Slice(point.positiveCounts),
-				point.negativeOffset, marshalUint64Slice(point.negativeCounts)); err != nil {
-				return err
-			}
-		}
-		return nil
-	}); err != nil {
-		return err
-	}
-	from, to := metricPointTimeRange(points, func(point exponentialHistogramPointRecord) time.Time {
+
+	for _, window := range splitMetricPointWindows(points, func(point exponentialHistogramPointRecord) time.Time {
 		return point.timestamp
-	})
-	if _, err := conn.ExecContext(ctx, `
+	}) {
+		from, to := metricPointTimeRange(window, func(point exponentialHistogramPointRecord) time.Time {
+			return point.timestamp
+		})
+		if err := appendStagedRows(ctx, conn, fmt.Sprintf(`
 INSERT INTO metric_exponential_histogram_points (
 	point_id, timestamp, ingested_at, start_timestamp, series_id,
 	count, has_sum, sum, min, max, scale, zero_count, zero_threshold,
@@ -1415,16 +1532,29 @@ SELECT
 	s.point_id, s.timestamp, s.ingested_at, s.start_timestamp, s.series_id,
 	s.count, s.has_sum, s.sum, s.min, s.max, s.scale, s.zero_count, s.zero_threshold,
 	s.positive_offset, CAST(s.positive_counts AS JSON), s.negative_offset, CAST(s.negative_counts AS JSON)
-FROM metric_exponential_histogram_staging s
+FROM staged s
 WHERE NOT EXISTS (
 	SELECT 1 FROM metric_exponential_histogram_points p
-	WHERE p.timestamp >= ? AND p.timestamp <= ? AND p.point_id = s.point_id
+	WHERE p.timestamp >= %d AND p.timestamp <= %d AND p.point_id = s.point_id
 )
-`, from, to); err != nil {
-		return err
+`, from, to), stagedExponentialHistogramPointColumns, func(appender *duckdb.Appender) error {
+			for _, point := range window {
+				if err := appender.AppendRow(point.pointID, metricTimeToDB(point.timestamp),
+					metricTimeToDB(point.ingestedAt), nullableMetricTimeToDB(point.startTimestamp),
+					point.seriesID, point.count, point.hasSum,
+					nullableFloat64(point.sum), nullableFloat64(point.min), nullableFloat64(point.max), point.scale,
+					point.zeroCount, point.zeroThreshold, point.positiveOffset, marshalUint64Slice(point.positiveCounts),
+					point.negativeOffset, marshalUint64Slice(point.negativeCounts)); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
-	_, err := conn.ExecContext(ctx, `DELETE FROM metric_exponential_histogram_staging`)
-	return err
+
+	return nil
 }
 
 func metricPointTimeRange[T any](points []T, timestamp func(T) time.Time) (int64, int64) {
@@ -1442,23 +1572,77 @@ func metricPointTimeRange[T any](points []T, timestamp func(T) time.Time) (int64
 	return from, to
 }
 
-func appendRows(conn *sql.Conn, table string, fn func(*duckdb.Appender) error) error {
+func splitMetricPointWindows[T any](points []T, timestamp func(T) time.Time) [][]T {
+	from, to := metricPointTimeRange(points, timestamp)
+	if time.Duration(to-from) <= pointDedupeWindowGap {
+		return [][]T{points}
+	}
+
+	sorted := append([]T(nil), points...)
+	sort.SliceStable(sorted, func(i, j int) bool {
+		return timestamp(sorted[i]).Before(timestamp(sorted[j]))
+	})
+
+	type windowGap struct {
+		index int
+		size  time.Duration
+	}
+
+	var gaps []windowGap
+	for i := 1; i < len(sorted); i++ {
+		if size := timestamp(sorted[i]).Sub(timestamp(sorted[i-1])); size > pointDedupeWindowGap {
+			gaps = append(gaps, windowGap{index: i, size: size})
+		}
+	}
+	if len(gaps) >= maxPointDedupeWindows {
+		sort.SliceStable(gaps, func(i, j int) bool {
+			return gaps[i].size > gaps[j].size
+		})
+		gaps = gaps[:maxPointDedupeWindows-1]
+		sort.Slice(gaps, func(i, j int) bool {
+			return gaps[i].index < gaps[j].index
+		})
+	}
+
+	ret := make([][]T, 0, len(gaps)+1)
+	start := 0
+	for _, gap := range gaps {
+		ret = append(ret, sorted[start:gap.index])
+		start = gap.index
+	}
+	return append(ret, sorted[start:])
+}
+
+func appendStagedRows(ctx context.Context, conn *sql.Conn, query string, columns []stagedColumn,
+	fn func(*duckdb.Appender) error) error {
+	types := make([]duckdb.TypeInfo, 0, len(columns))
+	names := make([]string, 0, len(columns))
+	for _, column := range columns {
+		info, err := duckdb.NewTypeInfo(column.kind)
+		if err != nil {
+			return err
+		}
+		types = append(types, info)
+		names = append(names, column.name)
+	}
+
 	return conn.Raw(func(raw any) error {
 		driverConn, ok := raw.(driver.Conn)
 		if !ok {
 			return fmt.Errorf("unexpected DuckDB driver connection type: %T", raw)
 		}
 
-		appender, err := duckdb.NewAppenderFromConn(driverConn, "main", table)
+		appender, err := duckdb.NewQueryAppender(driverConn, query, "staged", types, names)
 		if err != nil {
 			return err
 		}
 
 		if err := fn(appender); err != nil {
-			_ = appender.Close()
+			_ = appender.Clear()
+			_ = appender.CloseWithCancel(ctx)
 			return err
 		}
-		return appender.Close()
+		return appender.CloseWithCancel(ctx)
 	})
 }
 

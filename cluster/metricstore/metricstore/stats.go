@@ -69,8 +69,17 @@ func (s *Server) logDiagnostics(ctx context.Context) {
 			zap.Uint64("acceptedExports", s.metricSrv.acceptedExports.Load()),
 			zap.Uint64("rejectedExports", s.metricSrv.rejectedExports.Load()),
 			zap.Uint64("storedDataPoints", s.metricSrv.storedPoints.Load()),
+			zap.Uint64("storedBatches", s.metricSrv.storedBatches.Load()),
+			zap.Uint64("upsertedSeries", s.metricSrv.upsertedSeries.Load()),
 		)
 	}
+
+	cache := s.metadataCache.stats()
+	fields = append(fields,
+		zap.Int("cachedDescriptors", cache.descriptors),
+		zap.Int("cachedSeries", cache.series),
+		zap.Int("cachedAttributeKeys", cache.attributes),
+	)
 
 	if usage, err := s.readStorageUsage(ctx); err == nil {
 		fields = append(fields, usage.ZapFields()...)

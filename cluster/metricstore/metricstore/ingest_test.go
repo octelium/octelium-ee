@@ -91,6 +91,105 @@ func TestMetricPointTimeRange(t *testing.T) {
 	assert.Equal(t, metricTimeToDB(now), to)
 }
 
+func testWindowTimestamps(windows [][]numberPointRecord, base time.Time) [][]time.Duration {
+	ret := make([][]time.Duration, 0, len(windows))
+	for _, window := range windows {
+		offsets := make([]time.Duration, 0, len(window))
+		for _, point := range window {
+			offsets = append(offsets, point.timestamp.Sub(base))
+		}
+		ret = append(ret, offsets)
+	}
+	return ret
+}
+
+func TestSplitMetricPointWindows(t *testing.T) {
+	base := time.Now().UTC()
+	timestamp := func(point numberPointRecord) time.Time { return point.timestamp }
+	points := func(offsets ...time.Duration) []numberPointRecord {
+		ret := make([]numberPointRecord, 0, len(offsets))
+		for _, offset := range offsets {
+			ret = append(ret, numberPointRecord{timestamp: base.Add(offset)})
+		}
+		return ret
+	}
+
+	recent := points(10*time.Second, 0, pointDedupeWindowGap)
+	windows := splitMetricPointWindows(recent, timestamp)
+	require.Len(t, windows, 1)
+	assert.Equal(t, &recent[0], &windows[0][0])
+
+	assert.Equal(t, [][]time.Duration{
+		{-48 * time.Hour},
+		{-2 * time.Hour, -2*time.Hour + time.Minute},
+		{0, 10 * time.Second, 20 * time.Second},
+	}, testWindowTimestamps(splitMetricPointWindows(
+		points(20*time.Second, -2*time.Hour, 0, -48*time.Hour, 10*time.Second, -2*time.Hour+time.Minute),
+		timestamp), base))
+
+	assert.Equal(t, [][]time.Duration{
+		{0, pointDedupeWindowGap, 2 * pointDedupeWindowGap},
+	}, testWindowTimestamps(splitMetricPointWindows(
+		points(2*pointDedupeWindowGap, 0, pointDedupeWindowGap), timestamp), base))
+
+	var scattered []time.Duration
+	for i := 0; i < 3*maxPointDedupeWindows; i++ {
+		scattered = append(scattered, time.Duration(i)*(pointDedupeWindowGap+time.Minute))
+	}
+	scattered = append(scattered, -24*time.Hour, -12*time.Hour)
+	windows = splitMetricPointWindows(points(scattered...), timestamp)
+	require.Len(t, windows, maxPointDedupeWindows)
+	offsets := testWindowTimestamps(windows, base)
+	assert.Equal(t, []time.Duration{-24 * time.Hour}, offsets[0])
+	assert.Equal(t, []time.Duration{-12 * time.Hour}, offsets[1])
+	total := 0
+	for _, window := range windows {
+		total += len(window)
+	}
+	assert.Equal(t, len(scattered), total)
+}
+
+func TestPointReplacementSplitsDistantTimestamps(t *testing.T) {
+	db := newTestDuckDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Second)
+
+	conn, err := db.Conn(ctx)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	value := int64(1)
+	var history []numberPointRecord
+	for i := 0; i < 200; i++ {
+		at := now.Add(-time.Duration(i) * time.Minute)
+		history = append(history, numberPointRecord{
+			pointID: fmt.Sprintf("history-%d", i), timestamp: at, ingestedAt: at,
+			seriesID: "series-1", intValue: &value,
+		})
+	}
+	require.NoError(t, replaceNumberPoints(ctx, conn, history))
+
+	retried := []numberPointRecord{
+		history[0], history[150],
+		{pointID: "late", timestamp: now.Add(-150*time.Minute - time.Second), ingestedAt: now, seriesID: "series-1", intValue: &value},
+		{pointID: "new", timestamp: now.Add(time.Second), ingestedAt: now, seriesID: "series-1", intValue: &value},
+	}
+	windows := splitMetricPointWindows(retried, func(point numberPointRecord) time.Time { return point.timestamp })
+	require.Len(t, windows, 2)
+	for _, window := range windows {
+		from, to := metricPointTimeRange(window, func(point numberPointRecord) time.Time { return point.timestamp })
+		assert.LessOrEqual(t, time.Duration(to-from), time.Minute)
+	}
+
+	require.NoError(t, replaceNumberPoints(ctx, conn, retried))
+
+	var count, distinct int
+	require.NoError(t, conn.QueryRowContext(ctx,
+		`SELECT COUNT(*), COUNT(DISTINCT point_id) FROM metric_number_points`).Scan(&count, &distinct))
+	assert.Equal(t, 202, count)
+	assert.Equal(t, 202, distinct)
+}
+
 func TestValidateMetricPointTimes(t *testing.T) {
 	now := time.Now().UTC()
 	timestamp := pcommon.NewTimestampFromTime(now)

@@ -35,6 +35,16 @@ var metricPointTables = []string{
 	"metric_exponential_histogram_points",
 }
 
+var legacyMetricStagingTables = []string{
+	"metric_number_staging",
+	"metric_descriptors_staging",
+	"metric_series_staging",
+	"metric_series_attributes_staging",
+	"metric_attribute_keys_staging",
+	"metric_histogram_staging",
+	"metric_exponential_histogram_staging",
+}
+
 func (s *Server) initDB(ctx context.Context) error {
 	version, err := s.getSchemaVersion(ctx)
 	if err != nil {
@@ -112,6 +122,7 @@ func (s *Server) resetOutdatedStorage(ctx context.Context, version int) error {
 		return err
 	}
 	s.setDatabase(db)
+	s.metadataCache.reset()
 
 	return db.PingContext(ctx)
 }
@@ -319,102 +330,12 @@ func createMetricStoreTables(ctx context.Context, tx *sql.Tx) error {
 			negative_offset INTEGER NOT NULL,
 			negative_counts JSON NOT NULL
 		)`,
-		`CREATE TABLE IF NOT EXISTS metric_number_staging (
-			point_id VARCHAR NOT NULL,
-			timestamp BIGINT NOT NULL,
-			ingested_at BIGINT NOT NULL,
-			start_timestamp BIGINT,
-			series_id VARCHAR NOT NULL,
-			number_int BIGINT,
-			number_double DOUBLE
-		)`,
-		`CREATE TABLE IF NOT EXISTS metric_descriptors_staging (
-			id VARCHAR NOT NULL,
-			name VARCHAR NOT NULL,
-			kind VARCHAR NOT NULL,
-			number_value_type VARCHAR NOT NULL,
-			unit VARCHAR NOT NULL,
-			description VARCHAR NOT NULL,
-			temporality VARCHAR NOT NULL,
-			scope_name VARCHAR NOT NULL,
-			scope_version VARCHAR NOT NULL,
-			scope_schema_url VARCHAR NOT NULL,
-			explicit_bounds VARCHAR,
-			exp_min_scale INTEGER,
-			exp_max_scale INTEGER,
-			exp_zero_threshold_min DOUBLE,
-			exp_zero_threshold_max DOUBLE,
-			created_at BIGINT NOT NULL,
-			updated_at BIGINT NOT NULL
-		)`,
-		`CREATE TABLE IF NOT EXISTS metric_series_staging (
-			id VARCHAR NOT NULL,
-			descriptor_id VARCHAR NOT NULL,
-			labels VARCHAR NOT NULL,
-			labels_key VARCHAR NOT NULL,
-			component_type VARCHAR NOT NULL,
-			component_namespace VARCHAR NOT NULL,
-			component_name VARCHAR NOT NULL,
-			created_at BIGINT NOT NULL,
-			updated_at BIGINT NOT NULL
-		)`,
-		`CREATE TABLE IF NOT EXISTS metric_series_attributes_staging (
-			series_id VARCHAR NOT NULL,
-			descriptor_id VARCHAR NOT NULL,
-			key VARCHAR NOT NULL,
-			value_kind VARCHAR NOT NULL,
-			value_key VARCHAR NOT NULL,
-			value_string VARCHAR,
-			value_bool BOOLEAN,
-			value_int BIGINT,
-			value_double DOUBLE,
-			source_mask INTEGER NOT NULL,
-			updated_at BIGINT NOT NULL
-		)`,
-		`CREATE TABLE IF NOT EXISTS metric_attribute_keys_staging (
-			descriptor_id VARCHAR NOT NULL,
-			key VARCHAR NOT NULL,
-			value_kind VARCHAR NOT NULL,
-			source_mask INTEGER NOT NULL,
-			first_seen_at BIGINT NOT NULL,
-			last_seen_at BIGINT NOT NULL
-		)`,
-
-		`CREATE TABLE IF NOT EXISTS metric_histogram_staging (
-			point_id VARCHAR NOT NULL,
-			timestamp BIGINT NOT NULL,
-			ingested_at BIGINT NOT NULL,
-			start_timestamp BIGINT,
-			series_id VARCHAR NOT NULL,
-			count UBIGINT NOT NULL,
-			has_sum BOOLEAN NOT NULL,
-			sum DOUBLE,
-			min DOUBLE,
-			max DOUBLE,
-			bucket_counts VARCHAR NOT NULL
-		)`,
-		`CREATE TABLE IF NOT EXISTS metric_exponential_histogram_staging (
-			point_id VARCHAR NOT NULL,
-			timestamp BIGINT NOT NULL,
-			ingested_at BIGINT NOT NULL,
-			start_timestamp BIGINT,
-			series_id VARCHAR NOT NULL,
-			count UBIGINT NOT NULL,
-			has_sum BOOLEAN NOT NULL,
-			sum DOUBLE,
-			min DOUBLE,
-			max DOUBLE,
-			scale INTEGER NOT NULL,
-			zero_count UBIGINT NOT NULL,
-			zero_threshold DOUBLE NOT NULL,
-			positive_offset INTEGER NOT NULL,
-			positive_counts VARCHAR NOT NULL,
-			negative_offset INTEGER NOT NULL,
-			negative_counts VARCHAR NOT NULL
-		)`,
-
 		`CREATE INDEX IF NOT EXISTS metric_series_descriptor_id
 			ON metric_series (descriptor_id)`,
+	}
+
+	for _, table := range legacyMetricStagingTables {
+		statements = append(statements, fmt.Sprintf(`DROP TABLE IF EXISTS %s`, table))
 	}
 
 	for _, statement := range statements {
@@ -487,6 +408,7 @@ func (s *Server) reopenDatabase(ctx context.Context) {
 		if err == nil {
 			if err = db.PingContext(ctx); err == nil {
 				s.setDatabase(db)
+				s.metadataCache.reset()
 				zap.L().Info("Reopened the metricstore database")
 				return
 			}
@@ -569,6 +491,10 @@ func (s *Server) deleteMetricPointsBeforeFromTable(ctx context.Context,
 }
 
 func (s *Server) deleteOrphanedMetricMetadata(ctx context.Context, cutoff time.Time) error {
+	s.metadataMu.Lock()
+	defer s.metadataMu.Unlock()
+	defer s.metadataCache.reset()
+
 	cleanupStatements := []string{
 		`DELETE FROM metric_series_attributes
 		 WHERE updated_at < ? AND series_id NOT IN (

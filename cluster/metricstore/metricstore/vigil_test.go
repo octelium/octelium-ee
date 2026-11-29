@@ -30,7 +30,7 @@ import (
 )
 
 func newTestSrvMetric(t *testing.T) *srvMetric {
-	return &srvMetric{s: &Server{db: newTestDuckDB(t)}}
+	return &srvMetric{s: &Server{db: newTestDuckDB(t), metadataCache: newMetadataCache()}}
 }
 
 func putTestAttributes(attrs pcommon.Map, values map[string]any) {
@@ -777,7 +777,7 @@ func TestCounterBaselineIsTakenFromBeforeTheQueryWindow(t *testing.T) {
 
 func newMetricStoreRPCConn(t *testing.T) (*grpc.ClientConn, *srvMetric) {
 	t.Helper()
-	s := &Server{db: newTestDuckDB(t), dbRecoverCh: make(chan struct{}, 1)}
+	s := &Server{db: newTestDuckDB(t), dbRecoverCh: make(chan struct{}, 1), metadataCache: newMetadataCache()}
 	metric := s.newSrvMetric()
 	done := make(chan struct{})
 	go func() { defer close(done); metric.startProcessLoop(t.Context()) }()

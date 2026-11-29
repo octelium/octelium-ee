@@ -158,7 +158,7 @@ func TestProviderFactoryCreatesFreshInstances(t *testing.T) {
 func TestInternalExporterConfigIsBounded(t *testing.T) {
 	p := &provider{}
 
-	cfg := p.getInternalExporterConfig("metricstore.example:8080", 8)
+	cfg := p.getInternalExporterConfig("metricstore.example:8080", 8, "2s")
 
 	assert.Equal(t, "metricstore.example:8080", cfg["endpoint"])
 	assert.Equal(t, "10s", cfg["timeout"])
@@ -178,6 +178,7 @@ func TestInternalExporterConfigIsBounded(t *testing.T) {
 	if assert.True(t, ok) {
 		assert.Equal(t, "bytes", batch["sizer"])
 		assert.Equal(t, 4<<20, batch["max_size"])
+		assert.Equal(t, "2s", batch["flush_timeout"])
 	}
 
 	retry, ok := cfg["retry_on_failure"].(map[string]any)

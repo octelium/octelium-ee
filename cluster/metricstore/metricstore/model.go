@@ -29,6 +29,8 @@ const (
 	attributeSourceResource  = 1 << 0
 	attributeSourceScope     = 1 << 1
 	attributeSourceDataPoint = 1 << 2
+
+	maxStoredAttributeJSONOverhead = 192
 )
 
 type descriptorRecord struct {
@@ -456,6 +458,21 @@ func storedAttributesJSON(attrs []storedAttribute) (string, error) {
 	return string(data), nil
 }
 
+func storedAttributesJSONSizeBound(attrs []storedAttribute) int {
+	ret := len("null")
+	for _, attr := range attrs {
+		ret += maxStoredAttributeJSONOverhead + 6*(len(attr.Key)+len(attr.StringValue))
+	}
+	return ret
+}
+
+func (r *seriesRecord) storedLabelsJSON() (string, error) {
+	if r.labelsJSON != "" {
+		return r.labelsJSON, nil
+	}
+	return storedAttributesJSON(r.labels)
+}
+
 func decodeStoredAttributes(raw string) ([]storedAttribute, error) {
 	var ret []storedAttribute
 	if strings.TrimSpace(raw) == "" {
@@ -470,6 +487,11 @@ func decodeStoredAttributes(raw string) ([]storedAttribute, error) {
 
 func storedAttributesKey(attrs []storedAttribute) string {
 	var buf bytes.Buffer
+	size := 0
+	for _, attr := range attrs {
+		size += 12 + len(attr.Key) + len(attr.Kind) + len(attr.StringValue) + 20
+	}
+	buf.Grow(size)
 	for _, attr := range attrs {
 		writeLengthPrefixedString(&buf, attr.Key)
 		writeLengthPrefixedString(&buf, attr.Kind)
@@ -479,7 +501,9 @@ func storedAttributesKey(attrs []storedAttribute) string {
 }
 
 func writeLengthPrefixedString(buf *bytes.Buffer, val string) {
-	_ = binary.Write(buf, binary.BigEndian, uint32(len(val)))
+	var size [4]byte
+	binary.BigEndian.PutUint32(size[:], uint32(len(val)))
+	_, _ = buf.Write(size[:])
 	_, _ = buf.WriteString(val)
 }
 

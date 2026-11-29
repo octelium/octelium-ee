@@ -54,6 +54,9 @@ type Server struct {
 	statfsFn    func(path string) (uint64, uint64, error)
 	retentionMu sync.Mutex
 
+	metadataMu    sync.Mutex
+	metadataCache *metadataCache
+
 	workerCtx    context.Context
 	workerCancel context.CancelFunc
 	workerWG     sync.WaitGroup
@@ -89,6 +92,7 @@ func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Serve
 		db:            db,
 		dbConfig:      dbConfig,
 		dbRecoverCh:   make(chan struct{}, 1),
+		metadataCache: newMetadataCache(),
 		workerCtx:     workerCtx,
 		workerCancel:  workerCancel,
 		shutdownDone:  make(chan struct{}),

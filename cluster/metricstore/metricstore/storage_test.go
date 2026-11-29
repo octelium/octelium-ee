@@ -27,8 +27,9 @@ func newTestStorageServer(t *testing.T) *Server {
 	database := filepath.Join(dir, "metricstore.db")
 
 	ret := &Server{
-		dbConfig:    &metricStoreDBConfig{dsn: database, database: database},
-		dbRecoverCh: make(chan struct{}, 1),
+		dbConfig:      &metricStoreDBConfig{dsn: database, database: database},
+		dbRecoverCh:   make(chan struct{}, 1),
+		metadataCache: newMetadataCache(),
 	}
 
 	db, err := openMetricStoreDB(ret.dbConfig)

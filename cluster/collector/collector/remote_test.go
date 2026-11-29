@@ -467,6 +467,8 @@ func TestCollectorRemoteInternalExporterConfig(t *testing.T) {
 	}
 	assert.Equal(t, 16, collectorConfigValue(t, cfg, "exporters.octelium_otlp/logstore.max_call_send_msg_size_mib"))
 	assert.Equal(t, 8, collectorConfigValue(t, cfg, "exporters.octelium_otlp/metricstore.max_call_send_msg_size_mib"))
+	assert.Equal(t, "200ms", collectorConfigValue(t, cfg, "exporters.octelium_otlp/logstore.sending_queue.batch.flush_timeout"))
+	assert.Equal(t, "2s", collectorConfigValue(t, cfg, "exporters.octelium_otlp/metricstore.sending_queue.batch.flush_timeout"))
 
 	s := &Server{}
 	assert.Nil(t, s.getExporterOpts())

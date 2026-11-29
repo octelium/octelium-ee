@@ -635,7 +635,7 @@ func TestMetricStoreRecreatesADuckDBV155DatabaseWithWAL(t *testing.T) {
 func TestMetricStoreRollsBackAnAppenderFlushFailure(t *testing.T) {
 	srv := newTestSrvMetric(t)
 	ctx := context.Background()
-	_, err := srv.s.database().ExecContext(ctx, `CREATE OR REPLACE TABLE metric_number_staging (
+	_, err := srv.s.database().ExecContext(ctx, `CREATE OR REPLACE TABLE metric_number_points (
 	point_id VARCHAR NOT NULL,
 	timestamp BIGINT NOT NULL,
 	ingested_at BIGINT NOT NULL,
@@ -651,10 +651,11 @@ func TestMetricStoreRollsBackAnAppenderFlushFailure(t *testing.T) {
 	require.ErrorContains(t, err, "CHECK constraint failed")
 	for _, table := range []string{
 		"metric_descriptors", "metric_series", "metric_series_attributes", "metric_attribute_keys",
-		"metric_number_staging", "metric_number_points", "metric_histogram_points", "metric_exponential_histogram_points",
+		"metric_number_points", "metric_histogram_points", "metric_exponential_histogram_points",
 	} {
 		assert.Zero(t, testTableCount(t, srv.s, table), table)
 	}
+	assert.Equal(t, metadataCacheStats{}, srv.s.metadataCache.stats())
 
 	metrics.ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(0).Sum().DataPoints().At(0).SetIntValue(43)
 	require.NoError(t, storeTestMetricsErr(t, srv, metrics))
@@ -662,6 +663,70 @@ func TestMetricStoreRollsBackAnAppenderFlushFailure(t *testing.T) {
 	assert.Equal(t, int64(2), testTableCount(t, srv.s, "metric_number_points"))
 	assert.Equal(t, int64(1), testTableCount(t, srv.s, "metric_histogram_points"))
 	assert.Equal(t, int64(1), testTableCount(t, srv.s, "metric_exponential_histogram_points"))
+}
+
+func TestMetricStoreKeepsASchemaV5DatabaseWithLegacyStagingTables(t *testing.T) {
+	t.Setenv("OCTELIUM_METRICSTORE_DUCKDB_PATH", t.TempDir())
+	dbConfig, err := getMetricStoreDBConfig()
+	require.NoError(t, err)
+	if dbConfig.cleanupFn != nil {
+		defer dbConfig.cleanupFn()
+	}
+	restoreTestDatabaseFile(t, dbConfig.database, "testdata/duckdb-v2.0.0-schema-5.db.gz")
+
+	s := &Server{dbConfig: dbConfig, metadataCache: newMetadataCache()}
+	t.Cleanup(func() {
+		if db := s.database(); db != nil {
+			_ = db.Close()
+		}
+	})
+	ctx := context.Background()
+	db, err := openMetricStoreDB(dbConfig)
+	require.NoError(t, err)
+	s.setDatabase(db)
+	for _, table := range legacyMetricStagingTables {
+		require.True(t, testTableExists(t, s, table), table)
+	}
+	seriesAttributes := testTableCount(t, s, "metric_series_attributes")
+	attributeKeys := testTableCount(t, s, "metric_attribute_keys")
+
+	require.NoError(t, s.initDB(ctx))
+	assert.Same(t, db, s.database())
+	version, err := s.getSchemaVersion(ctx)
+	require.NoError(t, err)
+	assert.Equal(t, metricStoreSchemaVersion, version)
+	for _, table := range legacyMetricStagingTables {
+		assert.False(t, testTableExists(t, s, table), table)
+	}
+
+	counts := func() []int64 {
+		ret := []int64{}
+		for _, table := range []string{
+			"metric_descriptors", "metric_series", "metric_series_attributes", "metric_attribute_keys",
+			"metric_number_points", "metric_histogram_points", "metric_exponential_histogram_points",
+		} {
+			ret = append(ret, testTableCount(t, s, table))
+		}
+		return ret
+	}
+	assert.Equal(t, []int64{4, 4, seriesAttributes, attributeKeys, 2, 1, 1}, counts())
+
+	srv := &srvMetric{s: s}
+	at := time.Date(2026, time.November, 28, 12, 0, 0, 0, time.UTC)
+	require.NoError(t, storeTestMetricsErr(t, srv, newTestUpgradeMetrics(at)))
+	assert.Equal(t, []int64{4, 4, seriesAttributes, attributeKeys, 2, 1, 1}, counts())
+
+	require.NoError(t, storeTestMetricsErr(t, srv, newTestUpgradeMetrics(at.Add(10*time.Second))))
+	assert.Equal(t, []int64{4, 4, seriesAttributes, attributeKeys, 4, 2, 2}, counts())
+
+	require.NoError(t, s.checkpointStorage(ctx))
+	require.NoError(t, s.database().Close())
+	db, err = openMetricStoreDB(dbConfig)
+	require.NoError(t, err)
+	s.setDatabase(db)
+	require.NoError(t, s.initDB(ctx))
+	assert.Same(t, db, s.database())
+	assert.Equal(t, []int64{4, 4, seriesAttributes, attributeKeys, 4, 2, 2}, counts())
 }
 
 func restoreTestDatabaseFile(t *testing.T, database, fixture string) {
