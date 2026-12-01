@@ -19703,15 +19703,31 @@ func (x *SecretStore_Spec_GoogleCloudKeyManagementService) GetKey() string {
 	return ""
 }
 
-// AWSKeyManagementService sets the AWS KMS specific options
+// AWSKeyManagementService sets the AWS KMS specific options. The data
+// encryption keys are encrypted with a symmetric encryption KMS key and an
+// encryption context bound to each key. Each encrypted key records the ARN
+// of the KMS key that encrypted it and is decrypted with that KMS key, so
+// a KMS key must remain enabled and usable until a synchronization
+// re-encrypts the keys with its replacement.
 type SecretStore_Spec_AWSKeyManagementService struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// KeyID is the ID or ARN of the KMS key that is used to wrap the data
-	// encryption keys. Required.
+	// KeyID identifies the symmetric encryption KMS key (key spec
+	// `SYMMETRIC_DEFAULT`, key usage `ENCRYPT_DECRYPT`) that is used to
+	// encrypt the data encryption keys. It is a key ID, a key ARN, an alias
+	// name (e.g. `alias/octelium`) or an alias ARN. Use an ARN for a key in
+	// another AWS account. AWS managed keys cannot be used. Required.
 	KeyID string `protobuf:"bytes,1,opt,name=keyID,proto3" json:"keyID,omitempty"`
-	// Region is the AWS region code of the key (e.g. `us-east-1`).
+	// Region is the AWS region code of the key (e.g. `us-east-1`). It must
+	// be the region of KeyID if KeyID is an ARN. Required.
 	Region string `protobuf:"bytes,2,opt,name=region,proto3" json:"region,omitempty"`
-	// RoleARN is the ARN of the IAM role that is assumed to access the key.
+	// RoleARN is the ARN of the IAM role that the Cluster assumes with
+	// AssumeRoleWithWebIdentity. The secretman Pods of every Region present
+	// a Kubernetes service account token with the audience
+	// `sts.amazonaws.com` and the subject
+	// `system:serviceaccount:octelium:octeliumee-secretman`, so the role
+	// must trust an IAM OIDC identity provider for the OIDC issuer of each
+	// Region's Kubernetes cluster. If empty, the default AWS credential chain
+	// is used instead (e.g. EKS Pod Identity). Optional.
 	RoleARN       string `protobuf:"bytes,3,opt,name=roleARN,proto3" json:"roleARN,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

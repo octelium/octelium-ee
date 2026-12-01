@@ -84,7 +84,7 @@ const READY: Record<StoreKind, string> = {
   hashicorpVault:
     "The Transit key exists and a Kubernetes auth role gives secretman a policy that can use it.",
   awsKeyManagementService:
-    "The KMS key exists and secretman has an IAM role allowed to use it.",
+    "The KMS key exists and the IAM role allowed to use it trusts every Region's cluster.",
   googleCloudKeyManagementService:
     "Workload Identity Federation for GKE is on and secretman's principal can use the key.",
   azureKeyVault:
@@ -425,7 +425,7 @@ const Edit = (props: {
         <FormSection
           icon={KeyRound}
           title="AWS KMS"
-          description="A symmetric encryption KMS key. secretman uses EKS Pod Identity, IRSA or the role below."
+          description="A symmetric encryption KMS key. secretman assumes the role below, or uses EKS Pod Identity when it is empty."
         >
           <Grid>
             <TextInput
@@ -462,7 +462,7 @@ const Edit = (props: {
             />
             <TextInput
               label="Role ARN"
-              description="Optional. Only used when secretman finds no other AWS credentials."
+              description="Optional. secretman assumes it with its own service account token. Leave it empty for EKS Pod Identity."
               placeholder="arn:aws:iam::111122223333:role/octelium-secretman"
               {...text("roleARN", type.awsKeyManagementService.roleARN, (value) =>
                 update((spec) => {

@@ -99,6 +99,22 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 								},
 							},
 						},
+						{
+							Name: "aws-web-identity-token",
+							VolumeSource: k8scorev1.VolumeSource{
+								Projected: &k8scorev1.ProjectedVolumeSource{
+									Sources: []k8scorev1.VolumeProjection{
+										{
+											ServiceAccountToken: &k8scorev1.ServiceAccountTokenProjection{
+												Audience:          "sts.amazonaws.com",
+												ExpirationSeconds: utils_types.Int64ToPtr(3600),
+												Path:              "token",
+											},
+										},
+									},
+								},
+							},
+						},
 					},
 
 					Containers: []k8scorev1.Container{
@@ -138,6 +154,11 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 								{
 									Name:      "azure-federated-token",
 									MountPath: "/var/run/secrets/octelium/azure",
+									ReadOnly:  true,
+								},
+								{
+									Name:      "aws-web-identity-token",
+									MountPath: "/var/run/secrets/octelium/aws",
 									ReadOnly:  true,
 								},
 							},

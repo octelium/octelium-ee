@@ -7,7 +7,7 @@ import {
   P,
   Strong,
 } from "@/pages/access/Integration/Guide/blocks";
-import { BadgeCheck, Info, OctagonAlert } from "lucide-react";
+import { BadgeCheck, Info } from "lucide-react";
 import { BackendMark } from "../backends";
 import { AWS_KMS_ARN_PATTERN } from "../state";
 import type { GuideContext, GuideDefinition } from ".";
@@ -61,6 +61,25 @@ aws iam put-role-policy --role-name ${roleName} \\
   --policy-name octelium-secretstore \\
   --policy-document file://octelium-secretstore-kms.json`;
 
+  const oidcTrust = `{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Principal": {
+        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<ISSUER_WITHOUT_HTTPS>"
+      },
+      "Action": "sts:AssumeRoleWithWebIdentity",
+      "Condition": {
+        "StringEquals": {
+          "<ISSUER_WITHOUT_HTTPS>:sub": "${SECRETMAN_SUBJECT}",
+          "<ISSUER_WITHOUT_HTTPS>:aud": "sts.amazonaws.com"
+        }
+      }
+    }
+  ]
+}`;
+
   return {
     title: "Wrap the keys with AWS KMS",
     intro: (
@@ -72,22 +91,26 @@ aws iam put-role-policy --role-name ${roleName} \\
       </>
     ),
     duration: "About 20 minutes",
-    requirements: ["IAM and KMS administrator", "kubectl access to the Cluster"],
+    requirements: [
+      "IAM and KMS administrator",
+      "A public OIDC issuer for each Region's cluster, or EKS Pod Identity",
+      "kubectl access to the Cluster",
+    ],
     flow: [
       flowNodes.secretman(
-        "It looks for AWS credentials: EKS Pod Identity or IRSA first, then the role ARN.",
+        "With a role ARN, it presents its own service account token for sts.amazonaws.com. Without one, it uses EKS Pod Identity.",
       ),
       {
         icon: <BadgeCheck size={15} className="text-slate-600" />,
         title: "AWS trusts it",
         caption:
-          "The IAM role trusts secretman's service account, and AWS returns temporary credentials for it.",
+          "The IAM role trusts each Region's cluster issuer, or EKS Pod Identity, and AWS returns temporary credentials.",
       },
       {
         icon: <BackendMark kind="awsKeyManagementService" size={16} />,
         title: "KMS wraps the keys",
         caption:
-          "Encrypt and Decrypt with the KMS key and an Octelium encryption context.",
+          "Encrypt and Decrypt with an Octelium encryption context. Each wrapped key records the ARN of the KMS key that wrapped it.",
       },
       flowNodes.memory,
     ],
@@ -122,6 +145,10 @@ aws kms enable-key-rotation --region ${regionName} --key-id <KEY_ARN>`}
                 Scheduling the key for deletion destroys every Secret once the
                 waiting period ends. Restrict <Code>kms:ScheduleKeyDeletion</Code>.
               </Bullet>
+              <Bullet>
+                AWS managed keys (<Code>alias/aws/…</Code>) can&apos;t be used:
+                AWS services use them on your behalf only.
+              </Bullet>
             </Bullets>
           </>
         ),
@@ -144,16 +171,67 @@ aws kms enable-key-rotation --region ${regionName} --key-id <KEY_ARN>`}
       {
         id: "identity",
         title: "Give secretman an AWS identity",
-        summary: `Trust the ${SECRETMAN_SERVICE_ACCOUNT} service account of the ${SECRETMAN_NAMESPACE} namespace.`,
+        summary: `Trust the ${SECRETMAN_SERVICE_ACCOUNT} service account of the ${SECRETMAN_NAMESPACE} namespace in every Region.`,
         status: "manual",
         body: (
           <OptionTabs
             label="How secretman gets AWS credentials"
             options={[
               {
+                value: "role-arn",
+                label: "Role ARN",
+                badge: "Any cluster",
+                content: (
+                  <>
+                    <P>
+                      The Cluster mounts a service account token for the
+                      audience <Code>sts.amazonaws.com</Code> in secretman&apos;s
+                      Pods, and secretman exchanges it for the role. Register
+                      the OIDC issuer of each Region&apos;s cluster with IAM.
+                      The issuer must be a public https URL that serves the
+                      cluster&apos;s OpenID discovery document and signing
+                      keys (JWKS). Find it with:
+                    </P>
+                    <CodeBlock
+                      language="shell"
+                      code={`# EKS
+aws eks describe-cluster --name <CLUSTER> \\
+  --query "cluster.identity.oidc.issuer" --output text
+
+# Other clusters: the "issuer" field of
+kubectl get --raw /.well-known/openid-configuration`}
+                    />
+                    <CodeBlock
+                      language="shell"
+                      code={`aws iam create-open-id-connect-provider \\
+  --url <ISSUER_URL> --client-id-list sts.amazonaws.com`}
+                    />
+                    <P>
+                      Skip it if IAM already has a provider for that issuer,
+                      e.g. for IRSA: it must list{" "}
+                      <Code>sts.amazonaws.com</Code> as an audience. Then save
+                      this trust policy as <Code>trust.json</Code>, with one
+                      statement per Region&apos;s issuer.{" "}
+                      <Code>&lt;ISSUER_WITHOUT_HTTPS&gt;</Code> is the issuer
+                      URL without <Code>https://</Code>.
+                    </P>
+                    <CodeBlock
+                      language="json"
+                      title="Trust policy"
+                      code={oidcTrust}
+                    />
+                    <CodeBlock language="shell" code={createRole("trust.json")} />
+                    <P>
+                      Enter the role ARN in Octelium. secretman then uses this
+                      role only, whatever other AWS credentials its Pods have.
+                    </P>
+                  </>
+                ),
+              },
+              {
                 value: "pod-identity",
                 label: "EKS Pod Identity",
-                badge: "Recommended",
+                badge: "EKS only",
                 content: (
                   <>
                     <P>Save this trust policy as <Code>trust.json</Code>:</P>
@@ -184,7 +262,10 @@ aws eks create-pod-identity-association --cluster-name <CLUSTER> \\
                     />
                     <P>
                       EKS Auto Mode clusters already run the Pod Identity
-                      agent: skip <Code>create-addon</Code> there.
+                      agent: skip <Code>create-addon</Code> there. With
+                      several Regions, create the same association in each
+                      Region&apos;s EKS cluster: the trust policy stays the
+                      same.
                     </P>
                     {restartNote}
                     <P>
@@ -199,44 +280,15 @@ aws eks create-pod-identity-association --cluster-name <CLUSTER> \\
                 content: (
                   <>
                     <P>
-                      Register the cluster&apos;s OIDC issuer once, then save
-                      this trust policy as <Code>trust.json</Code>.{" "}
-                      <Code>&lt;OIDC_PROVIDER&gt;</Code> is the issuer URL
-                      without <Code>https://</Code>.
+                      Set up the issuer and the role as in{" "}
+                      <Strong>Role ARN</Strong>: entering the role ARN in
+                      Octelium is simpler and needs no annotation. To keep
+                      IRSA instead, annotate the service account in each
+                      Region&apos;s EKS cluster:
                     </P>
                     <CodeBlock
                       language="shell"
-                      code={`eksctl utils associate-iam-oidc-provider --cluster <CLUSTER> --approve
-aws eks describe-cluster --name <CLUSTER> \\
-  --query "cluster.identity.oidc.issuer" --output text`}
-                    />
-                    <CodeBlock
-                      language="json"
-                      title="Trust policy"
-                      code={`{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<OIDC_PROVIDER>"
-      },
-      "Action": "sts:AssumeRoleWithWebIdentity",
-      "Condition": {
-        "StringEquals": {
-          "<OIDC_PROVIDER>:sub": "${SECRETMAN_SUBJECT}",
-          "<OIDC_PROVIDER>:aud": "sts.amazonaws.com"
-        }
-      }
-    }
-  ]
-}`}
-                    />
-                    <CodeBlock
-                      language="shell"
-                      code={`${createRole("trust.json")}
-
-kubectl annotate serviceaccount ${SECRETMAN_SERVICE_ACCOUNT} -n ${SECRETMAN_NAMESPACE} \\
+                      code={`kubectl annotate serviceaccount ${SECRETMAN_SERVICE_ACCOUNT} -n ${SECRETMAN_NAMESPACE} \\
   eks.amazonaws.com/role-arn=${roleArnValue}`}
                     />
                     {restartNote}
@@ -244,69 +296,6 @@ kubectl annotate serviceaccount ${SECRETMAN_SERVICE_ACCOUNT} -n ${SECRETMAN_NAME
                       Cluster upgrades keep the annotation. Leave{" "}
                       <Strong>Role ARN</Strong> empty in Octelium.
                     </P>
-                  </>
-                ),
-              },
-              {
-                value: "role-arn",
-                label: "Role ARN",
-                content: (
-                  <>
-                    <P>
-                      secretman assumes the role itself with its regular
-                      service account token. Use it on clusters without EKS
-                      Pod Identity or IRSA whose service account issuer is
-                      publicly reachable. Read the token&apos;s issuer and
-                      audience:
-                    </P>
-                    <CodeBlock
-                      language="shell"
-                      code={`kubectl create token ${SECRETMAN_SERVICE_ACCOUNT} -n ${SECRETMAN_NAMESPACE} | python3 -c '
-import base64, json, sys
-p = sys.stdin.read().strip().split(".")[1]
-c = json.loads(base64.urlsafe_b64decode(p + "=" * (-len(p) % 4)))
-print(json.dumps({k: c.get(k) for k in ("iss", "aud", "sub")}, indent=2))'`}
-                    />
-                    <P>
-                      Register the issuer with that audience as its client ID
-                      (or add the audience to an existing provider with{" "}
-                      <Code>aws iam add-client-id-to-open-id-connect-provider</Code>
-                      ), then trust it:
-                    </P>
-                    <CodeBlock
-                      language="shell"
-                      code={`aws iam create-open-id-connect-provider \\
-  --url <ISSUER> --client-id-list <AUDIENCE>`}
-                    />
-                    <CodeBlock
-                      language="json"
-                      title="Trust policy"
-                      code={`{
-  "Version": "2012-10-17",
-  "Statement": [
-    {
-      "Effect": "Allow",
-      "Principal": {
-        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<ISSUER_WITHOUT_HTTPS>"
-      },
-      "Action": "sts:AssumeRoleWithWebIdentity",
-      "Condition": {
-        "StringEquals": {
-          "<ISSUER_WITHOUT_HTTPS>:sub": "${SECRETMAN_SUBJECT}",
-          "<ISSUER_WITHOUT_HTTPS>:aud": "<AUDIENCE>"
-        }
-      }
-    }
-  ]
-}`}
-                    />
-                    <CodeBlock language="shell" code={createRole("trust.json")} />
-                    <Aside icon={OctagonAlert} title="Other credentials take precedence" tone="warning">
-                      secretman only uses the role ARN when it finds no other
-                      AWS credentials. On EC2 nodes, a node instance profile
-                      reachable from pods wins and the role ARN is ignored.
-                      Require IMDSv2 with a hop limit of 1 on those nodes.
-                    </Aside>
                   </>
                 ),
               },
@@ -352,6 +341,16 @@ print(json.dumps({k: c.get(k) for k in ("iss", "aud", "sub")}, indent=2))'`}
               Then select <Strong>Synchronize now</Strong> if you want every
               key wrapped by the new material right away.
             </P>
+            <P>
+              To move to another KMS key, point the alias at it or enter it in
+              Octelium, allow it in the permissions policy and select{" "}
+              <Strong>Synchronize now</Strong>. Each wrapped key names the KMS
+              key that wrapped it, so keep the previous key enabled and allowed
+              until a synchronization succeeds and no database backup needs
+              it. Keys wrapped by Octelium Enterprise v0.41.0 or earlier
+              don&apos;t name their KMS key: synchronize once before you move
+              to another key.
+            </P>
           </>
         ),
       }),
@@ -361,30 +360,34 @@ print(json.dumps({k: c.get(k) for k in ("iss", "aud", "sub")}, indent=2))'`}
         question: "The synchronization fails with AccessDeniedException",
         answer: (
           <P>
-            Find the failed <Code>Encrypt</Code> event in CloudTrail and check
-            which principal made it. If it is a node role, secretman found the
-            node&apos;s credentials first. Otherwise compare the key ARN in the
-            policy, the key policy and the encryption context condition.
+            Find the failed <Code>Encrypt</Code> event in CloudTrail. With a
+            role ARN, its role session is named{" "}
+            <Code>octelium-secretman-&lt;REGION&gt;</Code> after the Octelium
+            Region. Compare the key ARN in the permissions policy, the key
+            policy and any encryption context condition.
           </P>
         ),
       },
       {
-        question: "“no roleARN is configured” in secretman's logs",
+        question: "InvalidIdentityToken or “Incorrect token audience”",
         answer: (
           <P>
-            secretman found no AWS credentials at all. Check the Pod Identity
-            association or the service account annotation, and restart
-            secretman so that its pods receive them.
+            IAM needs a provider whose URL is exactly the OIDC issuer of the
+            cluster whose secretman failed, with the audience{" "}
+            <Code>sts.amazonaws.com</Code>, and must reach its discovery
+            document and keys from the internet. The trust policy must have a
+            statement for that provider with the subject{" "}
+            <Code>{SECRETMAN_SUBJECT}</Code>.
           </P>
         ),
       },
       {
-        question: "InvalidIdentityToken or “incorrect token audience”",
+        question: "Which credentials does secretman use?",
         answer: (
           <P>
-            With a role ARN, the IAM OIDC provider must list the token&apos;s{" "}
-            <Code>aud</Code> as a client ID, and the trust policy must match
-            its issuer, audience and subject exactly.
+            With a role ARN, that role only: node instance profiles, EKS Pod
+            Identity and IRSA are ignored. Without one, the AWS SDK&apos;s
+            default credentials, such as EKS Pod Identity or IRSA.
           </P>
         ),
       },
@@ -393,18 +396,20 @@ print(json.dumps({k: c.get(k) for k in ("iss", "aud", "sub")}, indent=2))'`}
         answer: (
           <>
             <P>
-              Yes. Each Region runs its own secretman, so give each
-              Region&apos;s cluster the same identity: one Pod Identity
-              association per EKS cluster, or one more OIDC provider in the
-              trust policy. The KMS key can stay in one AWS Region.
+              Yes. Each Region runs its own secretman. With a role ARN,
+              register each Region&apos;s cluster issuer and add a trust policy
+              statement for it. A role trust policy holds 2,048 characters by
+              default and up to 8,192 after a quota increase. With EKS Pod
+              Identity, create the same association in each Region&apos;s EKS
+              cluster. The KMS key can stay in one AWS Region.
             </P>
             <Aside icon={Info} title="Learn more">
-              <ExternalLink href="https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html">
-                EKS Pod Identity
+              <ExternalLink href="https://docs.aws.amazon.com/IAM/latest/UserGuide/id_roles_providers_create_oidc.html">
+                IAM OIDC identity providers
               </ExternalLink>{" "}
               ·{" "}
-              <ExternalLink href="https://docs.aws.amazon.com/eks/latest/userguide/associate-service-account-role.html">
-                IRSA
+              <ExternalLink href="https://docs.aws.amazon.com/eks/latest/userguide/pod-id-association.html">
+                EKS Pod Identity
               </ExternalLink>{" "}
               ·{" "}
               <ExternalLink href="https://docs.aws.amazon.com/kms/latest/developerguide/rotate-keys.html">

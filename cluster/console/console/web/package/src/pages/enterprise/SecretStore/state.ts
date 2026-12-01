@@ -336,10 +336,13 @@ const httpURLError = (value: string, opts?: { httpsOnly?: boolean }) => {
   }
 };
 
-export const AWS_REGION_PATTERN = /^[a-z]{2}(-[a-z]+){1,2}-\d+$/;
+export const AWS_REGION_PATTERN = /^[a-z]+(-[a-z]+)+-\d+$/;
 export const AWS_KMS_ARN_PATTERN =
   /^arn:aws[a-z-]*:kms:([a-z0-9-]+):\d{12}:(key|alias)\/.+$/;
-export const AWS_ROLE_ARN_PATTERN = /^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/;
+export const AWS_KMS_KEY_ID_PATTERN =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|mrk-[0-9a-f]{32})$/i;
+export const AWS_KMS_ALIAS_PATTERN = /^alias\/[A-Za-z0-9/_-]{1,250}$/;
+export const AWS_ROLE_ARN_PATTERN = /^arn:aws[a-z-]*:iam::\d{12}:role\/\S+$/;
 export const GCP_NAME_PATTERN = /^[A-Za-z0-9_-]{1,63}$/;
 export const AZURE_KEY_PATTERN = /^[0-9A-Za-z-]{1,127}$/;
 
@@ -392,6 +395,7 @@ export const getSpecIssues = (type: StoreType): FieldIssue[] => {
     case "awsKeyManagementService": {
       const spec = type.awsKeyManagementService;
       check("keyID", "KMS key", spec.keyID, (value) => {
+        let resource = value;
         if (value.startsWith("arn:")) {
           const match = AWS_KMS_ARN_PATTERN.exec(value);
           if (!match) return "Enter a KMS key or alias ARN";
@@ -401,10 +405,19 @@ export const getSpecIssues = (type: StoreType): FieldIssue[] => {
             match[1] !== spec.region.trim()
           )
             return `This key is in ${match[1]}, not in ${spec.region.trim()}`;
-          return undefined;
+          resource = value.split(":").slice(5).join(":");
+          if (resource.startsWith("key/"))
+            return AWS_KMS_KEY_ID_PATTERN.test(resource.slice(4))
+              ? undefined
+              : "Enter a KMS key or alias ARN";
         }
-        if (value.startsWith("alias/")) return undefined;
-        return UUID_PATTERN.test(value) || /^mrk-[0-9a-f]{32}$/.test(value)
+        if (resource.startsWith("alias/aws/"))
+          return "AWS managed keys can't be used: create a customer managed key";
+        if (resource.startsWith("alias/"))
+          return AWS_KMS_ALIAS_PATTERN.test(resource)
+            ? undefined
+            : "Enter an alias such as alias/octelium-kek";
+        return AWS_KMS_KEY_ID_PATTERN.test(value)
           ? undefined
           : "Enter a key ID, a key ARN or an alias such as alias/octelium-kek";
       });

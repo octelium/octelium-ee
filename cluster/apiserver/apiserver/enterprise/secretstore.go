@@ -28,6 +28,11 @@ const maxSecretStoreStringBytes = 512
 
 var secretStoreAzureTenantIDRegex = regexp.MustCompile(`^[0-9A-Za-z.-]+$`)
 var secretStoreAzureKeyRegex = regexp.MustCompile(`^[0-9A-Za-z-]{1,127}$`)
+var secretStoreAWSRegionRegex = regexp.MustCompile(`^[a-z]+(-[a-z]+)+-[0-9]+$`)
+var secretStoreAWSKMSARNRegex = regexp.MustCompile(`^arn:aws[a-z-]*:kms:([^:]*):[0-9]{12}:(.+)$`)
+var secretStoreAWSKMSKeyIDRegex = regexp.MustCompile(`^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|mrk-[0-9a-f]{32})$`)
+var secretStoreAWSKMSAliasRegex = regexp.MustCompile(`^alias/[A-Za-z0-9/_-]{1,250}$`)
+var secretStoreAWSRoleARNRegex = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/\S+$`)
 
 func (s *Server) GetSecretStore(ctx context.Context, req *metav1.GetOptions) (*enterprisev1.SecretStore, error) {
 	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
@@ -205,10 +210,16 @@ func validateSecretStoreSpec(spec *enterprisev1.SecretStore_Spec) error {
 		if err := validateSecretStoreString(typ.AwsKeyManagementService.Region, true, "AWS KMS region"); err != nil {
 			return err
 		}
+		if !secretStoreAWSRegionRegex.MatchString(typ.AwsKeyManagementService.Region) {
+			return grpcutils.InvalidArg("Invalid AWS KMS region: it must be a region code (e.g. us-east-1)")
+		}
+		if err := validateSecretStoreAWSKMSKeyID(typ.AwsKeyManagementService.KeyID, typ.AwsKeyManagementService.Region); err != nil {
+			return err
+		}
 		if err := validateSecretStoreString(typ.AwsKeyManagementService.RoleARN, false, "AWS KMS roleARN"); err != nil {
 			return err
 		}
-		if typ.AwsKeyManagementService.RoleARN != "" && !isValidSecretStoreAWSRoleARN(typ.AwsKeyManagementService.RoleARN) {
+		if typ.AwsKeyManagementService.RoleARN != "" && !secretStoreAWSRoleARNRegex.MatchString(typ.AwsKeyManagementService.RoleARN) {
 			return grpcutils.InvalidArg("Invalid AWS KMS roleARN")
 		}
 
@@ -296,6 +307,39 @@ func validateSecretStoreAzureVaultURL(v string) error {
 	return nil
 }
 
-func isValidSecretStoreAWSRoleARN(v string) bool {
-	return strings.HasPrefix(v, "arn:") && strings.Contains(v, ":iam::") && strings.Contains(v, ":role/")
+func validateSecretStoreAWSKMSKeyID(keyID, region string) error {
+	resource := keyID
+	if strings.HasPrefix(keyID, "arn:") {
+		m := secretStoreAWSKMSARNRegex.FindStringSubmatch(keyID)
+		if m == nil {
+			return grpcutils.InvalidArg("Invalid AWS KMS keyID: it must be a key ID, key ARN, alias name or alias ARN")
+		}
+		if m[1] != region {
+			return grpcutils.InvalidArg("The AWS KMS keyID is in the region %q, not in %q", m[1], region)
+		}
+		resource = m[2]
+
+		if keyResource, ok := strings.CutPrefix(resource, "key/"); ok {
+			if !secretStoreAWSKMSKeyIDRegex.MatchString(keyResource) {
+				return grpcutils.InvalidArg("Invalid AWS KMS keyID: it must be a key ID, key ARN, alias name or alias ARN")
+			}
+			return nil
+		}
+	}
+
+	if strings.HasPrefix(resource, "alias/") {
+		if strings.HasPrefix(resource, "alias/aws/") {
+			return grpcutils.InvalidArg("Invalid AWS KMS keyID: AWS managed keys cannot be used")
+		}
+		if !secretStoreAWSKMSAliasRegex.MatchString(resource) {
+			return grpcutils.InvalidArg("Invalid AWS KMS keyID: it must be a key ID, key ARN, alias name or alias ARN")
+		}
+		return nil
+	}
+
+	if !secretStoreAWSKMSKeyIDRegex.MatchString(resource) {
+		return grpcutils.InvalidArg("Invalid AWS KMS keyID: it must be a key ID, key ARN, alias name or alias ARN")
+	}
+
+	return nil
 }

@@ -268,6 +268,33 @@ describe("SecretStore state and validation", () => {
     assert.equal(state.getKeyReference(store(kubernetes())), "octelium/sys-init-kek");
   });
 
+  it("rejects AWS KMS keys and roles that KMS and STS would refuse", () => {
+    const aws = (keyID, region = "us-east-1", roleARN = "") => ({
+      oneofKind: "awsKeyManagementService",
+      awsKeyManagementService: { keyID, region, roleARN },
+    });
+    for (const [keyID, message] of [
+      ["alias/aws/ebs", "AWS managed keys can't be used: create a customer managed key"],
+      ["arn:aws:kms:us-east-1:111122223333:alias/aws/ebs", "AWS managed keys can't be used: create a customer managed key"],
+      ["arn:aws:kms:us-east-1:111122223333:key/octelium", "Enter a KMS key or alias ARN"],
+      ["arn:aws:kms:us-east-1:111122223333:key/alias/octelium", "Enter a KMS key or alias ARN"],
+      ["alias/octelium kek", "Enter an alias such as alias/octelium-kek"],
+      [`alias/${"a".repeat(251)}`, "Enter an alias such as alias/octelium-kek"],
+      ["octelium-kek", "Enter a key ID, a key ARN or an alias such as alias/octelium-kek"],
+    ]) {
+      assert.deepEqual(messages(aws(keyID)), [message], keyID);
+    }
+    assert.deepEqual(messages(aws("alias/octelium-kek", "us-east-1.example.com")), [
+      "Enter a Region code such as us-east-1",
+    ]);
+    assert.deepEqual(
+      messages(aws("alias/octelium-kek", "us-east-1", "arn:aws:iam::111122223333:role/octelium secretman")),
+      ["Enter an IAM role ARN such as arn:aws:iam::111122223333:role/octelium-secretman"],
+    );
+    assert.deepEqual(messages(aws("alias/octelium-kek", "eusc-de-east-1")), []);
+    assert.deepEqual(messages(aws(`alias/${"a".repeat(250)}`)), []);
+  });
+
   it("accepts only the vault itself as the Azure Key Vault URL", () => {
     const azure = (vaultURL) => ({
       oneofKind: "azureKeyVault",
@@ -602,6 +629,30 @@ describe("SecretStore pages", () => {
     assert.equal(
       await page.getByRole("link", { name: /Kubernetes/ }).first().getAttribute("href"),
       "/enterprise/secretstores?type=KUBERNETES",
+    );
+  });
+
+  it("sets up AWS KMS with the Cluster's own service account token", async () => {
+    await open("/enterprise/secretstores/aws", { names: "aws" });
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Wrap the keys with AWS KMS" }).waitFor();
+    const identity = page.locator("#secretstore-guide-identity");
+    assert.equal(
+      await identity.getByRole("tab", { selected: true }).textContent(),
+      "Role ARNAny cluster",
+    );
+    assert.match(await identity.textContent(), /--url <ISSUER_URL> --client-id-list sts\.amazonaws\.com/);
+    assert.match(
+      await identity.textContent(),
+      /"<ISSUER_WITHOUT_HTTPS>:sub": "system:serviceaccount:octelium:octeliumee-secretman",\s*"<ISSUER_WITHOUT_HTTPS>:aud": "sts\.amazonaws\.com"/,
+    );
+    assert.doesNotMatch(await identity.textContent(), /Other credentials take precedence/);
+    await identity.getByRole("tab", { name: "EKS Pod Identity" }).click();
+    await identity.getByText(/create the same association in each\s+Region's EKS cluster/).waitFor();
+    assert.doesNotMatch(await page.locator("body").textContent(), /no roleARN is configured/);
+    assert.match(
+      await page.locator("#secretstore-guide-rotate").textContent(),
+      /Keys wrapped by Octelium Enterprise v0\.41\.0 or earlier/,
     );
   });
 

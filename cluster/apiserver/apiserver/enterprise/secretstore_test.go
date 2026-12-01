@@ -592,3 +592,57 @@ func TestValidateSecretStoreAzureKeyVaultSpec(t *testing.T) {
 		assert.Nil(t, err, "%+v", err)
 	}
 }
+
+func TestValidateSecretStoreAWSKMSSpec(t *testing.T) {
+	const keyARN = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
+	const roleARN = "arn:aws:iam::111122223333:role/octelium-secretman"
+
+	invalids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreAWSKMSSpecWith(keyARN, "us-west-2", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:alias/octelium", "eu-west-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:key/octelium", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:key/alias/octelium", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:octelium", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:1111:key/1234abcd-12ab-34cd-56ef-1234567890ab", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:iam::111122223333:role/octelium", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("octelium", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("octelium-kek", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium kek", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/"+strings.Repeat("a", 251), "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/aws/ebs", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:alias/aws/ebs", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("mrk-1234", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium", "US-EAST-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium", "us-east-1.example.com", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium", "kms.us-east-1.amazonaws.com", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium", "us-east-1", "arn:aws:iam::111122223333:user/octelium"),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium", "us-east-1", "arn:aws:iam::111122223333:role/octelium secretman"),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium", "us-east-1", "arn:aws:sts::111122223333:assumed-role/octelium/session"),
+	}
+
+	for _, invalid := range invalids {
+		err := validateSecretStoreSpec(invalid)
+		assert.NotNil(t, err, "%+v", invalid)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	valids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreAWSKMSSpecWith(keyARN, "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith(keyARN, "us-east-1", roleARN),
+		tstSecretStoreAWSKMSSpecWith("1234abcd-12ab-34cd-56ef-1234567890ab", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("mrk-1234abcd12ab34cd56ef1234567890ab", "eu-west-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:eu-west-1:111122223333:key/mrk-1234abcd12ab34cd56ef1234567890ab", "eu-west-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium-kek", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/octelium/kek_1", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("alias/"+strings.Repeat("a", 250), "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:alias/octelium-kek", "us-east-1", ""),
+		tstSecretStoreAWSKMSSpecWith("arn:aws-us-gov:kms:us-gov-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab", "us-gov-west-1", "arn:aws-us-gov:iam::111122223333:role/octelium"),
+		tstSecretStoreAWSKMSSpecWith("arn:aws-cn:kms:cn-north-1:111122223333:alias/octelium", "cn-north-1", "arn:aws-cn:iam::111122223333:role/path/octelium"),
+	}
+
+	for _, valid := range valids {
+		err := validateSecretStoreSpec(valid)
+		assert.Nil(t, err, "%+v", err)
+	}
+}
