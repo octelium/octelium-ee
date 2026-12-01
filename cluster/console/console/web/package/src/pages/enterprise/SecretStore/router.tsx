@@ -15,7 +15,6 @@ const resourceComponentInfo: ResourceComponentInfo = {
   },
   unCreatable: true,
   unDeletable: true,
-  readOnlyEdit: true,
 
   infoItemsGetter: lazyResourceInfo(() => import("./Main")),
 };

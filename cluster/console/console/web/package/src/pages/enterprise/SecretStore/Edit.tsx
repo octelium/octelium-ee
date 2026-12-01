@@ -1,195 +1,691 @@
 import * as EnterpriseP from "@/apis/enterprisev1/enterprisev1";
-import { Alert, SegmentedControl, TextInput } from "@mantine/core";
-import { Boxes, Cloud, Info, LockKeyhole } from "lucide-react";
+import {
+  ActionConfirmModal,
+  OverviewNotice,
+} from "@/components/ResourceLayout/overview";
+import { useContextResource } from "@/components/ResourceLayout/utils";
+import { twMerge } from "@/lib/utils";
+import { FormSection, Grid } from "@/pages/enterprise/CollectorExporter/fields";
+import { useFormIssues } from "@/utils/forms";
+import { Autocomplete, TextInput } from "@mantine/core";
+import {
+  ArrowLeftRight,
+  ArrowRight,
+  Check,
+  KeyRound,
+  OctagonAlert,
+  RefreshCw,
+  ShieldAlert,
+} from "lucide-react";
 import * as React from "react";
+import { BACKENDS, BackendTile, getBackend, StoreKind } from "./backends";
+import {
+  AZURE_KEY_ID_PATTERN,
+  createStoreType,
+  GCP_KEY_NAME_PATTERN,
+  getSpecIssues,
+  getStoreKind,
+  StoreType,
+} from "./state";
 
-type StoreType = EnterpriseP.SecretStore_Spec["type"];
-type StoreKind = Exclude<StoreType["oneofKind"], undefined>;
-
-const storeOptions: { label: string; value: StoreKind }[] = [
-  { label: "Kubernetes", value: "kubernetes" },
-  { label: "HashiCorp Vault", value: "hashicorpVault" },
-  { label: "AWS KMS", value: "awsKeyManagementService" },
-  { label: "Azure Key Vault", value: "azureKeyVault" },
-  { label: "Google Cloud KMS", value: "googleCloudKeyManagementService" },
+const AWS_REGIONS = [
+  "us-east-1",
+  "us-east-2",
+  "us-west-1",
+  "us-west-2",
+  "ca-central-1",
+  "sa-east-1",
+  "eu-west-1",
+  "eu-west-2",
+  "eu-west-3",
+  "eu-central-1",
+  "eu-central-2",
+  "eu-north-1",
+  "eu-south-1",
+  "eu-south-2",
+  "me-south-1",
+  "me-central-1",
+  "il-central-1",
+  "af-south-1",
+  "ap-south-1",
+  "ap-south-2",
+  "ap-east-1",
+  "ap-southeast-1",
+  "ap-southeast-2",
+  "ap-southeast-3",
+  "ap-southeast-4",
+  "ap-northeast-1",
+  "ap-northeast-2",
+  "ap-northeast-3",
 ];
 
-const createType = (kind: StoreKind): StoreType => {
-  switch (kind) {
-    case "kubernetes":
-      return {
-        oneofKind: "kubernetes",
-        kubernetes: EnterpriseP.SecretStore_Spec_Kubernetes.create(),
-      };
-    case "hashicorpVault":
-      return {
-        oneofKind: "hashicorpVault",
-        hashicorpVault: EnterpriseP.SecretStore_Spec_HashicorpVault.create(),
-      };
-    case "awsKeyManagementService":
-      return {
-        oneofKind: "awsKeyManagementService",
-        awsKeyManagementService:
-          EnterpriseP.SecretStore_Spec_AWSKeyManagementService.create(),
-      };
-    case "azureKeyVault":
-      return {
-        oneofKind: "azureKeyVault",
-        azureKeyVault: EnterpriseP.SecretStore_Spec_AzureKeyVault.create(),
-      };
-    case "googleCloudKeyManagementService":
-      return {
-        oneofKind: "googleCloudKeyManagementService",
-        googleCloudKeyManagementService:
-          EnterpriseP.SecretStore_Spec_GoogleCloudKeyManagementService.create(),
-      };
-  }
+const GCP_LOCATIONS = [
+  "global",
+  "us",
+  "europe",
+  "asia",
+  "us-central1",
+  "us-east1",
+  "us-east4",
+  "us-west1",
+  "europe-west1",
+  "europe-west2",
+  "europe-west3",
+  "europe-west4",
+  "asia-east1",
+  "asia-northeast1",
+  "asia-southeast1",
+  "australia-southeast1",
+];
+
+const READY: Record<StoreKind, string> = {
+  kubernetes:
+    "The sys-init-kek Kubernetes Secret still exists in the octelium namespace.",
+  hashicorpVault:
+    "The Transit key exists and a Kubernetes auth role gives secretman a policy that can use it.",
+  awsKeyManagementService:
+    "The KMS key exists and secretman has an IAM role allowed to use it.",
+  googleCloudKeyManagementService:
+    "Workload Identity Federation for GKE is on and secretman's principal can use the key.",
+  azureKeyVault:
+    "The managed identity can use the key and secretman's pods receive its federated token.",
 };
 
 const cloneForEdit = (item: EnterpriseP.SecretStore) => {
   const next = EnterpriseP.SecretStore.clone(item);
   if (!next.spec) next.spec = EnterpriseP.SecretStore_Spec.create();
-  if (!next.spec.type.oneofKind) next.spec.type = createType("kubernetes");
+  if (!next.spec.type.oneofKind) next.spec.type = createStoreType("kubernetes");
   return next;
 };
 
-const isValidURL = (value: string) => {
-  if (!value) return true;
-  try {
-    const url = new URL(value);
-    return url.protocol === "https:" || url.protocol === "http:";
-  } catch {
-    return false;
-  }
+const useSavedStore = (item: EnterpriseP.SecretStore) => {
+  const ctx = useContextResource();
+  const [initial] = React.useState(item);
+  return ctx?.data?.kind === "SecretStore"
+    ? (ctx.data as EnterpriseP.SecretStore)
+    : initial;
 };
+
+const initEdit = (item: EnterpriseP.SecretStore) => {
+  const req = cloneForEdit(item);
+  const configurations: Partial<Record<StoreKind, StoreType>> = {
+    [req.spec!.type.oneofKind as StoreKind]: structuredClone(req.spec!.type),
+  };
+  return { req, configurations };
+};
+
+const Badge = (props: {
+  tone: "success" | "warning";
+  children: React.ReactNode;
+}) => (
+  <span
+    className={twMerge(
+      "rounded-full border px-1.5 text-[10px] font-semibold leading-4",
+      props.tone === "success"
+        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+        : "border-amber-200 bg-amber-50 text-amber-700",
+    )}
+  >
+    {props.children}
+  </span>
+);
+
+const BackendPicker = (props: {
+  value: StoreKind;
+  saved?: StoreKind;
+  onChange: (kind: StoreKind) => void;
+}) => (
+  <section className="flex min-w-0 flex-col gap-2.5">
+    <div>
+      <h3
+        id="secretstore-backend"
+        className="text-body font-semibold text-slate-900"
+      >
+        Backend
+      </h3>
+      <p className="text-xs font-normal text-slate-500">
+        Where the key that wraps the Cluster&apos;s data encryption keys
+        lives.
+      </p>
+    </div>
+    <div
+      role="radiogroup"
+      aria-labelledby="secretstore-backend"
+      className="grid grid-cols-1 gap-2 @lg:grid-cols-2 @4xl:grid-cols-3"
+    >
+      {BACKENDS.map((backend) => {
+        const active = backend.kind === props.value;
+        return (
+          <button
+            key={backend.kind}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => !active && props.onChange(backend.kind)}
+            className={twMerge(
+              "flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border bg-white px-3 py-2.5 text-left outline-none transition-[border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-slate-400",
+              active
+                ? "border-slate-800 shadow-sm ring-1 ring-slate-800"
+                : "border-slate-200 hover:border-slate-300",
+            )}
+          >
+            <BackendTile kind={backend.kind} />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                <span className="text-body font-semibold text-slate-900">
+                  {backend.label}
+                </span>
+                {backend.kind === props.saved && (
+                  <Badge tone="success">Current</Badge>
+                )}
+                {!backend.production && (
+                  <Badge tone="warning">Not for production</Badge>
+                )}
+              </span>
+              <span className="text-xs font-normal leading-5 text-slate-500">
+                {backend.description}
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={twMerge(
+                "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                active
+                  ? "border-slate-800 bg-slate-800 text-white"
+                  : "border-slate-300",
+              )}
+            >
+              {active && <Check size={10} strokeWidth={3} />}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  </section>
+);
+
+const SwitchPath = (props: { from?: StoreKind; to: StoreKind }) => (
+  <div className="flex min-w-0 flex-wrap items-center gap-2">
+    {props.from && (
+      <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-700">
+        <BackendTile kind={props.from} size="sm" />
+        {getBackend(props.from)?.label}
+      </span>
+    )}
+    <ArrowRight size={14} strokeWidth={2.4} className="shrink-0 text-slate-400" />
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs font-semibold text-slate-900">
+      <BackendTile kind={props.to} size="sm" />
+      {getBackend(props.to)?.label}
+    </span>
+  </div>
+);
+
+const SwitchNotice = (props: { from?: StoreKind; to: StoreKind }) => (
+  <section
+    role="status"
+    aria-label="Backend switch"
+    className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-3"
+  >
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <span className="text-body font-semibold text-amber-800">
+        Saving switches the backend
+      </span>
+      <SwitchPath from={props.from} to={props.to} />
+    </div>
+    <ol className="flex list-decimal flex-col gap-1 pl-5 text-xs leading-5 text-slate-700">
+      <li>Save. The keys stay wrapped by {getBackend(props.from)?.label ?? "the current backend"} for now.</li>
+      <li>
+        Select <strong className="font-semibold">Synchronize now</strong> on
+        the Overview and wait until it shows Successful.
+      </li>
+      <li>
+        Keep secretman running until then: after a restart it could not
+        unwrap the keys with the new backend.
+      </li>
+    </ol>
+  </section>
+);
+
+const fieldError = (
+  issues: ReturnType<typeof getSpecIssues>,
+  field: string,
+  value: string,
+) =>
+  value.trim()
+    ? issues.find((issue) => issue.field === field)?.message
+    : undefined;
 
 const Edit = (props: {
   item: EnterpriseP.SecretStore;
   onUpdate: (item: EnterpriseP.SecretStore) => void;
 }) => {
-  const [req, setReq] = React.useState(() => cloneForEdit(props.item));
-  const configurations = React.useRef<Partial<Record<StoreKind, StoreType>>>({
-    [req.spec!.type.oneofKind!]: structuredClone(req.spec!.type),
-  });
-  const itemKey =
-    props.item.metadata?.uid || props.item.apiVersion || props.item.kind;
+  const saved = useSavedStore(props.item);
+  const savedKind = getStoreKind(saved);
+  const [edit, setEdit] = React.useState(() => initEdit(props.item));
+  const [pending, setPending] = React.useState<StoreKind>();
+  const [confirming, setConfirming] = React.useState(false);
 
-  React.useEffect(() => {
-    const next = cloneForEdit(props.item);
-    setReq(next);
-    configurations.current = {
-      [next.spec!.type.oneofKind!]: structuredClone(next.spec!.type),
-    };
-  }, [itemKey]);
+  const req = edit.req;
+  const type = req.spec!.type;
+  const kind = type.oneofKind as StoreKind;
+  const backend = getBackend(kind)!;
+  const issues = getSpecIssues(type);
+  useFormIssues(issues.map((issue) => issue.message));
 
-  const updateReq = () => {
+  const update = (fn: (spec: EnterpriseP.SecretStore_Spec) => void) => {
     const next = EnterpriseP.SecretStore.clone(req);
-    setReq(next);
+    fn(next.spec!);
+    setEdit({
+      req: next,
+      configurations: {
+        ...edit.configurations,
+        [next.spec!.type.oneofKind as StoreKind]: structuredClone(
+          next.spec!.type,
+        ),
+      },
+    });
     props.onUpdate(EnterpriseP.SecretStore.clone(next));
   };
 
-  const changeType = (value: string) => {
-    if (!req.spec || !storeOptions.some((option) => option.value === value)) return;
-    const nextKind = value as StoreKind;
-    const currentKind = req.spec.type.oneofKind;
-    if (currentKind) {
-      configurations.current[currentKind] = structuredClone(req.spec.type);
+  const applySwitch = (next: StoreKind) =>
+    update((spec) => {
+      spec.type = structuredClone(
+        edit.configurations[next] ?? createStoreType(next),
+      );
+    });
+
+  const requestSwitch = (next: StoreKind) => {
+    if (next === kind) return;
+    if (savedKind && next !== savedKind) {
+      setPending(next);
+      setConfirming(true);
+    } else {
+      applySwitch(next);
     }
-    req.spec.type = structuredClone(
-      configurations.current[nextKind] ?? createType(nextKind),
-    );
-    updateReq();
   };
 
-  if (!req.spec) return null;
-  const type = req.spec.type;
+  const configChanged =
+    kind === savedKind &&
+    JSON.stringify(EnterpriseP.SecretStore_Spec.toJson(req.spec!)) !==
+      JSON.stringify(
+        EnterpriseP.SecretStore_Spec.toJson(
+          saved.spec ?? EnterpriseP.SecretStore_Spec.create(),
+        ),
+      );
+
+  const text = (
+    field: string,
+    value: string,
+    set: (value: string) => void,
+  ) => ({
+    value,
+    error: fieldError(issues, field, value),
+    onChange: (event: React.ChangeEvent<HTMLInputElement>) =>
+      set(event.currentTarget.value),
+  });
+
+  const splitGCPKeyName = (value: string) => {
+    const match = GCP_KEY_NAME_PATTERN.exec(value.trim());
+    if (!match) return false;
+    update((spec) => {
+      if (spec.type.oneofKind !== "googleCloudKeyManagementService") return;
+      const gcp = spec.type.googleCloudKeyManagementService;
+      [gcp.project, gcp.location, gcp.keyRing, gcp.key] = match.slice(1, 5);
+    });
+    return true;
+  };
 
   return (
-    <div className="space-y-4">
-      <Alert
-        color="blue"
-        icon={<LockKeyhole size={16} />}
-        title="Secret store editing is not currently supported"
-      >
-        The cluster currently uses Kubernetes-native key storage. The
-        configuration is shown below for reference, but cannot be changed from
-        the console yet.
-      </Alert>
+    <div className="@container flex min-w-0 flex-col gap-5">
+      <BackendPicker value={kind} saved={savedKind} onChange={requestSwitch} />
 
-      <fieldset disabled className="space-y-4 opacity-55">
-        <div className="overflow-x-auto rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-          <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-slate-700">
-            <Cloud size={14} /> Secret store backend
-          </div>
-          <SegmentedControl
-            value={type.oneofKind ?? "kubernetes"}
-            onChange={changeType}
-            data={storeOptions}
-            className="min-w-[650px]"
-            fullWidth
-          />
-        </div>
+      {savedKind && kind !== savedKind && (
+        <SwitchNotice from={savedKind} to={kind} />
+      )}
+      {configChanged && (
+        <OverviewNotice tone="info" icon={RefreshCw} title="Synchronize after saving.">
+          A synchronization wraps every data encryption key with the changed
+          {" "}key. Keep secretman running until it succeeds.
+        </OverviewNotice>
+      )}
 
-        <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
-          <div className="flex items-center gap-2 text-body font-semibold text-slate-800">
-            <Boxes size={15} /> Backend configuration
-          </div>
+      {type.oneofKind === "kubernetes" && (
+        <FormSection
+          icon={KeyRound}
+          title="Kubernetes"
+          description="Nothing to configure: the key was created at installation."
+        >
+          <p className="text-xs leading-5 text-slate-600">
+            The key is the <code className="font-mono">sys-init-kek</code>{" "}
+            Kubernetes Secret of the <code className="font-mono">octelium</code>{" "}
+            namespace, mounted into secretman.
+          </p>
+          <OverviewNotice tone="warning" icon={ShieldAlert} title="Not recommended for production.">
+            Anyone who can read that Kubernetes Secret and the database can
+            decrypt every Octelium Secret. The Setup guide compares the
+            external backends.
+          </OverviewNotice>
+        </FormSection>
+      )}
 
-        {type.oneofKind === "kubernetes" && (
-          <Alert color="blue" icon={<Info size={15} />} title="Kubernetes-native storage">
-            This backend uses the cluster’s Kubernetes key storage and requires
-            no additional configuration.
-          </Alert>
-        )}
-
-        {type.oneofKind === "hashicorpVault" && (
-          <div className="grid gap-4 md:grid-cols-2">
+      {type.oneofKind === "hashicorpVault" && (
+        <FormSection
+          icon={KeyRound}
+          title="HashiCorp Vault"
+          description="secretman signs in with Vault's Kubernetes auth method and uses a Transit key."
+        >
+          <Grid>
             <TextInput
-              required
+              withAsterisk
               type="url"
               label="Vault address"
-              description="HTTP or HTTPS address of the Vault server."
-              placeholder="https://vault.example.com"
-              value={type.hashicorpVault.address}
-              error={isValidURL(type.hashicorpVault.address) ? undefined : "Enter a valid HTTP or HTTPS URL"}
-              className="md:col-span-2"
-              onChange={(event) => {
-                type.hashicorpVault.address = event.currentTarget.value;
-                updateReq();
-              }}
+              description={
+                type.hashicorpVault.address.trim().startsWith("http://")
+                  ? "http:// is not encrypted. Use it only for a Vault inside the Cluster."
+                  : "Reachable from the control-plane nodes, with a publicly trusted certificate."
+              }
+              placeholder="https://vault.example.com:8200"
+              className="@xl:col-span-2"
+              {...text("address", type.hashicorpVault.address, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.address = value;
+                }),
+              )}
             />
-            <TextInput required label="Role" description="Vault role used by the cluster." placeholder="octelium" value={type.hashicorpVault.role} onChange={(event) => { type.hashicorpVault.role = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Key" description="Vault encryption key name." placeholder="cluster-secrets" value={type.hashicorpVault.key} onChange={(event) => { type.hashicorpVault.key = event.currentTarget.value; updateReq(); }} />
-          </div>
-        )}
+            <TextInput
+              withAsterisk
+              label="Kubernetes auth role"
+              description="The auth/kubernetes role bound to octelium/octeliumee-secretman."
+              placeholder="octelium-secretman"
+              {...text("role", type.hashicorpVault.role, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.role = value;
+                }),
+              )}
+            />
+            <TextInput
+              withAsterisk
+              label="Transit key"
+              description="The key name under transit/keys/."
+              placeholder="octelium-kek"
+              {...text("key", type.hashicorpVault.key, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.key = value;
+                }),
+              )}
+            />
+          </Grid>
+        </FormSection>
+      )}
 
-        {type.oneofKind === "awsKeyManagementService" && (
-          <div className="grid gap-4 md:grid-cols-2">
-            <TextInput required label="Key ID" description="KMS key ID, ARN, or alias." placeholder="alias/octelium-secrets" value={type.awsKeyManagementService.keyID} onChange={(event) => { type.awsKeyManagementService.keyID = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Region" description="AWS region containing the KMS key." placeholder="us-east-1" value={type.awsKeyManagementService.region} onChange={(event) => { type.awsKeyManagementService.region = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Role ARN" description="IAM role assumed to access the KMS key." placeholder="arn:aws:iam::123456789012:role/octelium-kms" value={type.awsKeyManagementService.roleARN} error={type.awsKeyManagementService.roleARN && !/^arn:aws[a-z-]*:iam::\d{12}:role\/.+/.test(type.awsKeyManagementService.roleARN) ? "Enter a valid IAM role ARN" : undefined} className="md:col-span-2" onChange={(event) => { type.awsKeyManagementService.roleARN = event.currentTarget.value; updateReq(); }} />
-          </div>
-        )}
+      {type.oneofKind === "awsKeyManagementService" && (
+        <FormSection
+          icon={KeyRound}
+          title="AWS KMS"
+          description="A symmetric encryption KMS key. secretman uses EKS Pod Identity, IRSA or the role below."
+        >
+          <Grid>
+            <TextInput
+              withAsterisk
+              label="Key ID"
+              description="A key ID, key ARN, alias name or alias ARN. Use an ARN for a key in another AWS account."
+              placeholder="alias/octelium-kek"
+              className="@xl:col-span-2"
+              {...text("keyID", type.awsKeyManagementService.keyID, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "awsKeyManagementService")
+                    spec.type.awsKeyManagementService.keyID = value;
+                }),
+              )}
+            />
+            <Autocomplete
+              withAsterisk
+              label="Region"
+              description="The AWS Region of the key."
+              placeholder="us-east-1"
+              data={AWS_REGIONS}
+              value={type.awsKeyManagementService.region}
+              error={fieldError(
+                issues,
+                "region",
+                type.awsKeyManagementService.region,
+              )}
+              onChange={(value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "awsKeyManagementService")
+                    spec.type.awsKeyManagementService.region = value;
+                })
+              }
+            />
+            <TextInput
+              label="Role ARN"
+              description="Optional. Only used when secretman finds no other AWS credentials."
+              placeholder="arn:aws:iam::111122223333:role/octelium-secretman"
+              {...text("roleARN", type.awsKeyManagementService.roleARN, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "awsKeyManagementService")
+                    spec.type.awsKeyManagementService.roleARN = value;
+                }),
+              )}
+            />
+          </Grid>
+        </FormSection>
+      )}
 
-        {type.oneofKind === "azureKeyVault" && (
-          <div className="grid gap-4 md:grid-cols-2">
-            <TextInput required label="Client ID" description="Entra ID application used to access the vault." placeholder="00000000-0000-0000-0000-000000000000" value={type.azureKeyVault.clientID} onChange={(event) => { type.azureKeyVault.clientID = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Tenant ID" description="Entra ID tenant that owns the application." placeholder="00000000-0000-0000-0000-000000000000" value={type.azureKeyVault.tenantID} onChange={(event) => { type.azureKeyVault.tenantID = event.currentTarget.value; updateReq(); }} />
-            <TextInput required type="url" label="Vault URL" description="URL of the Azure Key Vault." placeholder="https://example.vault.azure.net" value={type.azureKeyVault.vaultURL} error={isValidURL(type.azureKeyVault.vaultURL) ? undefined : "Enter a valid HTTP or HTTPS URL"} onChange={(event) => { type.azureKeyVault.vaultURL = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Key" description="Azure Key Vault key name." placeholder="octelium-secrets" value={type.azureKeyVault.key} onChange={(event) => { type.azureKeyVault.key = event.currentTarget.value; updateReq(); }} />
-          </div>
-        )}
+      {type.oneofKind === "googleCloudKeyManagementService" && (
+        <FormSection
+          icon={KeyRound}
+          title="Google Cloud KMS"
+          description="A symmetric encryption key. secretman uses Workload Identity Federation for GKE."
+        >
+          <Grid>
+            <TextInput
+              withAsterisk
+              label="Project ID"
+              description="The project that holds the key ring."
+              placeholder="my-project-id"
+              {...text(
+                "project",
+                type.googleCloudKeyManagementService.project,
+                (value) =>
+                  splitGCPKeyName(value) ||
+                  update((spec) => {
+                    if (spec.type.oneofKind === "googleCloudKeyManagementService")
+                      spec.type.googleCloudKeyManagementService.project = value;
+                  }),
+              )}
+            />
+            <Autocomplete
+              withAsterisk
+              label="Location"
+              description="The location of the key ring."
+              placeholder="global"
+              data={GCP_LOCATIONS}
+              value={type.googleCloudKeyManagementService.location}
+              error={fieldError(
+                issues,
+                "location",
+                type.googleCloudKeyManagementService.location,
+              )}
+              onChange={(value) =>
+                splitGCPKeyName(value) ||
+                update((spec) => {
+                  if (spec.type.oneofKind === "googleCloudKeyManagementService")
+                    spec.type.googleCloudKeyManagementService.location = value;
+                })
+              }
+            />
+            <TextInput
+              withAsterisk
+              label="Key ring"
+              placeholder="octelium"
+              {...text(
+                "keyRing",
+                type.googleCloudKeyManagementService.keyRing,
+                (value) =>
+                  splitGCPKeyName(value) ||
+                  update((spec) => {
+                    if (spec.type.oneofKind === "googleCloudKeyManagementService")
+                      spec.type.googleCloudKeyManagementService.keyRing = value;
+                  }),
+              )}
+            />
+            <TextInput
+              withAsterisk
+              label="Key"
+              description="Paste a full projects/…/cryptoKeys/… name to fill every field."
+              placeholder="octelium-kek"
+              {...text(
+                "key",
+                type.googleCloudKeyManagementService.key,
+                (value) =>
+                  splitGCPKeyName(value) ||
+                  update((spec) => {
+                    if (spec.type.oneofKind === "googleCloudKeyManagementService")
+                      spec.type.googleCloudKeyManagementService.key = value;
+                  }),
+              )}
+            />
+          </Grid>
+        </FormSection>
+      )}
 
-        {type.oneofKind === "googleCloudKeyManagementService" && (
-          <div className="grid gap-4 md:grid-cols-2">
-            <TextInput required label="Project" description="Google Cloud project containing the KMS key ring." placeholder="production-infrastructure" value={type.googleCloudKeyManagementService.project} onChange={(event) => { type.googleCloudKeyManagementService.project = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Location" description="Google Cloud location of the key ring." placeholder="global" value={type.googleCloudKeyManagementService.location} onChange={(event) => { type.googleCloudKeyManagementService.location = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Key ring" description="Cloud KMS key ring containing the encryption key." placeholder="octelium" value={type.googleCloudKeyManagementService.keyRing} onChange={(event) => { type.googleCloudKeyManagementService.keyRing = event.currentTarget.value; updateReq(); }} />
-            <TextInput required label="Key" description="Cloud KMS key used to wrap data-encryption keys." placeholder="cluster-secrets" value={type.googleCloudKeyManagementService.key} onChange={(event) => { type.googleCloudKeyManagementService.key = event.currentTarget.value; updateReq(); }} />
-          </div>
+      {type.oneofKind === "azureKeyVault" && (
+        <FormSection
+          icon={KeyRound}
+          title="Azure Key Vault"
+          description="An RSA key that allows wrapKey and unwrapKey. secretman uses Microsoft Entra Workload ID."
+        >
+          <Grid>
+            <TextInput
+              withAsterisk
+              type="url"
+              label="Vault URL"
+              description="Paste a key identifier to fill the key name too."
+              placeholder="https://my-vault.vault.azure.net"
+              className="@xl:col-span-2"
+              {...text("vaultURL", type.azureKeyVault.vaultURL, (value) => {
+                const match = AZURE_KEY_ID_PATTERN.exec(value.trim());
+                update((spec) => {
+                  if (spec.type.oneofKind !== "azureKeyVault") return;
+                  if (match) {
+                    spec.type.azureKeyVault.vaultURL = match[1];
+                    spec.type.azureKeyVault.key = match[2];
+                  } else {
+                    spec.type.azureKeyVault.vaultURL = value;
+                  }
+                });
+              })}
+            />
+            <TextInput
+              withAsterisk
+              label="Key"
+              placeholder="octelium-kek"
+              {...text("key", type.azureKeyVault.key, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "azureKeyVault")
+                    spec.type.azureKeyVault.key = value;
+                }),
+              )}
+            />
+            <TextInput
+              withAsterisk
+              label="Client ID"
+              description="The managed identity federated with octelium/octeliumee-secretman."
+              placeholder="00000000-0000-0000-0000-000000000000"
+              {...text("clientID", type.azureKeyVault.clientID, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "azureKeyVault")
+                    spec.type.azureKeyVault.clientID = value;
+                }),
+              )}
+            />
+            <TextInput
+              withAsterisk
+              label="Tenant ID"
+              description="The Microsoft Entra tenant of that identity."
+              placeholder="00000000-0000-0000-0000-000000000000"
+              {...text("tenantID", type.azureKeyVault.tenantID, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "azureKeyVault")
+                    spec.type.azureKeyVault.tenantID = value;
+                }),
+              )}
+            />
+          </Grid>
+        </FormSection>
+      )}
+
+      {kind !== "kubernetes" && (
+        <p className="text-xs font-normal leading-5 text-slate-500">
+          secretman signs in on its own with its Kubernetes service account
+          ({backend.identity}), so no credential is stored in this
+          SecretStore. The Setup guide tab of the Overview has every command.
+        </p>
+      )}
+
+      <ActionConfirmModal
+        opened={confirming}
+        onClose={() => setConfirming(false)}
+        icon={ArrowLeftRight}
+        title={`Switch to ${getBackend(pending)?.label ?? ""}?`}
+        subtitle="Nothing changes until you save"
+        confirmLabel={`Switch to ${getBackend(pending)?.label ?? ""}`}
+        onConfirm={() => {
+          if (pending) applySwitch(pending);
+          setConfirming(false);
+        }}
+      >
+        {pending && (
+          <>
+            <SwitchPath from={savedKind} to={pending} />
+            <p className="text-body leading-6 text-slate-700">
+              Saving points this SecretStore at {getBackend(pending)?.label}.
+              The existing data encryption keys stay wrapped by{" "}
+              {getBackend(savedKind)?.label} until a synchronization
+              succeeds.
+            </p>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
+                Before you switch
+              </span>
+              <ul className="flex flex-col gap-1.5">
+                {[
+                  READY[pending],
+                  ...(pending === "kubernetes"
+                    ? []
+                    : [`Every Region's secretman can reach ${getBackend(pending)?.label}.`]),
+                  "You have a fresh backup of the database and of the sys-init-kek Kubernetes Secret.",
+                ].map((entry) => (
+                  <li
+                    key={entry}
+                    className="flex items-start gap-2 text-xs leading-5 text-slate-700"
+                  >
+                    <Check
+                      size={13}
+                      strokeWidth={2.6}
+                      className="mt-0.5 shrink-0 text-emerald-600"
+                    />
+                    {entry}
+                  </li>
+                ))}
+              </ul>
+            </div>
+            <OverviewNotice tone="warning" icon={OctagonAlert} title="Synchronize right after saving.">
+              Until it succeeds, secretman cannot restart: it would try to
+              unwrap the existing keys with the new backend.
+            </OverviewNotice>
+            {pending === "kubernetes" && (
+              <OverviewNotice tone="warning" icon={ShieldAlert} title="Kubernetes is not recommended for production.">
+                The key stays inside the Cluster.
+              </OverviewNotice>
+            )}
+          </>
         )}
-        </section>
-      </fieldset>
+      </ActionConfirmModal>
     </div>
   );
 };

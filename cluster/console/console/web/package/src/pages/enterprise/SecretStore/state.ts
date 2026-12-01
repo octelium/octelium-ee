@@ -1,0 +1,475 @@
+import {
+  SecretStore,
+  SecretStore_Spec,
+  SecretStore_Spec_AWSKeyManagementService,
+  SecretStore_Spec_AzureKeyVault,
+  SecretStore_Spec_GoogleCloudKeyManagementService,
+  SecretStore_Spec_HashicorpVault,
+  SecretStore_Spec_Kubernetes,
+  SecretStore_Status_State,
+  SecretStore_Status_Synchronization,
+  SecretStore_Status_Synchronization_State,
+  SecretStore_Status_Type,
+} from "@/apis/enterprisev1/enterprisev1";
+import type { Timestamp } from "@/apis/google/protobuf/timestamp";
+import { getBackend, StoreKind } from "./backends";
+
+export type Tone = "neutral" | "success" | "warning" | "danger" | "info";
+
+export type StoreType = SecretStore_Spec["type"];
+
+export const KIND_STATUS_TYPE: Record<StoreKind, SecretStore_Status_Type> = {
+  kubernetes: SecretStore_Status_Type.KUBERNETES,
+  hashicorpVault: SecretStore_Status_Type.TYPE_HASHICORP_VAULT,
+  awsKeyManagementService: SecretStore_Status_Type.TYPE_AWS_KMS,
+  googleCloudKeyManagementService: SecretStore_Status_Type.TYPE_GCP_KMS,
+  azureKeyVault: SecretStore_Status_Type.TYPE_AZURE_KEY_VAULT,
+};
+
+export const getKindFromStatusType = (type?: SecretStore_Status_Type) =>
+  (Object.keys(KIND_STATUS_TYPE) as StoreKind[]).find(
+    (kind) => KIND_STATUS_TYPE[kind] === type,
+  );
+
+export const getTypeFilter = (kind: StoreKind) =>
+  SecretStore_Status_Type[KIND_STATUS_TYPE[kind]];
+
+export const getStoreKind = (item?: SecretStore): StoreKind | undefined =>
+  item?.spec?.type.oneofKind;
+
+export const getSecretStoreType = (item: SecretStore): string =>
+  getBackend(getStoreKind(item))?.label ?? "Not configured";
+
+export const createStoreType = (kind: StoreKind): StoreType => {
+  switch (kind) {
+    case "kubernetes":
+      return {
+        oneofKind: "kubernetes",
+        kubernetes: SecretStore_Spec_Kubernetes.create(),
+      };
+    case "hashicorpVault":
+      return {
+        oneofKind: "hashicorpVault",
+        hashicorpVault: SecretStore_Spec_HashicorpVault.create(),
+      };
+    case "awsKeyManagementService":
+      return {
+        oneofKind: "awsKeyManagementService",
+        awsKeyManagementService:
+          SecretStore_Spec_AWSKeyManagementService.create(),
+      };
+    case "azureKeyVault":
+      return {
+        oneofKind: "azureKeyVault",
+        azureKeyVault: SecretStore_Spec_AzureKeyVault.create(),
+      };
+    case "googleCloudKeyManagementService":
+      return {
+        oneofKind: "googleCloudKeyManagementService",
+        googleCloudKeyManagementService:
+          SecretStore_Spec_GoogleCloudKeyManagementService.create(),
+      };
+  }
+};
+
+export const getSecretStoreState = (state?: SecretStore_Status_State) =>
+  state === SecretStore_Status_State.OK
+    ? { label: "Ready", tone: "success" as Tone }
+    : state === SecretStore_Status_State.LOADING
+      ? { label: "Loading", tone: "info" as Tone }
+      : { label: "Unknown", tone: "neutral" as Tone };
+
+export const getSecretStoreSyncState = (
+  state?: SecretStore_Status_Synchronization_State,
+) => {
+  switch (state) {
+    case SecretStore_Status_Synchronization_State.SYNC_REQUESTED:
+      return { label: "Requested", tone: "info" as Tone };
+    case SecretStore_Status_Synchronization_State.SYNCING:
+      return { label: "Synchronizing", tone: "info" as Tone };
+    case SecretStore_Status_Synchronization_State.SUCCESS:
+      return { label: "Successful", tone: "success" as Tone };
+    case SecretStore_Status_Synchronization_State.FAILED:
+      return { label: "Failed", tone: "danger" as Tone };
+    default:
+      return { label: "Unknown", tone: "neutral" as Tone };
+  }
+};
+
+export const isSyncRunning = (
+  state?: SecretStore_Status_Synchronization_State,
+) =>
+  state === SecretStore_Status_Synchronization_State.SYNC_REQUESTED ||
+  state === SecretStore_Status_Synchronization_State.SYNCING;
+
+export const toMillis = (value?: Timestamp) =>
+  value
+    ? Number(value.seconds) * 1000 + Math.floor(value.nanos / 1e6)
+    : undefined;
+
+export const SYNC_SETTLE_MS = 10_000;
+
+export type SyncHealthKey =
+  "initial" | "synced" | "required" | "running" | "failed";
+
+export interface SyncHealth {
+  key: SyncHealthKey;
+  tone: Tone;
+  label: string;
+  short: string;
+  title: string;
+  detail: string;
+}
+
+export const getSyncHealth = (item: SecretStore): SyncHealth => {
+  const current = item.status?.synchronization;
+  const kind = getStoreKind(item);
+  const label = getBackend(kind)?.label ?? "the configured backend";
+
+  if (isSyncRunning(current?.state)) {
+    return {
+      key: "running",
+      tone: "info",
+      label: "Synchronizing",
+      short: "Running",
+      title: "A synchronization is in progress.",
+      detail: `The Cluster is wrapping every data encryption key with ${label}. Keep secretman running until it completes.`,
+    };
+  }
+
+  if (current?.state === SecretStore_Status_Synchronization_State.FAILED) {
+    return {
+      key: "failed",
+      tone: "danger",
+      label: "Synchronization failed",
+      short: "Failed",
+      title: "The last synchronization failed.",
+      detail: `Some keys may still be wrapped by the previous backend. Fix access to ${label} and synchronize again, or switch back to the previous backend and synchronize. Do not restart secretman before a synchronization succeeds.`,
+    };
+  }
+
+  if (current?.state === SecretStore_Status_Synchronization_State.SUCCESS) {
+    const updatedAt = toMillis(item.metadata?.updatedAt);
+    const completedAt = toMillis(current.completedAt);
+    if (updatedAt && completedAt && updatedAt - completedAt > SYNC_SETTLE_MS) {
+      return {
+        key: "required",
+        tone: "warning",
+        label: "Synchronization needed",
+        short: "Needed",
+        title: "This SecretStore changed after its last synchronization.",
+        detail: `Synchronize now so that every data encryption key is wrapped by ${label}. Until then, secretman cannot restart if the backend or its key changed.`,
+      };
+    }
+    return {
+      key: "synced",
+      tone: "success",
+      label: "In sync",
+      short: "In sync",
+      title: `Every data encryption key is wrapped by ${label}.`,
+      detail: "The last synchronization succeeded after the latest change.",
+    };
+  }
+
+  if (!kind || kind === "kubernetes") {
+    return {
+      key: "initial",
+      tone: "neutral",
+      label: "Initial key",
+      short: "Initial key",
+      title: "The Cluster uses the key created at installation.",
+      detail:
+        "No synchronization is needed until you switch to another backend.",
+    };
+  }
+
+  return {
+    key: "required",
+    tone: "warning",
+    label: "Synchronization needed",
+    short: "Needed",
+    title: "This SecretStore has never been synchronized.",
+    detail: `The data encryption keys are still wrapped by the initial Kubernetes key. Synchronize now to wrap them with ${label}. Until then, secretman cannot restart.`,
+  };
+};
+
+const syncTime = (entry: SecretStore_Status_Synchronization) =>
+  toMillis(entry.completedAt ?? entry.createdAt) ?? 0;
+
+const isSameSync = (
+  a: SecretStore_Status_Synchronization,
+  b: SecretStore_Status_Synchronization,
+) =>
+  a.state === b.state &&
+  toMillis(a.createdAt) === toMillis(b.createdAt) &&
+  toMillis(a.completedAt) === toMillis(b.completedAt);
+
+export const getSyncHistory = (item: SecretStore) => {
+  const current = item.status?.synchronization;
+  const previous = item.status?.lastSynchronizations ?? [];
+  return current && !previous.some((entry) => isSameSync(entry, current))
+    ? [current, ...previous]
+    : previous;
+};
+
+export const getSecretStorePresentation = (item: SecretStore) => {
+  const kind = getStoreKind(item);
+  const currentSync = item.status?.synchronization;
+  const history = getSyncHistory(item);
+  const lastSuccessfulSync = history
+    .filter(
+      (entry) =>
+        entry.state === SecretStore_Status_Synchronization_State.SUCCESS,
+    )
+    .sort((a, b) => syncTime(b) - syncTime(a))[0];
+
+  return {
+    kind,
+    backend: getBackend(kind),
+    type: getSecretStoreType(item),
+    runtimeKind: getKindFromStatusType(item.status?.type),
+    runtimeState: getSecretStoreState(item.status?.state),
+    currentSync,
+    history,
+    failures: history.filter(
+      (entry) =>
+        entry.state === SecretStore_Status_Synchronization_State.FAILED,
+    ).length,
+    lastSuccessfulSync,
+    syncState: getSecretStoreSyncState(currentSync?.state),
+    health: getSyncHealth(item),
+  };
+};
+
+export const getKeyReference = (item: SecretStore): string | undefined => {
+  const type = item.spec?.type;
+  switch (type?.oneofKind) {
+    case "kubernetes":
+      return "octelium/sys-init-kek";
+    case "hashicorpVault":
+      return type.hashicorpVault.key
+        ? `transit/keys/${type.hashicorpVault.key}`
+        : undefined;
+    case "awsKeyManagementService":
+      return type.awsKeyManagementService.keyID || undefined;
+    case "googleCloudKeyManagementService": {
+      const gcp = type.googleCloudKeyManagementService;
+      return gcp.project && gcp.location && gcp.keyRing && gcp.key
+        ? `projects/${gcp.project}/locations/${gcp.location}/keyRings/${gcp.keyRing}/cryptoKeys/${gcp.key}`
+        : undefined;
+    }
+    case "azureKeyVault":
+      return type.azureKeyVault.vaultURL && type.azureKeyVault.key
+        ? `${type.azureKeyVault.vaultURL.replace(/\/+$/, "")}/keys/${type.azureKeyVault.key}`
+        : undefined;
+    default:
+      return undefined;
+  }
+};
+
+export const getKeyLabel = (item: SecretStore): string | undefined => {
+  const type = item.spec?.type;
+  switch (type?.oneofKind) {
+    case "kubernetes":
+      return "sys-init-kek";
+    case "hashicorpVault":
+      return type.hashicorpVault.key || undefined;
+    case "awsKeyManagementService": {
+      const keyID = type.awsKeyManagementService.keyID;
+      return AWS_KMS_ARN_PATTERN.test(keyID)
+        ? keyID.split(":").slice(5).join(":")
+        : keyID || undefined;
+    }
+    case "googleCloudKeyManagementService": {
+      const gcp = type.googleCloudKeyManagementService;
+      return gcp.keyRing && gcp.key ? `${gcp.keyRing}/${gcp.key}` : undefined;
+    }
+    case "azureKeyVault": {
+      const azure = type.azureKeyVault;
+      if (!azure.key) return undefined;
+      try {
+        return `${new URL(azure.vaultURL).hostname.split(".")[0]}/${azure.key}`;
+      } catch {
+        return azure.key;
+      }
+    }
+    default:
+      return undefined;
+  }
+};
+
+export const getEndpoint = (item: SecretStore): string | undefined => {
+  const type = item.spec?.type;
+  switch (type?.oneofKind) {
+    case "hashicorpVault":
+      return type.hashicorpVault.address || undefined;
+    case "awsKeyManagementService":
+      return type.awsKeyManagementService.region
+        ? `kms.${type.awsKeyManagementService.region}.amazonaws.com`
+        : undefined;
+    case "googleCloudKeyManagementService":
+      return type.googleCloudKeyManagementService.location
+        ? `cloudkms.googleapis.com · ${type.googleCloudKeyManagementService.location}`
+        : undefined;
+    case "azureKeyVault":
+      return type.azureKeyVault.vaultURL || undefined;
+    default:
+      return undefined;
+  }
+};
+
+const MAX_FIELD_BYTES = 512;
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const httpURLError = (value: string, opts?: { httpsOnly?: boolean }) => {
+  try {
+    const url = new URL(value);
+    if (!url.host || (url.protocol !== "https:" && url.protocol !== "http:"))
+      return "Enter a full http:// or https:// URL";
+    if (opts?.httpsOnly && url.protocol !== "https:")
+      return "Use an https:// URL";
+    return undefined;
+  } catch {
+    return "Enter a full http:// or https:// URL";
+  }
+};
+
+export const AWS_REGION_PATTERN = /^[a-z]{2}(-[a-z]+){1,2}-\d+$/;
+export const AWS_KMS_ARN_PATTERN =
+  /^arn:aws[a-z-]*:kms:([a-z0-9-]+):\d{12}:(key|alias)\/.+$/;
+export const AWS_ROLE_ARN_PATTERN = /^arn:aws[a-z-]*:iam::\d{12}:role\/.+$/;
+export const GCP_NAME_PATTERN = /^[A-Za-z0-9_-]{1,63}$/;
+export const AZURE_KEY_PATTERN = /^[0-9A-Za-z-]{1,127}$/;
+
+export const GCP_KEY_NAME_PATTERN =
+  /^projects\/([^/]+)\/locations\/([^/]+)\/keyRings\/([^/]+)\/cryptoKeys\/([^/]+?)(\/cryptoKeyVersions\/\d+)?$/;
+export const AZURE_KEY_ID_PATTERN =
+  /^(https:\/\/[^/]+)\/keys\/([^/]+)(\/[^/]*)?\/?$/;
+
+export type FieldIssue = { field: string; label: string; message: string };
+
+export const getSpecIssues = (type: StoreType): FieldIssue[] => {
+  const issues: FieldIssue[] = [];
+  const check = (
+    field: string,
+    label: string,
+    value: string,
+    validate?: (value: string) => string | undefined,
+    required = true,
+  ) => {
+    const trimmed = value.trim();
+    if (!trimmed) {
+      if (required) issues.push({ field, label, message: `Enter the ${label}` });
+      return;
+    }
+    if (new TextEncoder().encode(value).length > MAX_FIELD_BYTES) {
+      issues.push({ field, label, message: `The ${label} is too long` });
+      return;
+    }
+    const message = validate?.(trimmed);
+    if (message) issues.push({ field, label, message });
+  };
+
+  switch (type.oneofKind) {
+    case "hashicorpVault": {
+      const spec = type.hashicorpVault;
+      check("address", "Vault address", spec.address, (value) =>
+        httpURLError(value),
+      );
+      check("role", "Kubernetes auth role", spec.role);
+      check("key", "Transit key", spec.key, (value) =>
+        value.includes("/")
+          ? "Enter the key name only, e.g. octelium-kek, not its path"
+          : value === "." || value === ".."
+            ? "Enter a valid key name"
+            : undefined,
+      );
+      break;
+    }
+    case "awsKeyManagementService": {
+      const spec = type.awsKeyManagementService;
+      check("keyID", "KMS key", spec.keyID, (value) => {
+        if (value.startsWith("arn:")) {
+          const match = AWS_KMS_ARN_PATTERN.exec(value);
+          if (!match) return "Enter a KMS key or alias ARN";
+          if (
+            spec.region.trim() &&
+            AWS_REGION_PATTERN.test(spec.region.trim()) &&
+            match[1] !== spec.region.trim()
+          )
+            return `This key is in ${match[1]}, not in ${spec.region.trim()}`;
+          return undefined;
+        }
+        if (value.startsWith("alias/")) return undefined;
+        return UUID_PATTERN.test(value) || /^mrk-[0-9a-f]{32}$/.test(value)
+          ? undefined
+          : "Enter a key ID, a key ARN or an alias such as alias/octelium-kek";
+      });
+      check("region", "Region", spec.region, (value) =>
+        AWS_REGION_PATTERN.test(value)
+          ? undefined
+          : "Enter a Region code such as us-east-1",
+      );
+      check(
+        "roleARN",
+        "role ARN",
+        spec.roleARN,
+        (value) =>
+          AWS_ROLE_ARN_PATTERN.test(value)
+            ? undefined
+            : "Enter an IAM role ARN such as arn:aws:iam::111122223333:role/octelium-secretman",
+        false,
+      );
+      break;
+    }
+    case "googleCloudKeyManagementService": {
+      const spec = type.googleCloudKeyManagementService;
+      const noPath = (value: string) =>
+        /[/\s]/.test(value) ? "Enter the ID only, not a path" : undefined;
+      check("project", "project ID", spec.project, noPath);
+      check("location", "location", spec.location, (value) =>
+        noPath(value) ??
+        (/^[a-z0-9-]+$/.test(value)
+          ? undefined
+          : "Enter a location such as global or europe-west1"),
+      );
+      const name = (value: string) =>
+        noPath(value) ??
+        (GCP_NAME_PATTERN.test(value)
+          ? undefined
+          : "Use letters, digits, dashes and underscores only");
+      check("keyRing", "key ring", spec.keyRing, name);
+      check("key", "key", spec.key, name);
+      break;
+    }
+    case "azureKeyVault": {
+      const spec = type.azureKeyVault;
+      check("clientID", "client ID", spec.clientID, (value) =>
+        UUID_PATTERN.test(value)
+          ? undefined
+          : "Enter the identity's client ID, a GUID",
+      );
+      check("tenantID", "tenant ID", spec.tenantID, (value) =>
+        UUID_PATTERN.test(value) || /^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(value)
+          ? undefined
+          : "Enter the directory (tenant) ID, a GUID",
+      );
+      check("vaultURL", "vault URL", spec.vaultURL, (value) =>
+        httpURLError(value, { httpsOnly: true }),
+      );
+      check("key", "key name", spec.key, (value) =>
+        AZURE_KEY_PATTERN.test(value)
+          ? undefined
+          : "Use letters, digits and dashes only",
+      );
+      break;
+    }
+  }
+
+  return issues;
+};
+
+export const isConfigured = (type?: StoreType) =>
+  !!type?.oneofKind && getSpecIssues(type).length === 0;
