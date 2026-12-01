@@ -10,63 +10,89 @@ package secretman
 
 import (
 	"context"
+	"time"
 
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/grpcerr"
 	"go.uber.org/zap"
+	"k8s.io/client-go/util/retry"
 )
 
-func (s *server) onSecretManUpdate(ctx context.Context, new, old *enterprisev1.SecretStore) error {
+const secretStoreStatusTimeout = 1 * time.Minute
 
-	if s.shouldSync(new, old) {
-		if err := s.doSync(ctx, new); err != nil {
-			zap.L().Warn("Could not synchronize", zap.Any("ss", new), zap.Error(err))
-			if updateErr := s.markSyncFinished(ctx, new.Metadata.Uid, err); updateErr != nil {
-				zap.L().Warn("Could not record synchronization failure",
-					zap.Any("ss", new), zap.Error(updateErr))
-			}
-		}
+func (s *server) onSecretManCreate(ctx context.Context, item *enterprisev1.SecretStore) error {
+	if !isSecretStoreSyncPending(item) {
+		return nil
+	}
+
+	return s.runSync(ctx, item)
+}
+
+func (s *server) onSecretManUpdate(ctx context.Context, new, old *enterprisev1.SecretStore) error {
+	if !s.shouldSync(new, old) {
+		return nil
+	}
+
+	return s.runSync(ctx, new)
+}
+
+func (s *server) runSync(ctx context.Context, ss *enterprisev1.SecretStore) error {
+	err := s.doSync(ctx, ss)
+	if err == nil {
+		return nil
+	}
+
+	if ctx.Err() == context.Canceled {
+		zap.L().Warn("Synchronization interrupted. It will be resumed by the next run",
+			zap.Any("ss", ss), zap.Error(err))
+		return err
+	}
+
+	zap.L().Warn("Could not synchronize", zap.Any("ss", ss), zap.Error(err))
+	if updateErr := s.markSyncFinished(ctx, ss.Metadata.Uid, err); updateErr != nil {
+		zap.L().Warn("Could not record synchronization failure",
+			zap.Any("ss", ss), zap.Error(updateErr))
+		return updateErr
 	}
 
 	return nil
 }
 
 func (s *server) shouldSync(new, old *enterprisev1.SecretStore) bool {
-	if pbutils.IsEqual(new.Status.Synchronization, old.Status.Synchronization) {
+	return new.GetStatus().GetSynchronization().GetState() ==
+		enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED &&
+		!pbutils.IsEqual(new.GetStatus().GetSynchronization(), old.GetStatus().GetSynchronization())
+}
+
+func isSecretStoreSyncPending(ss *enterprisev1.SecretStore) bool {
+	switch ss.GetStatus().GetSynchronization().GetState() {
+	case enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+		enterprisev1.SecretStore_Status_Synchronization_SYNCING:
+		return true
+	default:
 		return false
 	}
-
-	return new.Status.Synchronization != nil &&
-		new.Status.Synchronization.State == enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED &&
-		(old == nil ||
-			old.Status.Synchronization == nil ||
-			old.Status.Synchronization.State != enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
 }
 
 func (s *server) doSync(ctx context.Context, new *enterprisev1.SecretStore) error {
+	ss, err := s.claimSync(ctx, new.Metadata.Uid)
+	if err != nil {
+		return err
+	}
+	if ss == nil {
+		zap.L().Debug("No pending synchronization", zap.String("uid", new.Metadata.Uid))
+		return nil
+	}
+
 	zap.L().Info("Starting rotating DEKs")
 
-	store, err := s.getKEKFromSecretStore(ctx, new)
+	store, err := s.getKEKFromSecretStore(ctx, ss)
 	if err != nil {
 		return err
 	}
 	defer store.Close()
-
-	{
-		ss, err := s.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{
-			Uid: new.Metadata.Uid,
-		})
-		if err != nil {
-			return err
-		}
-
-		ss.Status.Synchronization.State = enterprisev1.SecretStore_Status_Synchronization_SYNCING
-
-		if _, err := s.octeliumC.EnterpriseC().UpdateSecretStore(ctx, ss); err != nil {
-			return err
-		}
-	}
 
 	if err := func() error {
 		s.deks.RLock()
@@ -92,7 +118,7 @@ func (s *server) doSync(ctx context.Context, new *enterprisev1.SecretStore) erro
 		return err
 	}
 
-	if err := s.markSyncFinished(ctx, new.Metadata.Uid, nil); err != nil {
+	if err := s.markSyncFinished(ctx, ss.Metadata.Uid, nil); err != nil {
 		return err
 	}
 
@@ -101,35 +127,67 @@ func (s *server) doSync(ctx context.Context, new *enterprisev1.SecretStore) erro
 	return nil
 }
 
-func (s *server) markSyncFinished(ctx context.Context, uid string, syncErr error) error {
-	ss, err := s.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{Uid: uid})
-	if err != nil {
-		return err
-	}
+func (s *server) claimSync(ctx context.Context, uid string) (*enterprisev1.SecretStore, error) {
+	var ret *enterprisev1.SecretStore
 
-	if ss.Status == nil {
-		ss.Status = &enterprisev1.SecretStore_Status{}
-	}
-	if ss.Status.Synchronization == nil {
-		ss.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
-			CreatedAt: pbutils.Now(),
+	err := retry.OnError(retry.DefaultRetry, grpcerr.IsResourceChanged, func() error {
+		ret = nil
+
+		ss, err := s.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{Uid: uid})
+		if err != nil {
+			return err
 		}
+
+		if !isSecretStoreSyncPending(ss) {
+			return nil
+		}
+
+		ss.Status.Synchronization.State = enterprisev1.SecretStore_Status_Synchronization_SYNCING
+
+		ret, err = s.octeliumC.EnterpriseC().UpdateSecretStore(ctx, ss)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
 
-	sync := ss.Status.Synchronization
-	sync.State = enterprisev1.SecretStore_Status_Synchronization_SUCCESS
-	if syncErr != nil {
-		sync.State = enterprisev1.SecretStore_Status_Synchronization_FAILED
-	} else {
-		ss.Status.State = enterprisev1.SecretStore_Status_OK
-	}
-	sync.CompletedAt = pbutils.Now()
+	return ret, nil
+}
 
-	ss.Status.LastSynchronizations = appendSecretStoreSync(
-		ss.Status.LastSynchronizations, sync)
+func (s *server) markSyncFinished(ctx context.Context, uid string, syncErr error) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), secretStoreStatusTimeout)
+	defer cancel()
 
-	_, err = s.octeliumC.EnterpriseC().UpdateSecretStore(ctx, ss)
-	return err
+	return retry.OnError(retry.DefaultRetry, grpcerr.IsResourceChanged, func() error {
+		ss, err := s.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{Uid: uid})
+		if err != nil {
+			return err
+		}
+
+		if ss.Status == nil {
+			ss.Status = &enterprisev1.SecretStore_Status{}
+		}
+		if ss.Status.Synchronization == nil {
+			ss.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
+				CreatedAt: pbutils.Now(),
+			}
+		}
+
+		sync := ss.Status.Synchronization
+		sync.State = enterprisev1.SecretStore_Status_Synchronization_SUCCESS
+		if syncErr != nil {
+			sync.State = enterprisev1.SecretStore_Status_Synchronization_FAILED
+		} else {
+			ss.Status.State = enterprisev1.SecretStore_Status_OK
+		}
+		sync.CompletedAt = pbutils.Now()
+
+		ss.Status.LastSynchronizations = appendSecretStoreSync(
+			ss.Status.LastSynchronizations, sync)
+
+		_, err = s.octeliumC.EnterpriseC().UpdateSecretStore(ctx, ss)
+		return err
+	})
 }
 
 const maxLastSecretStoreSynchronizations = 100

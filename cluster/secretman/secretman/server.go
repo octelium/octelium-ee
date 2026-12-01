@@ -120,7 +120,7 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	if err := watchers.NewEnterpriseV1(s.octeliumC).SecretStore(ctx, nil, nil, s.onSecretManUpdate, nil); err != nil {
+	if err := s.watchSecretStores(ctx); err != nil {
 		return err
 	}
 
@@ -134,6 +134,11 @@ func Run(ctx context.Context) error {
 	<-ctx.Done()
 
 	return nil
+}
+
+func (s *server) watchSecretStores(ctx context.Context) error {
+	return watchers.NewEnterpriseV1(s.octeliumC).SecretStore(ctx, nil,
+		s.onSecretManCreate, s.onSecretManUpdate, nil)
 }
 
 func (s *server) initRootDEK(ctx context.Context) error {

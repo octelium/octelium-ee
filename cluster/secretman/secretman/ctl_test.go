@@ -12,17 +12,21 @@ import (
 	"context"
 	"encoding/base64"
 	"fmt"
+	"net"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/doug-martin/goqu/v9"
 	"github.com/doug-martin/goqu/v9/exp"
 	vault "github.com/hashicorp/vault/api"
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/migrations"
 	"github.com/octelium/octelium/apis/cluster/csecretmanv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/postgresutils"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -30,6 +34,8 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func TestSync(t *testing.T) {
@@ -338,4 +344,369 @@ func TestSecretStoreSwitchWithMultipleDEKs(t *testing.T) {
 			assert.Equal(t, req.Data, got.Data)
 		}
 	}
+}
+
+type secretStoreSyncTestEnterprise struct {
+	renterprisev1.ResourceServiceClient
+	beforeUpdate func(n int)
+	afterUpdate  func(n int)
+	updateCalls  int
+}
+
+func (c *secretStoreSyncTestEnterprise) UpdateSecretStore(ctx context.Context,
+	ss *enterprisev1.SecretStore, opts ...grpc.CallOption) (*enterprisev1.SecretStore, error) {
+	c.updateCalls++
+	if c.beforeUpdate != nil {
+		c.beforeUpdate(c.updateCalls)
+	}
+	ret, err := c.ResourceServiceClient.UpdateSecretStore(ctx, ss, opts...)
+	if c.afterUpdate != nil {
+		c.afterUpdate(c.updateCalls)
+	}
+	return ret, err
+}
+
+type secretStoreSyncTestClient struct {
+	octeliumc.ClientInterface
+	enterprise *secretStoreSyncTestEnterprise
+}
+
+func (c *secretStoreSyncTestClient) EnterpriseC() renterprisev1.ResourceServiceClient {
+	return c.enterprise
+}
+
+func getSecretStoreSyncTestStore(t *testing.T, srv *server) *enterprisev1.SecretStore {
+	t.Helper()
+	ss, err := srv.octeliumC.EnterpriseC().GetSecretStore(t.Context(), &rmetav1.GetOptions{Name: "default"})
+	require.NoError(t, err)
+	return ss
+}
+
+func setSecretStoreSyncTestState(t *testing.T, srv *server,
+	state enterprisev1.SecretStore_Status_Synchronization_State) *enterprisev1.SecretStore {
+	t.Helper()
+	ss := getSecretStoreSyncTestStore(t, srv)
+	ss.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
+		CreatedAt: pbutils.Now(),
+		State:     state,
+	}
+	ss, err := srv.octeliumC.EnterpriseC().UpdateSecretStore(t.Context(), ss)
+	require.NoError(t, err)
+	return ss
+}
+
+func getSecretStoreSyncTestCiphertexts(t *testing.T, srv *server) map[string][]byte {
+	t.Helper()
+	rows, err := srv.db.QueryContext(t.Context(), "SELECT uid, ciphertext FROM "+dekTable)
+	require.NoError(t, err)
+	defer rows.Close()
+	ret := make(map[string][]byte)
+	for rows.Next() {
+		var uid string
+		var ciphertext []byte
+		require.NoError(t, rows.Scan(&uid, &ciphertext))
+		ret[uid] = ciphertext
+	}
+	require.NoError(t, rows.Err())
+	require.NotEmpty(t, ret)
+	return ret
+}
+
+func assertSecretStoreSyncTestRewrapped(t *testing.T, srv *server, before map[string][]byte) {
+	t.Helper()
+	after := getSecretStoreSyncTestCiphertexts(t, srv)
+	require.Len(t, after, len(before))
+	for uid, ciphertext := range before {
+		assert.NotEqual(t, ciphertext, after[uid])
+	}
+
+	restarted, err := newServer(t.Context(), srv.octeliumC, srv.db)
+	require.NoError(t, err)
+	require.NoError(t, restarted.setDEKMap(t.Context()))
+	require.Len(t, restarted.deks.dekMap, len(srv.deks.dekMap))
+	for uid, dek := range srv.deks.dekMap {
+		require.Contains(t, restarted.deks.dekMap, uid)
+		assert.Equal(t, dek.key, restarted.deks.dekMap[uid].key)
+	}
+}
+
+func assertSecretStoreSyncTestFinished(t *testing.T, ss *enterprisev1.SecretStore,
+	state enterprisev1.SecretStore_Status_Synchronization_State, historyLen int) {
+	t.Helper()
+	require.NotNil(t, ss.Status.Synchronization)
+	assert.Equal(t, state, ss.Status.Synchronization.State)
+	assert.NotNil(t, ss.Status.Synchronization.CompletedAt)
+	require.Len(t, ss.Status.LastSynchronizations, historyLen)
+	assert.Equal(t, state, ss.Status.LastSynchronizations[0].State)
+}
+
+func TestSecretStoreSyncRequestChanges(t *testing.T) {
+	srv := &server{}
+	requested := &enterprisev1.SecretStore{
+		Status: &enterprisev1.SecretStore_Status{
+			Synchronization: &enterprisev1.SecretStore_Status_Synchronization{
+				CreatedAt: pbutils.Now(),
+				State:     enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+			},
+		},
+	}
+
+	repeated := pbutils.Clone(requested).(*enterprisev1.SecretStore)
+	repeated.Status.Synchronization.CreatedAt = timestamppb.New(
+		requested.Status.Synchronization.CreatedAt.AsTime().Add(time.Second))
+	assert.True(t, srv.shouldSync(repeated, requested))
+	assert.False(t, srv.shouldSync(pbutils.Clone(requested).(*enterprisev1.SecretStore), requested))
+
+	assert.True(t, srv.shouldSync(requested, nil))
+	assert.True(t, srv.shouldSync(requested, &enterprisev1.SecretStore{}))
+	assert.False(t, srv.shouldSync(&enterprisev1.SecretStore{}, requested))
+	assert.False(t, srv.shouldSync(nil, requested))
+
+	for _, tc := range []struct {
+		state enterprisev1.SecretStore_Status_Synchronization_State
+		want  bool
+	}{
+		{enterprisev1.SecretStore_Status_Synchronization_STATE_UNSET, false},
+		{enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED, true},
+		{enterprisev1.SecretStore_Status_Synchronization_SYNCING, true},
+		{enterprisev1.SecretStore_Status_Synchronization_SUCCESS, false},
+		{enterprisev1.SecretStore_Status_Synchronization_FAILED, false},
+	} {
+		assert.Equal(t, tc.want, isSecretStoreSyncPending(&enterprisev1.SecretStore{
+			Status: &enterprisev1.SecretStore_Status{
+				Synchronization: &enterprisev1.SecretStore_Status_Synchronization{State: tc.state},
+			},
+		}), tc.state.String())
+	}
+	assert.False(t, isSecretStoreSyncPending(nil))
+	assert.False(t, isSecretStoreSyncPending(&enterprisev1.SecretStore{}))
+	assert.False(t, isSecretStoreSyncPending(&enterprisev1.SecretStore{Status: &enterprisev1.SecretStore_Status{}}))
+}
+
+func TestSecretStoreSyncResumesPending(t *testing.T) {
+	for _, state := range []enterprisev1.SecretStore_Status_Synchronization_State{
+		enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+		enterprisev1.SecretStore_Status_Synchronization_SYNCING,
+	} {
+		t.Run(state.String(), func(t *testing.T) {
+			srv := newSecretManDataTestServer(t)
+			ss := setSecretStoreSyncTestState(t, srv, state)
+			before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+			require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+
+			cur := getSecretStoreSyncTestStore(t, srv)
+			assertSecretStoreSyncTestFinished(t, cur, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, 1)
+			assert.True(t, pbutils.IsEqual(ss.Status.Synchronization.CreatedAt, cur.Status.Synchronization.CreatedAt))
+			assert.Equal(t, enterprisev1.SecretStore_Status_OK, cur.Status.State)
+			assertSecretStoreSyncTestRewrapped(t, srv, before)
+		})
+	}
+}
+
+func TestSecretStoreSyncIgnoresSettled(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+
+	for _, state := range []enterprisev1.SecretStore_Status_Synchronization_State{
+		enterprisev1.SecretStore_Status_Synchronization_STATE_UNSET,
+		enterprisev1.SecretStore_Status_Synchronization_SUCCESS,
+		enterprisev1.SecretStore_Status_Synchronization_FAILED,
+	} {
+		ss := setSecretStoreSyncTestState(t, srv, state)
+		before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+		require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+
+		cur := getSecretStoreSyncTestStore(t, srv)
+		assert.Equal(t, ss.Metadata.ResourceVersion, cur.Metadata.ResourceVersion, state.String())
+		assert.Equal(t, before, getSecretStoreSyncTestCiphertexts(t, srv), state.String())
+	}
+
+	ss := getSecretStoreSyncTestStore(t, srv)
+	ss.Status = nil
+	require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+}
+
+func TestSecretStoreSyncRepeatedRequest(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	old := setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	repeated := pbutils.Clone(old).(*enterprisev1.SecretStore)
+	repeated.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
+		CreatedAt: timestamppb.New(old.Status.Synchronization.CreatedAt.AsTime().Add(time.Second)),
+		State:     enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+	}
+	repeated, err := srv.octeliumC.EnterpriseC().UpdateSecretStore(t.Context(), repeated)
+	require.NoError(t, err)
+
+	require.NoError(t, srv.onSecretManUpdate(t.Context(), repeated, old))
+
+	cur := getSecretStoreSyncTestStore(t, srv)
+	assertSecretStoreSyncTestFinished(t, cur, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, 1)
+	assert.True(t, pbutils.IsEqual(repeated.Status.Synchronization.CreatedAt, cur.Status.Synchronization.CreatedAt))
+	assertSecretStoreSyncTestRewrapped(t, srv, before)
+}
+
+func TestSecretStoreSyncSkipsCompletedRequest(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	old := setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
+	require.NoError(t, srv.onSecretManCreate(t.Context(), old))
+
+	done := getSecretStoreSyncTestStore(t, srv)
+	require.Equal(t, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, done.Status.Synchronization.State)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	require.NoError(t, srv.onSecretManUpdate(t.Context(), old, &enterprisev1.SecretStore{}))
+
+	cur := getSecretStoreSyncTestStore(t, srv)
+	assert.Equal(t, done.Metadata.ResourceVersion, cur.Metadata.ResourceVersion)
+	assert.Len(t, cur.Status.LastSynchronizations, 1)
+	assert.Equal(t, before, getSecretStoreSyncTestCiphertexts(t, srv))
+}
+
+func TestSecretStoreSyncRecordsFailureAfterDeadline(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+
+	lis, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { lis.Close() })
+
+	ss := getSecretStoreSyncTestStore(t, srv)
+	ss.Spec = &enterprisev1.SecretStore_Spec{
+		Type: &enterprisev1.SecretStore_Spec_HashicorpVault_{
+			HashicorpVault: &enterprisev1.SecretStore_Spec_HashicorpVault{
+				Address: "http://" + lis.Addr().String(),
+				Role:    "octelium",
+				Key:     "octelium",
+			},
+		},
+	}
+	ss.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
+		CreatedAt: pbutils.Now(),
+		State:     enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+	}
+	ss, err = srv.octeliumC.EnterpriseC().UpdateSecretStore(t.Context(), ss)
+	require.NoError(t, err)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
+	defer cancel()
+
+	require.NoError(t, srv.onSecretManCreate(ctx, ss))
+	require.ErrorIs(t, ctx.Err(), context.DeadlineExceeded)
+
+	cur := getSecretStoreSyncTestStore(t, srv)
+	assertSecretStoreSyncTestFinished(t, cur, enterprisev1.SecretStore_Status_Synchronization_FAILED, 1)
+	assert.Equal(t, before, getSecretStoreSyncTestCiphertexts(t, srv))
+}
+
+func TestSecretStoreSyncInterruptedIsResumed(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	resourceC := srv.octeliumC
+	ss := setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	{
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.Error(t, srv.onSecretManCreate(ctx, ss))
+
+		cur := getSecretStoreSyncTestStore(t, srv)
+		assert.Equal(t, ss.Metadata.ResourceVersion, cur.Metadata.ResourceVersion)
+		assert.Equal(t, before, getSecretStoreSyncTestCiphertexts(t, srv))
+	}
+
+	{
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		srv.octeliumC = &secretStoreSyncTestClient{
+			ClientInterface: resourceC,
+			enterprise: &secretStoreSyncTestEnterprise{
+				ResourceServiceClient: resourceC.EnterpriseC(),
+				afterUpdate: func(n int) {
+					if n == 1 {
+						cancel()
+					}
+				},
+			},
+		}
+		require.Error(t, srv.onSecretManCreate(ctx, ss))
+
+		cur := getSecretStoreSyncTestStore(t, srv)
+		assert.Equal(t, enterprisev1.SecretStore_Status_Synchronization_SYNCING, cur.Status.Synchronization.State)
+		assert.Nil(t, cur.Status.Synchronization.CompletedAt)
+		assert.Empty(t, cur.Status.LastSynchronizations)
+		ss = cur
+	}
+
+	srv.octeliumC = resourceC
+	require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+
+	cur := getSecretStoreSyncTestStore(t, srv)
+	assertSecretStoreSyncTestFinished(t, cur, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, 1)
+	assertSecretStoreSyncTestRewrapped(t, srv, before)
+}
+
+func TestSecretStoreSyncStatusConflict(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	resourceC := srv.octeliumC
+	ss := setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	var concurrent []string
+	enterpriseC := &secretStoreSyncTestEnterprise{
+		ResourceServiceClient: resourceC.EnterpriseC(),
+	}
+	enterpriseC.beforeUpdate = func(n int) {
+		if n != 1 && n != 3 {
+			return
+		}
+		cur, err := resourceC.EnterpriseC().GetSecretStore(t.Context(), &rmetav1.GetOptions{Uid: ss.Metadata.Uid})
+		require.NoError(t, err)
+		cur.Metadata.Description = fmt.Sprintf("concurrent-%d", n)
+		_, err = resourceC.EnterpriseC().UpdateSecretStore(t.Context(), cur)
+		require.NoError(t, err)
+		concurrent = append(concurrent, cur.Metadata.Description)
+	}
+	srv.octeliumC = &secretStoreSyncTestClient{
+		ClientInterface: resourceC,
+		enterprise:      enterpriseC,
+	}
+
+	require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+	assert.Equal(t, 4, enterpriseC.updateCalls)
+	assert.Equal(t, []string{"concurrent-1", "concurrent-3"}, concurrent)
+
+	cur := getSecretStoreSyncTestStore(t, srv)
+	assertSecretStoreSyncTestFinished(t, cur, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, 1)
+	assert.Equal(t, "concurrent-3", cur.Metadata.Description)
+	assertSecretStoreSyncTestRewrapped(t, srv, before)
+}
+
+func TestSecretStoreSyncWatcher(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNCING)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	require.NoError(t, srv.watchSecretStores(ctx))
+
+	waitSynced := func(historyLen int) {
+		require.Eventually(t, func() bool {
+			cur, err := srv.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{Name: "default"})
+			return err == nil &&
+				cur.GetStatus().GetSynchronization().GetState() == enterprisev1.SecretStore_Status_Synchronization_SUCCESS &&
+				len(cur.GetStatus().GetLastSynchronizations()) == historyLen
+		}, 30*time.Second, 50*time.Millisecond)
+	}
+
+	waitSynced(1)
+	assertSecretStoreSyncTestRewrapped(t, srv, before)
+
+	before = getSecretStoreSyncTestCiphertexts(t, srv)
+	setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
+	waitSynced(2)
+	assertSecretStoreSyncTestRewrapped(t, srv, before)
 }
