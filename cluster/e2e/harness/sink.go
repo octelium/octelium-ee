@@ -180,9 +180,24 @@ func (s *Sink) waitQuiet(ctx context.Context, file string, window, budget time.D
 func (s *Sink) WaitContains(t *testing.T, file, needle string, budget time.Duration) {
 	t.Helper()
 
-	s.h.Eventually(t,
+	ctx, cancel := s.h.CtxWithin(t, budget)
+	defer cancel()
+
+	if err := s.waitContains(ctx, file, needle, budget, nil); err != nil {
+		t.Fatalf("%+v", err)
+	}
+}
+
+func (s *Sink) waitContains(ctx context.Context, file, needle string, budget time.Duration,
+	drive func(context.Context) error) error {
+	return s.h.EventuallyErr(ctx,
 		fmt.Sprintf("the OTLP sink %s to contain %q", file, needle), budget,
 		func(ctx context.Context) error {
+			if drive != nil {
+				if err := drive(ctx); err != nil {
+					return errors.Wrap(err, "could not generate log traffic")
+				}
+			}
 			out, err := s.read(ctx, file)
 			if err != nil {
 				return err
@@ -197,6 +212,18 @@ func (s *Sink) WaitContains(t *testing.T, file, needle string, budget time.Durat
 func (s *Sink) WaitLogs(t *testing.T, needle string, budget time.Duration) {
 	t.Helper()
 	s.WaitContains(t, "logs.json", needle, budget)
+}
+
+func (s *Sink) WaitLogsWithTraffic(t *testing.T, needle string, budget time.Duration,
+	drive func(context.Context) error) {
+	t.Helper()
+
+	ctx, cancel := s.h.CtxWithin(t, budget)
+	defer cancel()
+
+	if err := s.waitContains(ctx, "logs.json", needle, budget, drive); err != nil {
+		t.Fatalf("%+v", err)
+	}
 }
 
 func (s *Sink) WaitMetrics(t *testing.T, needle string, budget time.Duration) {

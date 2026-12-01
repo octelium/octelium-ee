@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium/cluster/e2e/harness"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -164,6 +165,91 @@ printf '%s\n' "$count" > "$0.count"
 			require.Nil(t, err)
 			for _, call := range strings.Split(strings.TrimSpace(string(out)), "\n") {
 				assert.Equal(t, "exec -n e2e deployment/otel-sink -- stat -c %s /data/logs.json", call)
+			}
+		})
+	}
+}
+
+func TestSinkWaitLogsWithTraffic(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		dropped  int
+		failures int
+	}{
+		{name: "Ready"},
+		{name: "DelayedReload", dropped: 2},
+		{name: "TransientTrafficFailure", dropped: 2, failures: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.Nil(t, os.WriteFile(filepath.Join(dir, "kubectl"), []byte(`#!/bin/sh
+while [ "$1" != "--" ]; do
+	shift
+done
+shift
+exec "$@"
+`), 0755))
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			sink := &Sink{
+				h:         Wrap(&harness.H{}),
+				namespace: "e2e",
+				pod:       "deployment/otel-sink",
+				dir:       dir,
+			}
+			var attempts int
+			sink.WaitLogsWithTraffic(t, "resourceLogs", 5*time.Second, func(ctx context.Context) error {
+				_, ok := ctx.Deadline()
+				require.True(t, ok)
+				require.Nil(t, ctx.Err())
+				attempts++
+				if attempts <= tc.failures {
+					return errors.New("traffic unavailable")
+				}
+				if attempts <= tc.failures+tc.dropped {
+					return nil
+				}
+				return os.WriteFile(filepath.Join(dir, "logs.json"), []byte(`{"resourceLogs":[]}`), 0600)
+			})
+			assert.Equal(t, tc.failures+tc.dropped+1, attempts)
+		})
+	}
+}
+
+func TestSinkWaitLogsWithTrafficFailure(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		drive   func(context.Context) error
+		wantErr []string
+	}{
+		{
+			name:    "NoDelivery",
+			drive:   func(context.Context) error { return nil },
+			wantErr: []string{"the sink logs.json has 0 bytes and none match"},
+		},
+		{
+			name: "TrafficFailure",
+			drive: func(context.Context) error {
+				return errors.New("traffic unavailable")
+			},
+			wantErr: []string{"could not generate log traffic", "traffic unavailable"},
+		},
+		{
+			name: "BlockedTraffic",
+			drive: func(ctx context.Context) error {
+				<-ctx.Done()
+				return ctx.Err()
+			},
+			wantErr: []string{"could not generate log traffic", "context deadline exceeded"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			require.Nil(t, os.WriteFile(filepath.Join(dir, "kubectl"), []byte("#!/bin/sh\n"), 0755))
+			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+			sink := &Sink{h: Wrap(&harness.H{})}
+			err := sink.waitContains(t.Context(), "logs.json", "resourceLogs", time.Second, tc.drive)
+			for _, msg := range tc.wantErr {
+				require.ErrorContains(t, err, msg)
 			}
 		})
 	}

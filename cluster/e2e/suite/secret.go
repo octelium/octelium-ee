@@ -335,8 +335,7 @@ func testSecretConsumersAfterRotation(t *testing.T, ch *harness.H) {
 		sink.Truncate(t)
 		sec = h.UpdateEnterpriseSecret(t, sec, next)
 
-		driver.drive(t)
-		sink.WaitLogs(t, "resourceLogs", eeharness.IngestionBudget)
+		sink.WaitLogsWithTraffic(t, "resourceLogs", eeharness.IngestionBudget, driver.driveContext)
 		assert.Equal(t, restartsBefore, h.EnterpriseRestarts(t, "collector"))
 	})
 }
