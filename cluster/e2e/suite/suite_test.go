@@ -15,8 +15,12 @@ import (
 	"time"
 
 	eeharness "github.com/octelium/octelium-ee/cluster/e2e/harness"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vcorev1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/cluster/e2e/harness"
 	"github.com/octelium/octelium/cluster/e2e/suite"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -280,4 +284,120 @@ func TestSynchronizeSecretStoreDuringCleanup(t *testing.T) {
 	})
 	assert.Equal(t, 1, c.requests)
 	assert.Equal(t, 2, c.calls)
+}
+
+type clusterSummaryClient struct {
+	visibilityv1.ClusterServiceClient
+	t           *testing.T
+	users       []*corev1.User
+	secrets     []*enterprisev1.Secret
+	unavailable visibilityv1.GetClusterSummaryRequest_Kind
+	err         error
+}
+
+func (c *clusterSummaryClient) GetClusterSummary(ctx context.Context,
+	req *visibilityv1.GetClusterSummaryRequest, opts ...grpc.CallOption) (*visibilityv1.GetClusterSummaryResponse, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if c.err != nil {
+		return nil, c.err
+	}
+	assert.Equal(c.t, []visibilityv1.GetClusterSummaryRequest_Kind{
+		visibilityv1.GetClusterSummaryRequest_CORE_USER,
+		visibilityv1.GetClusterSummaryRequest_ENTERPRISE_SECRET,
+	}, req.Kinds)
+	inWindow := func(metadata *metav1.Metadata) bool {
+		createdAt := metadata.CreatedAt.AsTime().Truncate(time.Microsecond)
+		return (req.GetCommon().GetFrom() == nil || !createdAt.Before(req.Common.From.AsTime())) &&
+			(req.GetCommon().GetTo() == nil || !createdAt.After(req.Common.To.AsTime()))
+	}
+	users := &vcorev1.GetUserSummaryResponse{}
+	for _, usr := range c.users {
+		if inWindow(usr.Metadata) {
+			users.TotalNumber++
+			if usr.Spec.GetType() == corev1.User_Spec_WORKLOAD {
+				users.TotalWorkload++
+			}
+		}
+	}
+	secrets := &venterprisev1.GetSecretSummaryResponse{}
+	for _, sec := range c.secrets {
+		if inWindow(sec.Metadata) {
+			secrets.TotalNumber++
+		}
+	}
+	ret := &visibilityv1.GetClusterSummaryResponse{
+		Core:       &visibilityv1.GetClusterSummaryResponse_Core{User: users},
+		Enterprise: &visibilityv1.GetClusterSummaryResponse_Enterprise{Secret: secrets},
+	}
+	if c.unavailable != visibilityv1.GetClusterSummaryRequest_KIND_UNSET {
+		ret.Unavailables = []*visibilityv1.GetClusterSummaryResponse_Unavailable{{Kind: c.unavailable}}
+	}
+	return ret, nil
+}
+
+func TestClusterSummaryResources(t *testing.T) {
+	createdAt := time.Date(2026, 12, 1, 10, 0, 0, 123456789, time.UTC)
+	usr := &corev1.User{
+		Metadata: &metav1.Metadata{CreatedAt: timestamppb.New(createdAt)},
+		Spec:     &corev1.User_Spec{Type: corev1.User_Spec_WORKLOAD},
+	}
+	sec := &enterprisev1.Secret{
+		Metadata: &metav1.Metadata{CreatedAt: timestamppb.New(createdAt.Add(time.Millisecond))},
+	}
+	for _, name := range []string{"EarlierResourcesRemain", "EarlierResourcesAreDeleted"} {
+		t.Run(name, func(t *testing.T) {
+			oldMetadata := &metav1.Metadata{CreatedAt: timestamppb.New(createdAt.Add(-time.Minute))}
+			c := &clusterSummaryClient{
+				t: t,
+				users: []*corev1.User{
+					{Metadata: oldMetadata, Spec: usr.Spec},
+					{Metadata: oldMetadata, Spec: usr.Spec},
+				},
+				secrets: []*enterprisev1.Secret{{Metadata: oldMetadata}, {Metadata: oldMetadata}},
+			}
+			require.Error(t, clusterSummaryResources(t.Context(), c, usr, sec))
+			if name == "EarlierResourcesAreDeleted" {
+				c.users = nil
+				c.secrets = nil
+			}
+			c.users = append(c.users, usr)
+			c.secrets = append(c.secrets, sec)
+			require.NoError(t, clusterSummaryResources(t.Context(), c, usr, sec))
+		})
+	}
+	for _, tc := range []struct {
+		name        string
+		users       []*corev1.User
+		secrets     []*enterprisev1.Secret
+		unavailable visibilityv1.GetClusterSummaryRequest_Kind
+		err         error
+	}{
+		{name: "UserNotMirrored", secrets: []*enterprisev1.Secret{sec}},
+		{name: "SecretNotMirrored", users: []*corev1.User{usr}},
+		{name: "UserIsHuman", users: []*corev1.User{{Metadata: usr.Metadata,
+			Spec: &corev1.User_Spec{Type: corev1.User_Spec_HUMAN}}}, secrets: []*enterprisev1.Secret{sec}},
+		{name: "UserUnavailable", users: []*corev1.User{usr}, secrets: []*enterprisev1.Secret{sec},
+			unavailable: visibilityv1.GetClusterSummaryRequest_CORE_USER},
+		{name: "SecretUnavailable", users: []*corev1.User{usr}, secrets: []*enterprisev1.Secret{sec},
+			unavailable: visibilityv1.GetClusterSummaryRequest_ENTERPRISE_SECRET},
+		{name: "RPCError", err: context.DeadlineExceeded},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c := &clusterSummaryClient{
+				t: t, users: tc.users, secrets: tc.secrets, unavailable: tc.unavailable, err: tc.err,
+			}
+			err := clusterSummaryResources(t.Context(), c, usr, sec)
+			require.Error(t, err)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err)
+			}
+		})
+	}
+	t.Run("ContextCancellation", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		require.ErrorIs(t, clusterSummaryResources(ctx, &clusterSummaryClient{t: t}, usr, sec), context.Canceled)
+	})
 }

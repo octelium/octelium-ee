@@ -17,9 +17,11 @@ import (
 
 	eeharness "github.com/octelium/octelium-ee/cluster/e2e/harness"
 	"github.com/octelium/octelium/apis/main/accessv1"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/cluster/e2e/harness"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -137,24 +139,7 @@ func testClusterSummaryFanOut(t *testing.T, ch *harness.H) {
 	t.Run("TheCountsFollowTheCreatedResources", func(t *testing.T) {
 		h.Eventually(t, "the Cluster summary to carry the created resources",
 			eeharness.IngestionBudget, func(ctx context.Context) error {
-				res, err := h.VisibilityClusterC().GetClusterSummary(ctx,
-					&visibilityv1.GetClusterSummaryRequest{})
-				if err != nil {
-					return err
-				}
-				if res.Core.User.TotalNumber <= before.Core.User.TotalNumber {
-					return errors.Errorf("the User summary is %d, was %d",
-						res.Core.User.TotalNumber, before.Core.User.TotalNumber)
-				}
-				if res.Core.User.TotalWorkload <= before.Core.User.TotalWorkload {
-					return errors.Errorf("the workload User summary is %d, was %d",
-						res.Core.User.TotalWorkload, before.Core.User.TotalWorkload)
-				}
-				if res.Enterprise.Secret.TotalNumber <= before.Enterprise.Secret.TotalNumber {
-					return errors.Errorf("the enterprise Secret summary is %d, was %d",
-						res.Enterprise.Secret.TotalNumber, before.Enterprise.Secret.TotalNumber)
-				}
-				return nil
+				return clusterSummaryResources(ctx, h.VisibilityClusterC(), usr, sec)
 			})
 	})
 
@@ -243,6 +228,33 @@ func testClusterSummaryFanOut(t *testing.T, ch *harness.H) {
 		_, err = h.CoreC().GetUser(ctx, &metav1.GetOptions{Uid: usr.Metadata.Uid})
 		assert.Nil(t, err)
 	})
+}
+
+func clusterSummaryResources(ctx context.Context, c visibilityv1.ClusterServiceClient,
+	usr *corev1.User, sec *enterprisev1.Secret) error {
+	res, err := c.GetClusterSummary(ctx, &visibilityv1.GetClusterSummaryRequest{
+		Common: &vmetav1.CommonSummaryOptions{
+			From: pbutils.Timestamp(usr.Metadata.CreatedAt.AsTime().Truncate(time.Microsecond)),
+			To:   pbutils.Timestamp(sec.Metadata.CreatedAt.AsTime().Add(time.Microsecond)),
+		},
+		Kinds: []visibilityv1.GetClusterSummaryRequest_Kind{
+			visibilityv1.GetClusterSummaryRequest_CORE_USER,
+			visibilityv1.GetClusterSummaryRequest_ENTERPRISE_SECRET,
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if len(res.Unavailables) > 0 {
+		return errors.Errorf("the kinds %v are unavailable", unavailableKinds(res))
+	}
+	users := res.GetCore().GetUser()
+	secrets := res.GetEnterprise().GetSecret()
+	if users.GetTotalNumber() != 1 || users.GetTotalWorkload() != 1 || secrets.GetTotalNumber() != 1 {
+		return errors.Errorf("the creation window has %d Users, %d workload Users and %d enterprise Secrets, want one each",
+			users.GetTotalNumber(), users.GetTotalWorkload(), secrets.GetTotalNumber())
+	}
+	return nil
 }
 
 func testClusterHealthSubsystems(t *testing.T, ch *harness.H) {
