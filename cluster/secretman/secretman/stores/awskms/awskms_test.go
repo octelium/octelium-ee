@@ -11,10 +11,16 @@ package awskms
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	"github.com/aws/aws-sdk-go-v2/aws"
+	"github.com/aws/aws-sdk-go-v2/credentials"
+	"github.com/aws/aws-sdk-go-v2/service/kms"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/migrations"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/stores"
@@ -178,4 +184,51 @@ func TestAWSRoleSessionNameBoundaries(t *testing.T) {
 	assert.Equal(t, "octelium-secretman-default", roleSessionName(""))
 	assert.NotEqual(t, dataAAD("one"), dataAAD("two"))
 	assert.Equal(t, "uid", encryptionContext("uid")["uid"])
+}
+
+func TestAWSKMSRequests(t *testing.T) {
+	const keyID = "test-key"
+	plaintext := bytes.Repeat([]byte{1}, 32)
+	ciphertext := []byte("wrapped")
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			KeyID             string `json:"KeyId"`
+			EncryptionContext map[string]string
+			Plaintext         []byte
+			CiphertextBlob    []byte
+		}
+		if !assert.NoError(t, json.NewDecoder(r.Body).Decode(&req)) {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		assert.Equal(t, keyID, req.KeyID)
+		assert.Equal(t, map[string]string{"octelium.secretman.kek.awskms": "v1", "uid": "dek-one"}, req.EncryptionContext)
+		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
+		switch r.Header.Get("X-Amz-Target") {
+		case "TrentService.Encrypt":
+			assert.Equal(t, plaintext, req.Plaintext)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"CiphertextBlob": ciphertext}))
+		case "TrentService.Decrypt":
+			assert.Equal(t, ciphertext, req.CiphertextBlob)
+			assert.NoError(t, json.NewEncoder(w).Encode(map[string]any{"Plaintext": plaintext}))
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	s := &store{
+		keyID: keyID,
+		c: kms.New(kms.Options{
+			Region:       "us-east-1",
+			Credentials:  credentials.NewStaticCredentialsProvider("test", "test", ""),
+			BaseEndpoint: aws.String(srv.URL),
+			HTTPClient:   srv.Client(),
+		}),
+	}
+	enc, err := s.Encrypt(t.Context(), "dek-one", plaintext)
+	require.NoError(t, err)
+	require.Equal(t, ciphertext, enc)
+	got, err := s.Decrypt(t.Context(), "dek-one", enc)
+	require.NoError(t, err)
+	assert.Equal(t, plaintext, got)
 }

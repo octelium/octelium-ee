@@ -17,8 +17,10 @@ import (
 
 	"github.com/doug-martin/goqu/v9"
 	"github.com/doug-martin/goqu/v9/exp"
+	vault "github.com/hashicorp/vault/api"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/migrations"
+	"github.com/octelium/octelium/apis/cluster/csecretmanv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -27,6 +29,7 @@ import (
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSync(t *testing.T) {
@@ -264,4 +267,75 @@ func TestSecretStoreSynchronizationHistoryLimit(t *testing.T) {
 		assert.Equal(t, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, history[0].State)
 	}
 	assert.Len(t, history, maxLastSecretStoreSynchronizations)
+}
+
+func TestSecretStoreSwitchWithMultipleDEKs(t *testing.T) {
+	ctx := t.Context()
+	srv := newSecretManDataTestServer(t)
+
+	addr := os.Getenv("VAULT_ADDR")
+	if addr == "" {
+		addr = "http://127.0.0.1:8200"
+	}
+	cfg := vault.DefaultConfig()
+	cfg.Address = addr
+	client, err := vault.NewClient(cfg)
+	require.NoError(t, err)
+	client.SetToken("root")
+	mount := "transit-" + vutils.UUIDv4()
+	require.NoError(t, client.Sys().MountWithContext(ctx, mount, &vault.MountInput{Type: "transit"}))
+	t.Cleanup(func() { assert.NoError(t, client.Sys().Unmount(mount)) })
+	t.Setenv("OCTELIUM_VAULT_TRANSIT_MOUNT_PATH", mount)
+	_, err = client.Logical().WriteWithContext(ctx, mount+"/keys/octelium", map[string]any{"type": "aes256-gcm96"})
+	require.NoError(t, err)
+
+	var secrets []*csecretmanv1.SetSecretRequest
+	for i := range 2 {
+		if i > 0 {
+			require.NoError(t, srv.doCreateDEK(ctx))
+			require.NoError(t, srv.setDEKMap(ctx))
+		}
+		req := &csecretmanv1.SetSecretRequest{
+			SecretRef: &metav1.ObjectReference{Uid: vutils.UUIDv4(), ResourceVersion: vutils.UUIDv7()},
+			Data:      utilrand.GetRandomBytesMust(32),
+		}
+		_, err := srv.SetSecret(ctx, req)
+		require.NoError(t, err)
+		secrets = append(secrets, req)
+	}
+	var keyCount int
+	require.NoError(t, srv.db.QueryRowContext(ctx, "SELECT count(DISTINCT key_uid) FROM "+dataTable).Scan(&keyCount))
+	require.Equal(t, 2, keyCount)
+
+	resourceClient := srv.octeliumC.EnterpriseC()
+	ss, err := resourceClient.GetSecretStore(ctx, &rmetav1.GetOptions{Name: "default"})
+	require.NoError(t, err)
+	k8sSpec := ss.Spec
+	vaultSpec := &enterprisev1.SecretStore_Spec{
+		Type: &enterprisev1.SecretStore_Spec_HashicorpVault_{
+			HashicorpVault: &enterprisev1.SecretStore_Spec_HashicorpVault{Address: addr, Role: "octelium", Key: "octelium"},
+		},
+	}
+	for _, spec := range []*enterprisev1.SecretStore_Spec{vaultSpec, k8sSpec} {
+		ss, err = resourceClient.GetSecretStore(ctx, &rmetav1.GetOptions{Name: "default"})
+		require.NoError(t, err)
+		ss.Spec = spec
+		ss.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
+			State:     enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+			CreatedAt: pbutils.Now(),
+		}
+		ss, err = resourceClient.UpdateSecretStore(ctx, ss)
+		require.NoError(t, err)
+		require.NoError(t, srv.doSync(ctx, ss))
+
+		srv, err = newServer(ctx, srv.octeliumC, srv.db)
+		require.NoError(t, err)
+		require.NoError(t, srv.initRootDEK(ctx))
+		require.NoError(t, srv.setDEKMap(ctx))
+		for _, req := range secrets {
+			got, err := srv.GetSecret(ctx, &csecretmanv1.GetSecretRequest{SecretRef: req.SecretRef})
+			require.NoError(t, err)
+			assert.Equal(t, req.Data, got.Data)
+		}
+	}
 }

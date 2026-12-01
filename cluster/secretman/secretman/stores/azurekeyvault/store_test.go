@@ -11,10 +11,18 @@ package azurekeyvault
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"path"
 	"strings"
 	"testing"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore/fake"
+	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/migrations"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/stores"
@@ -292,4 +300,60 @@ func TestAzureAADSeparatesWrappingAndData(t *testing.T) {
 	s := &store{}
 	assert.NotEqual(t, s.dataAAD(algLocalTest, "key", "version", "uid"), s.wrapAAD(algLocalTest, "key", "version", "uid"))
 	assert.NotEqual(t, s.dataAAD(algLocalTest, "key", "version", "uid"), s.dataAAD(algLocalTest, "key", "other-version", "uid"))
+}
+
+type testVaultTransport func(req *http.Request) (*http.Response, error)
+
+func (f testVaultTransport) Do(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestAzureUsesVersionReturnedByWrapKey(t *testing.T) {
+	const endpoint = "https://octelium.vault.azure.net"
+	const version = "773f499e48f941f6ba65a12388dc7994"
+	var wrappingKey []byte
+	wrapped := []byte("wrapped")
+	transport := testVaultTransport(func(req *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		if req.Header.Get("Authorization") == "" {
+			w.Header().Set("WWW-Authenticate", `Bearer authorization="https://login.microsoftonline.com/tenant" resource="https://vault.azure.net"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		} else {
+			var body azkeys.KeyOperationParameters
+			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+			require.NotNil(t, body.Algorithm)
+			assert.Equal(t, azkeys.EncryptionAlgorithmRSAOAEP256, *body.Algorithm)
+			var value []byte
+			switch path.Clean(req.URL.Path) {
+			case "/keys/octelium/wrapkey":
+				require.Len(t, body.Value, wrappingKeySize)
+				wrappingKey = body.Value
+				value = wrapped
+			case "/keys/octelium/" + version + "/unwrapkey":
+				assert.Equal(t, wrapped, body.Value)
+				value = wrappingKey
+			default:
+				t.Fatalf("Unexpected Key Vault request: %s", req.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			require.NoError(t, json.NewEncoder(w).Encode(map[string]string{
+				"kid":   endpoint + "/keys/octelium/" + version,
+				"value": base64.RawURLEncoding.EncodeToString(value),
+			}))
+		}
+		resp := w.Result()
+		resp.Request = req
+		return resp, nil
+	})
+	client, err := azkeys.NewClient(endpoint, &fake.TokenCredential{}, &azkeys.ClientOptions{
+		ClientOptions: azcore.ClientOptions{Transport: transport},
+	})
+	require.NoError(t, err)
+	s := &store{c: client, keyName: "octelium"}
+	plaintext := bytes.Repeat([]byte{1}, 32)
+	enc, err := s.Encrypt(t.Context(), "dek-one", plaintext)
+	require.NoError(t, err)
+	got, err := s.Decrypt(t.Context(), "dek-one", enc)
+	require.NoError(t, err)
+	assert.Equal(t, plaintext, got)
 }

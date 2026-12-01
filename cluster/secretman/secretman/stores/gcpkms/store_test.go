@@ -12,8 +12,12 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"net"
+	"sync/atomic"
 	"testing"
 
+	kms "cloud.google.com/go/kms/apiv1"
+	"cloud.google.com/go/kms/apiv1/kmspb"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/migrations"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/stores"
@@ -24,6 +28,11 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/option"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/types/known/wrapperspb"
 )
 
 func TestServer(t *testing.T) {
@@ -251,4 +260,66 @@ func TestGCPKeyPathChecksumAndAAD(t *testing.T) {
 	assert.Equal(t, uint32(0xe3069283), crc32c([]byte("123456789")))
 	assert.Zero(t, crc32c(nil))
 	assert.NotEqual(t, dataAAD("one"), dataAAD("two"))
+}
+
+type testKMSServer struct {
+	kmspb.UnimplementedKeyManagementServiceServer
+	t            *testing.T
+	keyPath      string
+	plaintext    []byte
+	ciphertext   []byte
+	encryptCalls atomic.Int32
+}
+
+func (s *testKMSServer) Encrypt(_ context.Context, req *kmspb.EncryptRequest) (*kmspb.EncryptResponse, error) {
+	assert.Equal(s.t, s.keyPath, req.Name)
+	assert.Equal(s.t, s.plaintext, req.Plaintext)
+	assert.Equal(s.t, dataAAD("dek-one"), req.AdditionalAuthenticatedData)
+	assert.Equal(s.t, int64(crc32c(req.Plaintext)), req.PlaintextCrc32C.GetValue())
+	assert.Equal(s.t, int64(crc32c(req.AdditionalAuthenticatedData)), req.AdditionalAuthenticatedDataCrc32C.GetValue())
+	return &kmspb.EncryptResponse{
+		Name:                    s.keyPath + "/cryptoKeyVersions/2",
+		Ciphertext:              s.ciphertext,
+		CiphertextCrc32C:        wrapperspb.Int64(int64(crc32c(s.ciphertext))),
+		VerifiedPlaintextCrc32C: true,
+		VerifiedAdditionalAuthenticatedDataCrc32C: s.encryptCalls.Add(1) > 1,
+	}, nil
+}
+
+func (s *testKMSServer) Decrypt(_ context.Context, req *kmspb.DecryptRequest) (*kmspb.DecryptResponse, error) {
+	assert.Equal(s.t, s.keyPath, req.Name)
+	assert.Equal(s.t, s.ciphertext, req.Ciphertext)
+	assert.Equal(s.t, dataAAD("dek-one"), req.AdditionalAuthenticatedData)
+	assert.Equal(s.t, int64(crc32c(req.Ciphertext)), req.CiphertextCrc32C.GetValue())
+	assert.Equal(s.t, int64(crc32c(req.AdditionalAuthenticatedData)), req.AdditionalAuthenticatedDataCrc32C.GetValue())
+	return &kmspb.DecryptResponse{Plaintext: s.plaintext, PlaintextCrc32C: wrapperspb.Int64(int64(crc32c(s.plaintext)))}, nil
+}
+
+func TestGCPKMSRequests(t *testing.T) {
+	provider := &testKMSServer{
+		t:          t,
+		keyPath:    getKeyPath("project", "global", "ring", "key"),
+		plaintext:  bytes.Repeat([]byte{1}, 32),
+		ciphertext: []byte("wrapped"),
+	}
+	listener := bufconn.Listen(1024 * 1024)
+	srv := grpc.NewServer()
+	kmspb.RegisterKeyManagementServiceServer(srv, provider)
+	go srv.Serve(listener)
+	t.Cleanup(srv.Stop)
+	conn, err := grpc.NewClient("passthrough:///kms", grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return listener.DialContext(ctx) }))
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+	client, err := kms.NewKeyManagementClient(t.Context(), option.WithGRPCConn(conn))
+	require.NoError(t, err)
+	s := &store{keyPath: provider.keyPath, c: client}
+	t.Cleanup(func() { s.Close() })
+	enc, err := s.Encrypt(t.Context(), "dek-one", provider.plaintext)
+	require.NoError(t, err)
+	require.Equal(t, provider.ciphertext, enc)
+	assert.EqualValues(t, 2, provider.encryptCalls.Load())
+	got, err := s.Decrypt(t.Context(), "dek-one", enc)
+	require.NoError(t, err)
+	assert.Equal(t, provider.plaintext, got)
 }
