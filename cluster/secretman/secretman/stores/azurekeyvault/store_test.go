@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path"
 	"strings"
 	"testing"
@@ -356,4 +357,106 @@ func TestAzureUsesVersionReturnedByWrapKey(t *testing.T) {
 	got, err := s.Decrypt(t.Context(), "dek-one", enc)
 	require.NoError(t, err)
 	assert.Equal(t, plaintext, got)
+}
+
+func TestAzureAuthenticatesWithProjectedServiceAccountToken(t *testing.T) {
+	const tenantID = "0b3f1e7a-24c4-4a42-8e0e-7c1c2f9e5d21"
+	const clientID = "6f1d2b9c-7a51-4c4e-9a0f-2d8f2f4f8b11"
+	const endpoint = "https://octelium.vault.azure.net"
+	const version = "773f499e48f941f6ba65a12388dc7994"
+	const accessToken = "key-vault-access-token"
+	const login = "https://login.microsoftonline.com/" + tenantID
+
+	tokenFile := path.Join(t.TempDir(), "token")
+	require.NoError(t, os.WriteFile(tokenFile, []byte("projected-service-account-token"), 0600))
+	t.Setenv("AZURE_FEDERATED_TOKEN_FILE", tokenFile)
+
+	var tokenRequests int
+	var wrappingKey []byte
+	wrapped := []byte("wrapped")
+	transport := testVaultTransport(func(req *http.Request) (*http.Response, error) {
+		w := httptest.NewRecorder()
+		w.Header().Set("Content-Type", "application/json")
+		writeJSON := func(v any) {
+			require.NoError(t, json.NewEncoder(w).Encode(v))
+		}
+
+		switch {
+		case req.URL.Host == "login.microsoftonline.com" && req.URL.Path == "/common/discovery/instance":
+			writeJSON(map[string]any{
+				"tenant_discovery_endpoint": login + "/v2.0/.well-known/openid-configuration",
+				"api-version":               "1.1",
+				"metadata": []map[string]any{{
+					"preferred_network": "login.microsoftonline.com",
+					"preferred_cache":   "login.windows.net",
+					"aliases":           []string{"login.microsoftonline.com", "login.windows.net"},
+				}},
+			})
+		case req.URL.Host == "login.microsoftonline.com" && req.URL.Path == "/"+tenantID+"/v2.0/.well-known/openid-configuration":
+			writeJSON(map[string]any{
+				"token_endpoint":         login + "/oauth2/v2.0/token",
+				"authorization_endpoint": login + "/oauth2/v2.0/authorize",
+				"issuer":                 login + "/v2.0",
+			})
+		case req.URL.Host == "login.microsoftonline.com" && req.URL.Path == "/"+tenantID+"/oauth2/v2.0/token":
+			require.NoError(t, req.ParseForm())
+			assert.Equal(t, "client_credentials", req.PostForm.Get("grant_type"))
+			assert.Equal(t, clientID, req.PostForm.Get("client_id"))
+			assert.Equal(t, "projected-service-account-token", req.PostForm.Get("client_assertion"))
+			assert.Equal(t, "urn:ietf:params:oauth:client-assertion-type:jwt-bearer", req.PostForm.Get("client_assertion_type"))
+			assert.Contains(t, strings.Fields(req.PostForm.Get("scope")), "https://vault.azure.net/.default")
+			tokenRequests++
+			writeJSON(map[string]any{
+				"token_type":   "Bearer",
+				"expires_in":   3600,
+				"access_token": accessToken,
+			})
+		case req.URL.Host == "octelium.vault.azure.net" && req.Header.Get("Authorization") == "":
+			w.Header().Set("WWW-Authenticate", `Bearer authorization="`+login+`" resource="https://vault.azure.net"`)
+			w.WriteHeader(http.StatusUnauthorized)
+		case req.URL.Host == "octelium.vault.azure.net":
+			assert.Equal(t, "Bearer "+accessToken, req.Header.Get("Authorization"))
+			var body azkeys.KeyOperationParameters
+			require.NoError(t, json.NewDecoder(req.Body).Decode(&body))
+			var value []byte
+			switch path.Clean(req.URL.Path) {
+			case "/keys/octelium/wrapkey":
+				wrappingKey = body.Value
+				value = wrapped
+			case "/keys/octelium/" + version + "/unwrapkey":
+				assert.Equal(t, wrapped, body.Value)
+				value = wrappingKey
+			default:
+				t.Errorf("Unexpected Key Vault request: %s", req.URL.Path)
+			}
+			writeJSON(map[string]string{
+				"kid":   endpoint + "/keys/octelium/" + version,
+				"value": base64.RawURLEncoding.EncodeToString(value),
+			})
+		default:
+			t.Errorf("Unexpected request: %s %s", req.Method, req.URL.String())
+			w.WriteHeader(http.StatusNotFound)
+		}
+
+		resp := w.Result()
+		resp.Request = req
+		return resp, nil
+	})
+
+	client, err := newClient(&enterprisev1.SecretStore_Spec_AzureKeyVault{
+		ClientID: clientID,
+		TenantID: tenantID,
+		VaultURL: endpoint,
+		Key:      "octelium",
+	}, azcore.ClientOptions{Transport: transport})
+	require.NoError(t, err)
+
+	s := &store{c: client, keyName: "octelium"}
+	plaintext := bytes.Repeat([]byte{1}, 32)
+	enc, err := s.Encrypt(t.Context(), "dek-one", plaintext)
+	require.NoError(t, err)
+	got, err := s.Decrypt(t.Context(), "dek-one", enc)
+	require.NoError(t, err)
+	assert.Equal(t, plaintext, got)
+	assert.Equal(t, 1, tokenRequests)
 }

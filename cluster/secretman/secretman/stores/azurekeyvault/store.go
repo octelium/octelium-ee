@@ -19,6 +19,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Azure/azure-sdk-for-go/sdk/azcore"
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azkeys"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/stores"
@@ -110,21 +111,28 @@ func NewStore(ctx context.Context, opts *stores.StoreOpts) (*store, error) {
 		return nil, errors.Errorf("Empty Azure Key Vault key")
 	}
 
-	cred, err := azidentity.NewWorkloadIdentityCredential(&azidentity.WorkloadIdentityCredentialOptions{
-		TenantID: spec.TenantID,
-		ClientID: spec.ClientID,
-	})
-	if err != nil {
-		return nil, err
-	}
-
-	c, err := azkeys.NewClient(spec.VaultURL, cred, nil)
+	c, err := newClient(spec, azcore.ClientOptions{})
 	if err != nil {
 		return nil, err
 	}
 	ret.c = c
 
 	return ret, nil
+}
+
+func newClient(spec *enterprisev1.SecretStore_Spec_AzureKeyVault, opts azcore.ClientOptions) (*azkeys.Client, error) {
+	cred, err := azidentity.NewWorkloadIdentityCredential(&azidentity.WorkloadIdentityCredentialOptions{
+		ClientOptions: opts,
+		TenantID:      spec.TenantID,
+		ClientID:      spec.ClientID,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	return azkeys.NewClient(spec.VaultURL, cred, &azkeys.ClientOptions{
+		ClientOptions: opts,
+	})
 }
 
 func getTestKey() ([]byte, error) {

@@ -7,7 +7,7 @@ import {
   P,
   Strong,
 } from "@/pages/access/Integration/Guide/blocks";
-import { Info, OctagonAlert, ShieldCheck } from "lucide-react";
+import { Info, ShieldCheck } from "lucide-react";
 import { BackendMark } from "../backends";
 import type { GuideContext, GuideDefinition } from ".";
 import {
@@ -16,9 +16,8 @@ import {
   currentValue,
   ExternalLink,
   flowNodes,
+  OptionTabs,
   rotateStep,
-  SECRETMAN_DEPLOYMENT,
-  SECRETMAN_NAMESPACE,
   SECRETMAN_SUBJECT,
   syncStep,
 } from "./shared";
@@ -49,26 +48,26 @@ export const getAzureGuide = (ctx: GuideContext): GuideDefinition => {
       <>
         The Cluster asks Azure Key Vault to wrap and unwrap its keys with an
         RSA key (RSA-OAEP-256) that never leaves the vault. secretman
-        authenticates with Microsoft Entra Workload ID: a managed identity
-        trusts its Kubernetes service account, so no client secret is stored
-        in the Cluster.
+        authenticates with Microsoft Entra Workload ID: its Pods in every
+        Region receive a Kubernetes service account token that a managed
+        identity trusts, so no client secret is stored in the Cluster.
       </>
     ),
     duration: "About 25 minutes",
     requirements: [
-      "AKS with workload identity",
+      "A public OIDC issuer for each Region's cluster",
       "Role assignment rights",
       "kubectl access to the Cluster",
     ],
     flow: [
       flowNodes.secretman(
-        "The workload identity webhook projects a service account token into its pod.",
+        "Its Pods have a service account token for the audience api://AzureADTokenExchange.",
       ),
       {
         icon: <ShieldCheck size={15} className="text-slate-600" />,
         title: "Entra ID trusts it",
         caption:
-          "A federated credential of the managed identity matches secretman's service account.",
+          "A federated credential of the managed identity matches the cluster's issuer and secretman's service account.",
       },
       {
         icon: <BackendMark kind="azureKeyVault" size={16} />,
@@ -81,25 +80,66 @@ export const getAzureGuide = (ctx: GuideContext): GuideDefinition => {
     steps: [
       backupStep(ctx),
       {
-        id: "workload-identity",
-        title: "Turn on workload identity in AKS",
+        id: "issuer",
+        title: "Publish the cluster's OIDC issuer",
         summary:
-          "The OIDC issuer and the mutating webhook that projects the federated token.",
+          "Entra ID checks secretman's token with the public signing keys of the cluster that issued it.",
         status: "manual",
         body: (
           <>
-            <CodeBlock
-              language="shell"
-              code={`az aks update --resource-group <RESOURCE_GROUP> --name <CLUSTER> \\
-  --enable-oidc-issuer --enable-workload-identity`}
-            />
             <P>
-              Other clusters need a publicly reachable OIDC issuer and the{" "}
-              <ExternalLink href="https://azure.github.io/azure-workload-identity/docs/">
-                Azure Workload Identity webhook
-              </ExternalLink>
-              .
+              The Cluster already gives secretman its token, so the workload
+              identity webhook and its pod label aren&apos;t needed. With
+              several Regions, do this for each Region&apos;s cluster. Where
+              does it run?
             </P>
+            <OptionTabs
+              label="Where the cluster runs"
+              options={[
+                {
+                  value: "aks",
+                  label: "AKS",
+                  content: (
+                    <>
+                      <CodeBlock
+                        language="shell"
+                        code={`az aks update --resource-group <RESOURCE_GROUP> --name <CLUSTER> \\
+  --enable-oidc-issuer
+
+az aks show --resource-group <RESOURCE_GROUP> --name <CLUSTER> \\
+  --query oidcIssuerProfile.issuerUrl -o tsv`}
+                      />
+                      <P>
+                        The second command prints the issuer URL for the
+                        federated credential.
+                      </P>
+                    </>
+                  ),
+                },
+                {
+                  value: "other",
+                  label: "Other clusters",
+                  content: (
+                    <>
+                      <P>
+                        The API server&apos;s{" "}
+                        <Code>--service-account-issuer</Code> must be a public
+                        https URL that serves the cluster&apos;s OpenID
+                        discovery document and signing keys (JWKS). See{" "}
+                        <ExternalLink href="https://azure.github.io/azure-workload-identity/docs/installation/self-managed-clusters.html">
+                          Azure Workload Identity for self-managed clusters
+                        </ExternalLink>
+                        . The issuer URL is the <Code>issuer</Code> field of:
+                      </P>
+                      <CodeBlock
+                        language="shell"
+                        code={`kubectl get --raw /.well-known/openid-configuration`}
+                      />
+                    </>
+                  ),
+                },
+              ]}
+            />
           </>
         ),
       },
@@ -152,48 +192,18 @@ az role assignment create \\
   --scope "$(az keyvault show -n ${vaultName} --query id -o tsv)/keys/${keyName}"
 
 az identity federated-credential create --resource-group <RESOURCE_GROUP> \\
-  --identity-name ${identity} --name ${identity} \\
-  --issuer "$(az aks show -g <RESOURCE_GROUP> -n <CLUSTER> --query oidcIssuerProfile.issuerUrl -o tsv)" \\
+  --identity-name ${identity} --name ${identity}-<REGION> \\
+  --issuer <ISSUER_URL> \\
   --subject ${SECRETMAN_SUBJECT} \\
   --audiences api://AzureADTokenExchange`}
             />
             <P>
               The role reads the key&apos;s metadata and wraps and unwraps
-              with it. The audience <Code>api://AzureADTokenExchange</Code> is
-              the default and recommended one.
+              with it. Create one federated credential per Region, each with
+              that Region&apos;s issuer URL, one at a time. The audience{" "}
+              <Code>api://AzureADTokenExchange</Code> is the one the Cluster
+              requests.
             </P>
-          </>
-        ),
-      },
-      {
-        id: "label",
-        title: "Give secretman the federated token",
-        summary:
-          "The webhook only injects the token into pods that carry its label.",
-        status: "manual",
-        body: (
-          <>
-            <CodeBlock
-              language="shell"
-              code={`kubectl patch deployment ${SECRETMAN_DEPLOYMENT} -n ${SECRETMAN_NAMESPACE} --type merge -p \\
-  '{"spec":{"template":{"metadata":{"labels":{"azure.workload.identity/use":"true"}}}}}'
-
-kubectl rollout status deployment/${SECRETMAN_DEPLOYMENT} -n ${SECRETMAN_NAMESPACE}
-kubectl get pods -n ${SECRETMAN_NAMESPACE} -l octelium.com/component=secretman \\
-  -o jsonpath='{.items[0].spec.containers[0].env[*].name}'`}
-            />
-            <P>
-              The output must list <Code>AZURE_FEDERATED_TOKEN_FILE</Code>.
-              The patch restarts secretman, so apply it while the SecretStore
-              is in sync.
-            </P>
-            <Aside icon={OctagonAlert} title="Re-apply the label after every Cluster upgrade" tone="warning">
-              Upgrades reset secretman&apos;s pod template and remove the
-              label. Without the token, secretman cannot unwrap the keys and
-              does not start. Re-apply the patch right after each upgrade, or
-              add the label with an admission policy such as a Kyverno mutate
-              rule.
-            </Aside>
           </>
         ),
       },
@@ -253,25 +263,14 @@ kubectl get pods -n ${SECRETMAN_NAMESPACE} -l octelium.com/component=secretman \
     ],
     faq: [
       {
-        question: "“no token file specified” in secretman's logs",
-        answer: (
-          <P>
-            The webhook did not inject the federated token. Check that
-            workload identity is enabled and that secretman&apos;s pod
-            template has the <Code>azure.workload.identity/use</Code> label,
-            then restart it.
-          </P>
-        ),
-      },
-      {
         question: "AADSTS70021: no matching federated identity record",
         answer: (
           <P>
             A federated credential takes a few minutes to propagate after it
             is created: wait and synchronize again. If it persists, its issuer
-            must be the cluster&apos;s OIDC issuer URL exactly, its subject{" "}
-            <Code>{SECRETMAN_SUBJECT}</Code> and its audience{" "}
-            <Code>api://AzureADTokenExchange</Code>.
+            must be exactly the OIDC issuer URL of the cluster whose secretman
+            failed, its subject <Code>{SECRETMAN_SUBJECT}</Code> and its
+            audience <Code>api://AzureADTokenExchange</Code>.
           </P>
         ),
       },
@@ -291,13 +290,12 @@ kubectl get pods -n ${SECRETMAN_NAMESPACE} -l octelium.com/component=secretman \
           <>
             <P>
               Yes. Add one federated credential per Region&apos;s cluster
-              issuer, with the same subject, and label secretman in every
-              Region. A managed identity accepts up to 20 federated
-              credentials.
+              issuer, with the same subject. A managed identity accepts up to
+              20 federated credentials.
             </P>
             <Aside icon={Info} title="Learn more">
-              <ExternalLink href="https://learn.microsoft.com/en-us/azure/aks/workload-identity-deploy-cluster">
-                AKS workload identity
+              <ExternalLink href="https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview">
+                Microsoft Entra Workload ID on AKS
               </ExternalLink>{" "}
               ·{" "}
               <ExternalLink href="https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations">
@@ -305,6 +303,26 @@ kubectl get pods -n ${SECRETMAN_NAMESPACE} -l octelium.com/component=secretman \
               </ExternalLink>
             </Aside>
           </>
+        ),
+      },
+      {
+        question: "Does secretman need the AKS workload identity webhook?",
+        answer: (
+          <P>
+            No. Every Region&apos;s secretman Pods mount a service account token
+            for <Code>api://AzureADTokenExchange</Code> that the Cluster keeps
+            across upgrades. The <Code>azure.workload.identity/use</Code> pod
+            label and the service account annotations aren&apos;t needed.
+          </P>
+        ),
+      },
+      {
+        question: "Does it work with Azure Government or Azure China?",
+        answer: (
+          <P>
+            Not yet: secretman signs in to Microsoft Entra ID in the Azure
+            public cloud only.
+          </P>
         ),
       },
     ],

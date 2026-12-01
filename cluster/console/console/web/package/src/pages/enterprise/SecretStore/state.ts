@@ -347,6 +347,7 @@ export const GCP_KEY_NAME_PATTERN =
   /^projects\/([^/]+)\/locations\/([^/]+)\/keyRings\/([^/]+)\/cryptoKeys\/([^/]+?)(\/cryptoKeyVersions\/\d+)?$/;
 export const AZURE_KEY_ID_PATTERN =
   /^(https:\/\/[^/]+)\/keys\/([^/]+)(\/[^/]*)?\/?$/;
+export const AZURE_VAULT_URL_PATTERN = /^https:\/\/[^/?#@:]+\/?$/;
 
 export type FieldIssue = { field: string; label: string; message: string };
 
@@ -457,7 +458,10 @@ export const getSpecIssues = (type: StoreType): FieldIssue[] => {
           : "Enter the directory (tenant) ID, a GUID",
       );
       check("vaultURL", "vault URL", spec.vaultURL, (value) =>
-        httpURLError(value, { httpsOnly: true }),
+        httpURLError(value, { httpsOnly: true }) ??
+        (AZURE_VAULT_URL_PATTERN.test(value)
+          ? undefined
+          : "Enter the vault URL only, e.g. https://my-vault.vault.azure.net"),
       );
       check("key", "key name", spec.key, (value) =>
         AZURE_KEY_PATTERN.test(value)

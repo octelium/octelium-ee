@@ -19768,20 +19768,33 @@ func (x *SecretStore_Spec_AWSKeyManagementService) GetRoleARN() string {
 	return ""
 }
 
-// AzureKeyVault sets the Azure Key Vault specific options
+// AzureKeyVault sets the Azure Key Vault specific options. The Cluster
+// authenticates with Microsoft Entra Workload ID: the secretman Pods of
+// every Region receive a Kubernetes service account token with the
+// audience `api://AzureADTokenExchange`, which they exchange for a
+// Microsoft Entra token of the identity set by ClientID. Only the Azure
+// public cloud is supported.
 type SecretStore_Spec_AzureKeyVault struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// ClientID is the client ID of the Entra ID application that is used to
-	// access the vault. Required.
+	// ClientID is the client ID of the user-assigned managed identity or
+	// Entra ID application that is used to access the vault. It needs a
+	// federated identity credential for the OIDC issuer of each Region's
+	// Kubernetes cluster, with the subject
+	// `system:serviceaccount:octelium:octeliumee-secretman` and the audience
+	// `api://AzureADTokenExchange`. Required.
 	ClientID string `protobuf:"bytes,1,opt,name=clientID,proto3" json:"clientID,omitempty"`
-	// TenantID is the ID of the Entra ID tenant that owns the application.
+	// TenantID is the ID of the Entra ID tenant that owns the identity.
 	// Required.
 	TenantID string `protobuf:"bytes,2,opt,name=tenantID,proto3" json:"tenantID,omitempty"`
-	// VaultURL is the URL of the Key Vault (e.g.
+	// VaultURL is the https URL of the Key Vault (e.g.
 	// `https://myvault.vault.azure.net`). Required.
 	VaultURL string `protobuf:"bytes,3,opt,name=vaultURL,proto3" json:"vaultURL,omitempty"`
 	// Key is the name of the Key Vault key that is used to wrap the data
-	// encryption keys. Required.
+	// encryption keys. It must be an RSA or RSA-HSM key that allows the
+	// wrapKey and unwrapKey operations. The keys are wrapped with
+	// RSA-OAEP-256 by the current version of the key, and each wrapped key
+	// records that version, so older versions must remain enabled until a
+	// synchronization rewraps the keys with the current one. Required.
 	Key           string `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

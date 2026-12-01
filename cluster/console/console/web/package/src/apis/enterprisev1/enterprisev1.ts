@@ -6028,27 +6028,36 @@ export interface SecretStore_Spec_AWSKeyManagementService {
     roleARN: string;
 }
 /**
- * AzureKeyVault sets the Azure Key Vault specific options
+ * AzureKeyVault sets the Azure Key Vault specific options. The Cluster
+ * authenticates with Microsoft Entra Workload ID: the secretman Pods of
+ * every Region receive a Kubernetes service account token with the
+ * audience `api://AzureADTokenExchange`, which they exchange for a
+ * Microsoft Entra token of the identity set by ClientID. Only the Azure
+ * public cloud is supported.
  *
  * @generated from protobuf message octelium.api.main.enterprise.v1.SecretStore.Spec.AzureKeyVault
  */
 export interface SecretStore_Spec_AzureKeyVault {
     /**
-     * ClientID is the client ID of the Entra ID application that is used to
-     * access the vault. Required.
+     * ClientID is the client ID of the user-assigned managed identity or
+     * Entra ID application that is used to access the vault. It needs a
+     * federated identity credential for the OIDC issuer of each Region's
+     * Kubernetes cluster, with the subject
+     * `system:serviceaccount:octelium:octeliumee-secretman` and the audience
+     * `api://AzureADTokenExchange`. Required.
      *
      * @generated from protobuf field: string clientID = 1
      */
     clientID: string;
     /**
-     * TenantID is the ID of the Entra ID tenant that owns the application.
+     * TenantID is the ID of the Entra ID tenant that owns the identity.
      * Required.
      *
      * @generated from protobuf field: string tenantID = 2
      */
     tenantID: string;
     /**
-     * VaultURL is the URL of the Key Vault (e.g.
+     * VaultURL is the https URL of the Key Vault (e.g.
      * `https://myvault.vault.azure.net`). Required.
      *
      * @generated from protobuf field: string vaultURL = 3
@@ -6056,7 +6065,11 @@ export interface SecretStore_Spec_AzureKeyVault {
     vaultURL: string;
     /**
      * Key is the name of the Key Vault key that is used to wrap the data
-     * encryption keys. Required.
+     * encryption keys. It must be an RSA or RSA-HSM key that allows the
+     * wrapKey and unwrapKey operations. The keys are wrapped with
+     * RSA-OAEP-256 by the current version of the key, and each wrapped key
+     * records that version, so older versions must remain enabled until a
+     * synchronization rewraps the keys with the current one. Required.
      *
      * @generated from protobuf field: string key = 4
      */

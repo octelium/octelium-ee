@@ -16,6 +16,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/k8sutils"
 	gc "github.com/octelium/octelium/cluster/genesis/genesis/components"
 	oc "github.com/octelium/octelium/cluster/genesis/genesis/components"
+	utils_types "github.com/octelium/octelium/pkg/utils/types"
 	appsv1 "k8s.io/api/apps/v1"
 	k8scorev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
@@ -82,6 +83,22 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 								},
 							},
 						},
+						{
+							Name: "azure-federated-token",
+							VolumeSource: k8scorev1.VolumeSource{
+								Projected: &k8scorev1.ProjectedVolumeSource{
+									Sources: []k8scorev1.VolumeProjection{
+										{
+											ServiceAccountToken: &k8scorev1.ServiceAccountTokenProjection{
+												Audience:          "api://AzureADTokenExchange",
+												ExpirationSeconds: utils_types.Int64ToPtr(3600),
+												Path:              "token",
+											},
+										},
+									},
+								},
+							},
+						},
 					},
 
 					Containers: []k8scorev1.Container{
@@ -101,6 +118,10 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 										Name:  "OCTELIUM_REGION_UID",
 										Value: o.Region.Metadata.Uid,
 									},
+									{
+										Name:  "AZURE_FEDERATED_TOKEN_FILE",
+										Value: "/var/run/secrets/octelium/azure/token",
+									},
 								}
 
 								ret = append(ret, gc.GetPostgresEnv()...)
@@ -113,6 +134,11 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 									MountPath: "/octelium-kek",
 									ReadOnly:  true,
 									SubPath:   "data",
+								},
+								{
+									Name:      "azure-federated-token",
+									MountPath: "/var/run/secrets/octelium/azure",
+									ReadOnly:  true,
 								},
 							},
 							LivenessProbe: getDefaultLivenessProbe(),

@@ -551,3 +551,44 @@ func tstSecretStoreKubernetesSpec() *enterprisev1.SecretStore_Spec {
 		},
 	}
 }
+
+func TestValidateSecretStoreAzureKeyVaultSpec(t *testing.T) {
+	const clientID = "6f1d2b9c-7a51-4c4e-9a0f-2d8f2f4f8b11"
+	const tenantID = "0b3f1e7a-24c4-4a42-8e0e-7c1c2f9e5d21"
+	const vaultURL = "https://myvault.vault.azure.net"
+
+	invalids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "http://myvault.vault.azure.net", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://user@myvault.vault.azure.net", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://myvault.vault.azure.net:443", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://myvault.vault.azure.net/keys/octelium", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://myvault.vault.azure.net?api-version=7.5", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://myvault.vault.azure.net?", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://myvault.vault.azure.net#octelium", "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL, "keys/octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL, "octelium_kek"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL, " octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL, strings.Repeat("a", 128)),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, "tenant id", vaultURL, "octelium"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, "tenant/id", vaultURL, "octelium"),
+	}
+
+	for _, invalid := range invalids {
+		err := validateSecretStoreSpec(invalid)
+		assert.NotNil(t, err, "%+v", invalid)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	valids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL, "octelium-kek"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL+"/", "octelium-kek"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, "https://myhsm.managedhsm.azure.net", "octelium-kek"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, "contoso.onmicrosoft.com", vaultURL, "octelium-kek"),
+		tstSecretStoreAzureKeyVaultSpecWith(clientID, tenantID, vaultURL, strings.Repeat("a", 127)),
+	}
+
+	for _, valid := range valids {
+		err := validateSecretStoreSpec(valid)
+		assert.Nil(t, err, "%+v", err)
+	}
+}

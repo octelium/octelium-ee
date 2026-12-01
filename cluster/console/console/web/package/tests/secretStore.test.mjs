@@ -267,6 +267,38 @@ describe("SecretStore state and validation", () => {
     assert.equal(state.getKeyReference(azure), "https://acme.vault.azure.net/keys/octelium-kek");
     assert.equal(state.getKeyReference(store(kubernetes())), "octelium/sys-init-kek");
   });
+
+  it("accepts only the vault itself as the Azure Key Vault URL", () => {
+    const azure = (vaultURL) => ({
+      oneofKind: "azureKeyVault",
+      azureKeyVault: {
+        clientID: "6f1d2b9c-7a51-4c4e-9a0f-2d8f2f4f8b11",
+        tenantID: "0b3f1e7a-24c4-4a42-8e0e-7c1c2f9e5d21",
+        vaultURL,
+        key: "octelium-kek",
+      },
+    });
+    for (const vaultURL of [
+      "https://acme.vault.azure.net/keys/octelium-kek",
+      "https://acme.vault.azure.net:443",
+      "https://acme.vault.azure.net?api-version=7.5",
+      "https://acme.vault.azure.net#keys",
+      "https://user@acme.vault.azure.net",
+    ]) {
+      assert.deepEqual(
+        messages(azure(vaultURL)),
+        ["Enter the vault URL only, e.g. https://my-vault.vault.azure.net"],
+        vaultURL,
+      );
+    }
+    for (const vaultURL of [
+      "https://acme.vault.azure.net",
+      "https://acme.vault.azure.net/",
+      "https://acme.managedhsm.azure.net",
+    ]) {
+      assert.deepEqual(messages(azure(vaultURL)), [], vaultURL);
+    }
+  });
 });
 
 describe("SecretStore pages", () => {
@@ -571,5 +603,22 @@ describe("SecretStore pages", () => {
       await page.getByRole("link", { name: /Kubernetes/ }).first().getAttribute("href"),
       "/enterprise/secretstores?type=KUBERNETES",
     );
+  });
+
+  it("sets up Azure Key Vault without the workload identity webhook", async () => {
+    await open("/enterprise/secretstores/azure", { names: "azure" });
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Wrap the keys with Azure Key Vault" }).waitFor();
+    const issuer = page.locator("#secretstore-guide-issuer");
+    assert.match(await issuer.textContent(), /--enable-oidc-issuer/);
+    assert.doesNotMatch(await issuer.textContent(), /--enable-workload-identity/);
+    await page.getByRole("tab", { name: "Other clusters" }).click();
+    await page.getByText("--service-account-issuer", { exact: true }).waitFor();
+    assert.match(
+      await page.locator("#secretstore-guide-identity").textContent(),
+      /--issuer <ISSUER_URL>[\s\S]*--subject system:serviceaccount:octelium:octeliumee-secretman[\s\S]*--audiences api:\/\/AzureADTokenExchange/,
+    );
+    assert.equal(await page.locator("#secretstore-guide-label").count(), 0);
+    assert.doesNotMatch(await page.locator("main, #root").first().textContent(), /kubectl patch deployment/);
   });
 });

@@ -88,7 +88,7 @@ const READY: Record<StoreKind, string> = {
   googleCloudKeyManagementService:
     "Workload Identity Federation for GKE is on and secretman's principal can use the key.",
   azureKeyVault:
-    "The managed identity can use the key and secretman's pods receive its federated token.",
+    "The managed identity can use the key and trusts the OIDC issuer of every Region's cluster.",
 };
 
 const cloneForEdit = (item: EnterpriseP.SecretStore) => {

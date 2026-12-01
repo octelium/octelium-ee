@@ -11,6 +11,7 @@ package enterprise
 import (
 	"context"
 	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -24,6 +25,9 @@ import (
 )
 
 const maxSecretStoreStringBytes = 512
+
+var secretStoreAzureTenantIDRegex = regexp.MustCompile(`^[0-9A-Za-z.-]+$`)
+var secretStoreAzureKeyRegex = regexp.MustCompile(`^[0-9A-Za-z-]{1,127}$`)
 
 func (s *Server) GetSecretStore(ctx context.Context, req *metav1.GetOptions) (*enterprisev1.SecretStore, error) {
 	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
@@ -147,11 +151,17 @@ func validateSecretStoreSpec(spec *enterprisev1.SecretStore_Spec) error {
 		if err := validateSecretStoreString(typ.AzureKeyVault.TenantID, true, "Azure Key Vault tenantID"); err != nil {
 			return err
 		}
-		if err := validateSecretStoreURL(typ.AzureKeyVault.VaultURL, "Azure Key Vault vaultURL"); err != nil {
+		if !secretStoreAzureTenantIDRegex.MatchString(typ.AzureKeyVault.TenantID) {
+			return grpcutils.InvalidArg("Invalid Azure Key Vault tenantID")
+		}
+		if err := validateSecretStoreAzureVaultURL(typ.AzureKeyVault.VaultURL); err != nil {
 			return err
 		}
 		if err := validateSecretStoreString(typ.AzureKeyVault.Key, true, "Azure Key Vault key"); err != nil {
 			return err
+		}
+		if !secretStoreAzureKeyRegex.MatchString(typ.AzureKeyVault.Key) {
+			return grpcutils.InvalidArg("Invalid Azure Key Vault key: it must be the key name only")
 		}
 
 	case *enterprisev1.SecretStore_Spec_HashicorpVault_:
@@ -262,6 +272,25 @@ func validateSecretStoreURL(v string, field string) error {
 
 	if parsed.Scheme != "https" && parsed.Scheme != "http" {
 		return grpcutils.InvalidArg("Invalid %s scheme", field)
+	}
+
+	return nil
+}
+
+func validateSecretStoreAzureVaultURL(v string) error {
+	if err := validateSecretStoreURL(v, "Azure Key Vault vaultURL"); err != nil {
+		return err
+	}
+
+	parsed, _ := url.Parse(v)
+	if parsed.Scheme != "https" {
+		return grpcutils.InvalidArg("Azure Key Vault vaultURL must be an https URL")
+	}
+
+	if parsed.User != nil || parsed.Port() != "" ||
+		parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" ||
+		(parsed.Path != "" && parsed.Path != "/") {
+		return grpcutils.InvalidArg("Azure Key Vault vaultURL must only be the URL of the vault (e.g. https://myvault.vault.azure.net)")
 	}
 
 	return nil
