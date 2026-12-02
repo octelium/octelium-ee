@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,71 @@ func testSecretStoreVaultKeyRotation(t *testing.T, ch *harness.H) {
 		h.RestartEnterprise(t, "secretman")
 		probeStoredSecret(t, h, consumer)
 	})
+}
+
+func testSecretStoreVaultKeyMove(t *testing.T, ch *harness.H) {
+	h := eeharness.Wrap(ch)
+	h.Require(t, eescenario.CapVault)
+
+	vault := h.Vault(t)
+	original := h.SecretStore(t, "default")
+	consumer := newSecretConsumer(t, h)
+	nextKey := vault.Key + "-next"
+
+	vault.ExecWithin(t, fmt.Sprintf("vault write -f transit/keys/%s", nextKey), 30*time.Second)
+	writeVaultPolicy(t, vault, vault.Key, nextKey)
+
+	t.Cleanup(func() {
+		writeVaultPolicy(t, vault, vault.Key)
+		vault.ExecWithin(t, fmt.Sprintf("vault write transit/keys/%[1]s/config deletion_allowed=true && "+
+			"vault delete transit/keys/%[1]s", nextKey), 30*time.Second)
+	})
+	t.Cleanup(func() {
+		ss := h.SetSecretStoreSpec(t, "default", original.Spec)
+		synchronizeCurrentSecretStore(t, h, ss)
+	})
+
+	ss := h.SetSecretStoreSpec(t, "default", vault.SecretStoreSpec())
+	synchronizeCurrentSecretStore(t, h, ss)
+
+	next := vault.SecretStoreSpec()
+	next.GetHashicorpVault().Key = nextKey
+	h.SetSecretStoreSpec(t, "default", next)
+
+	t.Run("RestartBeforeSynchronization", func(t *testing.T) {
+		h.RestartEnterprise(t, "secretman")
+		probeStoredSecret(t, h, consumer)
+	})
+
+	t.Run("SynchronizationMovesEveryDataEncryptionKey", func(t *testing.T) {
+		synchronizeCurrentSecretStore(t, h, h.SecretStore(t, "default"))
+		writeVaultPolicy(t, vault, nextKey)
+
+		h.RestartEnterprise(t, "secretman")
+		probeStoredSecret(t, h, consumer)
+		newSecretConsumer(t, h)
+	})
+}
+
+func writeVaultPolicy(t *testing.T, vault *eeharness.Vault, keys ...string) {
+	t.Helper()
+
+	var policy strings.Builder
+	for _, key := range keys {
+		fmt.Fprintf(&policy, `path "transit/keys/%[1]s" {
+  capabilities = ["read"]
+}
+path "transit/encrypt/%[1]s" {
+  capabilities = ["update"]
+}
+path "transit/decrypt/%[1]s" {
+  capabilities = ["update"]
+}
+`, key)
+	}
+
+	vault.ExecWithin(t, fmt.Sprintf("vault policy write %s - <<POLICY\n%sPOLICY", vault.Role, policy.String()),
+		30*time.Second)
 }
 
 func readVaultKeyInfo(t *testing.T, vault *eeharness.Vault) *eeharness.VaultKeyInfo {

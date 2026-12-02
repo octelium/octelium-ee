@@ -248,7 +248,7 @@ export const getKeyReference = (item: SecretStore): string | undefined => {
       return "octelium/sys-init-kek";
     case "hashicorpVault":
       return type.hashicorpVault.key
-        ? `transit/keys/${type.hashicorpVault.key}`
+        ? `${getVaultMount(type.hashicorpVault.transitMount, "transit")}/keys/${type.hashicorpVault.key}`
         : undefined;
     case "awsKeyManagementService":
       return type.awsKeyManagementService.keyID || undefined;
@@ -353,6 +353,30 @@ export const GCP_KEY_NAME_PATTERN =
 export const AZURE_KEY_ID_PATTERN =
   /^(https:\/\/[^/]+)\/keys\/([^/]+)(\/[^/]*)?\/?$/;
 export const AZURE_VAULT_URL_PATTERN = /^https:\/\/[^/?#@:]+\/?$/;
+export const VAULT_NAME_PATTERN = /^\w([\w.-]*\w)?$/;
+export const MAX_VAULT_TRUSTED_CAS = 16;
+
+const VAULT_RESERVED_NAMESPACES = [
+  "root",
+  "sys",
+  "audit",
+  "auth",
+  "cubbyhole",
+  "identity",
+];
+const PEM_CERTIFICATE_PATTERN =
+  /-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g;
+const PEM_CERTIFICATE_BODY_PATTERN =
+  /^-----BEGIN CERTIFICATE-----\s+[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----$/;
+
+export const getVaultMount = (value: string | undefined, defaultValue: string) =>
+  (value ?? "").trim().replace(/^\/+|\/+$/g, "") || defaultValue;
+
+export const splitTrustedCAs = (value: string) => {
+  const certificates = value.match(PEM_CERTIFICATE_PATTERN) ?? [];
+  const rest = value.replace(PEM_CERTIFICATE_PATTERN, "").trim();
+  return rest ? [...certificates, rest] : certificates;
+};
 
 export type FieldIssue = { field: string; label: string; message: string };
 
@@ -380,18 +404,70 @@ export const getSpecIssues = (type: StoreType): FieldIssue[] => {
 
   switch (type.oneofKind) {
     case "hashicorpVault": {
-      const spec = type.hashicorpVault;
+      const spec = SecretStore_Spec_HashicorpVault.create(type.hashicorpVault);
       check("address", "Vault address", spec.address, (value) =>
-        httpURLError(value),
+        httpURLError(value) ??
+        (/[?#]/.test(value) || /^[a-z]+:\/\/[^/]*@/i.test(value)
+          ? "Enter the URL of the Vault server only, e.g. https://vault.example.com:8200"
+          : undefined),
       );
-      check("role", "Kubernetes auth role", spec.role);
+      check("role", "Kubernetes auth role", spec.role, (value) =>
+        VAULT_NAME_PATTERN.test(value)
+          ? undefined
+          : "Enter the role name only, using letters, digits, dashes, dots and underscores",
+      );
       check("key", "Transit key", spec.key, (value) =>
         value.includes("/")
           ? "Enter the key name only, e.g. octelium-kek, not its path"
-          : value === "." || value === ".."
-            ? "Enter a valid key name"
-            : undefined,
+          : VAULT_NAME_PATTERN.test(value)
+            ? undefined
+            : "Use letters, digits, dashes, dots and underscores, starting and ending with a letter or digit",
       );
+      check(
+        "namespace",
+        "namespace",
+        spec.namespace,
+        (value) =>
+          value
+            .replace(/\/$/, "")
+            .split("/")
+            .every(
+              (segment) =>
+                segment !== "" &&
+                segment !== "." &&
+                segment !== ".." &&
+                !VAULT_RESERVED_NAMESPACES.includes(segment) &&
+                !/\s/.test(segment) &&
+                ![...segment].some((c) => c < " " || c === "\u007f"),
+            )
+            ? undefined
+            : "Enter a namespace path such as admin or admin/team, or leave it empty for the root namespace",
+        false,
+      );
+      const mount = (value: string) =>
+        value
+          .replace(/^\/+|\/+$/g, "")
+          .split("/")
+          .every((segment) => segment !== "" && segment !== "." && segment !== "..")
+          ? undefined
+          : "Enter a mount path such as kubernetes or security/transit";
+      check("authMount", "auth mount", spec.authMount, mount, false);
+      check("transitMount", "Transit mount", spec.transitMount, mount, false);
+      if (spec.trustedCAs.length > MAX_VAULT_TRUSTED_CAS) {
+        issues.push({
+          field: "trustedCAs",
+          label: "trusted CA certificates",
+          message: `Add at most ${MAX_VAULT_TRUSTED_CAS} CA certificates`,
+        });
+      } else if (
+        spec.trustedCAs.some((ca) => !PEM_CERTIFICATE_BODY_PATTERN.test(ca.trim()))
+      ) {
+        issues.push({
+          field: "trustedCAs",
+          label: "trusted CA certificates",
+          message: "Paste PEM-encoded CA certificates only",
+        });
+      }
       break;
     }
     case "awsKeyManagementService": {

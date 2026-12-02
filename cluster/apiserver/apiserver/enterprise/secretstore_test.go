@@ -10,8 +10,16 @@ package enterprise
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/pem"
+	"math/big"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -23,6 +31,7 @@ import (
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func TestSecretStore(t *testing.T) {
@@ -680,6 +689,99 @@ func TestValidateSecretStoreAWSKMSSpec(t *testing.T) {
 		tstSecretStoreAWSKMSSpecWith("arn:aws:kms:us-east-1:111122223333:alias/octelium-kek", "us-east-1", ""),
 		tstSecretStoreAWSKMSSpecWith("arn:aws-us-gov:kms:us-gov-west-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab", "us-gov-west-1", "arn:aws-us-gov:iam::111122223333:role/octelium"),
 		tstSecretStoreAWSKMSSpecWith("arn:aws-cn:kms:cn-north-1:111122223333:alias/octelium", "cn-north-1", "arn:aws-cn:iam::111122223333:role/path/octelium"),
+	}
+
+	for _, valid := range valids {
+		err := validateSecretStoreSpec(valid)
+		assert.Nil(t, err, "%+v", err)
+	}
+}
+
+func tstSecretStoreVaultCA(t *testing.T) string {
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	require.NoError(t, err)
+	tmpl := &x509.Certificate{
+		SerialNumber:          big.NewInt(1),
+		Subject:               pkix.Name{CommonName: "octelium-test-ca"},
+		NotBefore:             time.Now().Add(-time.Hour),
+		NotAfter:              time.Now().Add(time.Hour),
+		IsCA:                  true,
+		BasicConstraintsValid: true,
+		KeyUsage:              x509.KeyUsageCertSign,
+	}
+	der, err := x509.CreateCertificate(rand.Reader, tmpl, tmpl, &key.PublicKey, key)
+	require.NoError(t, err)
+	return string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+}
+
+func TestValidateSecretStoreHashicorpVaultSpec(t *testing.T) {
+	ca := tstSecretStoreVaultCA(t)
+	withVault := func(fn func(spec *enterprisev1.SecretStore_Spec_HashicorpVault)) *enterprisev1.SecretStore_Spec {
+		ret := tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com:8200", "octelium-secretman", "octelium-kek")
+		fn(ret.GetHashicorpVault())
+		return ret
+	}
+
+	invalids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreHashicorpVaultSpecWith("https://user:pass@vault.example.com", "octelium", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com?namespace=admin", "octelium", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com#v1", "octelium", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "auth/kubernetes/role/octelium", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "octelium role", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "-octelium", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "octelium", "transit/keys/octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "octelium", "octelium/"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "octelium", ".."),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "octelium", "octelium-"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "octelium", "kék"),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.Namespace = "root" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.Namespace = "admin/sys" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.Namespace = "/admin" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.Namespace = "admin//team" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.Namespace = "admin team" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.Namespace = "admin/.." }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.AuthMount = "/" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.AuthMount = "kubernetes/../sys" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.TransitMount = "security//transit" }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.TransitMount = strings.Repeat("a", 513) }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) {
+			spec.TrustedCAs = []string{"not a certificate"}
+		}),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) { spec.TrustedCAs = []string{ca + ca} }),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) {
+			spec.TrustedCAs = []string{strings.Replace(ca, "CERTIFICATE", "PUBLIC KEY", 2)}
+		}),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) {
+			spec.TrustedCAs = []string{string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: []byte("invalid")}))}
+		}),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) {
+			for range maxSecretStoreTrustedCAs + 1 {
+				spec.TrustedCAs = append(spec.TrustedCAs, ca)
+			}
+		}),
+	}
+
+	for _, invalid := range invalids {
+		err := validateSecretStoreSpec(invalid)
+		assert.NotNil(t, err, "%+v", invalid)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	valids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreHashicorpVaultSpecWith("http://vault.vault.svc:8200", "octelium", "octelium"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com/vault", "octelium_role.v2", "kek_1.prod"),
+		tstSecretStoreHashicorpVaultSpecWith("https://vault.example.com", "a", "B"),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) {
+			spec.Namespace = "admin"
+			spec.AuthMount = "jwt"
+			spec.TransitMount = "security/transit"
+			spec.TrustedCAs = []string{ca, tstSecretStoreVaultCA(t)}
+		}),
+		withVault(func(spec *enterprisev1.SecretStore_Spec_HashicorpVault) {
+			spec.Namespace = "admin/team-1/"
+			spec.AuthMount = "/kubernetes-prod/"
+			spec.TrustedCAs = []string{"\n" + ca}
+		}),
 	}
 
 	for _, valid := range valids {

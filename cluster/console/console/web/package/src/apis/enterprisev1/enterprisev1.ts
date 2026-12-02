@@ -5940,32 +5940,76 @@ export interface SecretStore_Spec {
     };
 }
 /**
- * HashicorpVault sets the HashiCorp Vault transit engine specific options
+ * HashicorpVault sets the HashiCorp Vault specific options. The data
+ * encryption keys are encrypted with a Transit key and associated data
+ * bound to each key. Each encrypted key records the Transit mount and key
+ * that encrypted it and is decrypted with that key, so a Transit key must
+ * remain usable until a synchronization re-encrypts the keys with its
+ * replacement. The secretman Pods of every Region log in with a
+ * Kubernetes service account token with the audience `vault` and the
+ * subject `system:serviceaccount:octelium:octeliumee-secretman`.
  *
  * @generated from protobuf message octelium.api.main.enterprise.v1.SecretStore.Spec.HashicorpVault
  */
 export interface SecretStore_Spec_HashicorpVault {
     /**
      * Address is the URL of the Vault server (e.g.
-     * `https://vault.example.com:8200`). Required.
+     * `https://vault.example.com:8200`). With an `http` URL, the service
+     * account token, the Vault token and the data encryption keys are sent
+     * unencrypted. Required.
      *
      * @generated from protobuf field: string address = 1
      */
     address: string;
     /**
-     * Role is the name of the Vault Kubernetes auth role that the Cluster
-     * logs in as. Required.
+     * Role is the name of the role of the auth method at AuthMount that the
+     * Cluster logs in with. Required.
      *
      * @generated from protobuf field: string role = 2
      */
     role: string;
     /**
-     * Key is the name of the Vault transit key that is used to wrap the data
-     * encryption keys. Required.
+     * Key is the name of the Transit key that is used to encrypt the data
+     * encryption keys. It must be an `aes128-gcm96`, `aes256-gcm96` or
+     * `chacha20-poly1305` key that is not derived, and the role's policies
+     * must allow reading the key as well as encrypting and decrypting with
+     * it. Required.
      *
      * @generated from protobuf field: string key = 3
      */
     key: string;
+    /**
+     * Namespace is the Vault Enterprise or HCP Vault Dedicated namespace of
+     * the auth method and the Transit secrets engine (e.g. `admin`). If
+     * empty, the root namespace is used. Optional.
+     *
+     * @generated from protobuf field: string namespace = 4
+     */
+    namespace: string;
+    /**
+     * AuthMount is the path of the Kubernetes auth method, or of a JWT auth
+     * method (e.g. for a Cluster with Regions in several Kubernetes
+     * clusters), that the Cluster logs in with. If empty, `kubernetes` is
+     * used. Optional.
+     *
+     * @generated from protobuf field: string authMount = 5
+     */
+    authMount: string;
+    /**
+     * TransitMount is the path of the Transit secrets engine. If empty,
+     * `transit` is used. Optional.
+     *
+     * @generated from protobuf field: string transitMount = 6
+     */
+    transitMount: string;
+    /**
+     * TrustedCAs is the list of the PEM-encoded root certificate authorities
+     * that are trusted to verify the Vault server's certificate. If unset,
+     * the system root certificate authorities are used. Optional.
+     *
+     * @generated from protobuf field: repeated string trustedCAs = 7
+     */
+    trustedCAs: string[];
 }
 /**
  * GoogleCloudKeyManagementService sets the Google Cloud KMS specific
@@ -23673,7 +23717,11 @@ class SecretStore_Spec_HashicorpVault$Type extends MessageType<SecretStore_Spec_
         super("octelium.api.main.enterprise.v1.SecretStore.Spec.HashicorpVault", [
             { no: 1, name: "address", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 2, name: "role", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "key", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 3, name: "key", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "namespace", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "authMount", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 6, name: "transitMount", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 7, name: "trustedCAs", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<SecretStore_Spec_HashicorpVault>): SecretStore_Spec_HashicorpVault {
@@ -23681,6 +23729,10 @@ class SecretStore_Spec_HashicorpVault$Type extends MessageType<SecretStore_Spec_
         message.address = "";
         message.role = "";
         message.key = "";
+        message.namespace = "";
+        message.authMount = "";
+        message.transitMount = "";
+        message.trustedCAs = [];
         if (value !== undefined)
             reflectionMergePartial<SecretStore_Spec_HashicorpVault>(this, message, value);
         return message;
@@ -23698,6 +23750,18 @@ class SecretStore_Spec_HashicorpVault$Type extends MessageType<SecretStore_Spec_
                     break;
                 case /* string key */ 3:
                     message.key = reader.string();
+                    break;
+                case /* string namespace */ 4:
+                    message.namespace = reader.string();
+                    break;
+                case /* string authMount */ 5:
+                    message.authMount = reader.string();
+                    break;
+                case /* string transitMount */ 6:
+                    message.transitMount = reader.string();
+                    break;
+                case /* repeated string trustedCAs */ 7:
+                    message.trustedCAs.push(reader.string());
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -23720,6 +23784,18 @@ class SecretStore_Spec_HashicorpVault$Type extends MessageType<SecretStore_Spec_
         /* string key = 3; */
         if (message.key !== "")
             writer.tag(3, WireType.LengthDelimited).string(message.key);
+        /* string namespace = 4; */
+        if (message.namespace !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.namespace);
+        /* string authMount = 5; */
+        if (message.authMount !== "")
+            writer.tag(5, WireType.LengthDelimited).string(message.authMount);
+        /* string transitMount = 6; */
+        if (message.transitMount !== "")
+            writer.tag(6, WireType.LengthDelimited).string(message.transitMount);
+        /* repeated string trustedCAs = 7; */
+        for (let i = 0; i < message.trustedCAs.length; i++)
+            writer.tag(7, WireType.LengthDelimited).string(message.trustedCAs[i]);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

@@ -10,9 +10,12 @@ package enterprise
 
 import (
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
 
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -26,6 +29,8 @@ import (
 
 const maxSecretStoreStringBytes = 512
 
+const maxSecretStoreTrustedCAs = 16
+
 var secretStoreAzureTenantIDRegex = regexp.MustCompile(`^[0-9A-Za-z.-]+$`)
 var secretStoreAzureKeyRegex = regexp.MustCompile(`^[0-9A-Za-z-]{1,127}$`)
 var secretStoreAWSRegionRegex = regexp.MustCompile(`^[a-z]+(-[a-z]+)+-[0-9]+$`)
@@ -36,6 +41,16 @@ var secretStoreAWSRoleARNRegex = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{
 var secretStoreGCPProjectIDRegex = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
 var secretStoreGCPLocationRegex = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
 var secretStoreGCPKMSNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,63}$`)
+var secretStoreVaultNameRegex = regexp.MustCompile(`^\w([\w.-]*\w)?$`)
+
+var secretStoreVaultReservedNamespaces = map[string]bool{
+	"root":      true,
+	"sys":       true,
+	"audit":     true,
+	"auth":      true,
+	"cubbyhole": true,
+	"identity":  true,
+}
 
 func (s *Server) GetSecretStore(ctx context.Context, req *metav1.GetOptions) (*enterprisev1.SecretStore, error) {
 	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
@@ -176,14 +191,40 @@ func validateSecretStoreSpec(spec *enterprisev1.SecretStore_Spec) error {
 		if typ.HashicorpVault == nil {
 			return grpcutils.InvalidArg("Nil HashiCorp Vault SecretStore spec")
 		}
-		if err := validateSecretStoreURL(typ.HashicorpVault.Address, "HashiCorp Vault address"); err != nil {
+		if err := validateSecretStoreVaultAddress(typ.HashicorpVault.Address); err != nil {
 			return err
 		}
 		if err := validateSecretStoreString(typ.HashicorpVault.Role, true, "HashiCorp Vault role"); err != nil {
 			return err
 		}
+		if !secretStoreVaultNameRegex.MatchString(typ.HashicorpVault.Role) {
+			return grpcutils.InvalidArg("Invalid HashiCorp Vault role: it must be the role name only")
+		}
 		if err := validateSecretStoreString(typ.HashicorpVault.Key, true, "HashiCorp Vault key"); err != nil {
 			return err
+		}
+		if !secretStoreVaultNameRegex.MatchString(typ.HashicorpVault.Key) {
+			return grpcutils.InvalidArg("Invalid HashiCorp Vault key: it must be the Transit key name only")
+		}
+		if err := validateSecretStoreString(typ.HashicorpVault.Namespace, false, "HashiCorp Vault namespace"); err != nil {
+			return err
+		}
+		if err := validateSecretStoreVaultNamespace(typ.HashicorpVault.Namespace); err != nil {
+			return err
+		}
+		if err := validateSecretStoreVaultMount(typ.HashicorpVault.AuthMount, "HashiCorp Vault authMount"); err != nil {
+			return err
+		}
+		if err := validateSecretStoreVaultMount(typ.HashicorpVault.TransitMount, "HashiCorp Vault transitMount"); err != nil {
+			return err
+		}
+		if len(typ.HashicorpVault.TrustedCAs) > maxSecretStoreTrustedCAs {
+			return grpcutils.InvalidArg("Too many HashiCorp Vault trustedCAs")
+		}
+		for _, ca := range typ.HashicorpVault.TrustedCAs {
+			if err := validateSecretStoreTrustedCA(ca); err != nil {
+				return err
+			}
 		}
 
 	case *enterprisev1.SecretStore_Spec_GoogleCloudKeyManagementService_:
@@ -298,6 +339,78 @@ func validateSecretStoreURL(v string, field string) error {
 
 	if parsed.Scheme != "https" && parsed.Scheme != "http" {
 		return grpcutils.InvalidArg("Invalid %s scheme", field)
+	}
+
+	return nil
+}
+
+func validateSecretStoreVaultAddress(v string) error {
+	if err := validateSecretStoreURL(v, "HashiCorp Vault address"); err != nil {
+		return err
+	}
+
+	parsed, _ := url.Parse(v)
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery || parsed.Fragment != "" {
+		return grpcutils.InvalidArg("HashiCorp Vault address must only be the URL of the Vault server (e.g. https://vault.example.com:8200)")
+	}
+
+	return nil
+}
+
+func validateSecretStoreVaultNamespace(v string) error {
+	if v == "" {
+		return nil
+	}
+
+	for _, segment := range strings.Split(strings.TrimSuffix(v, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." ||
+			secretStoreVaultReservedNamespaces[segment] ||
+			strings.IndexFunc(segment, isInvalidSecretStoreVaultNamespaceRune) >= 0 {
+			return grpcutils.InvalidArg("Invalid HashiCorp Vault namespace: it must be a namespace path (e.g. admin or admin/team)")
+		}
+	}
+
+	return nil
+}
+
+func isInvalidSecretStoreVaultNamespaceRune(r rune) bool {
+	return unicode.IsSpace(r) || unicode.IsControl(r)
+}
+
+func validateSecretStoreVaultMount(v string, field string) error {
+	if err := validateSecretStoreString(v, false, field); err != nil {
+		return err
+	}
+	if v == "" {
+		return nil
+	}
+
+	mount := strings.Trim(strings.TrimSpace(v), "/")
+	if mount == "" {
+		return grpcutils.InvalidArg("Invalid %s", field)
+	}
+
+	for _, segment := range strings.Split(mount, "/") {
+		if segment == "" || segment == "." || segment == ".." {
+			return grpcutils.InvalidArg("Invalid %s", field)
+		}
+	}
+
+	return nil
+}
+
+func validateSecretStoreTrustedCA(ca string) error {
+	block, rest := pem.Decode([]byte(ca))
+	if block == nil || block.Type != "CERTIFICATE" {
+		return grpcutils.InvalidArg("Every HashiCorp Vault trustedCA must be a PEM-encoded certificate")
+	}
+
+	if len(strings.TrimSpace(string(rest))) > 0 {
+		return grpcutils.InvalidArg("Every HashiCorp Vault trustedCA must contain a single certificate")
+	}
+
+	if _, err := x509.ParseCertificate(block.Bytes); err != nil {
+		return grpcutils.InvalidArg("Could not parse the HashiCorp Vault trustedCA certificate")
 	}
 
 	return nil

@@ -140,3 +140,48 @@ func TestSecretManDeploymentProjectsAWSToken(t *testing.T) {
 		}
 	}
 }
+
+func TestSecretManDeploymentProjectsVaultToken(t *testing.T) {
+	ctx := t.Context()
+	client := fake.NewClientset()
+	opts := tstSecretManOpts()
+	opts.K8sC = client
+
+	for range 2 {
+		require.NoError(t, CreateSecretMan(ctx, opts))
+
+		deployment, err := client.AppsV1().Deployments(ns).Get(ctx, "octeliumee-secretman", metav1.GetOptions{})
+		require.NoError(t, err)
+
+		var projection *k8scorev1.ServiceAccountTokenProjection
+		for _, volume := range deployment.Spec.Template.Spec.Volumes {
+			if volume.Name == "vault-token" {
+				require.NotNil(t, volume.Projected)
+				require.Len(t, volume.Projected.Sources, 1)
+				projection = volume.Projected.Sources[0].ServiceAccountToken
+			}
+		}
+		require.NotNil(t, projection)
+		assert.Equal(t, "vault", projection.Audience)
+		require.NotNil(t, projection.ExpirationSeconds)
+		assert.Equal(t, int64(600), *projection.ExpirationSeconds)
+
+		require.Len(t, deployment.Spec.Template.Spec.Containers, 1)
+		container := deployment.Spec.Template.Spec.Containers[0]
+
+		var mount *k8scorev1.VolumeMount
+		for i := range container.VolumeMounts {
+			if container.VolumeMounts[i].Name == "vault-token" {
+				mount = &container.VolumeMounts[i]
+			}
+		}
+		require.NotNil(t, mount)
+		assert.True(t, mount.ReadOnly)
+		assert.Empty(t, mount.SubPath)
+		assert.Equal(t, "/var/run/secrets/octelium/vault/token", path.Join(mount.MountPath, projection.Path))
+
+		for _, env := range container.Env {
+			assert.False(t, strings.HasPrefix(env.Name, "VAULT_"), env.Name)
+		}
+	}
+}

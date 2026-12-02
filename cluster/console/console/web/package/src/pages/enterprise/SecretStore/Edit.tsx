@@ -7,7 +7,7 @@ import { useContextResource } from "@/components/ResourceLayout/utils";
 import { twMerge } from "@/lib/utils";
 import { FormSection, Grid } from "@/pages/enterprise/CollectorExporter/fields";
 import { useFormIssues } from "@/utils/forms";
-import { Autocomplete, TextInput } from "@mantine/core";
+import { Autocomplete, Textarea, TextInput } from "@mantine/core";
 import {
   ArrowLeftRight,
   ArrowRight,
@@ -25,6 +25,7 @@ import {
   GCP_KEY_NAME_PATTERN,
   getSpecIssues,
   getStoreKind,
+  splitTrustedCAs,
   StoreType,
 } from "./state";
 
@@ -82,7 +83,7 @@ const READY: Record<StoreKind, string> = {
   kubernetes:
     "The sys-init-kek Kubernetes Secret still exists in the octelium namespace.",
   hashicorpVault:
-    "The Transit key exists and a Kubernetes auth role gives secretman a policy that can use it.",
+    "The Transit key exists and an auth role for the audience vault gives secretman a policy that can use it.",
   awsKeyManagementService:
     "The KMS key exists and the IAM role allowed to use it trusts every Region's cluster.",
   googleCloudKeyManagementService:
@@ -255,6 +256,40 @@ const fieldError = (
     ? issues.find((issue) => issue.field === field)?.message
     : undefined;
 
+const TrustedCAsInput = (props: {
+  value: string[];
+  issues: ReturnType<typeof getSpecIssues>;
+  onChange: (value: string[]) => void;
+}) => {
+  const joined = props.value.join("\n");
+  const [text, setText] = React.useState(joined);
+  const shown = splitTrustedCAs(text).join("\n") === joined ? text : joined;
+
+  return (
+    <Textarea
+      label="Trusted CA certificates"
+      description="Optional. The PEM certificates of the CAs that issued Vault's certificate when it is not publicly trusted. They replace the system's trusted CAs."
+      placeholder="-----BEGIN CERTIFICATE-----"
+      autosize
+      minRows={2}
+      maxRows={8}
+      className="@xl:col-span-2"
+      styles={{
+        input: {
+          fontFamily: "var(--mantine-font-family-monospace)",
+          fontSize: "12px",
+        },
+      }}
+      value={shown}
+      error={fieldError(props.issues, "trustedCAs", shown)}
+      onChange={(event) => {
+        setText(event.currentTarget.value);
+        props.onChange(splitTrustedCAs(event.currentTarget.value));
+      }}
+    />
+  );
+};
+
 const Edit = (props: {
   item: EnterpriseP.SecretStore;
   onUpdate: (item: EnterpriseP.SecretStore) => void;
@@ -372,7 +407,7 @@ const Edit = (props: {
         <FormSection
           icon={KeyRound}
           title="HashiCorp Vault"
-          description="secretman signs in with Vault's Kubernetes auth method and uses a Transit key."
+          description="secretman signs in with Vault's Kubernetes or JWT auth method and uses a Transit key."
         >
           <Grid>
             <TextInput
@@ -381,8 +416,8 @@ const Edit = (props: {
               label="Vault address"
               description={
                 type.hashicorpVault.address.trim().startsWith("http://")
-                  ? "http:// is not encrypted. Use it only for a Vault inside the Cluster."
-                  : "Reachable from the control-plane nodes, with a publicly trusted certificate."
+                  ? "http:// sends the tokens and the keys unencrypted. Use it only on a network you protect, e.g. with network policies."
+                  : "Reachable from the control-plane nodes of every Region."
               }
               placeholder="https://vault.example.com:8200"
               className="@xl:col-span-2"
@@ -396,7 +431,7 @@ const Edit = (props: {
             <TextInput
               withAsterisk
               label="Kubernetes auth role"
-              description="The auth/kubernetes role bound to octelium/octeliumee-secretman."
+              description="The role of the auth mount below, bound to octelium/octeliumee-secretman and the audience vault."
               placeholder="octelium-secretman"
               {...text("role", type.hashicorpVault.role, (value) =>
                 update((spec) => {
@@ -408,7 +443,7 @@ const Edit = (props: {
             <TextInput
               withAsterisk
               label="Transit key"
-              description="The key name under transit/keys/."
+              description="The key name under the Transit mount's keys/."
               placeholder="octelium-kek"
               {...text("key", type.hashicorpVault.key, (value) =>
                 update((spec) => {
@@ -416,6 +451,50 @@ const Edit = (props: {
                     spec.type.hashicorpVault.key = value;
                 }),
               )}
+            />
+            <TextInput
+              label="Auth mount"
+              description="Optional. The path of the Kubernetes auth method, or of a JWT auth method for several Regions."
+              placeholder="kubernetes"
+              {...text("authMount", type.hashicorpVault.authMount, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.authMount = value;
+                }),
+              )}
+            />
+            <TextInput
+              label="Transit mount"
+              description="Optional. The path of the Transit secrets engine."
+              placeholder="transit"
+              {...text("transitMount", type.hashicorpVault.transitMount, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.transitMount = value;
+                }),
+              )}
+            />
+            <TextInput
+              label="Namespace"
+              description="Optional. Vault Enterprise or HCP Vault Dedicated only, e.g. admin. Empty means the root namespace."
+              placeholder="admin"
+              className="@xl:col-span-2"
+              {...text("namespace", type.hashicorpVault.namespace, (value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.namespace = value;
+                }),
+              )}
+            />
+            <TrustedCAsInput
+              value={type.hashicorpVault.trustedCAs}
+              issues={issues}
+              onChange={(value) =>
+                update((spec) => {
+                  if (spec.type.oneofKind === "hashicorpVault")
+                    spec.type.hashicorpVault.trustedCAs = value;
+                })
+              }
             />
           </Grid>
         </FormSection>

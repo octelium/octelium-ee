@@ -320,6 +320,81 @@ describe("SecretStore state and validation", () => {
     assert.deepEqual(messages(gcp("a".repeat(30))), []);
   });
 
+  it("rejects HashiCorp Vault values that Vault would refuse", () => {
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUb2N0ZWxpdW0=\n-----END CERTIFICATE-----";
+    const path = "Enter a mount path such as kubernetes or security/transit";
+    const namespace =
+      "Enter a namespace path such as admin or admin/team, or leave it empty for the root namespace";
+    assert.deepEqual(
+      messages(
+        vault({
+          address: "https://user@vault.example.com:8200",
+          role: "auth/kubernetes/role/octelium-secretman",
+          key: "-octelium-kek",
+          namespace: "root",
+          authMount: "/",
+          transitMount: "security/../transit",
+          trustedCAs: ["not a certificate"],
+        }),
+      ),
+      [
+        "Enter the URL of the Vault server only, e.g. https://vault.example.com:8200",
+        "Enter the role name only, using letters, digits, dashes, dots and underscores",
+        "Use letters, digits, dashes, dots and underscores, starting and ending with a letter or digit",
+        namespace,
+        path,
+        path,
+        "Paste PEM-encoded CA certificates only",
+      ],
+    );
+    for (const address of ["https://vault.example.com:8200?namespace=admin", "https://vault.example.com#v1"]) {
+      assert.deepEqual(
+        messages(vault({ address })),
+        ["Enter the URL of the Vault server only, e.g. https://vault.example.com:8200"],
+        address,
+      );
+    }
+    for (const value of ["admin//team", "admin/sys", "/admin", "admin/..", "ad min"]) {
+      assert.deepEqual(messages(vault({ namespace: value })), [namespace], value);
+    }
+    for (const value of ["octelium-", ".octelium", "octelium kek", "kék"]) {
+      assert.equal(messages(vault({ key: value })).length, 1, value);
+      assert.equal(messages(vault({ role: value })).length, 1, value);
+    }
+    assert.deepEqual(messages(vault({ trustedCAs: Array(17).fill(pem) })), [
+      "Add at most 16 CA certificates",
+    ]);
+    assert.deepEqual(
+      messages(
+        vault({
+          address: "http://vault.vault.svc:8200",
+          role: "octelium_role.v2",
+          key: "A",
+          namespace: "admin/team-1/",
+          authMount: "/jwt/",
+          transitMount: "security/transit",
+          trustedCAs: [pem, pem],
+        }),
+      ),
+      [],
+    );
+  });
+
+  it("splits pasted CA certificates and keeps what is not one", () => {
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUb2N0ZWxpdW0=\n-----END CERTIFICATE-----";
+    assert.deepEqual(state.splitTrustedCAs(`${pem}\n\n${pem}\n`), [pem, pem]);
+    assert.deepEqual(state.splitTrustedCAs(`${pem}\n-----BEGIN CERT`), [pem, "-----BEGIN CERT"]);
+    assert.deepEqual(state.splitTrustedCAs(" \n"), []);
+  });
+
+  it("shows the Vault key under its Transit mount", () => {
+    assert.equal(state.getKeyReference(store(vault())), "transit/keys/octelium-kek");
+    assert.equal(
+      state.getKeyReference(store(vault({ transitMount: "/security/transit/" }))),
+      "security/transit/keys/octelium-kek",
+    );
+  });
+
   it("accepts only the vault itself as the Azure Key Vault URL", () => {
     const azure = (vaultURL) => ({
       oneofKind: "azureKeyVault",
@@ -693,6 +768,48 @@ describe("SecretStore pages", () => {
       await page.locator("#secretstore-guide-grant").textContent(),
       /--member "principal:\/\/iam\.googleapis\.com\/projects\/<CLUSTER_PROJECT_NUMBER>\/locations\/global\/workloadIdentityPools\/<CLUSTER_PROJECT_ID>\.svc\.id\.goog\/subject\/ns\/octelium\/sa\/octeliumee-secretman"/,
     );
+  });
+
+  it("sets up HashiCorp Vault with a service account token for the audience vault", async () => {
+    await open("/enterprise/secretstores/vault", { names: "vault" });
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Wrap the keys with HashiCorp Vault" }).waitFor();
+    const auth = page.locator("#secretstore-guide-auth");
+    assert.match(
+      await auth.textContent(),
+      /vault write auth\/kubernetes\/role\/octelium-secretman[\s\S]*bound_service_account_namespaces=octelium[\s\S]*audience=vault/,
+    );
+    await auth.getByRole("tab", { name: "Outside the cluster" }).click();
+    assert.match(await auth.textContent(), /--clusterrole=system:auth-delegator[\s\S]*token_reviewer_jwt=/);
+    await auth.getByRole("tab", { name: "Several Regions" }).click();
+    assert.match(
+      await auth.textContent(),
+      /role_type=jwt[\s\S]*bound_audiences=vault[\s\S]*bound_subject=system:serviceaccount:octelium:octeliumee-secretman/,
+    );
+    assert.match(
+      await page.locator("#secretstore-guide-rotate").textContent(),
+      /Each wrapped key names the\s+Transit mount and key that wrapped it and is decrypted with that\s+key/,
+    );
+  });
+
+  it("saves the Vault namespace, mounts and trusted CAs", async () => {
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUb2N0ZWxpdW0=\n-----END CERTIFICATE-----";
+    await editOnly("vault");
+    await page.getByLabel("Namespace", { exact: true }).fill("admin/team");
+    await page.getByLabel("Auth mount", { exact: true }).fill("jwt");
+    await page.getByLabel("Transit mount", { exact: true }).fill("security/transit");
+    const trustedCAs = page.getByLabel("Trusted CA certificates", { exact: true });
+    await trustedCAs.fill(`${pem}\n${pem}\n`);
+    const spec = (await value()).spec.hashicorpVault;
+    assert.equal(spec.namespace, "admin/team");
+    assert.equal(spec.authMount, "jwt");
+    assert.equal(spec.transitMount, "security/transit");
+    assert.deepEqual(spec.trustedCAs, [pem, pem]);
+    assert.equal(await trustedCAs.inputValue(), `${pem}\n${pem}\n`);
+
+    await trustedCAs.fill("not a certificate");
+    await page.getByText("Paste PEM-encoded CA certificates only").waitFor();
+    assert.deepEqual((await value()).spec.hashicorpVault.trustedCAs, ["not a certificate"]);
   });
 
   it("sets up Azure Key Vault without the workload identity webhook", async () => {

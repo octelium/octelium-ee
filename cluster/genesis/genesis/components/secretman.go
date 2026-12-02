@@ -115,6 +115,22 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 								},
 							},
 						},
+						{
+							Name: "vault-token",
+							VolumeSource: k8scorev1.VolumeSource{
+								Projected: &k8scorev1.ProjectedVolumeSource{
+									Sources: []k8scorev1.VolumeProjection{
+										{
+											ServiceAccountToken: &k8scorev1.ServiceAccountTokenProjection{
+												Audience:          "vault",
+												ExpirationSeconds: utils_types.Int64ToPtr(600),
+												Path:              "token",
+											},
+										},
+									},
+								},
+							},
+						},
 					},
 
 					Containers: []k8scorev1.Container{
@@ -159,6 +175,11 @@ func getSecretManDeployment(o *CommonOpts) *appsv1.Deployment {
 								{
 									Name:      "aws-web-identity-token",
 									MountPath: "/var/run/secrets/octelium/aws",
+									ReadOnly:  true,
+								},
+								{
+									Name:      "vault-token",
+									MountPath: "/var/run/secrets/octelium/vault",
 									ReadOnly:  true,
 								},
 							},

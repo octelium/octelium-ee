@@ -12,17 +12,18 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	vault "github.com/hashicorp/vault/api"
 	"github.com/hashicorp/vault/api/auth/kubernetes"
-	"github.com/octelium/octelium-ee/cluster/secretman/secretman/identity"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/stores"
-	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/pkg/errors"
@@ -35,23 +36,40 @@ const (
 	defaultTransitMountPath        = "transit"
 	defaultKubernetesAuthMountPath = "kubernetes"
 
-	transitMountPathEnv        = "OCTELIUM_VAULT_TRANSIT_MOUNT_PATH"
-	kubernetesAuthMountPathEnv = "OCTELIUM_VAULT_KUBERNETES_AUTH_MOUNT_PATH"
+	serviceAccountTokenFile = "/var/run/secrets/octelium/vault/token"
 
 	authRetryInitialBackoff = 1 * time.Second
 	authRetryMaxBackoff     = 30 * time.Second
+
+	revokeTokenTimeout = 10 * time.Second
+
+	blobFormatVersion byte = 1
+
+	maxLenPrefixedField = 1<<16 - 1
 )
+
+var blobMagic = [4]byte{'O', 'H', 'C', 'V'}
+
+var nameRegex = regexp.MustCompile(`^\w([\w.-]*\w)?$`)
+
+var reservedNamespaces = map[string]bool{
+	"root":      true,
+	"sys":       true,
+	"audit":     true,
+	"auth":      true,
+	"cubbyhole": true,
+	"identity":  true,
+}
 
 type store struct {
 	c *vault.Client
-
-	store *enterprisev1.SecretStore
 
 	uid          string
 	role         string
 	keyName      string
 	transitMount string
 	authMount    string
+	tokenFile    string
 
 	cancel context.CancelFunc
 	done   chan struct{}
@@ -62,6 +80,10 @@ type store struct {
 var _ stores.Store = (*store)(nil)
 
 func NewStore(ctx context.Context, opts *stores.StoreOpts) (*store, error) {
+	return newStore(ctx, opts, serviceAccountTokenFile)
+}
+
+func newStore(ctx context.Context, opts *stores.StoreOpts, tokenFile string) (*store, error) {
 	if opts == nil {
 		return nil, errors.Errorf("Nil StoreOpts")
 	}
@@ -96,9 +118,15 @@ func NewStore(ctx context.Context, opts *stores.StoreOpts) (*store, error) {
 	if err := validateKeyName(spec.Key); err != nil {
 		return nil, err
 	}
+	if spec.Role != "" && !nameRegex.MatchString(spec.Role) {
+		return nil, errors.Errorf("Invalid HashiCorp Vault role: %q", spec.Role)
+	}
+	if err := validateNamespace(spec.Namespace); err != nil {
+		return nil, err
+	}
 
 	transitMount, err := getMountPath(
-		os.Getenv(transitMountPathEnv),
+		spec.TransitMount,
 		defaultTransitMountPath,
 	)
 	if err != nil {
@@ -106,11 +134,11 @@ func NewStore(ctx context.Context, opts *stores.StoreOpts) (*store, error) {
 	}
 
 	authMount, err := getMountPath(
-		os.Getenv(kubernetesAuthMountPathEnv),
+		spec.AuthMount,
 		defaultKubernetesAuthMountPath,
 	)
 	if err != nil {
-		return nil, errors.Wrap(err, "Invalid Vault Kubernetes auth mount path")
+		return nil, errors.Wrap(err, "Invalid Vault auth mount path")
 	}
 
 	cfg := vault.DefaultConfig()
@@ -123,19 +151,31 @@ func NewStore(ctx context.Context, opts *stores.StoreOpts) (*store, error) {
 
 	cfg.Address = spec.Address
 
+	if len(spec.TrustedCAs) > 0 {
+		if err := cfg.ConfigureTLS(&vault.TLSConfig{
+			CACertBytes: []byte(strings.Join(spec.TrustedCAs, "\n")),
+		}); err != nil {
+			return nil, errors.Wrap(err, "Could not set the HashiCorp Vault trusted CAs")
+		}
+	}
+
 	client, err := vault.NewClient(cfg)
 	if err != nil {
 		return nil, err
 	}
 
+	if spec.Namespace != "" {
+		client.SetNamespace(spec.Namespace)
+	}
+
 	ret := &store{
 		c:            client,
-		store:        opts.SecretStore,
 		uid:          opts.SecretStore.Metadata.Uid,
 		role:         spec.Role,
 		keyName:      spec.Key,
 		transitMount: transitMount,
 		authMount:    authMount,
+		tokenFile:    tokenFile,
 	}
 
 	if ldflags.IsTest() {
@@ -178,10 +218,20 @@ func (s *store) Close() error {
 
 		if s.done != nil {
 			<-s.done
+			s.revokeToken()
 		}
 	})
 
 	return nil
+}
+
+func (s *store) revokeToken() {
+	ctx, cancel := context.WithTimeout(context.Background(), revokeTokenTimeout)
+	defer cancel()
+
+	if err := s.c.Auth().Token().RevokeSelfWithContext(ctx, ""); err != nil {
+		zap.L().Debug("Could not revoke the HashiCorp Vault token", zap.Error(err))
+	}
 }
 
 func (s *store) Encrypt(ctx context.Context, uid string, plaintext []byte) ([]byte, error) {
@@ -224,7 +274,7 @@ func (s *store) Encrypt(ctx context.Context, uid string, plaintext []byte) ([]by
 		return nil, errors.Errorf("Vault Transit encrypt response has invalid ciphertext")
 	}
 
-	return []byte(ciphertext), nil
+	return encodeBlob(s.transitMount, s.keyName, []byte(ciphertext))
 }
 
 func (s *store) Decrypt(ctx context.Context, uid string, ciphertext []byte) ([]byte, error) {
@@ -238,6 +288,11 @@ func (s *store) Decrypt(ctx context.Context, uid string, ciphertext []byte) ([]b
 		return nil, errors.Errorf("Empty ciphertext")
 	}
 
+	transitMount, keyName, ciphertext, err := decodeBlob(ciphertext)
+	if err != nil {
+		return nil, err
+	}
+
 	decryptData := map[string]interface{}{
 		"ciphertext":      string(ciphertext),
 		"associated_data": base64.StdEncoding.EncodeToString(dataAAD(uid)),
@@ -245,14 +300,15 @@ func (s *store) Decrypt(ctx context.Context, uid string, ciphertext []byte) ([]b
 
 	decryptResp, err := s.c.Logical().WriteWithContext(
 		ctx,
-		s.decryptPath(),
+		getDecryptPath(transitMount, keyName),
 		decryptData,
 	)
 	if err != nil {
 		return nil, errors.Wrapf(
 			err,
-			"Could not decrypt with HashiCorp Vault Transit key %q",
-			s.keyName,
+			"Could not decrypt with HashiCorp Vault Transit key %q of the mount %q",
+			keyName,
+			transitMount,
 		)
 	}
 	if decryptResp == nil {
@@ -409,17 +465,14 @@ func (s *store) selfTest(ctx context.Context) error {
 }
 
 func (s *store) login(ctx context.Context) (*vault.Secret, error) {
-	tkn, err := identity.GetIdentityToken(ctx, s.store)
+	tkn, err := os.ReadFile(s.tokenFile)
 	if err != nil {
-		return nil, err
-	}
-	if tkn == nil {
-		return nil, errors.Errorf("Nil Kubernetes identity token")
+		return nil, errors.Wrap(err, "Could not read the Kubernetes service account token")
 	}
 
-	token := strings.TrimSpace(tkn.Token)
+	token := strings.TrimSpace(string(tkn))
 	if token == "" {
-		return nil, errors.Errorf("Empty Kubernetes identity token")
+		return nil, errors.Errorf("Empty Kubernetes service account token")
 	}
 
 	authK8s, err := kubernetes.NewKubernetesAuth(
@@ -574,8 +627,8 @@ func (s *store) encryptPath() string {
 	return fmt.Sprintf("%s/encrypt/%s", s.transitMount, s.keyName)
 }
 
-func (s *store) decryptPath() string {
-	return fmt.Sprintf("%s/decrypt/%s", s.transitMount, s.keyName)
+func getDecryptPath(transitMount, keyName string) string {
+	return fmt.Sprintf("%s/decrypt/%s", transitMount, keyName)
 }
 
 func dataAAD(uid string) []byte {
@@ -613,11 +666,133 @@ func validateKeyName(keyName string) error {
 		return errors.Errorf("HashiCorp Vault Transit key name cannot contain '/'")
 	}
 
-	if keyName == "." || keyName == ".." {
+	if !nameRegex.MatchString(keyName) {
 		return errors.Errorf("Invalid HashiCorp Vault Transit key name")
 	}
 
 	return nil
+}
+
+func validateNamespace(namespace string) error {
+	if namespace == "" {
+		return nil
+	}
+
+	for _, segment := range strings.Split(strings.TrimSuffix(namespace, "/"), "/") {
+		if segment == "" || segment == "." || segment == ".." ||
+			reservedNamespaces[segment] ||
+			strings.IndexFunc(segment, isInvalidNamespaceRune) >= 0 {
+			return errors.Errorf("Invalid HashiCorp Vault namespace: %q", namespace)
+		}
+	}
+
+	return nil
+}
+
+func isInvalidNamespaceRune(r rune) bool {
+	return unicode.IsSpace(r) || unicode.IsControl(r)
+}
+
+func validateBlobKey(transitMount, keyName string) error {
+	mount, err := getMountPath(transitMount, "")
+	if err != nil || mount != transitMount {
+		return errors.Errorf("Invalid HashiCorp Vault Transit mount path in the KEK blob: %q", transitMount)
+	}
+
+	return validateKeyName(keyName)
+}
+
+func encodeBlob(transitMount, keyName string, ciphertext []byte) ([]byte, error) {
+	if err := validateBlobKey(transitMount, keyName); err != nil {
+		return nil, err
+	}
+	if len(ciphertext) == 0 {
+		return nil, errors.Errorf("Empty HashiCorp Vault Transit ciphertext")
+	}
+
+	out := make([]byte, 0, len(blobMagic)+1+2+len(transitMount)+2+len(keyName)+len(ciphertext))
+	out = append(out, blobMagic[:]...)
+	out = append(out, blobFormatVersion)
+
+	out, err := appendLenPrefixed(out, []byte(transitMount))
+	if err != nil {
+		return nil, err
+	}
+
+	out, err = appendLenPrefixed(out, []byte(keyName))
+	if err != nil {
+		return nil, err
+	}
+
+	out = append(out, ciphertext...)
+
+	return out, nil
+}
+
+func decodeBlob(blob []byte) (string, string, []byte, error) {
+	if len(blob) < len(blobMagic)+1 {
+		return "", "", nil, errors.Errorf("KEK blob is too short")
+	}
+	if !bytes.Equal(blob[:len(blobMagic)], blobMagic[:]) {
+		return "", "", nil, errors.Errorf("Invalid KEK blob magic")
+	}
+
+	buf := blob[len(blobMagic):]
+
+	if buf[0] != blobFormatVersion {
+		return "", "", nil, errors.Errorf("Unsupported KEK blob format version: %d", buf[0])
+	}
+	buf = buf[1:]
+
+	transitMountBytes, buf, err := readLenPrefixed(buf)
+	if err != nil {
+		return "", "", nil, err
+	}
+
+	keyNameBytes, buf, err := readLenPrefixed(buf)
+	if err != nil {
+		return "", "", nil, err
+	}
+
+	transitMount := string(transitMountBytes)
+	keyName := string(keyNameBytes)
+	if err := validateBlobKey(transitMount, keyName); err != nil {
+		return "", "", nil, err
+	}
+
+	if len(buf) == 0 {
+		return "", "", nil, errors.Errorf("KEK blob has an empty ciphertext")
+	}
+
+	return transitMount, keyName, buf, nil
+}
+
+func appendLenPrefixed(dst, b []byte) ([]byte, error) {
+	if len(b) > maxLenPrefixedField {
+		return nil, errors.Errorf("KEK blob field is too large: %d", len(b))
+	}
+
+	var l [2]byte
+	binary.BigEndian.PutUint16(l[:], uint16(len(b)))
+	dst = append(dst, l[:]...)
+	dst = append(dst, b...)
+
+	return dst, nil
+}
+
+func readLenPrefixed(buf []byte) ([]byte, []byte, error) {
+	if len(buf) < 2 {
+		return nil, nil, errors.Errorf("KEK blob has a truncated length prefix")
+	}
+
+	n := int(binary.BigEndian.Uint16(buf[:2]))
+	buf = buf[2:]
+
+	if len(buf) < n {
+		return nil, nil, errors.Errorf("KEK blob has a truncated field")
+	}
+
+	return buf[:n], buf[n:], nil
 }
 
 func zero(b []byte) {

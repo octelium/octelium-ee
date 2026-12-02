@@ -291,7 +291,6 @@ func TestSecretStoreSwitchWithMultipleDEKs(t *testing.T) {
 	mount := "transit-" + vutils.UUIDv4()
 	require.NoError(t, client.Sys().MountWithContext(ctx, mount, &vault.MountInput{Type: "transit"}))
 	t.Cleanup(func() { assert.NoError(t, client.Sys().Unmount(mount)) })
-	t.Setenv("OCTELIUM_VAULT_TRANSIT_MOUNT_PATH", mount)
 	_, err = client.Logical().WriteWithContext(ctx, mount+"/keys/octelium", map[string]any{"type": "aes256-gcm96"})
 	require.NoError(t, err)
 
@@ -319,7 +318,7 @@ func TestSecretStoreSwitchWithMultipleDEKs(t *testing.T) {
 	k8sSpec := ss.Spec
 	vaultSpec := &enterprisev1.SecretStore_Spec{
 		Type: &enterprisev1.SecretStore_Spec_HashicorpVault_{
-			HashicorpVault: &enterprisev1.SecretStore_Spec_HashicorpVault{Address: addr, Role: "octelium", Key: "octelium"},
+			HashicorpVault: &enterprisev1.SecretStore_Spec_HashicorpVault{Address: addr, Role: "octelium", Key: "octelium", TransitMount: mount},
 		},
 	}
 	for _, spec := range []*enterprisev1.SecretStore_Spec{vaultSpec, k8sSpec} {

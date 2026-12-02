@@ -152,6 +152,7 @@ POLICY
 vault write auth/kubernetes/role/%[5]s \
   bound_service_account_names=octeliumee-secretman \
   bound_service_account_namespaces=octelium \
+  audience=vault \
   policies=%[5]s \
   ttl=1h
 '
