@@ -11,9 +11,13 @@ package secretman
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -708,4 +712,95 @@ func TestSecretStoreSyncWatcher(t *testing.T) {
 	setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
 	waitSynced(2)
 	assertSecretStoreSyncTestRewrapped(t, srv, before)
+}
+
+func TestSecretStoreSyncVerifiesDecryption(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		decrypt func(w http.ResponseWriter, plaintext string)
+		state   enterprisev1.SecretStore_Status_Synchronization_State
+	}{
+		{
+			name: "denied",
+			decrypt: func(w http.ResponseWriter, plaintext string) {
+				w.WriteHeader(http.StatusForbidden)
+				json.NewEncoder(w).Encode(map[string]any{"errors": []string{"permission denied"}})
+			},
+			state: enterprisev1.SecretStore_Status_Synchronization_FAILED,
+		},
+		{
+			name: "mismatch",
+			decrypt: func(w http.ResponseWriter, plaintext string) {
+				json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+					"plaintext": base64.StdEncoding.EncodeToString(utilrand.GetRandomBytesMust(32)),
+				}})
+			},
+			state: enterprisev1.SecretStore_Status_Synchronization_FAILED,
+		},
+		{
+			name: "valid",
+			decrypt: func(w http.ResponseWriter, plaintext string) {
+				json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+					"plaintext": plaintext,
+				}})
+			},
+			state: enterprisev1.SecretStore_Status_Synchronization_SUCCESS,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newSecretManDataTestServer(t)
+
+			vaultSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				body := map[string]string{}
+				json.NewDecoder(r.Body).Decode(&body)
+				switch r.URL.Path {
+				case "/v1/transit/keys/octelium":
+					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+						"type":                "aes256-gcm96",
+						"supports_encryption": true,
+						"supports_decryption": true,
+						"derived":             false,
+					}})
+				case "/v1/transit/encrypt/octelium":
+					json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{
+						"ciphertext": "vault:v1:" + body["plaintext"],
+					}})
+				case "/v1/transit/decrypt/octelium":
+					tc.decrypt(w, strings.TrimPrefix(body["ciphertext"], "vault:v1:"))
+				default:
+					w.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(vaultSrv.Close)
+
+			ss := getSecretStoreSyncTestStore(t, srv)
+			ss.Spec = &enterprisev1.SecretStore_Spec{
+				Type: &enterprisev1.SecretStore_Spec_HashicorpVault_{
+					HashicorpVault: &enterprisev1.SecretStore_Spec_HashicorpVault{
+						Address: vaultSrv.URL,
+						Role:    "octelium",
+						Key:     "octelium",
+					},
+				},
+			}
+			ss.Status.Synchronization = &enterprisev1.SecretStore_Status_Synchronization{
+				CreatedAt: pbutils.Now(),
+				State:     enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED,
+			}
+			ss, err := srv.octeliumC.EnterpriseC().UpdateSecretStore(t.Context(), ss)
+			require.NoError(t, err)
+			before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+			require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+
+			cur := getSecretStoreSyncTestStore(t, srv)
+			assertSecretStoreSyncTestFinished(t, cur, tc.state, 1)
+			if tc.state == enterprisev1.SecretStore_Status_Synchronization_SUCCESS {
+				assertSecretStoreSyncTestRewrapped(t, srv, before)
+			} else {
+				assert.Equal(t, before, getSecretStoreSyncTestCiphertexts(t, srv))
+			}
+		})
+	}
 }

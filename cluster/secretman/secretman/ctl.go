@@ -9,6 +9,7 @@
 package secretman
 
 import (
+	"bytes"
 	"context"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
+	"github.com/pkg/errors"
 	"go.uber.org/zap"
 	"k8s.io/client-go/util/retry"
 )
@@ -106,6 +108,14 @@ func (s *server) doSync(ctx context.Context, new *enterprisev1.SecretStore) erro
 			enc, err := store.Encrypt(ctx, dek.uid, dek.key)
 			if err != nil {
 				return err
+			}
+
+			dec, err := store.Decrypt(ctx, dek.uid, enc)
+			if err != nil {
+				return err
+			}
+			if !bytes.Equal(dec, dek.key) {
+				return errors.Errorf("Could not verify the encrypted DEK: %s", dek.uid)
 			}
 
 			if err := s.doUpdateDEK(ctx, dek.uid, enc, "", store.UID()); err != nil {
