@@ -1,5 +1,6 @@
 import type { SecretStore_Spec } from "@/apis/enterprisev1/enterprisev1";
 import { twMerge } from "@/lib/utils";
+import { Check } from "lucide-react";
 import * as React from "react";
 
 export type StoreKind = NonNullable<SecretStore_Spec["type"]["oneofKind"]>;
@@ -10,6 +11,7 @@ export interface StoreBackend {
   vendor: string;
   description: string;
   identity: string;
+  ready: string;
   production: boolean;
   tint: string;
 }
@@ -21,6 +23,8 @@ export const BACKENDS: StoreBackend[] = [
     vendor: "Built in",
     description: "A key kept in a Kubernetes Secret of the Cluster.",
     identity: "Mounted Kubernetes Secret",
+    ready:
+      "The sys-init-kek Kubernetes Secret still exists in the octelium namespace.",
     production: false,
     tint: "#326CE5",
   },
@@ -30,6 +34,8 @@ export const BACKENDS: StoreBackend[] = [
     vendor: "HashiCorp",
     description: "A Transit key, used through Vault's Kubernetes auth.",
     identity: "Vault Kubernetes auth role",
+    ready:
+      "The Transit key exists and an auth role for the audience vault gives secretman a policy that can use it.",
     production: true,
     tint: "#E5B800",
   },
@@ -39,6 +45,8 @@ export const BACKENDS: StoreBackend[] = [
     vendor: "Amazon Web Services",
     description: "A symmetric KMS key, used through an IAM role.",
     identity: "IAM role",
+    ready:
+      "The KMS key exists and the IAM role allowed to use it trusts every Region's cluster.",
     production: true,
     tint: "#DD344C",
   },
@@ -48,6 +56,8 @@ export const BACKENDS: StoreBackend[] = [
     vendor: "Google Cloud",
     description: "A Cloud KMS key, used through GKE workload identity.",
     identity: "Workload Identity Federation for GKE",
+    ready:
+      "Workload Identity Federation for GKE is on and secretman's principal can use the key.",
     production: true,
     tint: "#4285F4",
   },
@@ -57,6 +67,8 @@ export const BACKENDS: StoreBackend[] = [
     vendor: "Microsoft Azure",
     description: "An RSA key, used through Microsoft Entra Workload ID.",
     identity: "Managed identity with a federated credential",
+    ready:
+      "The managed identity can use the key and trusts the OIDC issuer of every Region's cluster.",
     production: true,
     tint: "#0078D4",
   },
@@ -64,6 +76,29 @@ export const BACKENDS: StoreBackend[] = [
 
 export const getBackend = (kind?: string) =>
   BACKENDS.find((backend) => backend.kind === kind);
+
+export const Checklist = (props: { title: string; items: string[] }) => (
+  <div className="flex flex-col gap-1.5">
+    <span className="text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
+      {props.title}
+    </span>
+    <ul className="flex flex-col gap-1.5">
+      {props.items.map((entry) => (
+        <li
+          key={entry}
+          className="flex items-start gap-2 text-xs leading-5 text-slate-700"
+        >
+          <Check
+            size={13}
+            strokeWidth={2.6}
+            className="mt-0.5 shrink-0 text-emerald-600"
+          />
+          {entry}
+        </li>
+      ))}
+    </ul>
+  </div>
+);
 
 export const isStoreKind = (value?: string): value is StoreKind =>
   !!getBackend(value);

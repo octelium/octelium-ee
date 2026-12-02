@@ -16,6 +16,7 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import {
+  ActionConfirmModal,
   formatSeconds,
   HeroStat,
   HistoryList,
@@ -32,10 +33,11 @@ import {
   invalidateResource,
   invalidateResourceList,
 } from "@/utils/pb";
+import { useDisclosure } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useMutation } from "@tanstack/react-query";
 import * as React from "react";
-import { BackendMark, BackendTile } from "./backends";
+import { BackendMark, BackendTile, Checklist } from "./backends";
 import {
   getEndpoint,
   getKeyReference,
@@ -60,7 +62,9 @@ const plain = (value?: string) =>
 export default (_props: { item: EnterpriseP.SecretStore }) => <></>;
 
 const SynchronizeButton = (props: { item: EnterpriseP.SecretStore }) => {
+  const [opened, { open, close }] = useDisclosure(false);
   const presentation = getSecretStorePresentation(props.item);
+  const backend = presentation.backend;
   const mutation = useMutation({
     mutationFn: async () =>
       (
@@ -69,6 +73,7 @@ const SynchronizeButton = (props: { item: EnterpriseP.SecretStore }) => {
         })
       ).response,
     onSuccess: () => {
+      close();
       notifications.show({
         color: "green",
         message: "Synchronization requested",
@@ -80,19 +85,55 @@ const SynchronizeButton = (props: { item: EnterpriseP.SecretStore }) => {
   });
 
   return (
-    <ResourceActionButton
-      tone={
-        presentation.health.key === "required" ||
-        presentation.health.key === "failed"
-          ? "primary"
-          : "default"
-      }
-      icon={RefreshCw}
-      loading={mutation.isPending || isSyncRunning(presentation.currentSync?.state)}
-      onClick={() => mutation.mutate()}
-    >
-      Synchronize now
-    </ResourceActionButton>
+    <>
+      <ResourceActionButton
+        tone={
+          presentation.health.key === "required" ||
+          presentation.health.key === "failed"
+            ? "primary"
+            : "default"
+        }
+        icon={RefreshCw}
+        loading={mutation.isPending || isSyncRunning(presentation.currentSync?.state)}
+        onClick={open}
+      >
+        Synchronize now
+      </ResourceActionButton>
+      <ActionConfirmModal
+        opened={opened}
+        onClose={close}
+        icon={RefreshCw}
+        title={`Synchronize with ${presentation.type}?`}
+        subtitle={getKeyReference(props.item)}
+        confirmLabel="Synchronize"
+        loading={mutation.isPending}
+        onConfirm={() => mutation.mutate()}
+      >
+        <p className="text-body leading-6 text-slate-700">
+          secretman wraps every data encryption key with {presentation.type}{" "}
+          again and unwraps the result to check it before it replaces the
+          stored key. Secrets are not encrypted again and stay available.
+        </p>
+        {backend && (
+          <Checklist
+            title="Before you synchronize"
+            items={[
+              backend.ready,
+              ...(backend.kind === "kubernetes"
+                ? []
+                : [
+                    `Every Region's secretman can reach ${backend.label}. Only the default Region synchronizes: the other Regions use the key the next time their secretman starts.`,
+                  ]),
+            ]}
+          />
+        )}
+        <OverviewNotice tone="info" icon={ShieldCheck} title="A key is replaced only after it checks out.">
+          If {presentation.type} cannot unwrap a key, the synchronization
+          fails and that key stays wrapped as before. Keep secretman running
+          until the synchronization completes.
+        </OverviewNotice>
+      </ActionConfirmModal>
+    </>
   );
 };
 

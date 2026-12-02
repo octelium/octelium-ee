@@ -256,7 +256,7 @@ ${kubernetesRole}`}
                       </P>
                       <CodeBlock
                         language="shell"
-                        code={`kubectl get --raw "$(kubectl get --raw /.well-known/openid-configuration | jq -r '.jwks_uri' | sed -r 's/.*\\.[^/]+(.*)/\\1/')"`}
+                        code="kubectl get --raw /openid/v1/jwks"
                       />
                       <P>
                         Convert each key to PEM, then configure the mount with
@@ -287,7 +287,8 @@ vault write auth/${jwtAuth}/role/${roleName} \\
                           Vault does not ask Kubernetes about these tokens, so
                           a token stays valid until it expires after 10
                           minutes. Update the keys when you add a Region or a
-                          cluster rotates its signing key.
+                          cluster rotates its signing key. EKS rotates its key
+                          every seven days.
                         </Bullet>
                       </Bullets>
                     </>

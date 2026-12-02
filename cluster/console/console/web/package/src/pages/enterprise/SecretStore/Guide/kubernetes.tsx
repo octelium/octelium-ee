@@ -29,8 +29,7 @@ const PLATFORMS: Record<Exclude<StoreKind, "kubernetes">, {
 }> = {
   hashicorpVault: {
     where: "Any cluster that Vault can verify",
-    identity: "Kubernetes auth role",
-    note: "One Region only",
+    identity: "Kubernetes or JWT auth role",
   },
   awsKeyManagementService: {
     where: "EKS, or a cluster with a public OIDC issuer",
@@ -41,9 +40,9 @@ const PLATFORMS: Record<Exclude<StoreKind, "kubernetes">, {
     identity: "Workload Identity Federation for GKE",
   },
   azureKeyVault: {
-    where: "AKS, or a cluster with the Workload ID webhook",
+    where: "AKS, or a cluster with a public OIDC issuer",
     identity: "Managed identity, federated",
-    note: "Re-apply a pod label after upgrades",
+    note: "Azure public cloud only",
   },
 };
 

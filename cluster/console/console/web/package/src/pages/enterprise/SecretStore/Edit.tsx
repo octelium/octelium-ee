@@ -18,7 +18,13 @@ import {
   ShieldAlert,
 } from "lucide-react";
 import * as React from "react";
-import { BACKENDS, BackendTile, getBackend, StoreKind } from "./backends";
+import {
+  BACKENDS,
+  BackendTile,
+  Checklist,
+  getBackend,
+  StoreKind,
+} from "./backends";
 import {
   AZURE_KEY_ID_PATTERN,
   createStoreType,
@@ -27,6 +33,7 @@ import {
   getStoreKind,
   splitTrustedCAs,
   StoreType,
+  trimSpec,
 } from "./state";
 
 const AWS_REGIONS = [
@@ -78,19 +85,6 @@ const GCP_LOCATIONS = [
   "asia-southeast1",
   "australia-southeast1",
 ];
-
-const READY: Record<StoreKind, string> = {
-  kubernetes:
-    "The sys-init-kek Kubernetes Secret still exists in the octelium namespace.",
-  hashicorpVault:
-    "The Transit key exists and an auth role for the audience vault gives secretman a policy that can use it.",
-  awsKeyManagementService:
-    "The KMS key exists and the IAM role allowed to use it trusts every Region's cluster.",
-  googleCloudKeyManagementService:
-    "Workload Identity Federation for GKE is on and secretman's principal can use the key.",
-  azureKeyVault:
-    "The managed identity can use the key and trusts the OIDC issuer of every Region's cluster.",
-};
 
 const cloneForEdit = (item: EnterpriseP.SecretStore) => {
   const next = EnterpriseP.SecretStore.clone(item);
@@ -319,7 +313,9 @@ const Edit = (props: {
         ),
       },
     });
-    props.onUpdate(EnterpriseP.SecretStore.clone(next));
+    const out = EnterpriseP.SecretStore.clone(next);
+    out.spec = trimSpec(next.spec!);
+    props.onUpdate(out);
   };
 
   const applySwitch = (next: StoreKind) =>
@@ -341,7 +337,7 @@ const Edit = (props: {
 
   const configChanged =
     kind === savedKind &&
-    JSON.stringify(EnterpriseP.SecretStore_Spec.toJson(req.spec!)) !==
+    JSON.stringify(EnterpriseP.SecretStore_Spec.toJson(trimSpec(req.spec!))) !==
       JSON.stringify(
         EnterpriseP.SecretStore_Spec.toJson(
           saved.spec ?? EnterpriseP.SecretStore_Spec.create(),
@@ -727,32 +723,16 @@ const Edit = (props: {
               {getBackend(savedKind)?.label} until a synchronization
               succeeds.
             </p>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
-                Before you switch
-              </span>
-              <ul className="flex flex-col gap-1.5">
-                {[
-                  READY[pending],
-                  ...(pending === "kubernetes"
-                    ? []
-                    : [`Every Region's secretman can reach ${getBackend(pending)?.label}.`]),
-                  "You have a fresh backup of the database and of the sys-init-kek Kubernetes Secret.",
-                ].map((entry) => (
-                  <li
-                    key={entry}
-                    className="flex items-start gap-2 text-xs leading-5 text-slate-700"
-                  >
-                    <Check
-                      size={13}
-                      strokeWidth={2.6}
-                      className="mt-0.5 shrink-0 text-emerald-600"
-                    />
-                    {entry}
-                  </li>
-                ))}
-              </ul>
-            </div>
+            <Checklist
+              title="Before you switch"
+              items={[
+                getBackend(pending)!.ready,
+                ...(pending === "kubernetes"
+                  ? []
+                  : [`Every Region's secretman can reach ${getBackend(pending)?.label}.`]),
+                "You have a fresh backup of the database and of the sys-init-kek Kubernetes Secret.",
+              ]}
+            />
             <OverviewNotice tone="warning" icon={OctagonAlert} title="Synchronize right after saving.">
               Until it succeeds, secretman cannot restart: it would try to
               unwrap the existing keys with the new backend.

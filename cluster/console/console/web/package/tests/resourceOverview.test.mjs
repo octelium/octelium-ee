@@ -322,6 +322,11 @@ describe("Resource overview details", () => {
     await toolbar("vault")
       .getByRole("button", { name: "Synchronize now" })
       .click();
+    await page
+      .getByRole("dialog")
+      .filter({ hasText: "Synchronize with HashiCorp Vault?" })
+      .getByRole("button", { name: "Synchronize", exact: true })
+      .click();
     await page.waitForFunction(() =>
       window.overview.calls.some((call) => call.method === "synchronizeSecretStore"),
     );

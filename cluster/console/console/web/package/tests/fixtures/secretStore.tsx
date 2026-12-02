@@ -117,6 +117,18 @@ const stores: Record<string, EnterpriseP.SecretStore> = {
     },
     at(-HOUR),
   ),
+  "aws-china": secretStore(
+    "aws-china",
+    {
+      awsKeyManagementService: {
+        keyID:
+          "arn:aws-cn:kms:cn-north-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab",
+        region: "cn-north-1",
+      },
+    },
+    { type: "TYPE_AWS_KMS", state: "OK" },
+    at(-HOUR),
+  ),
   gcp: secretStore(
     "gcp",
     {

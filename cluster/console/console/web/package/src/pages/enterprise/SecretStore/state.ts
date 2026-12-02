@@ -298,15 +298,24 @@ export const getKeyLabel = (item: SecretStore): string | undefined => {
   }
 };
 
+export const getAWSPartition = (region?: string) =>
+  region?.startsWith("cn-")
+    ? { partition: "aws-cn", domain: "amazonaws.com.cn" }
+    : region?.startsWith("us-gov-")
+      ? { partition: "aws-us-gov", domain: "amazonaws.com" }
+      : { partition: "aws", domain: "amazonaws.com" };
+
 export const getEndpoint = (item: SecretStore): string | undefined => {
   const type = item.spec?.type;
   switch (type?.oneofKind) {
     case "hashicorpVault":
       return type.hashicorpVault.address || undefined;
-    case "awsKeyManagementService":
-      return type.awsKeyManagementService.region
-        ? `kms.${type.awsKeyManagementService.region}.amazonaws.com`
+    case "awsKeyManagementService": {
+      const region = type.awsKeyManagementService.region;
+      return region
+        ? `kms.${region}.${getAWSPartition(region).domain}`
         : undefined;
+    }
     case "googleCloudKeyManagementService":
       return type.googleCloudKeyManagementService.location
         ? `cloudkms.googleapis.com · ${type.googleCloudKeyManagementService.location}`
@@ -376,6 +385,19 @@ export const splitTrustedCAs = (value: string) => {
   const certificates = value.match(PEM_CERTIFICATE_PATTERN) ?? [];
   const rest = value.replace(PEM_CERTIFICATE_PATTERN, "").trim();
   return rest ? [...certificates, rest] : certificates;
+};
+
+export const trimSpec = (spec: SecretStore_Spec) => {
+  const ret = SecretStore_Spec.clone(spec);
+  const type = ret.type as { oneofKind?: string; [key: string]: unknown };
+  const config = type.oneofKind ? type[type.oneofKind] : undefined;
+  if (config && typeof config === "object") {
+    for (const [key, value] of Object.entries(config)) {
+      if (typeof value === "string")
+        (config as Record<string, unknown>)[key] = value.trim();
+    }
+  }
+  return ret;
 };
 
 export type FieldIssue = { field: string; label: string; message: string };

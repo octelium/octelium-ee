@@ -9,7 +9,7 @@ import {
 } from "@/pages/access/Integration/Guide/blocks";
 import { BadgeCheck, Info } from "lucide-react";
 import { BackendMark } from "../backends";
-import { AWS_KMS_ARN_PATTERN } from "../state";
+import { AWS_KMS_ARN_PATTERN, getAWSPartition } from "../state";
 import type { GuideContext, GuideDefinition } from ".";
 import {
   backupStep,
@@ -35,13 +35,14 @@ export const getAWSGuide = (ctx: GuideContext): GuideDefinition => {
   const region = currentValue(ctx, (type) => aws(type)?.region);
   const roleARN = currentValue(ctx, (type) => aws(type)?.roleARN);
   const regionName = region ?? "us-east-1";
+  const { partition } = getAWSPartition(regionName);
   const keyARN =
     keyID && AWS_KMS_ARN_PATTERN.test(keyID) && keyID.includes(":key/")
       ? keyID
       : "<KEY_ARN>";
   const roleName = roleARN?.split("/").pop() ?? "octelium-secretman";
   const roleArnValue =
-    roleARN ?? `arn:aws:iam::<ACCOUNT_ID>:role/${roleName}`;
+    roleARN ?? `arn:${partition}:iam::<ACCOUNT_ID>:role/${roleName}`;
 
   const policy = `{
   "Version": "2012-10-17",
@@ -67,7 +68,7 @@ aws iam put-role-policy --role-name ${roleName} \\
     {
       "Effect": "Allow",
       "Principal": {
-        "Federated": "arn:aws:iam::<ACCOUNT_ID>:oidc-provider/<ISSUER_WITHOUT_HTTPS>"
+        "Federated": "arn:${partition}:iam::<ACCOUNT_ID>:oidc-provider/<ISSUER_WITHOUT_HTTPS>"
       },
       "Action": "sts:AssumeRoleWithWebIdentity",
       "Condition": {

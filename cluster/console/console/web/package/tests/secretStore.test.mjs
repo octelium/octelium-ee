@@ -426,6 +426,59 @@ describe("SecretStore state and validation", () => {
       assert.deepEqual(messages(azure(vaultURL)), [], vaultURL);
     }
   });
+
+  it("names the AWS partition and KMS endpoint of the key's Region", () => {
+    const endpoint = (region) =>
+      state.getEndpoint(store({
+        oneofKind: "awsKeyManagementService",
+        awsKeyManagementService: { keyID: "alias/octelium-kek", region, roleARN: "" },
+      }));
+    assert.equal(endpoint("eu-west-1"), "kms.eu-west-1.amazonaws.com");
+    assert.equal(endpoint("us-gov-west-1"), "kms.us-gov-west-1.amazonaws.com");
+    assert.equal(endpoint("cn-north-1"), "kms.cn-north-1.amazonaws.com.cn");
+    assert.equal(state.getAWSPartition("us-east-1").partition, "aws");
+    assert.equal(state.getAWSPartition("us-gov-east-1").partition, "aws-us-gov");
+    assert.equal(state.getAWSPartition("cn-northwest-1").partition, "aws-cn");
+    assert.equal(state.getAWSPartition(undefined).partition, "aws");
+  });
+
+  it("trims the identifiers it submits and nothing else", () => {
+    const pem = "-----BEGIN CERTIFICATE-----\nMIIBszCCAVmgAwIBAgIUb2N0ZWxpdW0=\n-----END CERTIFICATE-----";
+    const aws = enterprise.SecretStore_Spec.create({
+      type: {
+        oneofKind: "awsKeyManagementService",
+        awsKeyManagementService: {
+          keyID: " alias/octelium-kek ",
+          region: "\tus-east-1 ",
+          roleARN: " arn:aws:iam::111122223333:role/octelium-secretman",
+        },
+      },
+    });
+    assert.deepEqual(state.trimSpec(aws).type.awsKeyManagementService, {
+      keyID: "alias/octelium-kek",
+      region: "us-east-1",
+      roleARN: "arn:aws:iam::111122223333:role/octelium-secretman",
+    });
+    assert.equal(aws.type.awsKeyManagementService.region, "\tus-east-1 ");
+    assert.deepEqual(messages(state.trimSpec(aws).type), []);
+
+    const trimmed = state.trimSpec(enterprise.SecretStore_Spec.create({
+      type: vault({
+        address: " https://vault.example.com:8200 ",
+        namespace: " admin/team ",
+        transitMount: " security/transit",
+        trustedCAs: [pem],
+      }),
+    })).type.hashicorpVault;
+    assert.equal(trimmed.address, "https://vault.example.com:8200");
+    assert.equal(trimmed.namespace, "admin/team");
+    assert.equal(trimmed.transitMount, "security/transit");
+    assert.deepEqual(trimmed.trustedCAs, [pem]);
+    assert.deepEqual(
+      state.trimSpec(enterprise.SecretStore_Spec.create({ type: kubernetes() })).type,
+      kubernetes(),
+    );
+  });
 });
 
 describe("SecretStore pages", () => {
@@ -665,6 +718,7 @@ describe("SecretStore pages", () => {
     await page.getByRole("toolbar", { name: "Actions for default" })
       .getByRole("button", { name: "Synchronize now" })
       .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Synchronize", exact: true }).click();
     await page.waitForFunction(() =>
       window.secretStore.calls.some((call) => call.method === "synchronizeSecretStore"),
     );
@@ -827,5 +881,89 @@ describe("SecretStore pages", () => {
     );
     assert.equal(await page.locator("#secretstore-guide-label").count(), 0);
     assert.doesNotMatch(await page.locator("main, #root").first().textContent(), /kubectl patch deployment/);
+  });
+
+  it("asks before synchronizing", async () => {
+    await open("/enterprise/secretstores/vault", { names: "vault" });
+    const button = page
+      .getByRole("toolbar", { name: "Actions for vault" })
+      .getByRole("button", { name: "Synchronize now" });
+    await button.click();
+    const dialog = page.getByRole("dialog").filter({ hasText: "Synchronize with HashiCorp Vault?" });
+    await dialog.getByText("transit/keys/octelium-kek").waitFor();
+    await dialog
+      .getByText("The Transit key exists and an auth role for the audience vault gives secretman a policy that can use it.")
+      .waitFor();
+    await dialog.getByText(/Only the default Region synchronizes/).waitFor();
+    await dialog.getByText("A key is replaced only after it checks out.").waitFor();
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+    await dialog.waitFor({ state: "hidden" });
+    assert.deepEqual(await calls("synchronizeSecretStore"), []);
+
+    await button.click();
+    await dialog.getByRole("button", { name: "Synchronize", exact: true }).click();
+    await dialog.waitFor({ state: "hidden" });
+    const [call] = await calls("synchronizeSecretStore");
+    assert.equal(call.request.secretStoreRef.name, "vault");
+  });
+
+  it("fetches each Region's signing keys from its Kubernetes API server", async () => {
+    await open("/enterprise/secretstores/vault", { names: "vault" });
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Wrap the keys with HashiCorp Vault" }).waitFor();
+    const auth = page.locator("#secretstore-guide-auth");
+    await auth.getByRole("tab", { name: "Several Regions" }).click();
+    const text = await auth.textContent();
+    assert.match(text, /kubectl get --raw \/openid\/v1\/jwks/);
+    assert.doesNotMatch(text, /jwks_uri|sed -r/);
+    assert.match(text, /EKS rotates its key\s+every seven days/);
+  });
+
+  it("compares the external backends as they are set up now", async () => {
+    await open("/enterprise/secretstores/default", { names: "default" });
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Keep the key in Kubernetes" }).waitFor();
+    const vaultRow = await page.getByRole("row", { name: /HashiCorp Vault/ }).textContent();
+    assert.match(vaultRow, /Kubernetes or JWT auth role/);
+    assert.doesNotMatch(vaultRow, /One Region only/);
+    const azureRow = await page.getByRole("row", { name: /Azure Key Vault/ }).textContent();
+    assert.match(azureRow, /AKS, or a cluster with a public OIDC issuer/);
+    assert.match(azureRow, /Azure public cloud only/);
+    assert.doesNotMatch(azureRow, /webhook|pod label/);
+  });
+
+  it("uses the AWS partition of the key's Region", async () => {
+    await open("/enterprise/secretstores/aws-china", { names: "aws-china" });
+    await page.getByText("kms.cn-north-1.amazonaws.com.cn").waitFor();
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Wrap the keys with AWS KMS" }).waitFor();
+    const identity = page.locator("#secretstore-guide-identity");
+    assert.match(
+      await identity.textContent(),
+      /"Federated": "arn:aws-cn:iam::<ACCOUNT_ID>:oidc-provider\/<ISSUER_WITHOUT_HTTPS>"/,
+    );
+    await identity.getByRole("tab", { name: "IRSA" }).click();
+    await page
+      .getByText(/eks\.amazonaws\.com\/role-arn=arn:aws-cn:iam::<ACCOUNT_ID>:role\/octelium-secretman/)
+      .waitFor();
+  });
+
+  it("saves identifiers without the spaces pasted around them", async () => {
+    await open("/enterprise/secretstores/aws/edit", { names: "aws" });
+    await page.getByLabel("Key ID").fill(" alias/octelium-kek ");
+    await page.getByRole("combobox", { name: "Region" }).fill(" us-east-1 ");
+    await page.keyboard.press("Escape");
+    await page.getByLabel("Role ARN").fill("arn:aws:iam::111122223333:role/octelium-secretman  ");
+    assert.equal(await page.getByLabel("Key ID").inputValue(), " alias/octelium-kek ");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForFunction(() =>
+      window.secretStore.calls.some((call) => call.method === "updateSecretStore"),
+    );
+    const [call] = await calls("updateSecretStore");
+    assert.deepEqual(call.request.spec.type.awsKeyManagementService, {
+      keyID: "alias/octelium-kek",
+      region: "us-east-1",
+      roleARN: "arn:aws:iam::111122223333:role/octelium-secretman",
+    });
   });
 });
