@@ -714,6 +714,35 @@ func TestSecretStoreSyncWatcher(t *testing.T) {
 	assertSecretStoreSyncTestRewrapped(t, srv, before)
 }
 
+func TestSecretStoreSyncOnlyInDefaultRegion(t *testing.T) {
+	srv := newSecretManDataTestServer(t)
+	ss := setSecretStoreSyncTestState(t, srv, enterprisev1.SecretStore_Status_Synchronization_SYNC_REQUESTED)
+	before := getSecretStoreSyncTestCiphertexts(t, srv)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	t.Setenv("OCTELIUM_REGION_NAME", "west")
+	require.NoError(t, srv.watchSecretStores(ctx))
+	assert.Never(t, func() bool {
+		cur, err := srv.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{Uid: ss.Metadata.Uid})
+		return err != nil || cur.Metadata.ResourceVersion != ss.Metadata.ResourceVersion
+	}, 3*time.Second, 50*time.Millisecond)
+	assert.Equal(t, before, getSecretStoreSyncTestCiphertexts(t, srv))
+
+	t.Setenv("OCTELIUM_REGION_NAME", "default")
+	require.NoError(t, srv.watchSecretStores(ctx))
+	require.Eventually(t, func() bool {
+		cur, err := srv.octeliumC.EnterpriseC().GetSecretStore(ctx, &rmetav1.GetOptions{Uid: ss.Metadata.Uid})
+		return err == nil &&
+			cur.GetStatus().GetSynchronization().GetState() == enterprisev1.SecretStore_Status_Synchronization_SUCCESS
+	}, 30*time.Second, 50*time.Millisecond)
+
+	cur := getSecretStoreSyncTestStore(t, srv)
+	assertSecretStoreSyncTestFinished(t, cur, enterprisev1.SecretStore_Status_Synchronization_SUCCESS, 1)
+	assertSecretStoreSyncTestRewrapped(t, srv, before)
+}
+
 func TestSecretStoreSyncVerifiesDecryption(t *testing.T) {
 	for _, tc := range []struct {
 		name    string

@@ -137,6 +137,10 @@ func Run(ctx context.Context) error {
 }
 
 func (s *server) watchSecretStores(ctx context.Context) error {
+	if !vutils.IsDefaultRegion() {
+		return nil
+	}
+
 	return watchers.NewEnterpriseV1(s.octeliumC).SecretStore(ctx, nil,
 		s.onSecretManCreate, s.onSecretManUpdate, nil)
 }
