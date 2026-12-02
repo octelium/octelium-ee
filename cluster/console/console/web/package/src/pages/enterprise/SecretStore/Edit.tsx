@@ -485,7 +485,7 @@ const Edit = (props: {
             <TextInput
               withAsterisk
               label="Project ID"
-              description="The project that holds the key ring."
+              description="The ID of the project that holds the key ring, not its number."
               placeholder="my-project-id"
               {...text(
                 "project",

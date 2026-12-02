@@ -19628,17 +19628,28 @@ func (x *SecretStore_Spec_HashicorpVault) GetKey() string {
 }
 
 // GoogleCloudKeyManagementService sets the Google Cloud KMS specific
-// options
+// options. The data encryption keys are encrypted with a symmetric
+// encryption key (purpose `ENCRYPT_DECRYPT`) and additional authenticated
+// data bound to each key. Each encrypted key records the key version that
+// encrypted it and is decrypted with that version's key, so a key version
+// must remain enabled and usable until a synchronization re-encrypts the
+// keys with the primary version of the current key. The Cluster
+// authenticates with Application Default Credentials (e.g. Workload
+// Identity Federation for GKE on the nodes of every Region that run
+// secretman, in which case the Kubernetes service account
+// `octelium/octeliumee-secretman` needs the Cloud KMS CryptoKey
+// Encrypter/Decrypter role on the key).
 type SecretStore_Spec_GoogleCloudKeyManagementService struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Project is the GCP project name. Required.
+	// Project is the ID of the Google Cloud project that owns the key ring
+	// (e.g. `my-project`), not its number. Required.
 	Project string `protobuf:"bytes,1,opt,name=project,proto3" json:"project,omitempty"`
-	// Location is the GCP location of the key ring (e.g. `global`,
-	// `europe-west1`). Required.
+	// Location is the Cloud KMS location of the key ring (e.g. `global`,
+	// `us`, `europe-west1`). Required.
 	Location string `protobuf:"bytes,2,opt,name=location,proto3" json:"location,omitempty"`
-	// KeyRing is the name of the Cloud KMS key ring. Required.
+	// KeyRing is the ID of the Cloud KMS key ring. Required.
 	KeyRing string `protobuf:"bytes,3,opt,name=keyRing,proto3" json:"keyRing,omitempty"`
-	// Key is the name of the Cloud KMS key that is used to wrap the data
+	// Key is the ID of the Cloud KMS key that is used to encrypt the data
 	// encryption keys. Required.
 	Key           string `protobuf:"bytes,4,opt,name=key,proto3" json:"key,omitempty"`
 	unknownFields protoimpl.UnknownFields

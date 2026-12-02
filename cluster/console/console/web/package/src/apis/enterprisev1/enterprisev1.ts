@@ -5969,32 +5969,43 @@ export interface SecretStore_Spec_HashicorpVault {
 }
 /**
  * GoogleCloudKeyManagementService sets the Google Cloud KMS specific
- * options
+ * options. The data encryption keys are encrypted with a symmetric
+ * encryption key (purpose `ENCRYPT_DECRYPT`) and additional authenticated
+ * data bound to each key. Each encrypted key records the key version that
+ * encrypted it and is decrypted with that version's key, so a key version
+ * must remain enabled and usable until a synchronization re-encrypts the
+ * keys with the primary version of the current key. The Cluster
+ * authenticates with Application Default Credentials (e.g. Workload
+ * Identity Federation for GKE on the nodes of every Region that run
+ * secretman, in which case the Kubernetes service account
+ * `octelium/octeliumee-secretman` needs the Cloud KMS CryptoKey
+ * Encrypter/Decrypter role on the key).
  *
  * @generated from protobuf message octelium.api.main.enterprise.v1.SecretStore.Spec.GoogleCloudKeyManagementService
  */
 export interface SecretStore_Spec_GoogleCloudKeyManagementService {
     /**
-     * Project is the GCP project name. Required.
+     * Project is the ID of the Google Cloud project that owns the key ring
+     * (e.g. `my-project`), not its number. Required.
      *
      * @generated from protobuf field: string project = 1
      */
     project: string;
     /**
-     * Location is the GCP location of the key ring (e.g. `global`,
-     * `europe-west1`). Required.
+     * Location is the Cloud KMS location of the key ring (e.g. `global`,
+     * `us`, `europe-west1`). Required.
      *
      * @generated from protobuf field: string location = 2
      */
     location: string;
     /**
-     * KeyRing is the name of the Cloud KMS key ring. Required.
+     * KeyRing is the ID of the Cloud KMS key ring. Required.
      *
      * @generated from protobuf field: string keyRing = 3
      */
     keyRing: string;
     /**
-     * Key is the name of the Cloud KMS key that is used to wrap the data
+     * Key is the ID of the Cloud KMS key that is used to encrypt the data
      * encryption keys. Required.
      *
      * @generated from protobuf field: string key = 4

@@ -33,6 +33,9 @@ var secretStoreAWSKMSARNRegex = regexp.MustCompile(`^arn:aws[a-z-]*:kms:([^:]*):
 var secretStoreAWSKMSKeyIDRegex = regexp.MustCompile(`^([0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}|mrk-[0-9a-f]{32})$`)
 var secretStoreAWSKMSAliasRegex = regexp.MustCompile(`^alias/[A-Za-z0-9/_-]{1,250}$`)
 var secretStoreAWSRoleARNRegex = regexp.MustCompile(`^arn:aws[a-z-]*:iam::[0-9]{12}:role/\S+$`)
+var secretStoreGCPProjectIDRegex = regexp.MustCompile(`^[a-z][a-z0-9-]{4,28}[a-z0-9]$`)
+var secretStoreGCPLocationRegex = regexp.MustCompile(`^[a-z][a-z0-9-]*[a-z0-9]$`)
+var secretStoreGCPKMSNameRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,63}$`)
 
 func (s *Server) GetSecretStore(ctx context.Context, req *metav1.GetOptions) (*enterprisev1.SecretStore, error) {
 	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
@@ -190,14 +193,26 @@ func validateSecretStoreSpec(spec *enterprisev1.SecretStore_Spec) error {
 		if err := validateSecretStoreString(typ.GoogleCloudKeyManagementService.Project, true, "Google Cloud KMS project"); err != nil {
 			return err
 		}
+		if !secretStoreGCPProjectIDRegex.MatchString(typ.GoogleCloudKeyManagementService.Project) {
+			return grpcutils.InvalidArg("Invalid Google Cloud KMS project: it must be a project ID (e.g. my-project)")
+		}
 		if err := validateSecretStoreString(typ.GoogleCloudKeyManagementService.Location, true, "Google Cloud KMS location"); err != nil {
 			return err
+		}
+		if !secretStoreGCPLocationRegex.MatchString(typ.GoogleCloudKeyManagementService.Location) {
+			return grpcutils.InvalidArg("Invalid Google Cloud KMS location: it must be a location ID (e.g. global or europe-west1)")
 		}
 		if err := validateSecretStoreString(typ.GoogleCloudKeyManagementService.KeyRing, true, "Google Cloud KMS keyRing"); err != nil {
 			return err
 		}
+		if !secretStoreGCPKMSNameRegex.MatchString(typ.GoogleCloudKeyManagementService.KeyRing) {
+			return grpcutils.InvalidArg("Invalid Google Cloud KMS keyRing: it must be the key ring ID only")
+		}
 		if err := validateSecretStoreString(typ.GoogleCloudKeyManagementService.Key, true, "Google Cloud KMS key"); err != nil {
 			return err
+		}
+		if !secretStoreGCPKMSNameRegex.MatchString(typ.GoogleCloudKeyManagementService.Key) {
+			return grpcutils.InvalidArg("Invalid Google Cloud KMS key: it must be the key ID only")
 		}
 
 	case *enterprisev1.SecretStore_Spec_AwsKeyManagementService:

@@ -344,6 +344,8 @@ export const AWS_KMS_KEY_ID_PATTERN =
 export const AWS_KMS_ALIAS_PATTERN = /^alias\/[A-Za-z0-9/_-]{1,250}$/;
 export const AWS_ROLE_ARN_PATTERN = /^arn:aws[a-z-]*:iam::\d{12}:role\/\S+$/;
 export const GCP_NAME_PATTERN = /^[A-Za-z0-9_-]{1,63}$/;
+export const GCP_PROJECT_ID_PATTERN = /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/;
+export const GCP_LOCATION_PATTERN = /^[a-z][a-z0-9-]*[a-z0-9]$/;
 export const AZURE_KEY_PATTERN = /^[0-9A-Za-z-]{1,127}$/;
 
 export const GCP_KEY_NAME_PATTERN =
@@ -442,10 +444,15 @@ export const getSpecIssues = (type: StoreType): FieldIssue[] => {
       const spec = type.googleCloudKeyManagementService;
       const noPath = (value: string) =>
         /[/\s]/.test(value) ? "Enter the ID only, not a path" : undefined;
-      check("project", "project ID", spec.project, noPath);
+      check("project", "project ID", spec.project, (value) =>
+        noPath(value) ??
+        (GCP_PROJECT_ID_PATTERN.test(value)
+          ? undefined
+          : "Enter the project ID, such as my-project, not its number or name"),
+      );
       check("location", "location", spec.location, (value) =>
         noPath(value) ??
-        (/^[a-z0-9-]+$/.test(value)
+        (GCP_LOCATION_PATTERN.test(value)
           ? undefined
           : "Enter a location such as global or europe-west1"),
       );

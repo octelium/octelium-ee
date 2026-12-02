@@ -15,9 +15,11 @@ import (
 	"crypto/cipher"
 	"crypto/sha256"
 	"encoding/base64"
+	"encoding/binary"
 	"fmt"
 	"hash/crc32"
 	"os"
+	"regexp"
 	"strings"
 
 	kms "cloud.google.com/go/kms/apiv1"
@@ -33,11 +35,19 @@ const (
 	testKeySize = 32
 
 	integrityRetryCount = 2
+
+	blobFormatVersion byte = 1
+
+	maxLenPrefixedField = 1<<16 - 1
 )
 
 var gcpTestKey = sha256.Sum256([]byte("octelium-gcpkms-test-key-v1"))
 
 var crc32cTable = crc32.MakeTable(crc32.Castagnoli)
+
+var blobMagic = [4]byte{'O', 'G', 'C', 'P'}
+
+var keyVersionRegex = regexp.MustCompile(`^(projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+)/cryptoKeyVersions/[^/]+$`)
 
 type store struct {
 	uid     string
@@ -211,7 +221,15 @@ func (s *store) Encrypt(ctx context.Context, uid string, plaintext []byte) ([]by
 			continue
 		}
 
-		return res.Ciphertext, nil
+		if keyName, err := getKeyNameFromVersion(res.Name); err != nil || keyName != s.keyPath {
+			return nil, errors.Errorf(
+				"Google Cloud KMS encrypted with %q, which is not a version of the key %q",
+				res.Name,
+				s.keyPath,
+			)
+		}
+
+		return encodeBlob(res.Name, res.Ciphertext)
 	}
 
 	return nil, lastErr
@@ -234,12 +252,19 @@ func (s *store) Decrypt(ctx context.Context, uid string, ciphertext []byte) ([]b
 	if s.c == nil {
 		return nil, errors.Errorf("Google Cloud KMS client is not initialized")
 	}
-	if s.keyPath == "" {
-		return nil, errors.Errorf("Empty Google Cloud KMS key path")
+
+	keyVersion, ciphertext, err := decodeBlob(ciphertext)
+	if err != nil {
+		return nil, err
+	}
+
+	keyName, err := getKeyNameFromVersion(keyVersion)
+	if err != nil {
+		return nil, err
 	}
 
 	req := &kmspb.DecryptRequest{
-		Name:                              s.keyPath,
+		Name:                              keyName,
 		Ciphertext:                        ciphertext,
 		AdditionalAuthenticatedData:       aad,
 		CiphertextCrc32C:                  wrapperspb.Int64(int64(crc32c(ciphertext))),
@@ -253,8 +278,8 @@ func (s *store) Decrypt(ctx context.Context, uid string, ciphertext []byte) ([]b
 		if err != nil {
 			return nil, errors.Wrapf(
 				err,
-				"Could not decrypt with Google Cloud KMS key %q",
-				s.keyPath,
+				"Could not decrypt with Google Cloud KMS key version %q",
+				keyVersion,
 			)
 		}
 
@@ -355,6 +380,97 @@ func getKeyPath(project, location, keyRing, key string) string {
 		keyRing,
 		key,
 	)
+}
+
+func getKeyNameFromVersion(keyVersion string) (string, error) {
+	m := keyVersionRegex.FindStringSubmatch(keyVersion)
+	if m == nil {
+		return "", errors.Errorf("Invalid Google Cloud KMS key version: %q", keyVersion)
+	}
+
+	return m[1], nil
+}
+
+func encodeBlob(keyVersion string, ciphertext []byte) ([]byte, error) {
+	if _, err := getKeyNameFromVersion(keyVersion); err != nil {
+		return nil, err
+	}
+	if len(ciphertext) == 0 {
+		return nil, errors.Errorf("Empty Google Cloud KMS ciphertext")
+	}
+
+	out := make([]byte, 0, len(blobMagic)+1+2+len(keyVersion)+len(ciphertext))
+	out = append(out, blobMagic[:]...)
+	out = append(out, blobFormatVersion)
+
+	out, err := appendLenPrefixed(out, []byte(keyVersion))
+	if err != nil {
+		return nil, err
+	}
+
+	out = append(out, ciphertext...)
+
+	return out, nil
+}
+
+func decodeBlob(blob []byte) (string, []byte, error) {
+	if len(blob) < len(blobMagic)+1 {
+		return "", nil, errors.Errorf("KEK blob is too short")
+	}
+	if !bytes.Equal(blob[:len(blobMagic)], blobMagic[:]) {
+		return "", nil, errors.Errorf("Invalid KEK blob magic")
+	}
+
+	buf := blob[len(blobMagic):]
+
+	if buf[0] != blobFormatVersion {
+		return "", nil, errors.Errorf("Unsupported KEK blob format version: %d", buf[0])
+	}
+	buf = buf[1:]
+
+	keyVersionBytes, buf, err := readLenPrefixed(buf)
+	if err != nil {
+		return "", nil, err
+	}
+
+	keyVersion := string(keyVersionBytes)
+	if _, err := getKeyNameFromVersion(keyVersion); err != nil {
+		return "", nil, err
+	}
+
+	if len(buf) == 0 {
+		return "", nil, errors.Errorf("KEK blob has an empty ciphertext")
+	}
+
+	return keyVersion, buf, nil
+}
+
+func appendLenPrefixed(dst, b []byte) ([]byte, error) {
+	if len(b) > maxLenPrefixedField {
+		return nil, errors.Errorf("KEK blob field is too large: %d", len(b))
+	}
+
+	var l [2]byte
+	binary.BigEndian.PutUint16(l[:], uint16(len(b)))
+	dst = append(dst, l[:]...)
+	dst = append(dst, b...)
+
+	return dst, nil
+}
+
+func readLenPrefixed(buf []byte) ([]byte, []byte, error) {
+	if len(buf) < 2 {
+		return nil, nil, errors.Errorf("KEK blob has a truncated length prefix")
+	}
+
+	n := int(binary.BigEndian.Uint16(buf[:2]))
+	buf = buf[2:]
+
+	if len(buf) < n {
+		return nil, nil, errors.Errorf("KEK blob has a truncated field")
+	}
+
+	return buf[:n], buf[n:], nil
 }
 
 func dataAAD(uid string) []byte {

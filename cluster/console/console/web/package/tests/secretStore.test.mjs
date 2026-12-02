@@ -295,6 +295,31 @@ describe("SecretStore state and validation", () => {
     assert.deepEqual(messages(aws(`alias/${"a".repeat(250)}`)), []);
   });
 
+  it("rejects Google Cloud KMS names that Cloud KMS would refuse", () => {
+    const gcp = (project, location = "global", keyRing = "octelium", key = "octelium-kek") => ({
+      oneofKind: "googleCloudKeyManagementService",
+      googleCloudKeyManagementService: { project, location, keyRing, key },
+    });
+    for (const project of ["123456789012", "Acme-Security", "acme", "acme-security-", "1acme-security", "a".repeat(31)]) {
+      assert.deepEqual(
+        messages(gcp(project)),
+        ["Enter the project ID, such as my-project, not its number or name"],
+        project,
+      );
+    }
+    for (const location of ["Europe-West1", "europe-west1-", "-global"]) {
+      assert.deepEqual(messages(gcp("acme-security", location)), ["Enter a location such as global or europe-west1"], location);
+    }
+    assert.deepEqual(messages(gcp("acme-security", "global", "octelium.ring", "k".repeat(64))), [
+      "Use letters, digits, dashes and underscores only",
+      "Use letters, digits, dashes and underscores only",
+    ]);
+    for (const location of ["global", "us", "asia1", "nam-eur-asia1", "europe-west1"]) {
+      assert.deepEqual(messages(gcp("acme-security", location, "Octelium_Ring", "k".repeat(63))), [], location);
+    }
+    assert.deepEqual(messages(gcp("a".repeat(30))), []);
+  });
+
   it("accepts only the vault itself as the Azure Key Vault URL", () => {
     const azure = (vaultURL) => ({
       oneofKind: "azureKeyVault",
@@ -653,6 +678,20 @@ describe("SecretStore pages", () => {
     assert.match(
       await page.locator("#secretstore-guide-rotate").textContent(),
       /Keys wrapped by Octelium Enterprise v0\.41\.0 or earlier/,
+    );
+  });
+
+  it("keeps the previous Google Cloud KMS key usable until a synchronization", async () => {
+    await open("/enterprise/secretstores/gcp", { names: "gcp" });
+    await overviewTab("Setup guide");
+    await page.getByRole("heading", { name: "Wrap the keys with Google Cloud KMS" }).waitFor();
+    assert.match(
+      await page.locator("#secretstore-guide-rotate").textContent(),
+      /Each wrapped key names the key\s+version that wrapped it and is decrypted with that version's\s+key, so keep the previous key enabled and granted until a\s+synchronization succeeds/,
+    );
+    assert.match(
+      await page.locator("#secretstore-guide-grant").textContent(),
+      /--member "principal:\/\/iam\.googleapis\.com\/projects\/<CLUSTER_PROJECT_NUMBER>\/locations\/global\/workloadIdentityPools\/<CLUSTER_PROJECT_ID>\.svc\.id\.goog\/subject\/ns\/octelium\/sa\/octeliumee-secretman"/,
     );
   });
 

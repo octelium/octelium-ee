@@ -593,6 +593,47 @@ func TestValidateSecretStoreAzureKeyVaultSpec(t *testing.T) {
 	}
 }
 
+func TestValidateSecretStoreGCPKMSSpec(t *testing.T) {
+	invalids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreGCPKMSSpecWith("123456789012", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("projects/my-project", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("My-Project", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("acme", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project-", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("1my-project", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith(strings.Repeat("a", 31), "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my project", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "locations/global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "Europe-West1", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "europe-west1-", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", "keyRings/octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", "octelium.ring", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", strings.Repeat("a", 64), "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", "octelium", "octelium-kek/cryptoKeyVersions/1"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", "octelium", "octelium kek"),
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", "octelium", strings.Repeat("a", 64)),
+	}
+
+	for _, invalid := range invalids {
+		err := validateSecretStoreSpec(invalid)
+		assert.NotNil(t, err, "%+v", invalid)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	valids := []*enterprisev1.SecretStore_Spec{
+		tstSecretStoreGCPKMSSpecWith("my-project", "global", "octelium", "octelium-kek"),
+		tstSecretStoreGCPKMSSpecWith("acme-security-0", "europe-west1", "Octelium_Ring", "KEK_1"),
+		tstSecretStoreGCPKMSSpecWith("acmeco", "us", "a", "b"),
+		tstSecretStoreGCPKMSSpecWith(strings.Repeat("a", 30), "nam-eur-asia1", strings.Repeat("a", 63), strings.Repeat("b", 63)),
+		tstSecretStoreGCPKMSSpecWith("my-project", "asia1", "octelium", "octelium-kek"),
+	}
+
+	for _, valid := range valids {
+		err := validateSecretStoreSpec(valid)
+		assert.Nil(t, err, "%+v", err)
+	}
+}
+
 func TestValidateSecretStoreAWSKMSSpec(t *testing.T) {
 	const keyARN = "arn:aws:kms:us-east-1:111122223333:key/1234abcd-12ab-34cd-56ef-1234567890ab"
 	const roleARN = "arn:aws:iam::111122223333:role/octelium-secretman"

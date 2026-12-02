@@ -63,7 +63,7 @@ export const getGCPGuide = (ctx: GuideContext): GuideDefinition => {
         icon: <BackendMark kind="googleCloudKeyManagementService" size={16} />,
         title: "Cloud KMS wraps the keys",
         caption:
-          "Encrypt and Decrypt with additional authenticated data and CRC32C integrity checks.",
+          "Encrypt and Decrypt with additional authenticated data and CRC32C checks. Each wrapped key records its key version.",
       },
       flowNodes.memory,
     ],
@@ -188,6 +188,14 @@ gcloud kms keys add-iam-policy-binding ${keyName} ${keyFlags} \\
               re-wrap every key with the new primary version. Older versions
               only decrypt while they are enabled: keep them enabled while any
               database backup needs them.
+            </P>
+            <P>
+              To move to another key, grant secretman&apos;s principal
+              Encrypter/Decrypter on it, enter it in Octelium and select{" "}
+              <Strong>Synchronize now</Strong>. Each wrapped key names the key
+              version that wrapped it and is decrypted with that version&apos;s
+              key, so keep the previous key enabled and granted until a
+              synchronization succeeds and no database backup needs it.
             </P>
           </>
         ),
