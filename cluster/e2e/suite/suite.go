@@ -73,6 +73,7 @@ func Phases() []suite.Phase {
 
 		{Name: "SecretDurability", Run: testSecretDurability},
 		{Name: "SecretLiveRotation", Run: testSecretLiveRotation},
+		{Name: "SecretConcurrentUpdates", Run: testSecretConcurrentUpdates},
 		{Name: "SecretStoreVault", Run: testSecretStoreVault},
 		{Name: "SecretStoreVaultFailure", Run: testSecretStoreVaultFailure},
 		{Name: "SecretStoreVaultKeyRotation", Run: testSecretStoreVaultKeyRotation},

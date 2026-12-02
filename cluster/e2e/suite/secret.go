@@ -10,6 +10,8 @@ package suite
 
 import (
 	"context"
+	"slices"
+	"sync"
 	"testing"
 
 	eeharness "github.com/octelium/octelium-ee/cluster/e2e/harness"
@@ -157,6 +159,48 @@ func testSecretLiveRotation(t *testing.T, ch *harness.H) {
 	restartsBefore := h.EnterpriseRestarts(t, "secretman")
 	consumer.rotate(t, h)
 	assert.Equal(t, restartsBefore, h.EnterpriseRestarts(t, "secretman"))
+}
+
+func testSecretConcurrentUpdates(t *testing.T, ch *harness.H) {
+	h := eeharness.Wrap(ch)
+	consumer := newSecretConsumer(t, h)
+
+	for range 8 {
+		ctx, cancel := h.Ctx(t)
+
+		values := []string{
+			utilrand.GetRandomStringCanonical(32),
+			utilrand.GetRandomStringCanonical(32),
+		}
+		updated := make([]*corev1.Secret, len(values))
+
+		var wg sync.WaitGroup
+		for i, value := range values {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				req := proto.Clone(consumer.secret).(*corev1.Secret)
+				req.Data = &corev1.Secret_Data{
+					Type: &corev1.Secret_Data_Value{Value: value},
+				}
+				updated[i], _ = h.CoreC().UpdateSecret(ctx, req)
+			}()
+		}
+		wg.Wait()
+
+		secret, err := h.CoreC().GetSecret(ctx, &metav1.GetOptions{Uid: consumer.secret.Metadata.Uid})
+		cancel()
+		require.Nil(t, err)
+
+		idx := slices.IndexFunc(updated, func(itm *corev1.Secret) bool {
+			return itm != nil && itm.Metadata.ResourceVersion == secret.Metadata.ResourceVersion
+		})
+		require.NotEqual(t, -1, idx)
+
+		consumer.upstream.SetBearer(values[idx])
+		consumer.secret = secret
+		consumer.probe(t)
+	}
 }
 
 func testSecretStoreVault(t *testing.T, ch *harness.H) {
