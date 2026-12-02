@@ -86,6 +86,10 @@ func Phases() []suite.Phase {
 		{Name: "SecretStoreAWSKMSAliasRotation", Run: testSecretStoreAWSKMSAliasRotation},
 		{Name: "SecretStoreAWSKMSKeyMove", Run: testSecretStoreAWSKMSKeyMove},
 		{Name: "SecretStoreAWSKMSFailure", Run: testSecretStoreAWSKMSFailure},
+		{Name: "SecretStoreGCPKMS", Run: testSecretStoreGCPKMS},
+		{Name: "SecretStoreGCPKMSKeyRotation", Run: testSecretStoreGCPKMSKeyRotation},
+		{Name: "SecretStoreGCPKMSKeyMove", Run: testSecretStoreGCPKMSKeyMove},
+		{Name: "SecretStoreGCPKMSFailure", Run: testSecretStoreGCPKMSFailure},
 		{Name: "SecretConsumersAfterRotation", Run: testSecretConsumersAfterRotation},
 		{Name: "SecretConsumerIsolation", Run: testSecretConsumerIsolation},
 
