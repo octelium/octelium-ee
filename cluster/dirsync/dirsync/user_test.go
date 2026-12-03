@@ -698,3 +698,167 @@ func TestSCIMStoredUserNullEntriesReturnErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSCIMUserPatchCompatibility(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	create := func(body string) (string, string) {
+		w := request(http.MethodPost, srv.getUserPrefix(dp), body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimUsr.ID})
+		require.NoError(t, err)
+		return scimUsr.ID, link.Status.UserRef.Uid
+	}
+	getUser := func(uid string) *corev1.User {
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: uid})
+		require.NoError(t, err)
+		return usr
+	}
+
+	scimID, usrUID := create(`{"externalId":"compat-user","userName":"compat@example.com","active":true,"displayName":"Before","name":{"givenName":"Old","familyName":"Name"},"emails":[{"value":"compat@example.com","type":"work","primary":true}]}`)
+	path := srv.getUserPrefix(dp) + "/" + scimID
+
+	for _, tc := range []struct {
+		name     string
+		patch    string
+		disabled bool
+	}{
+		{"StringFalse", `{"Operations":[{"op":"Replace","path":"active","value":"False"}]}`, true},
+		{"StringTrue", `{"Operations":[{"op":"Replace","path":"active","value":"True"}]}`, false},
+		{"NoPathFalse", `{"Operations":[{"op":"replace","value":{"active":false}}]}`, true},
+		{"NoPathTrue", `{"Operations":[{"op":"replace","value":{"active":true}}]}`, false},
+		{"CaseInsensitivePath", `{"Operations":[{"op":"Replace","path":"Active","value":false}]}`, true},
+		{"BooleanTrue", `{"Operations":[{"op":"Replace","path":"active","value":true}]}`, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := request(http.MethodPatch, path, tc.patch)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assert.Equal(t, tc.disabled, getUser(usrUID).Spec.IsDisabled)
+			var response resourceUser
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			require.NotNil(t, response.Active)
+			assert.Equal(t, !tc.disabled, *response.Active)
+		})
+	}
+
+	t.Run("NoPathAttributes", func(t *testing.T) {
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"replace","value":{"displayName":"Flag Name","name.givenName":"Flag","name.familyName":"User","externalId":"ignored"}}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		usr := getUser(usrUID)
+		assert.Equal(t, "Flag Name", usr.Metadata.DisplayName)
+		assert.Equal(t, "Flag", usr.Spec.Info.FirstName)
+		assert.Equal(t, "User", usr.Spec.Info.LastName)
+		assert.Equal(t, "compat@example.com", usr.Spec.Email)
+	})
+
+	t.Run("NamePaths", func(t *testing.T) {
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"Replace","path":"displayName","value":"Path Name"},{"op":"Add","path":"name.givenName","value":"Path"},{"op":"Replace","path":"name.familyName","value":"Person"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		usr := getUser(usrUID)
+		assert.Equal(t, "Path Name", usr.Metadata.DisplayName)
+		assert.Equal(t, "Path", usr.Spec.Info.FirstName)
+		assert.Equal(t, "Person", usr.Spec.Info.LastName)
+	})
+
+	t.Run("NameObject", func(t *testing.T) {
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"replace","path":"name","value":{"givenName":"Object","familyName":"Value"}}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		usr := getUser(usrUID)
+		assert.Equal(t, "Object", usr.Spec.Info.FirstName)
+		assert.Equal(t, "Value", usr.Spec.Info.LastName)
+	})
+
+	t.Run("UnknownAttributes", func(t *testing.T) {
+		before := getUser(usrUID)
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"Add","path":"nickName","value":"Babs"},{"op":"Replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber","value":"42"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		after := getUser(usrUID)
+		assert.Equal(t, before.Metadata.DisplayName, after.Metadata.DisplayName)
+		assert.Equal(t, before.Spec.IsDisabled, after.Spec.IsDisabled)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		patch string
+	}{
+		{"InvalidActiveString", `{"Operations":[{"op":"Replace","path":"active","value":"maybe"}]}`},
+		{"InvalidActiveNumber", `{"Operations":[{"op":"Replace","path":"active","value":0}]}`},
+		{"NoPathScalar", `{"Operations":[{"op":"replace","value":false}]}`},
+		{"InvalidDisplayName", `{"Operations":[{"op":"replace","path":"displayName","value":1}]}`},
+		{"InvalidName", `{"Operations":[{"op":"replace","path":"name","value":"name"}]}`},
+		{"InvalidNoPathActive", `{"Operations":[{"op":"replace","value":{"active":"maybe"}}]}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			before := getUser(usrUID)
+			w := request(http.MethodPatch, path, tc.patch)
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			after := getUser(usrUID)
+			assert.Equal(t, before.Metadata.ResourceVersion, after.Metadata.ResourceVersion)
+		})
+	}
+
+	t.Run("AddWorkEmail", func(t *testing.T) {
+		scimID, usrUID := create(`{"externalId":"no-email","userName":"no-email","active":true}`)
+		assert.Empty(t, getUser(usrUID).Spec.Email)
+		w := request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID, `{"Operations":[{"op":"Add","path":"emails[type eq \"work\"].value","value":"added@example.com"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, "added@example.com", getUser(usrUID).Spec.Email)
+		w = request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID, `{"Operations":[{"op":"Replace","path":"emails[type eq \"work\"].value","value":"changed@example.com"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, "changed@example.com", getUser(usrUID).Spec.Email)
+	})
+}
+
+func TestSCIMUserListFilterCompatibility(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	w := request(http.MethodPost, srv.getUserPrefix(dp), `{"externalId":"filter-user","userName":"filter@example.com","active":true}`)
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+	for _, tc := range []struct {
+		filter string
+		status int
+		count  int
+	}{
+		{`userName eq "filter@example.com"`, http.StatusOK, 1},
+		{`userName Eq "filter@example.com"`, http.StatusOK, 1},
+		{`USERNAME EQ "filter@example.com"`, http.StatusOK, 1},
+		{` userName  eq  "filter@example.com" `, http.StatusOK, 1},
+		{`userName eq filter@example.com`, http.StatusOK, 1},
+		{`userName eq "missing@example.com"`, http.StatusOK, 0},
+		{`externalId eq "filter-user"`, http.StatusOK, 1},
+		{`EXTERNALID eq "filter-user"`, http.StatusOK, 1},
+		{`externalId eq "missing-user"`, http.StatusOK, 0},
+		{`displayName eq "filter@example.com"`, http.StatusBadRequest, 0},
+		{`userName co "filter"`, http.StatusBadRequest, 0},
+		{`userName`, http.StatusBadRequest, 0},
+	} {
+		t.Run(tc.filter, func(t *testing.T) {
+			query := url.Values{}
+			query.Set("filter", tc.filter)
+			w := request(http.MethodGet, srv.getUserPrefix(dp)+"?"+query.Encode(), "")
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+			if tc.status != http.StatusOK {
+				return
+			}
+			res := &responseUserList{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), res))
+			assert.Len(t, res.Resources, tc.count)
+			assert.Equal(t, tc.count, res.TotalResults)
+		})
+	}
+}

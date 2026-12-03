@@ -447,17 +447,19 @@ func (s *server) handleListUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if filterArgs != "" {
-		switch {
-		case strings.HasPrefix(filterArgs, "userName eq "):
-			arg := strings.TrimPrefix(filterArgs, "userName eq ")
-			arg = strings.TrimPrefix(arg, `"`)
-			arg = strings.TrimSuffix(arg, `"`)
-
-			filters = append(filters, urscsrv.FilterFieldEQValStr("status.attrs.userName", arg))
-		default:
+		var attr, arg string
+		for _, itm := range []string{"userName", "externalId"} {
+			if val, ok := parseSCIMEqFilter(filterArgs, itm); ok {
+				attr, arg = itm, val
+				break
+			}
+		}
+		if attr == "" {
 			s.setErrorBadRequestWithErr(w, errors.Errorf("Unsupported filter"))
 			return
 		}
+
+		filters = append(filters, urscsrv.FilterFieldEQValStr(fmt.Sprintf("status.attrs.%s", attr), arg))
 	}
 
 	startIndex := getSCIMStartIndex(r)
@@ -563,38 +565,11 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 
 	for _, op := range req.Operations {
 		switch strings.ToLower(op.Op) {
-		case "replace":
-			switch op.Path {
-			case `emails[type eq "work"].value`:
-				val, ok := op.Value.(string)
-				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("Email must be a string"))
-					return
-				}
-
-				for _, email := range scimUsr.Emails {
-					if email.Type == "work" {
-						email.Value = val
-					}
-				}
-
-			case "userName":
-				val, ok := op.Value.(string)
-				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("userName must be a string"))
-					return
-				}
-				scimUsr.UserName = val
-			case "active":
-				val, ok := op.Value.(bool)
-				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("active must be a string"))
-					return
-				}
-
-				scimUsr.Active = &val
+		case "replace", "add":
+			if err := s.applyUserPatchOperation(scimUsr, op); err != nil {
+				s.setErrorBadRequestWithErr(w, err)
+				return
 			}
-		case "add":
 		case "remove":
 		default:
 			s.setErrorBadRequestWithErr(w, errors.Errorf("Invalid patch operation type"))
@@ -637,6 +612,152 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Write(resBytes)
+}
+
+func (s *server) applyUserPatchOperation(scimUsr *resourceUser, op patchRequestOperations) error {
+	if op.Path != "" {
+		return s.setUserPatchAttr(scimUsr, op.Path, op.Value)
+	}
+
+	attrs, ok := op.Value.(map[string]any)
+	if !ok {
+		return errors.Errorf("value must be an object")
+	}
+
+	for key, val := range attrs {
+		if err := s.setUserPatchAttr(scimUsr, key, val); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *server) setUserPatchAttr(scimUsr *resourceUser, path string, value any) error {
+	getStr := func() (string, error) {
+		val, ok := value.(string)
+		if !ok {
+			return "", errors.Errorf("%s must be a string", path)
+		}
+		return val, nil
+	}
+
+	switch strings.ToLower(path) {
+	case `emails[type eq "work"].value`:
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+
+		found := false
+		for _, email := range scimUsr.Emails {
+			if email.Type == "work" {
+				email.Value = val
+				found = true
+			}
+		}
+
+		if !found {
+			scimUsr.Emails = append(scimUsr.Emails, &resourceUserEmail{
+				Type:  "work",
+				Value: val,
+				Primary: !slices.ContainsFunc(scimUsr.Emails, func(itm *resourceUserEmail) bool {
+					return itm.Primary
+				}),
+			})
+		}
+	case "username":
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+		scimUsr.UserName = val
+	case "active":
+		val, ok := getPatchBool(value)
+		if !ok {
+			return errors.Errorf("active must be a boolean")
+		}
+		scimUsr.Active = &val
+	case "displayname":
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+		scimUsr.DisplayName = val
+	case "locale":
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+		scimUsr.Locale = val
+	case "name.givenname":
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+		scimUsr.Name.GivenName = val
+	case "name.familyname":
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+		scimUsr.Name.FamilyName = val
+	case "name.formatted":
+		val, err := getStr()
+		if err != nil {
+			return err
+		}
+		scimUsr.Name.Formatted = val
+	case "name":
+		attrs, ok := value.(map[string]any)
+		if !ok {
+			return errors.Errorf("name must be an object")
+		}
+		for key, val := range attrs {
+			switch strings.ToLower(key) {
+			case "givenname", "familyname", "formatted":
+				if err := s.setUserPatchAttr(scimUsr, "name."+key, val); err != nil {
+					return err
+				}
+			}
+		}
+	}
+
+	return nil
+}
+
+func getPatchBool(value any) (bool, bool) {
+	switch val := value.(type) {
+	case bool:
+		return val, true
+	case string:
+		switch strings.ToLower(val) {
+		case "true":
+			return true, true
+		case "false":
+			return false, true
+		}
+	}
+
+	return false, false
+}
+
+func parseSCIMEqFilter(filter, attr string) (string, bool) {
+	attrName, rest, ok := strings.Cut(strings.TrimSpace(filter), " ")
+	if !ok || !strings.EqualFold(attrName, attr) {
+		return "", false
+	}
+
+	op, arg, ok := strings.Cut(strings.TrimSpace(rest), " ")
+	if !ok || !strings.EqualFold(op, "eq") {
+		return "", false
+	}
+
+	arg = strings.TrimSpace(arg)
+	arg = strings.TrimPrefix(arg, `"`)
+	arg = strings.TrimSuffix(arg, `"`)
+
+	return arg, true
 }
 
 func (s *server) getUserFromDPUser(ctx context.Context, dpu *enterprisev1.DirectoryProviderUser) (*corev1.User, error) {

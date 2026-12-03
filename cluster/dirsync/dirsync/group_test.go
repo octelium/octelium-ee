@@ -628,3 +628,131 @@ func TestSCIMGroupPatchBodyErrors(t *testing.T) {
 		})
 	}
 }
+
+func TestSCIMGroupMembershipReplace(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	createUser := func(name string) (string, string) {
+		w := request(http.MethodPost, srv.getUserPrefix(dp), fmt.Sprintf(`{"externalId":%q,"userName":%q,"active":true}`, name, name))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimUsr.ID})
+		require.NoError(t, err)
+		return scimUsr.ID, link.Status.UserRef.Uid
+	}
+	groupsOf := func(uid string) []string {
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: uid})
+		require.NoError(t, err)
+		return usr.Spec.Groups
+	}
+
+	aliceID, aliceUID := createUser("alice")
+	bobID, bobUID := createUser("bob")
+
+	w := request(http.MethodPost, srv.getGroupPrefix(dp), fmt.Sprintf(`{"externalId":"replace-group","displayName":"Engineering","members":[{"value":%q},{"value":%q}]}`, aliceID, bobID))
+	require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+	var scimGrp resourceGroup
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimGrp))
+	link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimGrp.ID})
+	require.NoError(t, err)
+	grp, err := srv.octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: link.Status.GroupRef.Uid})
+	require.NoError(t, err)
+	require.Contains(t, groupsOf(aliceUID), grp.Metadata.Name)
+	require.Contains(t, groupsOf(bobUID), grp.Metadata.Name)
+
+	manual, err := srv.octeliumC.CoreC().CreateUser(t.Context(), &corev1.User{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+		Spec: &corev1.User_Spec{
+			Type:   corev1.User_Spec_HUMAN,
+			Groups: []string{grp.Metadata.Name},
+		},
+		Status: &corev1.User_Status{},
+	})
+	require.NoError(t, err)
+
+	path := srv.getGroupPrefix(dp) + "/" + scimGrp.ID
+
+	t.Run("PutRemovesMissingMembers", func(t *testing.T) {
+		w := request(http.MethodPut, path, fmt.Sprintf(`{"displayName":"Engineering","members":[{"value":%q}]}`, aliceID))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Contains(t, groupsOf(aliceUID), grp.Metadata.Name)
+		assert.NotContains(t, groupsOf(bobUID), grp.Metadata.Name)
+		assert.Contains(t, groupsOf(manual.Metadata.Uid), grp.Metadata.Name)
+	})
+
+	t.Run("PutWithoutMembersKeepsMembers", func(t *testing.T) {
+		w := request(http.MethodPut, path, `{"displayName":"Engineering"}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Contains(t, groupsOf(aliceUID), grp.Metadata.Name)
+		assert.NotContains(t, groupsOf(bobUID), grp.Metadata.Name)
+	})
+
+	t.Run("PatchReplaceMembers", func(t *testing.T) {
+		w := request(http.MethodPatch, path, fmt.Sprintf(`{"Operations":[{"op":"replace","path":"members","value":[{"value":%q}]}]}`, bobID))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.NotContains(t, groupsOf(aliceUID), grp.Metadata.Name)
+		assert.Contains(t, groupsOf(bobUID), grp.Metadata.Name)
+		assert.Contains(t, groupsOf(manual.Metadata.Uid), grp.Metadata.Name)
+	})
+
+	t.Run("PatchReplaceNoPathMembers", func(t *testing.T) {
+		w := request(http.MethodPatch, path, fmt.Sprintf(`{"Operations":[{"op":"replace","value":{"members":[{"value":%q},{"value":%q}]}}]}`, aliceID, bobID))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.Contains(t, groupsOf(aliceUID), grp.Metadata.Name)
+		assert.Contains(t, groupsOf(bobUID), grp.Metadata.Name)
+	})
+
+	t.Run("PatchReplaceEmptyMembers", func(t *testing.T) {
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"replace","path":"members","value":[]}]}`)
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.NotContains(t, groupsOf(aliceUID), grp.Metadata.Name)
+		assert.NotContains(t, groupsOf(bobUID), grp.Metadata.Name)
+		assert.Contains(t, groupsOf(manual.Metadata.Uid), grp.Metadata.Name)
+	})
+
+	t.Run("PatchInvalidMembers", func(t *testing.T) {
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"replace","path":"members","value":"alice"}]}`)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+	})
+
+	for _, tc := range []struct {
+		name, patch, displayName string
+	}{
+		{"PatchDisplayName", `{"Operations":[{"op":"Replace","path":"displayName","value":"Platform"}]}`, "Platform"},
+		{"PatchNoPathDisplayName", fmt.Sprintf(`{"Operations":[{"op":"replace","value":{"id":%q,"displayName":"Platform Team"}}]}`, scimGrp.ID), "Platform Team"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			w := request(http.MethodPatch, path, tc.patch)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			updatedGrp, err := srv.octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: grp.Metadata.Uid})
+			require.NoError(t, err)
+			assert.Equal(t, tc.displayName, updatedGrp.Metadata.DisplayName)
+			assert.Equal(t, grp.Metadata.Name, updatedGrp.Metadata.Name)
+			w = request(http.MethodGet, path, "")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var response resourceGroup
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &response))
+			assert.Equal(t, tc.displayName, response.DisplayName)
+		})
+	}
+
+	t.Run("ListFilterCaseInsensitive", func(t *testing.T) {
+		for _, filter := range []string{`displayName eq "Platform Team"`, `displayname EQ "Platform Team"`} {
+			query := url.Values{}
+			query.Set("filter", filter)
+			w := request(http.MethodGet, srv.getGroupPrefix(dp)+"?"+query.Encode(), "")
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			res := &responseGroupList{}
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), res))
+			require.Len(t, res.Resources, 1)
+			assert.Equal(t, scimGrp.ID, res.Resources[0].ID)
+		}
+	})
+}

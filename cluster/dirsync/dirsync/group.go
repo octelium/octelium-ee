@@ -198,6 +198,17 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if scimGroup.Members != nil {
+		memberUIDs := make([]string, 0, len(scimGroup.Members))
+		for _, member := range scimGroup.Members {
+			memberUIDs = append(memberUIDs, member.Value)
+		}
+
+		if err := s.removeGroupFromNonMembers(ctx, memberUIDs, group, reqCtx.DirectoryProvider); err != nil {
+			zap.L().Warn("Could not remove Group from former members", zap.Error(err))
+		}
+	}
+
 	res, err := s.toGroupSCIM(dpGroup)
 	if err != nil {
 		s.setErrorInternal(w, err)
@@ -341,17 +352,13 @@ func (s *server) handleListGroup(w http.ResponseWriter, r *http.Request) {
 	zap.L().Debug("New listGroup req", zap.String("filter", filterArgs))
 
 	if filterArgs != "" {
-		switch {
-		case strings.HasPrefix(filterArgs, "displayName eq "):
-			arg := strings.TrimPrefix(filterArgs, "displayName eq ")
-			arg = strings.TrimPrefix(arg, `"`)
-			arg = strings.TrimSuffix(arg, `"`)
-
-			filters = append(filters, urscsrv.FilterFieldEQValStr("status.attrs.displayName", arg))
-		default:
+		arg, ok := parseSCIMEqFilter(filterArgs, "displayName")
+		if !ok {
 			s.setErrorBadRequestWithErr(w, errors.Errorf("Unsupported filter"))
 			return
 		}
+
+		filters = append(filters, urscsrv.FilterFieldEQValStr("status.attrs.displayName", arg))
 	}
 
 	startIndex := getSCIMStartIndex(r)
@@ -456,18 +463,54 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var memberErr error
+	isUpdated := false
 
 	for _, op := range req.Operations {
 		switch strings.ToLower(op.Op) {
 		case "replace":
-			switch op.Path {
-			case "displayName":
-				val, ok := op.Value.(string)
+			attrs := map[string]any{}
+			if op.Path != "" {
+				attrs[op.Path] = op.Value
+			} else {
+				val, ok := op.Value.(map[string]any)
 				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("displayName must be a string"))
+					s.setErrorBadRequestWithErr(w, errors.Errorf("value must be an object"))
 					return
 				}
-				scimGroup.DisplayName = val
+				attrs = val
+			}
+
+			for key, value := range attrs {
+				switch strings.ToLower(key) {
+				case "displayname":
+					val, ok := value.(string)
+					if !ok {
+						s.setErrorBadRequestWithErr(w, errors.Errorf("displayName must be a string"))
+						return
+					}
+					scimGroup.DisplayName = val
+					isUpdated = true
+				case "members":
+					memberUIDs, err := getPatchMemberValues(value)
+					if err != nil {
+						s.setErrorBadRequestWithErr(w, err)
+						return
+					}
+
+					for _, memberUID := range memberUIDs {
+						if err := s.addGroupToUser(ctx, memberUID, group, reqCtx.DirectoryProvider); err != nil {
+							zap.L().Warn("Could not add Group to User",
+								zap.String("memberUID", memberUID), zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
+							memberErr = err
+						}
+					}
+
+					if err := s.removeGroupFromNonMembers(ctx, memberUIDs, group, reqCtx.DirectoryProvider); err != nil {
+						zap.L().Warn("Could not remove Group from former members",
+							zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
+						memberErr = err
+					}
+				}
 			}
 		case "add":
 			if strings.ToLower(op.Path) == "members" {
@@ -562,12 +605,96 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if isUpdated {
+		if err := s.setGroup(ctx, scimGroup, dpGroup, group, reqCtx.DirectoryProvider); err != nil {
+			s.setErrorInternal(w, err)
+			return
+		}
+
+		if _, err := s.octeliumC.CoreC().UpdateGroup(ctx, group); err != nil {
+			s.setErrorInternal(w, err)
+			return
+		}
+
+		if _, err := s.octeliumC.EnterpriseC().UpdateDirectoryProviderGroup(ctx, dpGroup); err != nil {
+			s.setErrorInternal(w, err)
+			return
+		}
+	}
+
 	if memberErr != nil {
 		s.setErrorFromAPI(w, memberErr)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+func getPatchMemberValues(value any) ([]string, error) {
+	if value == nil {
+		return []string{}, nil
+	}
+
+	members, ok := value.([]any)
+	if !ok {
+		return nil, errors.Errorf("members must be a list of objects")
+	}
+
+	ret := make([]string, 0, len(members))
+	for _, mem := range members {
+		v, ok := mem.(map[string]any)
+		if !ok {
+			continue
+		}
+
+		val, ok := v["value"].(string)
+		if !ok {
+			continue
+		}
+
+		ret = append(ret, val)
+	}
+
+	return ret, nil
+}
+
+func (s *server) removeGroupFromNonMembers(ctx context.Context,
+	memberUIDs []string, grp *corev1.Group, dp *enterprisev1.DirectoryProvider) error {
+	usrList, err := s.octeliumC.CoreC().ListUser(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldIncludesValStr("spec.groups", grp.Metadata.Name),
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	var retErr error
+	for _, usr := range usrList.Items {
+		links, err := s.octeliumC.EnterpriseC().ListDirectoryProviderUser(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.userRef.uid", usr.Metadata.Uid),
+				urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+			},
+		})
+		if err != nil {
+			return err
+		}
+
+		if len(links.Items) == 0 || slices.ContainsFunc(links.Items, func(itm *enterprisev1.DirectoryProviderUser) bool {
+			return slices.Contains(memberUIDs, itm.Metadata.Uid)
+		}) {
+			continue
+		}
+
+		if err := s.removeGroupFromUser(ctx, links.Items[0].Metadata.Uid, grp); err != nil {
+			zap.L().Warn("Could not remove Group from User",
+				zap.String("userUID", usr.Metadata.Uid), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
+			retErr = err
+		}
+	}
+
+	return retErr
 }
 
 func (s *server) addGroupToUser(ctx context.Context, userUID string, grp *corev1.Group, dp *enterprisev1.DirectoryProvider) error {
