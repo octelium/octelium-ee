@@ -2,9 +2,11 @@ import * as EnterpriseP from "@/apis/enterprisev1/enterprisev1";
 import DurationPicker from "@/components/DurationPicker";
 import EditItem from "@/components/EditItem";
 import SelectResource from "@/components/ResourceLayout/SelectResource";
-import { Alert, SegmentedControl, Switch, TextInput } from "@mantine/core";
-import { AlertTriangle, Cloud, KeyRound, Network } from "lucide-react";
+import { twMerge } from "@/lib/utils";
+import { Alert, Switch, TextInput } from "@mantine/core";
+import { AlertTriangle, Check, Network } from "lucide-react";
 import * as React from "react";
+import { BrandMark, BrandTile, isSourceKind, SourceKind, SOURCES } from "./sources";
 
 type ProviderType = EnterpriseP.DirectoryProvider_Spec["type"];
 
@@ -60,6 +62,76 @@ const isValidURL = (value: string) => {
 const isValidEmail = (value: string) =>
   !value || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 
+const POLLING_NOTE =
+  "Without polling, the directory is only synchronized on demand. Intervals under 5 minutes are raised to 5 minutes.";
+
+const SourcePicker = (props: {
+  value: SourceKind;
+  onChange: (kind: SourceKind) => void;
+}) => (
+  <section className="flex min-w-0 flex-col gap-2.5">
+    <div>
+      <h3
+        id="directoryprovider-source"
+        className="text-body font-semibold text-slate-900"
+      >
+        Directory source
+      </h3>
+      <p className="text-xs font-normal text-slate-500">
+        Where the Users and Groups of this DirectoryProvider come from.
+      </p>
+    </div>
+    <div
+      role="radiogroup"
+      aria-labelledby="directoryprovider-source"
+      className="grid grid-cols-1 gap-2 @2xl:grid-cols-3"
+    >
+      {SOURCES.map((source) => {
+        const active = source.kind === props.value;
+        return (
+          <button
+            key={source.kind}
+            type="button"
+            role="radio"
+            aria-checked={active}
+            onClick={() => !active && props.onChange(source.kind)}
+            className={twMerge(
+              "flex min-w-0 cursor-pointer items-start gap-3 rounded-xl border bg-white px-3 py-2.5 text-left outline-none transition-[border-color,box-shadow] duration-150 focus-visible:ring-2 focus-visible:ring-slate-400",
+              active
+                ? "border-slate-800 shadow-sm ring-1 ring-slate-800"
+                : "border-slate-200 hover:border-slate-300",
+            )}
+          >
+            <BrandTile kind={source.kind} />
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="text-body font-semibold text-slate-900">
+                {source.label}
+              </span>
+              <span className="text-xs font-normal leading-5 text-slate-500">
+                {source.description}
+              </span>
+              <span className="text-micro font-semibold text-slate-500">
+                {source.delivery}
+              </span>
+            </span>
+            <span
+              aria-hidden="true"
+              className={twMerge(
+                "mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border",
+                active
+                  ? "border-slate-800 bg-slate-800 text-white"
+                  : "border-slate-300",
+              )}
+            >
+              {active && <Check size={10} strokeWidth={3} />}
+            </span>
+          </button>
+        );
+      })}
+    </div>
+  </section>
+);
+
 const Edit = (props: {
   item: EnterpriseP.DirectoryProvider;
   onUpdate: (item: EnterpriseP.DirectoryProvider) => void;
@@ -91,8 +163,7 @@ const Edit = (props: {
   const type = req.spec.type;
 
   const changeType = (value: string) => {
-    if (!req.spec || !["scim", "googleWorkspace", "keycloak"].includes(value))
-      return;
+    if (!req.spec || !isSourceKind(value)) return;
     const currentKind = req.spec.type.oneofKind;
     if (currentKind) {
       configurations.current[currentKind] = structuredClone(req.spec.type);
@@ -105,7 +176,7 @@ const Edit = (props: {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="@container space-y-4">
       <div className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <div className="text-xs font-semibold text-slate-700">Provider status</div>
@@ -124,39 +195,26 @@ const Edit = (props: {
         />
       </div>
 
-      <div className="rounded-xl border border-slate-200 bg-slate-50/50 p-3">
-        <div className="mb-2 text-xs font-semibold text-slate-700">
-          Directory source
-        </div>
-        <SegmentedControl
-          fullWidth
-          value={type.oneofKind ?? "scim"}
-          onChange={changeType}
-          data={[
-            { label: "SCIM", value: "scim" },
-            { label: "Google Workspace", value: "googleWorkspace" },
-            { label: "Keycloak", value: "keycloak" },
-          ]}
-        />
-      </div>
+      <SourcePicker value={type.oneofKind ?? "scim"} onChange={changeType} />
 
       {type.oneofKind === "scim" && (
         <Alert color="blue" icon={<Network size={15} />} title="SCIM push provisioning">
-          Configure your identity platform with the SCIM endpoint and bearer
-          token shown on this provider’s main page.
+          After saving, generate a bearer token in the header of this
+          provider and follow its Setup guide to configure your identity
+          provider with the SCIM endpoint and the token.
         </Alert>
       )}
 
       {type.oneofKind === "googleWorkspace" && (
         <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center gap-2 text-body font-semibold text-slate-800">
-            <Cloud size={15} /> Google Workspace
+            <BrandMark kind="googleWorkspace" size={16} /> Google Workspace
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 @xl:grid-cols-2">
             <TextInput
               required
               label="Customer ID"
-              description="Google Workspace customer identifier."
+              description="Your Google Workspace Customer ID, or my_customer for the account of the impersonated administrator."
               placeholder="C01abc234"
               value={type.googleWorkspace.customer}
               onChange={(event) => {
@@ -181,7 +239,7 @@ const Edit = (props: {
                 updateReq();
               }}
             />
-            <div className="md:col-span-2">
+            <div className="@xl:col-span-2">
               <SelectResource
                 api="enterprise"
                 kind="Secret"
@@ -208,7 +266,7 @@ const Edit = (props: {
           </div>
           <EditItem
             title="Polling"
-            description="Periodically synchronize the Google directory."
+            description={`Periodically synchronize the Google directory. ${POLLING_NOTE}`}
             obj={type.googleWorkspace.polling}
             onUnset={() => {
               type.googleWorkspace.polling = undefined;
@@ -238,14 +296,14 @@ const Edit = (props: {
       {type.oneofKind === "keycloak" && (
         <section className="space-y-4 rounded-xl border border-slate-200 bg-white p-4">
           <div className="flex items-center gap-2 text-body font-semibold text-slate-800">
-            <KeyRound size={15} /> Keycloak
+            <BrandMark kind="keycloak" size={16} /> Keycloak
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
+          <div className="grid gap-4 @xl:grid-cols-2">
             <TextInput
               required
               type="url"
               label="Server URL"
-              description="Base URL of the Keycloak deployment."
+              description="Base URL of the Keycloak deployment, with its path prefix if it has one."
               placeholder="https://keycloak.example.com"
               value={type.keycloak.url}
               error={isValidURL(type.keycloak.url) ? undefined : "Enter a valid HTTP or HTTPS URL"}
@@ -317,7 +375,7 @@ const Edit = (props: {
 
           <EditItem
             title="Polling"
-            description="Periodically synchronize the Keycloak directory."
+            description={`Periodically synchronize the Keycloak directory. ${POLLING_NOTE}`}
             obj={type.keycloak.polling}
             onUnset={() => {
               type.keycloak.polling = undefined;

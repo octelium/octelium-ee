@@ -15,8 +15,8 @@ import { getClientVisibilityEnterprise } from "@/utils/client";
 import { getResourceRef } from "@/utils/pb";
 import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Ban, CheckCircle2, Loader2, RefreshCw, Users, UsersRound } from "lucide-react";
-import { SiGoogle, SiKeycloak } from "react-icons/si";
 import { match } from "ts-pattern";
+import { BrandMark, SourceKind } from "./sources";
 
 export const getType = (item: DirectoryProvider): string =>
   match(item.spec?.type?.oneofKind)
@@ -83,15 +83,13 @@ export const getDirectoryProviderPresentation = (item: DirectoryProvider) => {
   };
 };
 
-export const DirectoryProviderInventoryLabels = (props: {
-  item: DirectoryProvider;
-}) => {
+export const useDirectoryProviderInventory = (item: DirectoryProvider) => {
   const common = CommonListOptions.create({ itemsPerPage: 1 });
-  const identity = props.item.metadata?.uid || props.item.metadata?.name;
+  const identity = item.metadata?.uid || item.metadata?.name;
   const isSynchronizing =
-    props.item.status?.synchronization?.state ===
+    item.status?.synchronization?.state ===
       DirectoryProvider_Status_Synchronization_State.SYNC_REQUESTED ||
-    props.item.status?.synchronization?.state ===
+    item.status?.synchronization?.state ===
       DirectoryProvider_Status_Synchronization_State.SYNCING;
   const users = useQuery({
     queryKey: ["enterprise.directoryProviderUser.count", identity],
@@ -100,7 +98,7 @@ export const DirectoryProviderInventoryLabels = (props: {
         await getClientVisibilityEnterprise().listDirectoryProviderUser(
           ListDirectoryProviderUserOptions.create({
             common,
-            directoryProviderRef: getResourceRef(props.item),
+            directoryProviderRef: getResourceRef(item),
           }),
         )
       ).response,
@@ -116,7 +114,7 @@ export const DirectoryProviderInventoryLabels = (props: {
         await getClientVisibilityEnterprise().listDirectoryProviderGroup(
           ListDirectoryProviderGroupOptions.create({
             common,
-            directoryProviderRef: getResourceRef(props.item),
+            directoryProviderRef: getResourceRef(item),
           }),
         )
       ).response,
@@ -125,6 +123,14 @@ export const DirectoryProviderInventoryLabels = (props: {
     refetchOnWindowFocus: false,
     refetchInterval: isSynchronizing ? 5_000 : false,
   });
+
+  return { users, groups };
+};
+
+export const DirectoryProviderInventoryLabels = (props: {
+  item: DirectoryProvider;
+}) => {
+  const { users, groups } = useDirectoryProviderInventory(props.item);
 
   return (
     <>
@@ -146,7 +152,10 @@ export const LabelComponent = (props: { item: DirectoryProvider }) => {
   const p = getDirectoryProviderPresentation(props.item);
   return (
     <ResourceListLabelWrap>
-      <ResourceListLabel label="Type">{p.type}</ResourceListLabel>
+      <ResourceListLabel label="Type">
+        <BrandMark kind={props.item.spec?.type.oneofKind} />
+        <span className="truncate">{p.type}</span>
+      </ResourceListLabel>
       {props.item.spec?.isDisabled && (
         <ResourceListLabel>Disabled</ResourceListLabel>
       )}
@@ -179,12 +188,27 @@ export const LabelComponent = (props: { item: DirectoryProvider }) => {
   );
 };
 
+const markIcon = (kind: SourceKind) => {
+  const Icon = (props: { size?: number | string }) => (
+    <BrandMark
+      kind={kind}
+      size={Number(props.size ?? 16)}
+      className="opacity-[0.18]"
+    />
+  );
+  return Icon;
+};
+
+const SCIMIcon = markIcon("scim");
+const GoogleWorkspaceIcon = markIcon("googleWorkspace");
+const KeycloakIcon = markIcon("keycloak");
+
 const DoSummary = ({ resp }: { resp: GetDirectoryProviderSummaryResponse }) => <SummaryItemCountWrap>
   <SummaryItemCount count={resp.totalNumber} to="/enterprise/directoryproviders">Total</SummaryItemCount>
   <SummaryItemCount count={resp.totalDisabled} to="/enterprise/directoryproviders?isDisabled=true" icon={Ban}>Disabled</SummaryItemCount>
-  <SummaryItemCount count={resp.totalSCIM} to="/enterprise/directoryproviders?type=SCIM" icon={Users}>SCIM</SummaryItemCount>
-  <SummaryItemCount count={resp.totalGoogleWorkspace} to="/enterprise/directoryproviders?type=GOOGLE_WORKSPACE" icon={SiGoogle}>Google Workspace</SummaryItemCount>
-  <SummaryItemCount count={resp.totalKeycloak} to="/enterprise/directoryproviders?type=KEYCLOAK" icon={SiKeycloak}>Keycloak</SummaryItemCount>
+  <SummaryItemCount count={resp.totalSCIM} to="/enterprise/directoryproviders?type=SCIM" icon={SCIMIcon}>SCIM</SummaryItemCount>
+  <SummaryItemCount count={resp.totalGoogleWorkspace} to="/enterprise/directoryproviders?type=GOOGLE_WORKSPACE" icon={GoogleWorkspaceIcon}>Google Workspace</SummaryItemCount>
+  <SummaryItemCount count={resp.totalKeycloak} to="/enterprise/directoryproviders?type=KEYCLOAK" icon={KeycloakIcon}>Keycloak</SummaryItemCount>
   <SummaryItemCount count={resp.totalSynchronizing} to="/enterprise/directoryproviders?synchronizationState=SYNCING" icon={RefreshCw}>Synchronizing</SummaryItemCount>
   <SummaryItemCount count={resp.totalSynchronizationSuccess} to="/enterprise/directoryproviders?synchronizationState=SUCCESS" icon={CheckCircle2}>Synchronized</SummaryItemCount>
   <SummaryItemCount count={resp.totalSynchronizationFailed} to="/enterprise/directoryproviders?synchronizationState=FAILED" icon={AlertTriangle}>Failed synchronization</SummaryItemCount>

@@ -1,11 +1,11 @@
 import * as EnterpriseC from "@/apis/enterprisev1/enterprisev1";
+import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import CopyText from "@/components/CopyText";
-import Label from "@/components/Label";
 import { ResourceListLabel } from "@/components/ResourceList";
 import EditItemWrap from "@/components/ResourceLayout/EditItemWrap";
 import TimeAgo from "@/components/TimeAgo";
-import { ResourceInfoIcon, ResourceMainInfo } from "@/pages/utils/types";
+import { ResourceMainInfo } from "@/pages/utils/types";
 import { getDomain, onError } from "@/utils";
 import { getClientEnterprise } from "@/utils/client";
 import {
@@ -22,25 +22,28 @@ import {
   Switch,
 } from "@mantine/core";
 import { useDisclosure } from "@mantine/hooks";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
-  ArrowDownToLine,
   Ban,
+  BookOpen,
+  CalendarClock,
   Check,
   Copy,
   Cpu,
   History,
   KeyRound,
   Loader2,
+  Network,
+  Plug,
   RefreshCw,
   Timer,
   Users,
   X,
 } from "lucide-react";
-import { FaGoogle } from "react-icons/fa6";
 import {
-  formatDuration,
+  durationSeconds,
+  formatSeconds,
   HeroStat,
   HistoryList,
   MutedValue,
@@ -56,6 +59,10 @@ import {
   getDirectoryProviderPresentation,
   getSyncStateMeta,
 } from "./List";
+import { BrandMark, BrandTile, getScimEndpoint } from "./sources";
+import { SCIM_SESSION_QUERY_KEY, useScimTokenState } from "./state";
+
+const DirectoryProviderGuide = React.lazy(() => import("./Guide"));
 
 const SynchronizeButton = (props: { item: EnterpriseC.DirectoryProvider }) => {
   const p = getDirectoryProviderPresentation(props.item);
@@ -101,6 +108,7 @@ const SynchronizeButton = (props: { item: EnterpriseC.DirectoryProvider }) => {
 };
 
 const ScimCredential = (props: { item: EnterpriseC.DirectoryProvider }) => {
+  const queryClient = useQueryClient();
   const [opened, { open, close }] = useDisclosure(false);
   const [confirmed, setConfirmed] = React.useState(false);
   const [token, setToken] = React.useState("");
@@ -122,6 +130,7 @@ const ScimCredential = (props: { item: EnterpriseC.DirectoryProvider }) => {
       if (response.type.oneofKind === "bearer") {
         setToken(response.type.bearer.accessToken);
       }
+      queryClient.invalidateQueries({ queryKey: [SCIM_SESSION_QUERY_KEY] });
       invalidateResource(props.item);
       invalidateResourceList(props.item);
     },
@@ -198,7 +207,8 @@ const ScimCredential = (props: { item: EnterpriseC.DirectoryProvider }) => {
               <>
                 <Alert color="amber" icon={<AlertTriangle size={15} />} title="The previous token will stop working">
                   Generating a new bearer token immediately invalidates the
-                  current SCIM credential.
+                  current SCIM credential. While the current token is valid,
+                  the new one keeps its expiry date.
                 </Alert>
                 <Switch
                   checked={confirmed}
@@ -236,18 +246,73 @@ export default (_props: { item: EnterpriseC.DirectoryProvider }) => <></>;
 
 const Sync = EnterpriseC.DirectoryProvider_Status_Synchronization_State;
 
-const typeIcon = (item: EnterpriseC.DirectoryProvider): ResourceInfoIcon =>
-  item.spec?.type.oneofKind === "googleWorkspace"
-    ? (FaGoogle as ResourceInfoIcon)
-    : item.spec?.type.oneofKind === "keycloak"
-      ? KeyRound
-      : ArrowDownToLine;
+const MIN_POLLING_SECONDS = 300;
 
 const pollingOf = (item: EnterpriseC.DirectoryProvider) => {
   const type = item.spec?.type;
   if (type?.oneofKind === "googleWorkspace") return type.googleWorkspace.polling?.interval;
   if (type?.oneofKind === "keycloak") return type.keycloak.polling?.interval;
   return undefined;
+};
+
+export const getPollingLabel = (item: EnterpriseC.DirectoryProvider) => {
+  const seconds = durationSeconds(pollingOf(item));
+  if (seconds <= 0) return undefined;
+  return seconds < MIN_POLLING_SECONDS
+    ? `${formatSeconds(MIN_POLLING_SECONDS)} (minimum)`
+    : formatSeconds(seconds);
+};
+
+const ScimTokenValue = (props: { item: EnterpriseC.DirectoryProvider }) => {
+  const token = useScimTokenState(props.item);
+  return (
+    <span className="inline-flex flex-wrap items-center gap-1.5">
+      <span className="font-semibold">Bearer token</span>
+      {token.key !== "loading" && token.key !== "unknown" && (
+        <TonePill tone={token.tone} icon={CalendarClock}>
+          {token.expiresAt && token.key !== "expired" ? (
+            <>
+              Expires <TimeAgo rfc3339={Timestamp.fromDate(token.expiresAt)} />
+            </>
+          ) : (
+            token.label
+          )}
+        </TonePill>
+      )}
+    </span>
+  );
+};
+
+const ScimTokenNotice = (props: { item: EnterpriseC.DirectoryProvider }) => {
+  const token = useScimTokenState(props.item);
+  if (token.key === "expired") {
+    return (
+      <OverviewNotice tone="danger" icon={CalendarClock} title="The bearer token has expired.">
+        The identity provider&apos;s requests are rejected. Generate a token
+        and update the identity provider.
+      </OverviewNotice>
+    );
+  }
+  if (token.key === "expiring" && token.expiresAt) {
+    return (
+      <OverviewNotice tone="warning" icon={CalendarClock} title="The bearer token expires soon.">
+        It stops working{" "}
+        <TimeAgo rfc3339={Timestamp.fromDate(token.expiresAt)} />, and a token
+        generated now keeps that date. To renew it, delete the Runtime Session
+        of this DirectoryProvider, generate a token and update the identity
+        provider right away.
+      </OverviewNotice>
+    );
+  }
+  if (token.key === "none") {
+    return (
+      <OverviewNotice tone="info" icon={KeyRound} title="No token yet.">
+        Generate a token and configure your identity provider with the Setup
+        guide.
+      </OverviewNotice>
+    );
+  }
+  return null;
 };
 
 const DirectoryHero = (props: { item: EnterpriseC.DirectoryProvider }) => {
@@ -257,7 +322,8 @@ const DirectoryHero = (props: { item: EnterpriseC.DirectoryProvider }) => {
     p.currentSync?.state === Sync.SYNCING ||
     p.currentSync?.state === Sync.SYNC_REQUESTED;
   const failed = p.currentSync?.state === Sync.FAILED;
-  const polling = pollingOf(item);
+  const polling = getPollingLabel(item);
+  const endpoint = getScimEndpoint(getDomain(), item.status?.id);
 
   return (
     <OverviewHero
@@ -268,7 +334,7 @@ const DirectoryHero = (props: { item: EnterpriseC.DirectoryProvider }) => {
         syncing ? (
           <Loader2 size={18} className="motion-safe:animate-spin" />
         ) : (
-          React.createElement(typeIcon(item), { size: 18, strokeWidth: 2.2 })
+          <BrandMark kind={item.spec?.type.oneofKind} size={22} />
         )
       }
       title={`${p.type} directory`}
@@ -278,8 +344,8 @@ const DirectoryHero = (props: { item: EnterpriseC.DirectoryProvider }) => {
         ) : (
           <>
             {polling
-              ? `Synchronizes Users and Groups every ${formatDuration(polling)}`
-              : "Synchronizes Users and Groups"}
+              ? `Synchronizes Users and Groups every ${polling}`
+              : "Synchronizes Users and Groups on demand"}
             {p.lastSuccessfulSync?.completedAt && (
               <>
                 {" · last synchronized "}
@@ -290,16 +356,14 @@ const DirectoryHero = (props: { item: EnterpriseC.DirectoryProvider }) => {
         )
       }
       meta={
-        p.isScim && item.status?.id ? (
+        p.isScim && endpoint ? (
           <span className="inline-flex max-w-full items-center gap-1.5 rounded-md border border-slate-200 bg-slate-50 px-2 py-1 text-xs leading-4">
             <span className="shrink-0 font-semibold text-slate-500">
               SCIM endpoint
             </span>
             <span aria-hidden="true" className="h-3 w-px shrink-0 bg-slate-200" />
             <span className="min-w-0 font-medium text-slate-800 [overflow-wrap:anywhere]">
-              <CopyText
-                value={`https://dirsync.octelium.${getDomain()}/scim/${item.status.id}`}
-              />
+              <CopyText value={endpoint} />
             </span>
           </span>
         ) : undefined
@@ -314,6 +378,7 @@ const DirectoryHero = (props: { item: EnterpriseC.DirectoryProvider }) => {
         )
       }
     >
+      {p.isScim && !item.spec?.isDisabled && <ScimTokenNotice item={item} />}
       {item.spec?.isDisabled && (
         <OverviewNotice tone="danger" icon={Ban} title="Disabled.">
           {p.isScim
@@ -337,7 +402,6 @@ export const MainInfo = (props: {
   const { item } = props;
   const p = getDirectoryProviderPresentation(item);
   const type = item.spec?.type;
-  const Icon = typeIcon(item);
   const secret = (name?: string) =>
     name ? (
       <ResourceListLabel
@@ -359,7 +423,7 @@ export const MainInfo = (props: {
       <SynchronizeButton item={item} />
     ) : undefined,
     groupOrder: [
-      { title: "Connection", icon: Icon },
+      { title: "Connection", icon: Plug },
       { title: "Synchronization", icon: RefreshCw },
       { title: "Runtime", icon: Cpu },
     ],
@@ -367,8 +431,13 @@ export const MainInfo = (props: {
       {
         label: "Type",
         primary: true,
-        icon: Icon,
-        value: <Label>{p.type}</Label>,
+        icon: Network,
+        value: (
+          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-800">
+            <BrandTile kind={item.spec?.type.oneofKind} size="sm" />
+            {p.type}
+          </span>
+        ),
       },
       {
         label: "Inventory",
@@ -388,7 +457,7 @@ export const MainInfo = (props: {
           <span className="font-semibold">Pushed by the provider</span>
         ) : (
           <span className="font-semibold">
-            {formatDuration(pollingOf(item), "Default interval")}
+            {getPollingLabel(item) ?? "On demand only"}
           </span>
         ),
       },
@@ -397,7 +466,7 @@ export const MainInfo = (props: {
             label: "Authentication",
             primary: true,
             icon: KeyRound,
-            value: <span className="font-semibold">Bearer token</span>,
+            value: <ScimTokenValue item={item} />,
           }
         : {
             label: "Last synchronized",
@@ -544,6 +613,22 @@ export const MainInfo = (props: {
             },
           ]
         : []),
+    ],
+    sections: [
+      {
+        value: "guide",
+        label: "Setup guide",
+        icon: BookOpen,
+        content: (
+          <React.Suspense
+            fallback={
+              <div className="m-4 h-64 motion-safe:animate-pulse rounded-xl bg-slate-100" />
+            }
+          >
+            <DirectoryProviderGuide item={item} />
+          </React.Suspense>
+        ),
+      },
     ],
   };
 };
