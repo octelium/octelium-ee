@@ -276,6 +276,13 @@ export interface ConnectRequest_Initialize {
      * @generated from protobuf field: int32 eSOCKS5Port = 9
      */
     eSOCKS5Port: number;
+    /**
+     * WireguardPresharedKey requests the Cluster to use WireGuard preshared
+     * keys for the Connection. It is ignored by QUICv0-based Connections.
+     *
+     * @generated from protobuf field: bool wireguardPresharedKey = 10
+     */
+    wireguardPresharedKey: boolean;
 }
 /**
  * @generated from protobuf message octelium.api.main.user.v1.ConnectRequest.Initialize.ServiceOptions
@@ -460,6 +467,14 @@ export interface Gateway_WireGuard {
      * @generated from protobuf field: int32 keepAliveSeconds = 3
      */
     keepAliveSeconds: number;
+    /**
+     * UsePresharedKey means that the Gateway uses a WireGuard preshared key
+     * for every Connection whose ConnectionState has a
+     * WireguardPresharedKeyRoot.
+     *
+     * @generated from protobuf field: bool usePresharedKey = 4
+     */
+    usePresharedKey: boolean;
 }
 /**
  * @generated from protobuf message octelium.api.main.user.v1.Gateway.QUICV0
@@ -655,6 +670,14 @@ export interface ConnectionState {
      * @generated from protobuf field: octelium.api.main.meta.v1.DualStackNetwork cidr = 10
      */
     cidr?: DualStackNetwork;
+    /**
+     * WireguardPresharedKeyRoot is the secret from which the client derives the
+     * WireGuard preshared key of every Gateway that uses preshared keys. It is
+     * only set when requested by the client and enabled by the Cluster.
+     *
+     * @generated from protobuf field: bytes wireguardPresharedKeyRoot = 11
+     */
+    wireguardPresharedKeyRoot: Uint8Array;
 }
 /**
  * @generated from protobuf message octelium.api.main.user.v1.ConnectionState.ServiceOptions
@@ -1898,7 +1921,8 @@ class ConnectRequest_Initialize$Type extends MessageType<ConnectRequest_Initiali
             { no: 6, name: "eSSHEnable", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 7, name: "eSSHPort", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
             { no: 8, name: "eSOCKS5Enable", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 9, name: "eSOCKS5Port", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+            { no: 9, name: "eSOCKS5Port", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 10, name: "wireguardPresharedKey", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<ConnectRequest_Initialize>): ConnectRequest_Initialize {
@@ -1911,6 +1935,7 @@ class ConnectRequest_Initialize$Type extends MessageType<ConnectRequest_Initiali
         message.eSSHPort = 0;
         message.eSOCKS5Enable = false;
         message.eSOCKS5Port = 0;
+        message.wireguardPresharedKey = false;
         if (value !== undefined)
             reflectionMergePartial<ConnectRequest_Initialize>(this, message, value);
         return message;
@@ -1946,6 +1971,9 @@ class ConnectRequest_Initialize$Type extends MessageType<ConnectRequest_Initiali
                     break;
                 case /* int32 eSOCKS5Port */ 9:
                     message.eSOCKS5Port = reader.int32();
+                    break;
+                case /* bool wireguardPresharedKey */ 10:
+                    message.wireguardPresharedKey = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -1986,6 +2014,9 @@ class ConnectRequest_Initialize$Type extends MessageType<ConnectRequest_Initiali
         /* int32 eSOCKS5Port = 9; */
         if (message.eSOCKS5Port !== 0)
             writer.tag(9, WireType.Varint).int32(message.eSOCKS5Port);
+        /* bool wireguardPresharedKey = 10; */
+        if (message.wireguardPresharedKey !== false)
+            writer.tag(10, WireType.Varint).bool(message.wireguardPresharedKey);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -2390,7 +2421,8 @@ class Gateway_WireGuard$Type extends MessageType<Gateway_WireGuard> {
         super("octelium.api.main.user.v1.Gateway.WireGuard", [
             { no: 1, name: "port", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
             { no: 2, name: "publicKey", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "keepAliveSeconds", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+            { no: 3, name: "keepAliveSeconds", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 4, name: "usePresharedKey", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<Gateway_WireGuard>): Gateway_WireGuard {
@@ -2398,6 +2430,7 @@ class Gateway_WireGuard$Type extends MessageType<Gateway_WireGuard> {
         message.port = 0;
         message.publicKey = "";
         message.keepAliveSeconds = 0;
+        message.usePresharedKey = false;
         if (value !== undefined)
             reflectionMergePartial<Gateway_WireGuard>(this, message, value);
         return message;
@@ -2415,6 +2448,9 @@ class Gateway_WireGuard$Type extends MessageType<Gateway_WireGuard> {
                     break;
                 case /* int32 keepAliveSeconds */ 3:
                     message.keepAliveSeconds = reader.int32();
+                    break;
+                case /* bool usePresharedKey */ 4:
+                    message.usePresharedKey = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -2437,6 +2473,9 @@ class Gateway_WireGuard$Type extends MessageType<Gateway_WireGuard> {
         /* int32 keepAliveSeconds = 3; */
         if (message.keepAliveSeconds !== 0)
             writer.tag(3, WireType.Varint).int32(message.keepAliveSeconds);
+        /* bool usePresharedKey = 4; */
+        if (message.usePresharedKey !== false)
+            writer.tag(4, WireType.Varint).bool(message.usePresharedKey);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -2702,7 +2741,8 @@ class ConnectionState$Type extends MessageType<ConnectionState> {
             { no: 7, name: "serviceConfigs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ConnectionState_ServiceConfig },
             { no: 8, name: "l3Mode", kind: "enum", T: () => ["octelium.api.main.user.v1.ConnectionState.L3Mode", ConnectionState_L3Mode] },
             { no: 9, name: "serviceOptions", kind: "message", T: () => ConnectionState_ServiceOptions },
-            { no: 10, name: "cidr", kind: "message", T: () => DualStackNetwork }
+            { no: 10, name: "cidr", kind: "message", T: () => DualStackNetwork },
+            { no: 11, name: "wireguardPresharedKeyRoot", kind: "scalar", T: 12 /*ScalarType.BYTES*/ }
         ]);
     }
     create(value?: PartialMessage<ConnectionState>): ConnectionState {
@@ -2714,6 +2754,7 @@ class ConnectionState$Type extends MessageType<ConnectionState> {
         message.gateways = [];
         message.serviceConfigs = [];
         message.l3Mode = 0;
+        message.wireguardPresharedKeyRoot = new Uint8Array(0);
         if (value !== undefined)
             reflectionMergePartial<ConnectionState>(this, message, value);
         return message;
@@ -2752,6 +2793,9 @@ class ConnectionState$Type extends MessageType<ConnectionState> {
                     break;
                 case /* octelium.api.main.meta.v1.DualStackNetwork cidr */ 10:
                     message.cidr = DualStackNetwork.internalBinaryRead(reader, reader.uint32(), options, message.cidr);
+                    break;
+                case /* bytes wireguardPresharedKeyRoot */ 11:
+                    message.wireguardPresharedKeyRoot = reader.bytes();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -2795,6 +2839,9 @@ class ConnectionState$Type extends MessageType<ConnectionState> {
         /* octelium.api.main.meta.v1.DualStackNetwork cidr = 10; */
         if (message.cidr)
             DualStackNetwork.internalBinaryWrite(message.cidr, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        /* bytes wireguardPresharedKeyRoot = 11; */
+        if (message.wireguardPresharedKeyRoot.length)
+            writer.tag(11, WireType.LengthDelimited).bytes(message.wireguardPresharedKeyRoot);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

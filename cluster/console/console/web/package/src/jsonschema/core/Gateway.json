@@ -117,6 +117,10 @@
                     "type": "string",
                     "description": "KeyRotatedAt is the timestamp at which the key pair was last rotated",
                     "format": "date-time"
+                },
+                "usePresharedKey": {
+                    "type": "boolean",
+                    "description": "UsePresharedKey is set by the Gateway agent when it uses WireGuard preshared keys for the Connections that request them."
                 }
             },
             "additionalProperties": false,

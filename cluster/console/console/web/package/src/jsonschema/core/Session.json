@@ -1361,6 +1361,10 @@
                 "eSOCKS5Port": {
                     "type": "integer",
                     "description": "ESOCKS5Port is the port number of the embedded SOCKS5 server. Only meaningful if ESOCKS5Enable is set to true"
+                },
+                "wireguardPresharedKey": {
+                    "type": "boolean",
+                    "description": "WireguardPresharedKey means that the WireGuard Connection uses a preshared key with every Gateway that supports preshared keys"
                 }
             },
             "additionalProperties": false,

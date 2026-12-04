@@ -8411,6 +8411,13 @@ export interface Session_Status_Connection {
      * @generated from protobuf field: int32 eSOCKS5Port = 15
      */
     eSOCKS5Port: number;
+    /**
+     * WireguardPresharedKey means that the WireGuard Connection uses a
+     * preshared key with every Gateway that supports preshared keys
+     *
+     * @generated from protobuf field: bool wireguardPresharedKey = 16
+     */
+    wireguardPresharedKey: boolean;
 }
 /**
  * ServiceOptions is the configuration of the Services that the connected
@@ -15638,6 +15645,13 @@ export interface Gateway_Status_WireGuard {
      * @generated from protobuf field: google.protobuf.Timestamp keyRotatedAt = 3
      */
     keyRotatedAt?: Timestamp;
+    /**
+     * UsePresharedKey is set by the Gateway agent when it uses WireGuard
+     * preshared keys for the Connections that request them.
+     *
+     * @generated from protobuf field: bool usePresharedKey = 4
+     */
+    usePresharedKey: boolean;
 }
 /**
  * QUICV0 is the Gateway's QUICv0-specific information
@@ -31600,7 +31614,8 @@ class Session_Status_Connection$Type extends MessageType<Session_Status_Connecti
             { no: 12, name: "eSSHEnable", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 13, name: "eSSHPort", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
             { no: 14, name: "eSOCKS5Enable", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 15, name: "eSOCKS5Port", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+            { no: 15, name: "eSOCKS5Port", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 16, name: "wireguardPresharedKey", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<Session_Status_Connection>): Session_Status_Connection {
@@ -31617,6 +31632,7 @@ class Session_Status_Connection$Type extends MessageType<Session_Status_Connecti
         message.eSSHPort = 0;
         message.eSOCKS5Enable = false;
         message.eSOCKS5Port = 0;
+        message.wireguardPresharedKey = false;
         if (value !== undefined)
             reflectionMergePartial<Session_Status_Connection>(this, message, value);
         return message;
@@ -31670,6 +31686,9 @@ class Session_Status_Connection$Type extends MessageType<Session_Status_Connecti
                     break;
                 case /* int32 eSOCKS5Port */ 15:
                     message.eSOCKS5Port = reader.int32();
+                    break;
+                case /* bool wireguardPresharedKey */ 16:
+                    message.wireguardPresharedKey = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -31728,6 +31747,9 @@ class Session_Status_Connection$Type extends MessageType<Session_Status_Connecti
         /* int32 eSOCKS5Port = 15; */
         if (message.eSOCKS5Port !== 0)
             writer.tag(15, WireType.Varint).int32(message.eSOCKS5Port);
+        /* bool wireguardPresharedKey = 16; */
+        if (message.wireguardPresharedKey !== false)
+            writer.tag(16, WireType.Varint).bool(message.wireguardPresharedKey);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -42184,13 +42206,15 @@ class Gateway_Status_WireGuard$Type extends MessageType<Gateway_Status_WireGuard
         super("octelium.api.main.core.v1.Gateway.Status.WireGuard", [
             { no: 1, name: "port", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
             { no: 2, name: "publicKey", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "keyRotatedAt", kind: "message", T: () => Timestamp }
+            { no: 3, name: "keyRotatedAt", kind: "message", T: () => Timestamp },
+            { no: 4, name: "usePresharedKey", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<Gateway_Status_WireGuard>): Gateway_Status_WireGuard {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.port = 0;
         message.publicKey = "";
+        message.usePresharedKey = false;
         if (value !== undefined)
             reflectionMergePartial<Gateway_Status_WireGuard>(this, message, value);
         return message;
@@ -42208,6 +42232,9 @@ class Gateway_Status_WireGuard$Type extends MessageType<Gateway_Status_WireGuard
                     break;
                 case /* google.protobuf.Timestamp keyRotatedAt */ 3:
                     message.keyRotatedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.keyRotatedAt);
+                    break;
+                case /* bool usePresharedKey */ 4:
+                    message.usePresharedKey = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -42230,6 +42257,9 @@ class Gateway_Status_WireGuard$Type extends MessageType<Gateway_Status_WireGuard
         /* google.protobuf.Timestamp keyRotatedAt = 3; */
         if (message.keyRotatedAt)
             Timestamp.internalBinaryWrite(message.keyRotatedAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* bool usePresharedKey = 4; */
+        if (message.usePresharedKey !== false)
+            writer.tag(4, WireType.Varint).bool(message.usePresharedKey);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
