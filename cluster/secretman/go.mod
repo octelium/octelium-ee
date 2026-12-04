@@ -18,9 +18,9 @@ require (
 	github.com/lib/pq v1.12.3
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/cluster/common v0.0.0-20261202053902-ca93d2af65e9
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261202053902-ca93d2af65e9
-	github.com/octelium/octelium/pkg v0.0.0-20261202053902-ca93d2af65e9
+	github.com/octelium/octelium/cluster/common v0.0.0-20261204093214-2ce8cc824f9d
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261204093214-2ce8cc824f9d
+	github.com/octelium/octelium/pkg v0.0.0-20261204093214-2ce8cc824f9d
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.12.1
 	go.uber.org/zap v1.28.0
