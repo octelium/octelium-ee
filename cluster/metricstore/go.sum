@@ -51,10 +51,10 @@ github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd/go.mod h1:6dJ
 github.com/modern-go/reflect2 v1.0.2/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee h1:W5t00kpgFdJifH4BDsTlE89Zl93FEloxaWZfGcifgq8=
 github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee/go.mod h1:yWuevngMOJpCy52FWWMvUC8ws7m/LJsjYzDa0/r8luk=
-github.com/octelium/octelium/cluster/common v0.0.0-20261204093214-2ce8cc824f9d h1:eCAV8u87qmE3JZeV1JusQADzOQi4DFiCsqLRUctQu5Y=
-github.com/octelium/octelium/cluster/common v0.0.0-20261204093214-2ce8cc824f9d/go.mod h1:iJbsqtXeCyTJqztW4RjKdJV0gNDpYxtBMRu9hQLpMHs=
-github.com/octelium/octelium/pkg v0.0.0-20261204093214-2ce8cc824f9d h1:B3OsvjgVXLMgrJL7p87FYlcDqSl1YOWaQivZFrQWBgk=
-github.com/octelium/octelium/pkg v0.0.0-20261204093214-2ce8cc824f9d/go.mod h1:5jB2LJ138hfFNCZC+aWn/Y6HlCEh8VAdR5w+xD6kRP4=
+github.com/octelium/octelium/cluster/common v0.0.0-20261205054735-98c8545e51a1 h1:54SyvOdlsUzgFeOOmuZXhV46JHO0hSBOhbb0xvUMgXA=
+github.com/octelium/octelium/cluster/common v0.0.0-20261205054735-98c8545e51a1/go.mod h1:iJbsqtXeCyTJqztW4RjKdJV0gNDpYxtBMRu9hQLpMHs=
+github.com/octelium/octelium/pkg v0.0.0-20261205054735-98c8545e51a1 h1:4XifMO8AeQnQimsNssYFoayd2rCW65F5/TdN+J8dzOg=
+github.com/octelium/octelium/pkg v0.0.0-20261205054735-98c8545e51a1/go.mod h1:5jB2LJ138hfFNCZC+aWn/Y6HlCEh8VAdR5w+xD6kRP4=
 github.com/pierrec/lz4/v4 v4.1.25 h1:kocOqRffaIbU5djlIBr7Wh+cx82C0vtFb0fOurZHqD0=
 github.com/pierrec/lz4/v4 v4.1.25/go.mod h1:EoQMVJgeeEOMsCqCzqFm2O0cJvljX2nGZjcRIPL34O4=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
