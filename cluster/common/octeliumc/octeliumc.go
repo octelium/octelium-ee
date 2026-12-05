@@ -71,6 +71,7 @@ type CordiumV1Utils interface {
 
 type Opts struct {
 	Addr        string
+	CoreAddr    string
 	CordiumAddr string
 }
 
@@ -86,6 +87,17 @@ func DefaultCordiumAddr() string {
 		components.CordiumComponent(components.RscServer),
 		vutils.K8sNS,
 	)
+}
+
+func getCoreAddr(opts *Opts) string {
+	switch {
+	case opts.CoreAddr != "":
+		return opts.CoreAddr
+	case ldflags.IsTest():
+		return fmt.Sprintf("localhost:%s", os.Getenv("OCTELIUM_TEST_RSCSERVER_PORT"))
+	default:
+		return octeliumc.DefaultAddr()
+	}
 }
 
 func getCordiumAddr(opts *Opts) string {
@@ -128,13 +140,18 @@ func NewClient(ctx context.Context, opts *Opts) (*Client, error) {
 		return nil, err
 	}
 
+	coreConn, err := grpc.NewClient(getCoreAddr(opts), tOpts...)
+	if err != nil {
+		return nil, err
+	}
+
 	cordiumConn, err := grpc.NewClient(getCordiumAddr(opts), tOpts...)
 	if err != nil {
 		return nil, err
 	}
 
 	ret := &Client{
-		coreC:       rcorev1.NewResourceServiceClient(grpcConn),
+		coreC:       rcorev1.NewResourceServiceClient(coreConn),
 		cacheC:      rcachev1.NewMainServiceClient(grpcConn),
 		rateLimitC:  rratelimitv1.NewMainServiceClient(grpcConn),
 		lockC:       rlockv1.NewMainServiceClient(grpcConn),

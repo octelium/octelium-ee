@@ -64,7 +64,7 @@ func getPolicyPortalDeployment(o *CommonOpts) *appsv1.Deployment {
 			},
 			Template: k8scorev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{
-					Labels:      getComponentLabels(componentPolicyPortal),
+					Labels:      getComponentPodLabels(componentPolicyPortal),
 					Annotations: getAnnotations(),
 				},
 				Spec: k8scorev1.PodSpec{

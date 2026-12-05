@@ -81,6 +81,12 @@ func getComponentLabels(arg string) map[string]string {
 	}
 }
 
+func getComponentPodLabels(arg string) map[string]string {
+	ret := getComponentLabels(arg)
+	ret["octelium.com/component-namespace"] = components.ComponentNamespaceOcteliumEE
+	return ret
+}
+
 func getStoreServicePorts() []k8scorev1.ServicePort {
 	return []k8scorev1.ServicePort{
 		{
