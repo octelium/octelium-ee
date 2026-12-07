@@ -25,6 +25,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
@@ -33,6 +34,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
+	"k8s.io/client-go/util/retry"
 )
 
 type tstNudger struct {
@@ -230,12 +232,19 @@ func (e *tstEnv) getDeviceManager(t *testing.T, dm *enterprisev1.DeviceManager) 
 
 func (e *tstEnv) updateSpec(t *testing.T, dm *enterprisev1.DeviceManager,
 	fn func(spec *enterprisev1.DeviceManager_Spec)) (*enterprisev1.DeviceManager, *enterprisev1.DeviceManager) {
-	old := e.getDeviceManager(t, dm)
-	dm = pbutils.Clone(old).(*enterprisev1.DeviceManager)
-	fn(dm.Spec)
-	dm, err := e.octeliumC.EnterpriseC().UpdateDeviceManager(e.ctx, dm)
-	assert.Nil(t, err)
-	return dm, old
+	var updated, old *enterprisev1.DeviceManager
+	err := retry.OnError(retry.DefaultRetry, grpcerr.IsResourceChanged, func() error {
+		old = e.getDeviceManager(t, dm)
+
+		cur := pbutils.Clone(old).(*enterprisev1.DeviceManager)
+		fn(cur.Spec)
+
+		var err error
+		updated, err = e.octeliumC.EnterpriseC().UpdateDeviceManager(e.ctx, cur)
+		return err
+	})
+	require.Nil(t, err)
+	return updated, old
 }
 
 func (e *tstEnv) getProbeIDs(t *testing.T) []string {
@@ -247,6 +256,43 @@ func (e *tstEnv) getProbeIDs(t *testing.T) []string {
 		ret = append(ret, p.Id)
 	}
 	return ret
+}
+
+func TestDeviceManagerUpdateSpecConflict(t *testing.T) {
+	env := newTstEnv(t)
+	dm := env.createDeviceManager(t, utilrand.GetRandomStringCanonical(8))
+	linking := &enterprisev1.DeviceManager_Status_Linking{
+		LastSweepAt:   pbutils.Now(),
+		LinkedDevices: 3,
+	}
+
+	client := &tstStatusEnterpriseClient{
+		ResourceServiceClient: env.octeliumC.EnterpriseC(),
+	}
+	client.beforeUpdate = func() {
+		if client.updateCalls != 1 {
+			return
+		}
+		cur := env.getDeviceManager(t, dm)
+		cur.Status.Linking = linking
+		_, err := client.ResourceServiceClient.UpdateDeviceManager(env.ctx, cur)
+		require.Nil(t, err)
+	}
+	env.octeliumC = &tstStatusClient{
+		ClientInterface: env.octeliumC,
+		enterpriseC:     client,
+	}
+
+	updated, old := env.updateSpec(t, dm, func(spec *enterprisev1.DeviceManager_Spec) {
+		spec.GetFleetDM().TeamID = proto.Uint32(3)
+	})
+	require.NotNil(t, updated)
+	assert.Equal(t, uint32(3), updated.Spec.GetFleetDM().GetTeamID())
+	assert.Equal(t, uint32(0), old.Spec.GetFleetDM().GetTeamID())
+	assert.True(t, pbutils.IsEqual(linking, old.Status.Linking))
+	assert.True(t, pbutils.IsEqual(linking, updated.Status.Linking))
+	assert.True(t, pbutils.IsEqual(updated, env.getDeviceManager(t, dm)))
+	assert.Equal(t, 2, client.updateCalls)
 }
 
 func TestDeviceManagerLifecycle(t *testing.T) {
