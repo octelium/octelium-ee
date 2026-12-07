@@ -79,18 +79,6 @@ func Phases() []suite.Phase {
 		{Name: "SecretStoreVaultFailure", Run: testSecretStoreVaultFailure},
 		{Name: "SecretStoreVaultKeyRotation", Run: testSecretStoreVaultKeyRotation},
 		{Name: "SecretStoreVaultKeyMove", Run: testSecretStoreVaultKeyMove},
-		{Name: "SecretStoreAzureKeyVault", Run: testSecretStoreAzureKeyVault},
-		{Name: "SecretStoreAzureKeyVaultKeyRotation", Run: testSecretStoreAzureKeyVaultKeyRotation},
-		{Name: "SecretStoreAzureKeyVaultKeyMove", Run: testSecretStoreAzureKeyVaultKeyMove},
-		{Name: "SecretStoreAzureKeyVaultFailure", Run: testSecretStoreAzureKeyVaultFailure},
-		{Name: "SecretStoreAWSKMS", Run: testSecretStoreAWSKMS},
-		{Name: "SecretStoreAWSKMSAliasRotation", Run: testSecretStoreAWSKMSAliasRotation},
-		{Name: "SecretStoreAWSKMSKeyMove", Run: testSecretStoreAWSKMSKeyMove},
-		{Name: "SecretStoreAWSKMSFailure", Run: testSecretStoreAWSKMSFailure},
-		{Name: "SecretStoreGCPKMS", Run: testSecretStoreGCPKMS},
-		{Name: "SecretStoreGCPKMSKeyRotation", Run: testSecretStoreGCPKMSKeyRotation},
-		{Name: "SecretStoreGCPKMSKeyMove", Run: testSecretStoreGCPKMSKeyMove},
-		{Name: "SecretStoreGCPKMSFailure", Run: testSecretStoreGCPKMSFailure},
 		{Name: "SecretConsumersAfterRotation", Run: testSecretConsumersAfterRotation},
 		{Name: "SecretConsumerIsolation", Run: testSecretConsumerIsolation},
 
@@ -143,6 +131,23 @@ func Phases() []suite.Phase {
 		{Name: "RegionJoin", Run: testRegionJoin},
 		{Name: "CollectorRemoteService", Run: testCollectorRemoteService},
 		{Name: "Agent", Run: testAgent},
+	}
+}
+
+func SecretStorePhases() []suite.Phase {
+	return []suite.Phase{
+		{Name: "SecretStoreAzureKeyVault", Run: testSecretStoreAzureKeyVault},
+		{Name: "SecretStoreAzureKeyVaultKeyRotation", Run: testSecretStoreAzureKeyVaultKeyRotation},
+		{Name: "SecretStoreAzureKeyVaultKeyMove", Run: testSecretStoreAzureKeyVaultKeyMove},
+		{Name: "SecretStoreAzureKeyVaultFailure", Run: testSecretStoreAzureKeyVaultFailure},
+		{Name: "SecretStoreAWSKMS", Run: testSecretStoreAWSKMS},
+		{Name: "SecretStoreAWSKMSAliasRotation", Run: testSecretStoreAWSKMSAliasRotation},
+		{Name: "SecretStoreAWSKMSKeyMove", Run: testSecretStoreAWSKMSKeyMove},
+		{Name: "SecretStoreAWSKMSFailure", Run: testSecretStoreAWSKMSFailure},
+		{Name: "SecretStoreGCPKMS", Run: testSecretStoreGCPKMS},
+		{Name: "SecretStoreGCPKMSKeyRotation", Run: testSecretStoreGCPKMSKeyRotation},
+		{Name: "SecretStoreGCPKMSKeyMove", Run: testSecretStoreGCPKMSKeyMove},
+		{Name: "SecretStoreGCPKMSFailure", Run: testSecretStoreGCPKMSFailure},
 	}
 }
 
@@ -206,9 +211,10 @@ const (
 )
 
 const (
-	SuiteEnterprise  = "enterprise"
-	SuiteAll         = "all"
-	SuiteMultiRegion = "multi-region"
+	SuiteEnterprise   = "enterprise"
+	SuiteAll          = "all"
+	SuiteMultiRegion  = "multi-region"
+	SuiteSecretStores = "secret-stores"
 
 	SuiteClusterManager = "cluster-manager"
 
@@ -220,6 +226,8 @@ func All() []suite.Phase {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvSuite))) {
 	case SuiteAll:
 		return withCore()
+	case SuiteSecretStores:
+		return SecretStores()
 	case SuiteMultiRegion:
 		return MultiRegion()
 	case SuiteClusterManager:
@@ -240,6 +248,13 @@ func Enterprise() []suite.Phase {
 	ret = append(ret, suite.Only(suite.Phases(), "ComponentHealth")...)
 
 	return append(ret, TailPhases()...)
+}
+
+func SecretStores() []suite.Phase {
+	ret := suite.Only(suite.Phases(), "ClusterReady")
+	ret = append(ret, ReadyPhase())
+
+	return append(ret, SecretStorePhases()...)
 }
 
 func MultiRegion() []suite.Phase {
@@ -271,8 +286,10 @@ func InstallRecovery() []suite.Phase {
 }
 
 func withCore() []suite.Phase {
-	ret := suite.InsertAfter(suite.Phases(), "ClusterReady", ReadyPhase())
+	ret := suite.Without(suite.Phases(), "ClusterUpgrade")
+	ret = suite.InsertAfter(ret, "ClusterReady", ReadyPhase())
 	ret = suite.InsertBefore(ret, "Apply", Phases()...)
+	ret = suite.InsertAfter(ret, "SecretStoreVaultKeyMove", SecretStorePhases()...)
 	ret = suite.InsertAfter(ret, "Apply", ReclaimPhase())
 
 	if skip, _ := strconv.ParseBool(os.Getenv(EnvSkipApply)); skip {

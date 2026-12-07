@@ -18,11 +18,12 @@ on:
         required: false
         default: ""
       suite:
-        description: "Which phases to run. multi-region runs the k3s-flannel-ee-multi-region scenario, which joins a second k3s cluster as a Region, instead of the scenario input. cluster-manager uses the same scenario to test Cluster Manager upgrades and joins when a genesis Pod or Cluster Manager itself restarts. release-upgrade runs the k3s-flannel-ee-release-upgrade scenario, which installs the last releases of core, octeliumee and Cordium, joins a Region and lets Cluster Manager upgrade everything to the candidate versions while a genesis Pod is interrupted. install-recovery runs the k3s-flannel-ee-install-recovery scenario, which interrupts the core and octeliumee genesis Pods during the installation"
+        description: "Which phases to run. enterprise keeps the Vault and basic secret tests. secret-stores runs the Azure Key Vault, AWS KMS and GCP KMS migration, rotation and failure tests. all includes the cloud SecretStore tests and core phases. multi-region runs the k3s-flannel-ee-multi-region scenario, which joins a second k3s cluster as a Region, instead of the scenario input. cluster-manager uses the same scenario to test Cluster Manager upgrades and joins when a genesis Pod or Cluster Manager itself restarts. release-upgrade runs the k3s-flannel-ee-release-upgrade scenario, which installs the last releases of core, octeliumee and Cordium, joins a Region and lets Cluster Manager upgrade everything to the candidate versions while a genesis Pod is interrupted. install-recovery runs the k3s-flannel-ee-install-recovery scenario, which interrupts the core and octeliumee genesis Pods during the installation"
         required: false
         type: choice
         options:
           - enterprise
+          - secret-stores
           - all
           - multi-region
           - cluster-manager

@@ -54,6 +54,8 @@ func TestAllSelectsTheSuite(t *testing.T) {
 		{val: "unknown", want: phaseNames(Enterprise())},
 		{val: SuiteAll, want: phaseNames(withCore())},
 		{val: "ALL", want: phaseNames(withCore())},
+		{val: SuiteSecretStores, want: phaseNames(SecretStores())},
+		{val: " Secret-Stores ", want: phaseNames(SecretStores())},
 		{val: SuiteMultiRegion, want: phaseNames(MultiRegion())},
 		{val: " Multi-Region ", want: phaseNames(MultiRegion())},
 		{val: SuiteReleaseUpgrade, want: phaseNames(ReleaseUpgrade())},
@@ -74,6 +76,73 @@ func TestAllIgnoresTheCoreSuiteEnv(t *testing.T) {
 			t.Setenv(EnvSuite, "")
 			t.Setenv(harness.SuiteEnv, val)
 			assert.Equal(t, phaseNames(Enterprise()), phaseNames(All()))
+		})
+	}
+}
+
+func TestSecretStorePhases(t *testing.T) {
+	secretStores := phaseNames(SecretStorePhases())
+
+	assert.Equal(t, []string{
+		"SecretStoreAzureKeyVault",
+		"SecretStoreAzureKeyVaultKeyRotation",
+		"SecretStoreAzureKeyVaultKeyMove",
+		"SecretStoreAzureKeyVaultFailure",
+		"SecretStoreAWSKMS",
+		"SecretStoreAWSKMSAliasRotation",
+		"SecretStoreAWSKMSKeyMove",
+		"SecretStoreAWSKMSFailure",
+		"SecretStoreGCPKMS",
+		"SecretStoreGCPKMSKeyRotation",
+		"SecretStoreGCPKMSKeyMove",
+		"SecretStoreGCPKMSFailure",
+	}, secretStores)
+
+	got := phaseNames(SecretStores())
+	assert.Equal(t, []string{"ClusterReady", ReadyPhase().Name}, got[:2])
+	assert.Equal(t, secretStores, got[2:])
+	require.NoError(t, suite.Validate(SecretStores()))
+
+	for _, phases := range [][]suite.Phase{Enterprise(), MultiRegion(), ClusterManager(), ReleaseUpgrade(), InstallRecovery()} {
+		for _, name := range secretStores {
+			assert.False(t, slices.Contains(phaseNames(phases), name), name)
+		}
+	}
+}
+
+func TestEnterpriseKeepsVaultAndSecretCoverage(t *testing.T) {
+	enterprise := phaseNames(Enterprise())
+	for _, name := range []string{
+		"EnterpriseSecretAPI",
+		"SecretDurability",
+		"SecretLiveRotation",
+		"SecretConcurrentUpdates",
+		"SecretStoreVault",
+		"SecretStoreVaultFailure",
+		"SecretStoreVaultKeyRotation",
+		"SecretStoreVaultKeyMove",
+		"SecretConsumersAfterRotation",
+		"SecretConsumerIsolation",
+	} {
+		assert.True(t, slices.Contains(enterprise, name), name)
+	}
+	require.NoError(t, suite.Validate(Enterprise()))
+}
+
+func TestAllKeepsSecretStoreCoverage(t *testing.T) {
+	for _, skipApply := range []string{"", "true"} {
+		t.Run(skipApply, func(t *testing.T) {
+			t.Setenv(EnvSkipApply, skipApply)
+			phases := withCore()
+			require.NoError(t, suite.Validate(phases))
+			all := phaseNames(phases)
+			start := slices.Index(all, "SecretStoreVaultKeyMove")
+			require.NotEqual(t, -1, start)
+			start++
+			secretStores := phaseNames(SecretStorePhases())
+			require.Greater(t, len(all), start+len(secretStores))
+			assert.Equal(t, secretStores, all[start:start+len(secretStores)])
+			assert.Equal(t, "SecretConsumersAfterRotation", all[start+len(secretStores)])
 		})
 	}
 }
