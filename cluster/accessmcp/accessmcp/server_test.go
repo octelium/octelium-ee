@@ -257,12 +257,17 @@ func (e *testEnv) setApproved(t *testing.T, name string) {
 
 type sessionTransport struct {
 	sessionUID string
+	sessionRef string
 }
 
 func (s *sessionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r = r.Clone(r.Context())
 	if s.sessionUID != "" {
 		r.Header.Set(headerSessionUID, s.sessionUID)
+	}
+	if s.sessionRef != "" {
+		r.Header.Set(headerSessionRef, s.sessionRef)
+		r.Header.Set(headerReqPath, r.URL.Path)
 	}
 
 	return http.DefaultTransport.RoundTrip(r)
@@ -271,10 +276,21 @@ func (s *sessionTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 func (e *testEnv) connect(t *testing.T, sessionUID string, protocolVersion string) *mcp.ClientSession {
 	c := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "v1.0.0"}, nil)
 
+	transport := &sessionTransport{sessionUID: sessionUID}
+
+	e.mu.Lock()
+	usr, ok := e.users[sessionUID]
+	e.mu.Unlock()
+	if ok {
+		sessionRef, err := pbutils.MarshalJSON(umetav1.GetObjectReference(usr.Session), false)
+		require.NoError(t, err)
+		transport.sessionRef = string(sessionRef)
+	}
+
 	ret, err := c.Connect(e.ctx, &mcp.StreamableClientTransport{
 		Endpoint: fmt.Sprintf("%s/mcp", e.httpSrv.URL),
 		HTTPClient: &http.Client{
-			Transport: &sessionTransport{sessionUID: sessionUID},
+			Transport: transport,
 		},
 	}, &mcp.ClientSessionOptions{ProtocolVersion: protocolVersion})
 	require.NoError(t, err)
@@ -449,6 +465,10 @@ func TestRequestAndReview(t *testing.T) {
 	stored := e.getRequest(t, created.Name)
 	assert.Equal(t, accessv1.Origin_MCP, stored.Status.Origin.Type)
 	assert.Equal(t, requester.Session.Metadata.Uid, stored.Status.Origin.SessionRef.Uid)
+	require.NotNil(t, stored.Metadata.ActorRef)
+	assert.Equal(t, "Session", stored.Metadata.ActorRef.Kind)
+	assert.Equal(t, requester.Session.Metadata.Uid, stored.Metadata.ActorRef.Uid)
+	assert.Equal(t, "mcp", stored.Metadata.ActorOperation)
 
 	preview = callTool[previewView](t, requesterSess, "preview_request", args)
 	require.Len(t, preview.ExistingRequests, 1)
@@ -561,6 +581,7 @@ func TestRequestAndReview(t *testing.T) {
 	assert.Equal(t, created.Name, review.Request)
 	assert.Equal(t, reviewer.Usr.Metadata.Name, review.Reviewer)
 	assert.Equal(t, "MCP", review.Origin)
+	assert.EqualValues(t, 15, review.DurationMinutes)
 
 	stored = e.getRequest(t, created.Name)
 	storedReview, err := e.octeliumC.AccessC().GetReview(e.ctx, &rmetav1.GetOptions{Name: review.Name})
@@ -569,12 +590,16 @@ func TestRequestAndReview(t *testing.T) {
 	assert.Equal(t, reviewer.Session.Metadata.Uid, storedReview.Status.Origin.SessionRef.Uid)
 	assert.EqualValues(t, 15, toMinutes(storedReview.Spec.Duration))
 	assert.Equal(t, stored.Status.SpecRevision, storedReview.Status.SpecRevision)
+	require.NotNil(t, storedReview.Metadata.ActorRef)
+	assert.Equal(t, reviewer.Session.Metadata.Uid, storedReview.Metadata.ActorRef.Uid)
+	assert.Equal(t, "mcp", storedReview.Metadata.ActorOperation)
 
 	reviewCase = callTool[reviewCaseView](t, reviewerSess, "get_review_case", map[string]any{
 		"name": created.Name,
 	})
 	require.NotNil(t, reviewCase.MyReview)
 	assert.Equal(t, decisionApprove, reviewCase.MyReview.Decision)
+	assert.EqualValues(t, 15, reviewCase.MyReview.DurationMinutes)
 
 	withdrawn := callTool[reviewView](t, reviewerSess, "set_review_decision", map[string]any{
 		"name":         created.Name,
@@ -748,6 +773,15 @@ func TestNewUserCtxFn(t *testing.T) {
 	md, ok := metadata.FromIncomingContext(ctx)
 	require.True(t, ok)
 	assert.Equal(t, []string{"5b8a3ba4-bd2f-4b4b-9a5c-1f3c29a1b0c1"}, md.Get("x-octelium-session-uid"))
+
+	ctx, err = newUserCtxFn(mdlwr)(metadata.NewIncomingContext(context.Background(),
+		metadata.Pairs("x-octelium-req-path", "/mcp")), "5b8a3ba4-bd2f-4b4b-9a5c-1f3c29a1b0c1")
+	require.NoError(t, err)
+
+	md, ok = metadata.FromIncomingContext(ctx)
+	require.True(t, ok)
+	assert.Equal(t, []string{"5b8a3ba4-bd2f-4b4b-9a5c-1f3c29a1b0c1"}, md.Get("x-octelium-session-uid"))
+	assert.Equal(t, []string{"/mcp"}, md.Get("x-octelium-req-path"))
 }
 
 func TestStatelessJSONRPC(t *testing.T) {

@@ -168,15 +168,16 @@ type previewView struct {
 }
 
 type reviewView struct {
-	Name          string `json:"name"`
-	Request       string `json:"request,omitempty"`
-	Reviewer      string `json:"reviewer,omitempty"`
-	Decision      string `json:"decision"`
-	Step          string `json:"step,omitempty"`
-	SpecRevision  uint32 `json:"specRevision,omitempty"`
-	Justification string `json:"justification,omitempty"`
-	SetAt         string `json:"setAt,omitempty"`
-	Origin        string `json:"origin,omitempty"`
+	Name            string `json:"name"`
+	Request         string `json:"request,omitempty"`
+	Reviewer        string `json:"reviewer,omitempty"`
+	Decision        string `json:"decision"`
+	Step            string `json:"step,omitempty"`
+	SpecRevision    uint32 `json:"specRevision,omitempty"`
+	Justification   string `json:"justification,omitempty"`
+	DurationMinutes uint64 `json:"durationMinutes,omitempty"`
+	SetAt           string `json:"setAt,omitempty"`
+	Origin          string `json:"origin,omitempty"`
 }
 
 type reviewFlagsView struct {
@@ -516,14 +517,15 @@ func toPreviewView(preview *accessv1.RequestPreview) previewView {
 
 func toReviewView(review *accessv1.Review) reviewView {
 	ret := reviewView{
-		Name:          review.GetMetadata().GetName(),
-		Request:       review.GetStatus().GetRequestRef().GetName(),
-		Reviewer:      review.GetStatus().GetUserRef().GetName(),
-		Decision:      toDecision(review.GetSpec().GetDecision()),
-		Step:          review.GetStatus().GetStepName(),
-		SpecRevision:  review.GetStatus().GetSpecRevision(),
-		Justification: review.GetSpec().GetJustification(),
-		SetAt:         toTime(review.GetStatus().GetSetAt()),
+		Name:            review.GetMetadata().GetName(),
+		Request:         review.GetStatus().GetRequestRef().GetName(),
+		Reviewer:        review.GetStatus().GetUserRef().GetName(),
+		Decision:        toDecision(review.GetSpec().GetDecision()),
+		Step:            review.GetStatus().GetStepName(),
+		SpecRevision:    review.GetStatus().GetSpecRevision(),
+		Justification:   review.GetSpec().GetJustification(),
+		DurationMinutes: toMinutes(review.GetSpec().GetDuration()),
+		SetAt:           toTime(review.GetStatus().GetSetAt()),
 	}
 
 	if origin := review.GetStatus().GetOrigin().GetType(); origin != accessv1.Origin_TYPE_UNSET {

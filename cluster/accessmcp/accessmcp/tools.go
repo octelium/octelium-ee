@@ -26,9 +26,9 @@ const instructions = `This server lets you request just-in-time access to the Se
 
 To request access:
 1. Find what to request with list_catalogs (its query also matches Service names) and list_catalog_services.
-2. Call preview_request with the arguments that you intend to pass to create_request. Address every reported problem. Do not create the Request if the outcome is DENIED, NO_MATCH or NOT_REQUESTABLE, and reuse a pending or active Request listed in existingRequests instead of creating a duplicate.
+2. Call preview_request with the arguments that you intend to pass to create_request. Address every reported problem. Do not create the Request if the outcome is DENIED, NO_MATCH or NOT_REQUESTABLE. existingRequests lists your pending and active Requests for the same Catalog and access level: check their services with get_request and reuse one that covers the Services that you need instead of creating a duplicate.
 3. Call create_request with a justification that describes the actual task.
-4. Poll get_request, at most every 30 seconds, until its state is no longer PENDING. If review.awaitingRequester is true, relay the reviewer's question to the User and answer it with respond_to_request.
+4. Poll get_request, at most every 30 seconds, until its state is no longer PENDING and its grant is no longer SCHEDULED or PROVISIONING (a SCHEDULED grant starts at accessStartsAt). If review.awaitingRequester is true, relay the reviewer's question to the User and answer it with respond_to_request.
 5. The access can be used once the state is APPROVED and grant is ACTIVE, until accessEndsAt. Call end_access once the task is done.
 
 To review access Requests, use list_review_requests and get_review_case. Only approve or reject a Request with set_review_decision when the User explicitly asks you to.`
@@ -204,14 +204,14 @@ func (s *server) addTools() {
 
 	addTool(s, &mcp.Tool{
 		Name:        "preview_request",
-		Description: "Evaluate an access Request against the access Policies without creating it. It reports whether the Request would be auto-approved, reviewed, denied or rejected, what it lacks (e.g. a required justification or ticket), how long the access would last and whether there is already a pending or active Request for the same access.",
+		Description: "Evaluate an access Request against the access Policies without creating it. It reports whether the Request would be auto-approved, reviewed, denied or rejected, what it lacks (e.g. a required justification or ticket), how long the access would last and your pending or active Requests for the same Catalog and access level.",
 		InputSchema: newInputSchema[requestInput](map[string][]any{"urgency": urgencies}),
 		Annotations: readOnlyAnnotations("Preview Access Request"),
 	}, s.previewRequest)
 
 	addTool(s, &mcp.Tool{
 		Name:        "create_request",
-		Description: "Create an access Request for yourself. Call preview_request with the same arguments first. The Request is evaluated asynchronously: poll get_request until its state is no longer PENDING.",
+		Description: "Create an access Request for yourself. Call preview_request with the same arguments first. The Request is evaluated asynchronously: poll get_request until its state is no longer PENDING and its grant is no longer SCHEDULED or PROVISIONING.",
 		InputSchema: newInputSchema[requestInput](map[string][]any{"urgency": urgencies}),
 		Annotations: writeAnnotations("Create Access Request", false),
 	}, s.createRequest)

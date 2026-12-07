@@ -31,6 +31,10 @@ import (
 
 const headerSessionUID = "X-Octelium-Session-Uid"
 
+const headerSessionRef = "X-Octelium-Session-Ref"
+
+const headerReqPath = "X-Octelium-Req-Path"
+
 const maxRequestBodyBytes = 1 << 20
 
 type userCtxFn func(ctx context.Context, sessionUID string) (context.Context, error)
@@ -73,7 +77,9 @@ func newUserCtxFn(mdlwr *userctx.Middleware) userCtxFn {
 	return func(ctx context.Context, sessionUID string) (context.Context, error) {
 		var ret context.Context
 
-		ctx = metadata.NewIncomingContext(ctx, metadata.Pairs("x-octelium-session-uid", sessionUID))
+		md, _ := metadata.FromIncomingContext(ctx)
+		ctx = metadata.NewIncomingContext(ctx,
+			metadata.Join(md, metadata.Pairs("x-octelium-session-uid", sessionUID)))
 		if _, err := interceptor(ctx, nil, &grpc.UnaryServerInfo{},
 			func(ctx context.Context, _ any) (any, error) {
 				ret = ctx
@@ -87,16 +93,25 @@ func newUserCtxFn(mdlwr *userctx.Middleware) userCtxFn {
 }
 
 func (s *server) getAuthCtx(ctx context.Context, req *mcp.CallToolRequest) (context.Context, error) {
-	var sessionUID string
-	if req != nil && req.Extra != nil && req.Extra.Header != nil {
-		sessionUID = req.Extra.Header.Get(headerSessionUID)
+	var hdr http.Header
+	if req != nil && req.Extra != nil {
+		hdr = req.Extra.Header
 	}
 
+	sessionUID := hdr.Get(headerSessionUID)
 	if !govalidator.IsUUID(sessionUID) {
 		return nil, errors.Errorf("Could not find the Session of the request")
 	}
 
-	ctx, err := s.getUserCtx(ctx, sessionUID)
+	md := metadata.MD{}
+	if val := hdr.Get(headerSessionRef); val != "" {
+		md.Set("x-octelium-session-ref", val)
+	}
+	if val := hdr.Get(headerReqPath); val != "" {
+		md.Set("x-octelium-req-path", val)
+	}
+
+	ctx, err := s.getUserCtx(metadata.NewIncomingContext(ctx, md), sessionUID)
 	if err != nil {
 		return nil, toToolError(err)
 	}
