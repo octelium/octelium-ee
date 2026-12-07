@@ -93,7 +93,7 @@ func testAccessMCP(t *testing.T, ch *harness.H) {
 	ctx := t.Context()
 
 	svc, err := h.CoreC().GetService(ctx, &metav1.GetOptions{Name: accessMCPService})
-	require.Nil(t, err)
+	require.NoError(t, err)
 	assert.Equal(t, corev1.Service_Spec_MCP, svc.Spec.Mode)
 
 	h.MustWaitService(t, accessMCPService)
@@ -112,7 +112,7 @@ func testAccessMCP(t *testing.T, ch *harness.H) {
 			SetHeader("Accept", "application/json, text/event-stream").
 			SetBody(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`).
 			Post("/mcp")
-		require.Nil(t, err)
+		require.NoError(t, err)
 		assert.Equal(t, http.StatusUnauthorized, res.StatusCode())
 	})
 
@@ -150,7 +150,7 @@ func testAccessMCP(t *testing.T, ch *harness.H) {
 				return nil
 			})
 
-		require.Nil(t, callAccessMCP(ctx, h, a.Token, "create_request", map[string]any{
+		require.NoError(t, callAccessMCP(ctx, h, a.Token, "create_request", map[string]any{
 			"catalog":         c.alphaCatalog.Metadata.Name,
 			"justification":   "e2e",
 			"durationMinutes": 5,
@@ -159,8 +159,15 @@ func testAccessMCP(t *testing.T, ch *harness.H) {
 		assert.Equal(t, "PENDING", created.State)
 		assert.Equal(t, "MCP", created.Origin)
 
-		req, err := h.AccessUserC(a.Conn).GetRequest(ctx, &metav1.GetOptions{Name: created.Name})
-		require.Nil(t, err)
+		var fetched accessMCPRequest
+		require.NoError(t, callAccessMCP(ctx, h, a.Token, "get_request", map[string]any{
+			"name": created.Name,
+		}, &fetched))
+		assert.Equal(t, created.Name, fetched.Name)
+		assert.Equal(t, "MCP", fetched.Origin)
+
+		req, err := h.AccessC().GetRequest(ctx, &metav1.GetOptions{Name: created.Name})
+		require.NoError(t, err)
 		assert.Equal(t, accessv1.Origin_MCP, req.Status.Origin.Type)
 		assert.NotNil(t, req.Status.Origin.SessionRef)
 		assert.Equal(t, a.User.Metadata.Uid, req.Status.UserRef.Uid)
@@ -172,7 +179,7 @@ func testAccessMCP(t *testing.T, ch *harness.H) {
 		require.NotEmpty(t, created.Name)
 
 		var ended accessMCPRequest
-		require.Nil(t, callAccessMCP(ctx, h, a.Token, "end_access", map[string]any{
+		require.NoError(t, callAccessMCP(ctx, h, a.Token, "end_access", map[string]any{
 			"name": created.Name,
 		}, &ended))
 		assert.Equal(t, "EXPIRED", ended.State)
