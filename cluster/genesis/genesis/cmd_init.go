@@ -290,6 +290,10 @@ func (g *Genesis) installOcteliumResources(ctx context.Context, clusterCfg *core
 				return err
 			}
 		}
+
+		if err := genesisutils.CreateOrUpdateService(ctx, g.octeliumC, getAccessMCPService()); err != nil {
+			return err
+		}
 	}
 
 	return nil

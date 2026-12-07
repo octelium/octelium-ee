@@ -71,6 +71,7 @@ jobs:
             metricstore
             policyportal
             accessportal
+            accessmcp
           )
 
           mkdir -p release-files

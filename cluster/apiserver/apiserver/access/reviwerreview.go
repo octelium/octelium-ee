@@ -54,7 +54,7 @@ func (s *ServerReviewer) SetReviewDecision(ctx context.Context,
 		Duration:             req.Duration,
 		ExpectedStepName:     req.ExpectedStepName,
 		ExpectedSpecRevision: req.ExpectedSpecRevision,
-		Origin:               apiOrigin(i),
+		Origin:               apiOrigin(ctx, i),
 	})
 }
 
@@ -153,7 +153,7 @@ func (s *ServerReviewer) CancelReview(ctx context.Context, req *accessv1.CancelR
 		Request:          request,
 		Decision:         accessv1.Review_Spec_DECISION_UNSET,
 		ExpectedStepName: item.Status.StepName,
-		Origin:           apiOrigin(i),
+		Origin:           apiOrigin(ctx, i),
 	}); err != nil {
 		return nil, err
 	}
@@ -183,9 +183,20 @@ func checkReviewerOwnsReview(userUID string, review *accessv1.Review) error {
 	return nil
 }
 
-func apiOrigin(i *userctx.UserCtx) *accessv1.Origin {
+type ctxKeyOriginType struct{}
+
+func WithOriginType(ctx context.Context, typ accessv1.Origin_Type) context.Context {
+	return context.WithValue(ctx, ctxKeyOriginType{}, typ)
+}
+
+func apiOrigin(ctx context.Context, i *userctx.UserCtx) *accessv1.Origin {
 	ret := &accessv1.Origin{
 		Type: accessv1.Origin_API,
+	}
+
+	if typ, ok := ctx.Value(ctxKeyOriginType{}).(accessv1.Origin_Type); ok &&
+		typ == accessv1.Origin_MCP {
+		ret.Type = typ
 	}
 
 	if i.Session != nil {

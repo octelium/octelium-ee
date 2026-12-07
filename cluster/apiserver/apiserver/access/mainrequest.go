@@ -192,7 +192,7 @@ func (s *ServerMain) SimulateRequest(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	res, err := buildPreview(ctx, s.octeliumC, celEngine, prepared, true)
+	res, err := buildPreview(ctx, s.octeliumC, celEngine, prepared, nil, true)
 	if err != nil {
 		return nil, err
 	}

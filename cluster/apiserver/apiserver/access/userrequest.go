@@ -62,7 +62,7 @@ func (s *ServerUser) doCreateRequest(ctx context.Context, req *accessv1.Request,
 		Requester:  i.User,
 		Spec:       req.Spec,
 		ForSubject: forSubject,
-		Origin:     apiOrigin(i),
+		Origin:     apiOrigin(ctx, i),
 	})
 	if err != nil {
 		return nil, err
@@ -97,7 +97,7 @@ func (s *ServerUser) PreviewRequest(ctx context.Context, req *accessv1.Request) 
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	res, err := buildPreview(ctx, s.octeliumC, celEngine, prepared, false)
+	res, err := buildPreview(ctx, s.octeliumC, celEngine, prepared, apiOrigin(ctx, i), false)
 	if err != nil {
 		return nil, err
 	}

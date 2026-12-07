@@ -29,6 +29,7 @@ const RscStore components.ComponentType = "rscstore"
 const MetricStore components.ComponentType = "metricstore"
 const PolicyPortal components.ComponentType = "policyportal"
 const AccessPortal components.ComponentType = "accessportal"
+const AccessMCP components.ComponentType = "accessmcp"
 
 const ClusterMan = "clusterman"
 const Console = "console"

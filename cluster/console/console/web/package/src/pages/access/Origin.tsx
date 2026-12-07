@@ -10,6 +10,7 @@ export const getOriginLabel = (type?: AccessC.Origin_Type): string =>
     .with(AccessC.Origin_Type.API, () => "Cluster API")
     .with(AccessC.Origin_Type.INTEGRATION, () => "Integration")
     .with(AccessC.Origin_Type.SYSTEM, () => "Cluster")
+    .with(AccessC.Origin_Type.MCP, () => "MCP")
     .otherwise(() => "Unset");
 
 export const hasOrigin = (origin?: AccessC.Origin): boolean =>

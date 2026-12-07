@@ -39,6 +39,7 @@ jobs:
             metricstore,
             policyportal,
             accessportal,
+            accessmcp,
           ]
         arch:
           - amd64
@@ -136,6 +137,7 @@ jobs:
             metricstore,
             policyportal,
             accessportal,
+            accessmcp,
           ]
     steps:
       - name: Check out code
@@ -268,6 +270,7 @@ jobs:
             metricstore,
             policyportal,
             accessportal,
+            accessmcp,
           ]
     steps:
       - name: Check out code

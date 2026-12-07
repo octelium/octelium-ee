@@ -32,7 +32,8 @@ type previewResult struct {
 }
 
 func buildPreview(ctx context.Context, octeliumC octeliumc.ClientInterface,
-	celEngine *celengine.CELEngine, prepared *accesscmd.PreparedRequest, collectAll bool) (*previewResult, error) {
+	celEngine *celengine.CELEngine, prepared *accesscmd.PreparedRequest,
+	origin *accessv1.Origin, collectAll bool) (*previewResult, error) {
 	ret := &previewResult{
 		preview: &accessv1.RequestPreview{
 			Problems: accesscmd.ProblemsToPreview(prepared.Problems),
@@ -72,6 +73,7 @@ func buildPreview(ctx context.Context, octeliumC octeliumc.ClientInterface,
 			SpecRevision:  1,
 			RequesterInfo: accesscmd.GetUserInfo(prepared.Requester),
 			SubjectInfo:   accesscmd.GetUserInfo(prepared.Subject),
+			Origin:        origin,
 		},
 	}
 	ret.request = req

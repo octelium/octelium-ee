@@ -4508,7 +4508,7 @@ export interface Origin {
     externalEventID: string;
     /**
      * SessionRef is the reference of the Session that performed the operation.
-     * It is only set for the API type.
+     * It is only set for the API and the MCP types.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 5
      */
@@ -4545,7 +4545,14 @@ export enum Origin_Type {
      *
      * @generated from protobuf enum value: SYSTEM = 3;
      */
-    SYSTEM = 3
+    SYSTEM = 3,
+    /**
+     * MCP means that the operation was performed by a User via the Cluster's
+     * access MCP server (e.g. by an AI agent acting on behalf of the User).
+     *
+     * @generated from protobuf enum value: MCP = 4;
+     */
+    MCP = 4
 }
 /**
  * Secret is a confidential value that the resources of the access API refer

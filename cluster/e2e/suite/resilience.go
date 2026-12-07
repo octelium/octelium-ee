@@ -87,6 +87,7 @@ func testEnterpriseTopology(t *testing.T, ch *harness.H) {
 			"dirsync.octelium",
 			"console.octelium",
 			"access.octelium",
+			"access-mcp.octelium",
 		} {
 			_, err := h.CoreC().GetService(ctx, &metav1.GetOptions{Name: name})
 			assert.Nil(t, err, "the Service %s does not exist", name)

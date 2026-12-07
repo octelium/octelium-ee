@@ -208,7 +208,8 @@
                         "TYPE_UNSET",
                         "API",
                         "INTEGRATION",
-                        "SYSTEM"
+                        "SYSTEM",
+                        "MCP"
                     ],
                     "type": "string",
                     "title": "Type",
@@ -230,7 +231,7 @@
                 "sessionRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "SessionRef is the reference of the Session that performed the operation. It is only set for the API type."
+                    "description": "SessionRef is the reference of the Session that performed the operation. It is only set for the API and the MCP types."
                 }
             },
             "additionalProperties": false,

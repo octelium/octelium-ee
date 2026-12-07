@@ -60,6 +60,7 @@ func Phases() []suite.Phase {
 		{Name: "AccessAPIScoping", Run: testAccessAPIScoping},
 		{Name: "AccessActorTrail", Run: testAccessActorTrail},
 		{Name: "AccessPortal", Run: testAccessPortal},
+		{Name: "AccessMCP", Run: testAccessMCP},
 		{Name: "AccessNameOnlyReferences", Run: testAccessNameOnlyReferences},
 		{Name: "AccessSystemServicesAreNotRequestable", Run: testAccessSystemServicesAreNotRequestable},
 		{Name: "AccessGuardrailsWinByDefault", Run: testAccessGuardrailsWinByDefault},

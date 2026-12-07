@@ -75,6 +75,8 @@ build-e2e:
 	CGO_ENABLED=0 GOOS=linux go build $(LDFLAGS) -o bin/octeliumee-e2e github.com/octelium/octelium-ee/cluster/e2e
 build-accessportal:
 	CGO_ENABLED=0 GOOS=linux go build $(LDFLAGS) -o bin/octeliumee-accessportal github.com/octelium/octelium-ee/cluster/accessportal
+build-accessmcp:
+	CGO_ENABLED=0 GOOS=linux go build $(LDFLAGS) -o bin/octeliumee-accessmcp github.com/octelium/octelium-ee/cluster/accessmcp
 
 E2E_SCENARIO ?= k3s-flannel-ee
 E2E_SUITE ?= enterprise
@@ -294,6 +296,7 @@ tidy:
 	cd cluster/metricstore; $(CMD_TIDY)
 	cd cluster/policyportal; $(CMD_TIDY)
 	cd cluster/accessportal; $(CMD_TIDY)
+	cd cluster/accessmcp; $(CMD_TIDY)
 	cd cluster/e2e; $(CMD_TIDY)
 
 OCTELIUM_REF ?= main
