@@ -919,6 +919,14 @@ export interface Service_Spec_Config_HTTP {
      * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.Retry retry = 12
      */
     retry?: Service_Spec_Config_HTTP_Retry;
+    /**
+     * IdentityAssertion sends a short-lived JWT that is signed by the
+     * Cluster and that asserts the identity of the request's User to the
+     * upstream
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion identityAssertion = 13
+     */
+    identityAssertion?: Service_Spec_Config_HTTP_IdentityAssertion;
 }
 /**
  * CORS sets the Cross-Origin Resource Sharing options which are needed
@@ -2496,6 +2504,181 @@ export interface Service_Spec_Config_HTTP_Visibility {
      * @generated from protobuf field: repeated string excludeResponseHeaders = 10
      */
     excludeResponseHeaders: string[];
+}
+/**
+ * IdentityAssertion sends to the upstream, along with every request, a
+ * short-lived JSON Web Token (JWT) that is signed by the Cluster and
+ * that asserts the identity of the User of the request. The upstream
+ * can then verify the JWT against the Cluster's public keys, which are
+ * served as a JSON Web Key Set (JWKS) at
+ * `https://<CLUSTER_DOMAIN>/.well-known/identity/jwks.json`, and
+ * trust the identity without having to trust the network path
+ * between the Service and the upstream.
+ *
+ * The JWT is signed with the ES384 algorithm and it contains the
+ * following claims:
+ *   - `iss` is the Cluster's URL (i.e. `https://<CLUSTER_DOMAIN>`).
+ *   - `sub` is the UID of the User.
+ *   - `aud` is the Service's public URL (e.g.
+ *   `https://svc.ns.example.com`), regardless of whether the Service
+ *   is public or not.
+ *   - `iat` and `exp` are the issuance and the expiration times.
+ *   - `email` is the User's email, only if `includeEmail` is enabled.
+ *   - `groups` is the list of the User's Group names, only if
+ *   `includeGroups` is enabled.
+ *   - The additional claims that are set in `claims`.
+ *
+ * The upstream must verify the signature as well as the `iss`, `aud`
+ * and `exp` claims. Note that the JWT asserts the identity of the
+ * User only. It is not bound to the request itself (e.g. its method,
+ * path or body), which means that a JWT can be replayed until it
+ * expires. IdentityAssertion can only be used by Services that are
+ * not anonymous.
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion
+ */
+export interface Service_Spec_Config_HTTP_IdentityAssertion {
+    /**
+     * Mode sets how the JWT is sent to the upstream. By default, the JWT
+     * is sent in a request header.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Mode mode = 1
+     */
+    mode: Service_Spec_Config_HTTP_IdentityAssertion_Mode;
+    /**
+     * Header is the name of the request header that carries the JWT in
+     * the HEADER mode. By default, it is `X-Octelium-Jwt-Assertion`.
+     *
+     * @generated from protobuf field: string header = 2
+     */
+    header: string;
+    /**
+     * Duration is the lifetime of the JWT. It is 1 minute by default and
+     * it must be between 10 seconds and 10 minutes. The JWT never
+     * outlives the Session of the User.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration duration = 3
+     */
+    duration?: Duration;
+    /**
+     * IncludeEmail adds the User's email, if set, to the JWT as the
+     * `email` claim
+     *
+     * @generated from protobuf field: bool includeEmail = 4
+     */
+    includeEmail: boolean;
+    /**
+     * IncludeGroups adds the names of the User's Groups to the JWT as the
+     * `groups` claim
+     *
+     * @generated from protobuf field: bool includeGroups = 5
+     */
+    includeGroups: boolean;
+    /**
+     * Claims is the list of the additional claims that are set in the
+     * JWT
+     *
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim claims = 6
+     */
+    claims: Service_Spec_Config_HTTP_IdentityAssertion_Claim[];
+    /**
+     * IsDisabled disables sending the JWT to the upstream. This is
+     * mainly useful for a named dynamic Config that inherits the
+     * IdentityAssertion of its parent Config.
+     *
+     * @generated from protobuf field: bool isDisabled = 7
+     */
+    isDisabled: boolean;
+}
+/**
+ * Claim is an additional claim that is set in the JWT
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim
+ */
+export interface Service_Spec_Config_HTTP_IdentityAssertion_Claim {
+    /**
+     * Name is the name of the claim (e.g. "role"). It cannot be one of
+     * the claims that are set by the Cluster itself (i.e. `iss`,
+     * `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`, `email` and `groups`)
+     * and it cannot start with `octelium`.
+     *
+     * @generated from protobuf field: string name = 1
+     */
+    name: string;
+    /**
+     * Type sets how the value of the claim is computed. An evaluation
+     * that fails (e.g. the expression errors at runtime or exceeds its
+     * cost limit) rejects the request rather than sending a JWT
+     * without the claim. However, the claim is omitted if the CEL
+     * expression evaluates to `null` or if the Rego script's result
+     * is undefined.
+     *
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "value";
+        /**
+         * Value sets the claim to a static string
+         *
+         * @generated from protobuf field: string value = 2
+         */
+        value: string;
+    } | {
+        oneofKind: "eval";
+        /**
+         * Eval sets the claim to the result of a CEL expression that is
+         * evaluated against the request context. The result can be of
+         * any JSON-compatible type (e.g. a string, a number, a boolean,
+         * a list or a map).
+         *
+         * @generated from protobuf field: string eval = 3
+         */
+        eval: string;
+    } | {
+        oneofKind: "opa";
+        /**
+         * OPA sets the claim to the result of a Rego script. The result
+         * can be of any JSON-compatible type.
+         *
+         * @generated from protobuf field: string opa = 4
+         */
+        opa: string;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Mode sets how the JWT is sent to the upstream
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Mode
+ */
+export enum Service_Spec_Config_HTTP_IdentityAssertion_Mode {
+    /**
+     * MODE_UNSET falls back to the default behavior which is HEADER
+     *
+     * @generated from protobuf enum value: MODE_UNSET = 0;
+     */
+    MODE_UNSET = 0,
+    /**
+     * HEADER sets the JWT as is in the request header that is set by
+     * the `header` field.
+     *
+     * @generated from protobuf enum value: HEADER = 1;
+     */
+    HEADER = 1,
+    /**
+     * BEARER sets the JWT as a bearer token in the `Authorization`
+     * request header (i.e. `Authorization: Bearer <JWT>`). This is
+     * useful for upstreams whose JWT verification only reads the
+     * bearer token. Since the JWT then owns the `Authorization`
+     * header, it cannot be used along with the `auth` field's
+     * `bearer`, `basic`, `oauth2ClientCredentials` and `sigv4`
+     * upstream credentials, or with passing the downstream's
+     * Authorization header to the upstream.
+     *
+     * @generated from protobuf enum value: BEARER = 2;
+     */
+    BEARER = 2
 }
 /**
  * MCP sets the Model Context Protocol-specific configuration. MCP
@@ -21466,7 +21649,8 @@ class Service_Spec_Config_HTTP$Type extends MessageType<Service_Spec_Config_HTTP
             { no: 9, name: "response", kind: "message", T: () => Service_Spec_Config_HTTP_Response },
             { no: 10, name: "plugins", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Service_Spec_Config_HTTP_Plugin },
             { no: 11, name: "visibility", kind: "message", T: () => Service_Spec_Config_HTTP_Visibility },
-            { no: 12, name: "retry", kind: "message", T: () => Service_Spec_Config_HTTP_Retry }
+            { no: 12, name: "retry", kind: "message", T: () => Service_Spec_Config_HTTP_Retry },
+            { no: 13, name: "identityAssertion", kind: "message", T: () => Service_Spec_Config_HTTP_IdentityAssertion }
         ]);
     }
     create(value?: PartialMessage<Service_Spec_Config_HTTP>): Service_Spec_Config_HTTP {
@@ -21520,6 +21704,9 @@ class Service_Spec_Config_HTTP$Type extends MessageType<Service_Spec_Config_HTTP
                 case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Retry retry */ 12:
                     message.retry = Service_Spec_Config_HTTP_Retry.internalBinaryRead(reader, reader.uint32(), options, message.retry);
                     break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion identityAssertion */ 13:
+                    message.identityAssertion = Service_Spec_Config_HTTP_IdentityAssertion.internalBinaryRead(reader, reader.uint32(), options, message.identityAssertion);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -21568,6 +21755,9 @@ class Service_Spec_Config_HTTP$Type extends MessageType<Service_Spec_Config_HTTP
         /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Retry retry = 12; */
         if (message.retry)
             Service_Spec_Config_HTTP_Retry.internalBinaryWrite(message.retry, writer.tag(12, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion identityAssertion = 13; */
+        if (message.identityAssertion)
+            Service_Spec_Config_HTTP_IdentityAssertion.internalBinaryWrite(message.identityAssertion, writer.tag(13, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -24270,6 +24460,178 @@ class Service_Spec_Config_HTTP_Visibility$Type extends MessageType<Service_Spec_
  * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.Visibility
  */
 export const Service_Spec_Config_HTTP_Visibility = new Service_Spec_Config_HTTP_Visibility$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Spec_Config_HTTP_IdentityAssertion$Type extends MessageType<Service_Spec_Config_HTTP_IdentityAssertion> {
+    constructor() {
+        super("octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion", [
+            { no: 1, name: "mode", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Mode", Service_Spec_Config_HTTP_IdentityAssertion_Mode] },
+            { no: 2, name: "header", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "duration", kind: "message", T: () => Duration },
+            { no: 4, name: "includeEmail", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 5, name: "includeGroups", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 6, name: "claims", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Service_Spec_Config_HTTP_IdentityAssertion_Claim },
+            { no: 7, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Spec_Config_HTTP_IdentityAssertion>): Service_Spec_Config_HTTP_IdentityAssertion {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.mode = 0;
+        message.header = "";
+        message.includeEmail = false;
+        message.includeGroups = false;
+        message.claims = [];
+        message.isDisabled = false;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Spec_Config_HTTP_IdentityAssertion>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Spec_Config_HTTP_IdentityAssertion): Service_Spec_Config_HTTP_IdentityAssertion {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Mode mode */ 1:
+                    message.mode = reader.int32();
+                    break;
+                case /* string header */ 2:
+                    message.header = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.Duration duration */ 3:
+                    message.duration = Duration.internalBinaryRead(reader, reader.uint32(), options, message.duration);
+                    break;
+                case /* bool includeEmail */ 4:
+                    message.includeEmail = reader.bool();
+                    break;
+                case /* bool includeGroups */ 5:
+                    message.includeGroups = reader.bool();
+                    break;
+                case /* repeated octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim claims */ 6:
+                    message.claims.push(Service_Spec_Config_HTTP_IdentityAssertion_Claim.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* bool isDisabled */ 7:
+                    message.isDisabled = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Spec_Config_HTTP_IdentityAssertion, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Mode mode = 1; */
+        if (message.mode !== 0)
+            writer.tag(1, WireType.Varint).int32(message.mode);
+        /* string header = 2; */
+        if (message.header !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.header);
+        /* octelium.api.main.meta.v1.Duration duration = 3; */
+        if (message.duration)
+            Duration.internalBinaryWrite(message.duration, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* bool includeEmail = 4; */
+        if (message.includeEmail !== false)
+            writer.tag(4, WireType.Varint).bool(message.includeEmail);
+        /* bool includeGroups = 5; */
+        if (message.includeGroups !== false)
+            writer.tag(5, WireType.Varint).bool(message.includeGroups);
+        /* repeated octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim claims = 6; */
+        for (let i = 0; i < message.claims.length; i++)
+            Service_Spec_Config_HTTP_IdentityAssertion_Claim.internalBinaryWrite(message.claims[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* bool isDisabled = 7; */
+        if (message.isDisabled !== false)
+            writer.tag(7, WireType.Varint).bool(message.isDisabled);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion
+ */
+export const Service_Spec_Config_HTTP_IdentityAssertion = new Service_Spec_Config_HTTP_IdentityAssertion$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Spec_Config_HTTP_IdentityAssertion_Claim$Type extends MessageType<Service_Spec_Config_HTTP_IdentityAssertion_Claim> {
+    constructor() {
+        super("octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim", [
+            { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "value", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "eval", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "opa", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Spec_Config_HTTP_IdentityAssertion_Claim>): Service_Spec_Config_HTTP_IdentityAssertion_Claim {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.name = "";
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Service_Spec_Config_HTTP_IdentityAssertion_Claim>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Spec_Config_HTTP_IdentityAssertion_Claim): Service_Spec_Config_HTTP_IdentityAssertion_Claim {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string name */ 1:
+                    message.name = reader.string();
+                    break;
+                case /* string value */ 2:
+                    message.type = {
+                        oneofKind: "value",
+                        value: reader.string()
+                    };
+                    break;
+                case /* string eval */ 3:
+                    message.type = {
+                        oneofKind: "eval",
+                        eval: reader.string()
+                    };
+                    break;
+                case /* string opa */ 4:
+                    message.type = {
+                        oneofKind: "opa",
+                        opa: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Spec_Config_HTTP_IdentityAssertion_Claim, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string name = 1; */
+        if (message.name !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.name);
+        /* string value = 2; */
+        if (message.type.oneofKind === "value")
+            writer.tag(2, WireType.LengthDelimited).string(message.type.value);
+        /* string eval = 3; */
+        if (message.type.oneofKind === "eval")
+            writer.tag(3, WireType.LengthDelimited).string(message.type.eval);
+        /* string opa = 4; */
+        if (message.type.oneofKind === "opa")
+            writer.tag(4, WireType.LengthDelimited).string(message.type.opa);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim
+ */
+export const Service_Spec_Config_HTTP_IdentityAssertion_Claim = new Service_Spec_Config_HTTP_IdentityAssertion_Claim$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Service_Spec_Config_MCP$Type extends MessageType<Service_Spec_Config_MCP> {
     constructor() {

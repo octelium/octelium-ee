@@ -757,6 +757,11 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.Retry",
                     "additionalProperties": false,
                     "description": "Retry sets the retrying of the failed upstream requests"
+                },
+                "identityAssertion": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion",
+                    "additionalProperties": false,
+                    "description": "IdentityAssertion sends a short-lived JWT that is signed by the Cluster and that asserts the identity of the request's User to the upstream"
                 }
             },
             "additionalProperties": false,
@@ -1431,6 +1436,119 @@
             ],
             "title": "Key Value",
             "description": "KeyValue is a header that is added to the request or the response"
+        },
+        "octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion": {
+            "properties": {
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "HEADER",
+                        "BEARER"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode sets how the JWT is sent to the upstream"
+                },
+                "header": {
+                    "type": "string",
+                    "description": "Header is the name of the request header that carries the JWT in the HEADER mode. By default, it is `X-Octelium-Jwt-Assertion`."
+                },
+                "duration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Duration is the lifetime of the JWT. It is 1 minute by default and it must be between 10 seconds and 10 minutes. The JWT never outlives the Session of the User."
+                },
+                "includeEmail": {
+                    "type": "boolean",
+                    "description": "IncludeEmail adds the User's email, if set, to the JWT as the `email` claim"
+                },
+                "includeGroups": {
+                    "type": "boolean",
+                    "description": "IncludeGroups adds the names of the User's Groups to the JWT as the `groups` claim"
+                },
+                "claims": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Claims is the list of the additional claims that are set in the JWT"
+                },
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled disables sending the JWT to the upstream. This is mainly useful for a named dynamic Config that inherits the IdentityAssertion of its parent Config."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Identity Assertion",
+            "description": "IdentityAssertion sends to the upstream, along with every request, a short-lived JSON Web Token (JWT) that is signed by the Cluster and that asserts the identity of the User of the request. The upstream can then verify the JWT against the Cluster's public keys, which are served as a JSON Web Key Set (JWKS) at `https://\u003cCLUSTER_DOMAIN\u003e/.well-known/identity/jwks.json`, and trust the identity without having to trust the network path between the Service and the upstream. The JWT is signed with the ES384 algorithm and it contains the following claims:   - `iss` is the Cluster's URL (i.e. `https://\u003cCLUSTER_DOMAIN\u003e`).   - `sub` is the UID of the User.   - `aud` is the Service's public URL (e.g.   `https://svc.ns.example.com`), regardless of whether the Service   is public or not.   - `iat` and `exp` are the issuance and the expiration times.   - `email` is the User's email, only if `includeEmail` is enabled.   - `groups` is the list of the User's Group names, only if   `includeGroups` is enabled.   - The additional claims that are set in `claims`. The upstream must verify the signature as well as the `iss`, `aud` and `exp` claims. Note that the JWT asserts the identity of the User only. It is not bound to the request itself (e.g. its method, path or body), which means that a JWT can be replayed until it expires. IdentityAssertion can only be used by Services that are not anonymous."
+        },
+        "octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion.Claim": {
+            "properties": {
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the claim (e.g. \"role\"). It cannot be one of the claims that are set by the Cluster itself (i.e. `iss`, `sub`, `aud`, `exp`, `nbf`, `iat`, `jti`, `email` and `groups`) and it cannot start with `octelium`."
+                },
+                "value": {
+                    "type": "string",
+                    "description": "Value sets the claim to a static string"
+                },
+                "eval": {
+                    "type": "string",
+                    "description": "Eval sets the claim to the result of a CEL expression that is evaluated against the request context. The result can be of any JSON-compatible type (e.g. a string, a number, a boolean, a list or a map)."
+                },
+                "opa": {
+                    "type": "string",
+                    "description": "OPA sets the claim to the result of a Rego script. The result can be of any JSON-compatible type."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "value"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "eval"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "opa"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "value"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "eval"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "opa"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Claim",
+            "description": "Claim is an additional claim that is set in the JWT"
         },
         "octelium.api.main.core.v1.Service.Spec.Config.HTTP.Path": {
             "properties": {
