@@ -768,3 +768,39 @@ func TestInboundCreateRequestOutOfRangeDuration(t *testing.T) {
 
 	assert.Equal(t, 0, len(i.listRequests(t, usr)))
 }
+
+func TestInboundCreateRequestDoesNotDiscloseResources(t *testing.T) {
+	i := newIngressTest(t)
+
+	usr := i.createUser(t)
+	i.createIdentity(t, usr, tstSlackUserID)
+
+	unpublished := i.createService(t)
+
+	restricted := i.createCatalog(t, i.createService(t))
+	restricted.Spec.Audience = &accessv1.Catalog_Spec_Audience{
+		Users: []string{"someone-else"},
+	}
+	restricted, err := i.octeliumC.AccessC().UpdateCatalog(i.ctx, restricted)
+	assert.Nil(t, err, "%+v", err)
+
+	respond := func(text string) string {
+		resp, err := i.srv.Handle(i.ctx, i.integration.Status.Id, i.command(t, text))
+		assert.Nil(t, err, "%+v", err)
+		return tstResponseText(t, resp)
+	}
+
+	missing := utilrand.GetRandomStringCanonical(8)
+
+	missingService := respond(fmt.Sprintf("request svc:%s need it", missing))
+	assert.Contains(t, missingService, "is not part of any Catalog")
+	assert.Equal(t, missingService, respond(fmt.Sprintf("request svc:%s need it", unpublished.Metadata.Name)))
+
+	missingCatalog := respond(fmt.Sprintf("request cat:%s need it", missing))
+	assert.Contains(t, missingCatalog, "The Catalog does not exist")
+	assert.Equal(t, missingCatalog, respond(fmt.Sprintf("request cat:%s need it", restricted.Metadata.Name)))
+	assert.Equal(t, missingCatalog, respond(fmt.Sprintf("request %s need it", missing)))
+	assert.Equal(t, missingCatalog, respond(fmt.Sprintf("request %s need it", restricted.Metadata.Name)))
+
+	assert.Equal(t, 0, len(i.listRequests(t, usr)))
+}

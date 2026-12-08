@@ -108,6 +108,19 @@ func testAccessAPIScoping(t *testing.T, ch *harness.H) {
 		require.Nil(t, err)
 		require.Len(t, services.Items, 1)
 		assert.Equal(t, c.alpha.Metadata.Uid, services.Items[0].Metadata.Uid)
+
+		discovered, err := h.AccessUserC(c.alice.Conn).ListService(ctx,
+			&accessv1.ListUserServiceOptions{
+				Query: c.alpha.Metadata.Name,
+			})
+		require.Nil(t, err)
+		require.Len(t, discovered.Items, 1)
+		assert.Equal(t, c.alpha.Metadata.Uid, discovered.Items[0].Metadata.Uid)
+
+		svc, err := h.AccessUserC(c.alice.Conn).GetService(ctx,
+			&metav1.GetOptions{Name: c.alpha.Metadata.Name})
+		require.Nil(t, err)
+		assert.Equal(t, c.alpha.Metadata.Uid, svc.Metadata.Uid)
 	})
 
 	t.Run("ReviewersCannotUseTheMainService", func(t *testing.T) {

@@ -3,7 +3,7 @@ import * as MetaP from "@/apis/metav1/metav1";
 import * as UserP from "@/apis/userv1/userv1";
 import { useQuery } from "@tanstack/react-query";
 
-import { getUserClient, getUserMainClient } from "@/utils/client";
+import { getUserClient } from "@/utils/client";
 
 const MAX_PAGES = 1000;
 
@@ -15,10 +15,12 @@ export const listAllServices = async (
   let page = 0;
 
   for (;;) {
-    const { response } = await getUserMainClient().listService(
-      UserP.ListServiceOptions.create({
+    const { response } = await getUserClient().listService(
+      AccessP.ListUserServiceOptions.create({
         common: { page, itemsPerPage: 500 },
-        namespace,
+        namespaceRef: namespace
+          ? MetaP.ObjectReference.create({ name: namespace })
+          : undefined,
       }),
       { abort: signal },
     );
@@ -37,8 +39,8 @@ export const listAllNamespaces = async (
   let page = 0;
 
   for (;;) {
-    const { response } = await getUserMainClient().listNamespace(
-      UserP.ListNamespaceOptions.create({
+    const { response } = await getUserClient().listNamespace(
+      AccessP.ListUserNamespaceOptions.create({
         common: { page, itemsPerPage: 500 },
       }),
       { abort: signal },
@@ -74,7 +76,7 @@ export const listAllCatalogs = async (
 
 export const useServices = (namespace = "", enabled = true) =>
   useQuery({
-    queryKey: ["userapi", "listService", namespace],
+    queryKey: ["user", "listService", namespace],
     queryFn: ({ signal }) => listAllServices(namespace, signal),
     staleTime: 60 * 1000,
     enabled,
@@ -82,7 +84,7 @@ export const useServices = (namespace = "", enabled = true) =>
 
 export const useNamespaces = (enabled = true) =>
   useQuery({
-    queryKey: ["userapi", "listNamespace"],
+    queryKey: ["user", "listNamespace"],
     queryFn: ({ signal }) => listAllNamespaces(signal),
     staleTime: 5 * 60 * 1000,
     enabled,
@@ -159,11 +161,11 @@ export const useRequestPreview = (specJson: string) =>
 
 export const useService = (name?: string) =>
   useQuery({
-    queryKey: ["userapi", "getService", name],
+    queryKey: ["user", "getService", name],
     enabled: !!name,
     staleTime: 60 * 1000,
     queryFn: async ({ signal }) => {
-      const { response } = await getUserMainClient().getService(
+      const { response } = await getUserClient().getService(
         MetaP.GetOptions.create({ name: name! }),
         { abort: signal },
       );

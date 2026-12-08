@@ -68,7 +68,7 @@ for (const [client, method, response] of [
     }),
   ],
   [
-    getUserMainClient(),
+    getUserClient(),
     "listNamespace",
     UserP.NamespaceList.create({
       items: ["default", "this-namespace"].map((name) => ({ metadata: { name } })),
@@ -81,18 +81,26 @@ for (const [client, method, response] of [
   };
 }
 
-Object.getPrototypeOf(getUserMainClient()).listService = async (
-  request: UserP.ListServiceOptions,
+Object.getPrototypeOf(getUserClient()).listService = async (
+  request: AccessP.ListUserServiceOptions,
 ) => {
   calls.push({ method: "listService", request });
   return {
     response: UserP.ServiceList.create({
       items: services.filter(
-        (service) => !request.namespace || service.status?.namespace === request.namespace,
+        (service) =>
+          !request.namespaceRef?.name || service.status?.namespace === request.namespaceRef.name,
       ),
     }),
   };
 };
+
+for (const method of ["listService", "listNamespace", "getService"]) {
+  Object.getPrototypeOf(getUserMainClient())[method] = async (request: unknown) => {
+    calls.push({ method: `userv1.${method}`, request });
+    throw new RpcError("permission denied", "PERMISSION_DENIED");
+  };
+}
 
 const at = (minutes: number) => Timestamp.fromDate(new Date(Date.now() + minutes * 60_000));
 const hours = (value: number) =>
@@ -347,7 +355,7 @@ stub(getUserClient(), "getRequest", (options: MetaP.GetOptions) =>
   notFound(),
 );
 stub(getUserClient(), "getSubjectUser", () => notFound());
-stub(getUserMainClient(), "getService", (options: MetaP.GetOptions) =>
+stub(getUserClient(), "getService", (options: MetaP.GetOptions) =>
   services.find((item) => item.metadata?.name === options.name) ?? notFound(),
 );
 stub(getReviewerClient(), "listRequest", (options: AccessP.ListReviewerRequestOptions) =>

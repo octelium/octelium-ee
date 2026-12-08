@@ -18,7 +18,6 @@ import (
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
-	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
@@ -91,6 +90,14 @@ func (s *ServerUser) GetSubjectUser(ctx context.Context, req *accessv1.GetSubjec
 		return nil, err
 	}
 
+	if accesscmd.IsUserRef(i.User, req.UserRef) {
+		return toSubjectUser(i.User), nil
+	}
+
+	if err := s.checkCanRequestOnBehalf(ctx, i.User); err != nil {
+		return nil, err
+	}
+
 	item, err := s.octeliumC.CoreC().GetUser(ctx, apivalidation.ObjectReferenceToRGetOptions(req.UserRef))
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
@@ -100,28 +107,20 @@ func (s *ServerUser) GetSubjectUser(ctx context.Context, req *accessv1.GetSubjec
 		return nil, grpcutils.NotFound("User not found")
 	}
 
-	if item.Metadata.Uid != i.User.Metadata.Uid {
-		if err := s.checkCanRequestOnBehalf(ctx, i.User); err != nil {
-			return nil, err
-		}
-	}
-
 	return toSubjectUser(item), nil
 }
 
 func (s *ServerUser) checkCanRequestOnBehalf(ctx context.Context, usr *corev1.User) error {
-	catalogList, err := s.octeliumC.AccessC().ListCatalog(ctx, &rmetav1.ListOptions{})
+	isDelegate, err := accesscmd.IsDelegate(ctx, s.octeliumC, usr)
 	if err != nil {
 		return serr.InternalWithErr(err)
 	}
 
-	for _, catalog := range catalogList.Items {
-		if !catalog.GetSpec().GetIsDisabled() && accesscmd.CanRequestOnBehalf(catalog, usr) {
-			return nil
-		}
+	if !isDelegate {
+		return grpcutils.Unauthorized("You are not allowed to request access on behalf of others")
 	}
 
-	return grpcutils.Unauthorized("You are not allowed to request access on behalf of others")
+	return nil
 }
 
 func toSubjectUser(item *corev1.User) *accessv1.SubjectUser {

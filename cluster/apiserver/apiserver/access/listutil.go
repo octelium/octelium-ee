@@ -144,6 +144,41 @@ func paginateRequests(items []*accessv1.Request, common *metav1.CommonListOption
 	return ret
 }
 
+func paginateItems[T any](items []T, common *metav1.CommonListOptions) ([]T, *metav1.ListResponseMeta) {
+	var page, itemsPerPage uint32
+	if common != nil {
+		page = common.Page
+		itemsPerPage = common.ItemsPerPage
+	}
+
+	if itemsPerPage == 0 {
+		itemsPerPage = defaultListItemsPerPage
+	} else if itemsPerPage > maxListItemsPerPage {
+		itemsPerPage = maxListItemsPerPage
+	}
+
+	total := uint32(len(items))
+	start := page * itemsPerPage
+	end := start + itemsPerPage
+
+	meta := &metav1.ListResponseMeta{
+		Page:         page,
+		ItemsPerPage: itemsPerPage,
+		TotalCount:   total,
+		HasMore:      end < total,
+	}
+
+	if start >= total {
+		return []T{}, meta
+	}
+
+	if end > total {
+		end = total
+	}
+
+	return items[start:end], meta
+}
+
 func matchesRequestQuery(req *accessv1.Request, query string) bool {
 	query = strings.ToLower(strings.TrimSpace(query))
 	if query == "" {

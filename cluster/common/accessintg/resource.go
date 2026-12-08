@@ -12,8 +12,10 @@ import (
 	"context"
 	"strings"
 
+	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/accessv1"
+	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -39,7 +41,7 @@ func ResolveResourceQuery(ctx context.Context, octeliumC octeliumc.ClientInterfa
 		return resolveServiceResource(ctx, octeliumC, name)
 
 	case "cat", "catalog":
-		return resolveCatalogResource(ctx, octeliumC, name)
+		return resolveCatalogResource(name), nil
 
 	case "":
 		ret, err := resolveServiceResource(ctx, octeliumC, name)
@@ -50,7 +52,7 @@ func ResolveResourceQuery(ctx context.Context, octeliumC octeliumc.ClientInterfa
 			return nil, err
 		}
 
-		return resolveCatalogResource(ctx, octeliumC, name)
+		return resolveCatalogResource(name), nil
 
 	default:
 		return nil, grpcutils.InvalidArg(
@@ -65,13 +67,13 @@ func resolveServiceResource(ctx context.Context, octeliumC octeliumc.ClientInter
 	})
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			return nil, grpcutils.InvalidArg("The Service %s does not exist", name)
+			return nil, grpcutils.InvalidArg("%s", accesscmd.ServiceNotRequestableMessage)
 		}
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
 	if svc.Metadata.IsSystemHidden || svc.Metadata.IsUserHidden {
-		return nil, grpcutils.InvalidArg("The Service %s does not exist", name)
+		return nil, grpcutils.InvalidArg("%s", accesscmd.ServiceNotRequestableMessage)
 	}
 
 	return &accessv1.Request_Spec_Resource{
@@ -81,23 +83,14 @@ func resolveServiceResource(ctx context.Context, octeliumC octeliumc.ClientInter
 	}, nil
 }
 
-func resolveCatalogResource(ctx context.Context, octeliumC octeliumc.ClientInterface,
-	name string) (*accessv1.Request_Spec_Resource, error) {
-	catalog, err := octeliumC.AccessC().GetCatalog(ctx, &rmetav1.GetOptions{
-		Name: name,
-	})
-	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			return nil, grpcutils.InvalidArg("No Service or Catalog is named %s", name)
-		}
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
+func resolveCatalogResource(name string) *accessv1.Request_Spec_Resource {
 	return &accessv1.Request_Spec_Resource{
 		Type: &accessv1.Request_Spec_Resource_Catalog_{
 			Catalog: &accessv1.Request_Spec_Resource_Catalog{
-				CatalogRef: umetav1.GetObjectReference(catalog),
+				CatalogRef: &metav1.ObjectReference{
+					Name: name,
+				},
 			},
 		},
-	}, nil
+	}
 }

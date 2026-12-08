@@ -30,6 +30,11 @@ import type { SubjectUser } from "./accessv1";
 import type { GetSubjectUserRequest } from "./accessv1";
 import type { SubjectUserList } from "./accessv1";
 import type { ListSubjectUserOptions } from "./accessv1";
+import type { Namespace } from "../userv1/userv1";
+import type { NamespaceList } from "../userv1/userv1";
+import type { ListUserNamespaceOptions } from "./accessv1";
+import type { Service } from "../userv1/userv1";
+import type { ListUserServiceOptions } from "./accessv1";
 import type { ServiceList } from "../userv1/userv1";
 import type { ListUserCatalogServiceOptions } from "./accessv1";
 import type { UserCatalog } from "./accessv1";
@@ -717,6 +722,37 @@ export interface IUserServiceClient {
      */
     listCatalogService(input: ListUserCatalogServiceOptions, options?: RpcOptions): UnaryCall<ListUserCatalogServiceOptions, ServiceList>;
     /**
+     * ListService lists the Services that the calling User can request. It is
+     * the union, without duplicates, of the Services that are included by the
+     * Catalogs listed by the ListCatalog method. A Service that none of these
+     * Catalogs includes is never listed.
+     *
+     * @generated from protobuf rpc: ListService
+     */
+    listService(input: ListUserServiceOptions, options?: RpcOptions): UnaryCall<ListUserServiceOptions, ServiceList>;
+    /**
+     * GetService retrieves a specific Service that is listed by the
+     * ListService method
+     *
+     * @generated from protobuf rpc: GetService
+     */
+    getService(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Service>;
+    /**
+     * ListNamespace lists the Namespaces of the Services that are listed by the
+     * ListService method as well as the Namespaces that are included as a whole
+     * by the DYNAMIC Catalogs listed by the ListCatalog method
+     *
+     * @generated from protobuf rpc: ListNamespace
+     */
+    listNamespace(input: ListUserNamespaceOptions, options?: RpcOptions): UnaryCall<ListUserNamespaceOptions, NamespaceList>;
+    /**
+     * GetNamespace retrieves a specific Namespace that is listed by the
+     * ListNamespace method
+     *
+     * @generated from protobuf rpc: GetNamespace
+     */
+    getNamespace(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Namespace>;
+    /**
      * ListSubjectUser lists the Users that can be set as the subject of a
      * Request created via the CreateRequestForSubject method. It is only
      * available to the Users that are allowed to request on behalf of others
@@ -881,6 +917,49 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<ListUserCatalogServiceOptions, ServiceList>("unary", this._transport, method, opt, input);
     }
     /**
+     * ListService lists the Services that the calling User can request. It is
+     * the union, without duplicates, of the Services that are included by the
+     * Catalogs listed by the ListCatalog method. A Service that none of these
+     * Catalogs includes is never listed.
+     *
+     * @generated from protobuf rpc: ListService
+     */
+    listService(input: ListUserServiceOptions, options?: RpcOptions): UnaryCall<ListUserServiceOptions, ServiceList> {
+        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListUserServiceOptions, ServiceList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetService retrieves a specific Service that is listed by the
+     * ListService method
+     *
+     * @generated from protobuf rpc: GetService
+     */
+    getService(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Service> {
+        const method = this.methods[14], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetOptions, Service>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListNamespace lists the Namespaces of the Services that are listed by the
+     * ListService method as well as the Namespaces that are included as a whole
+     * by the DYNAMIC Catalogs listed by the ListCatalog method
+     *
+     * @generated from protobuf rpc: ListNamespace
+     */
+    listNamespace(input: ListUserNamespaceOptions, options?: RpcOptions): UnaryCall<ListUserNamespaceOptions, NamespaceList> {
+        const method = this.methods[15], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListUserNamespaceOptions, NamespaceList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetNamespace retrieves a specific Namespace that is listed by the
+     * ListNamespace method
+     *
+     * @generated from protobuf rpc: GetNamespace
+     */
+    getNamespace(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Namespace> {
+        const method = this.methods[16], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetOptions, Namespace>("unary", this._transport, method, opt, input);
+    }
+    /**
      * ListSubjectUser lists the Users that can be set as the subject of a
      * Request created via the CreateRequestForSubject method. It is only
      * available to the Users that are allowed to request on behalf of others
@@ -889,7 +968,7 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListSubjectUser
      */
     listSubjectUser(input: ListSubjectUserOptions, options?: RpcOptions): UnaryCall<ListSubjectUserOptions, SubjectUserList> {
-        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        const method = this.methods[17], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListSubjectUserOptions, SubjectUserList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -899,7 +978,7 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetSubjectUser
      */
     getSubjectUser(input: GetSubjectUserRequest, options?: RpcOptions): UnaryCall<GetSubjectUserRequest, SubjectUser> {
-        const method = this.methods[14], opt = this._transport.mergeOptions(options);
+        const method = this.methods[18], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetSubjectUserRequest, SubjectUser>("unary", this._transport, method, opt, input);
     }
 }

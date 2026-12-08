@@ -22,6 +22,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/celengine"
+	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -1378,4 +1379,200 @@ func TestRedactRequestListRemovesGrantErrorsWithoutChangingStoredRequests(t *tes
 	redacted.Items[0].Metadata.Name = "changed"
 	assert.True(t, pbutils.IsEqual(before, list))
 	assert.Nil(t, RedactRequestList(nil))
+}
+
+func (a *accessTest) prepareAsSimulation(t *testing.T, requester *corev1.User,
+	spec *accessv1.Request_Spec, forSubject bool) *PreparedRequest {
+	ret, err := PrepareRequest(a.ctx, &PrepareRequestOpts{
+		OcteliumC:    a.octeliumC,
+		CELEngine:    a.celEngine,
+		Requester:    requester,
+		Spec:         spec,
+		ForSubject:   forSubject,
+		IsSimulation: true,
+	})
+	require.NoError(t, err)
+	return ret
+}
+
+func TestPrepareRequestHidesCatalogsOutsideTheAudience(t *testing.T) {
+	a := newAccessTest(t)
+
+	member := a.createUser(t)
+	delegate := a.createUser(t)
+	outsider := a.createUser(t)
+
+	restrict := func(spec *accessv1.Catalog_Spec) {
+		spec.Audience = &accessv1.Catalog_Spec_Audience{
+			Users:    []string{member.Metadata.Name},
+			OnBehalf: &accessv1.Catalog_Spec_Audience_OnBehalf{Users: []string{delegate.Metadata.Name}},
+		}
+		spec.Requirements = &accessv1.Catalog_Spec_Requirements{
+			Ticket: &accessv1.Catalog_Spec_Requirements_Ticket{
+				IsRequired: true,
+				Pattern:    "^PAY-[0-9]+$",
+				Label:      "Payments incident",
+			},
+		}
+	}
+
+	restricted := a.createCatalog(t, restrict, a.createService(t, nil))
+	disabled := a.createCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		restrict(spec)
+		spec.IsDisabled = true
+	}, a.createService(t, nil))
+
+	missing := a.prepare(t, outsider, catalogSpec(&metav1.ObjectReference{Name: utilrand.GetRandomStringCanonical(8)}), false)
+	require.True(t, HasFatalProblem(missing.Problems))
+	assert.Equal(t, "The Catalog does not exist", problemMessages(missing.Problems))
+
+	for _, catalog := range []*accessv1.Catalog{restricted, disabled} {
+		for _, ref := range []*metav1.ObjectReference{
+			{Name: catalog.Metadata.Name},
+			{Uid: catalog.Metadata.Uid},
+		} {
+			prepared := a.prepare(t, outsider, catalogSpec(ref), false)
+			assert.Equal(t, missing.Problems, prepared.Problems)
+			assert.Nil(t, prepared.Catalog)
+			assert.Nil(t, prepared.Scope)
+		}
+	}
+
+	prepared := a.prepare(t, member, catalogSpec(umetav1.GetObjectReference(restricted)), false)
+	assert.True(t, prepared.IsRequestable(), problemMessages(prepared.Problems))
+	assert.Equal(t, restricted.Metadata.Uid, prepared.Catalog.Metadata.Uid)
+
+	prepared = a.prepare(t, member, catalogSpec(umetav1.GetObjectReference(disabled)), false)
+	assert.Contains(t, problemMessages(prepared.Problems), "is disabled")
+
+	prepared = a.prepare(t, delegate, catalogSpec(umetav1.GetObjectReference(restricted)), false)
+	assert.Contains(t, problemMessages(prepared.Problems),
+		fmt.Sprintf("You are not allowed to request the Catalog %s", restricted.Metadata.Name))
+
+	prepared = a.prepareAsSimulation(t, outsider, catalogSpec(umetav1.GetObjectReference(restricted)), false)
+	assert.Contains(t, problemMessages(prepared.Problems),
+		fmt.Sprintf("You are not allowed to request the Catalog %s", restricted.Metadata.Name))
+	assert.Equal(t, restricted.Metadata.Uid, prepared.Catalog.Metadata.Uid)
+
+	prepared = a.prepareAsSimulation(t, outsider, catalogSpec(umetav1.GetObjectReference(disabled)), false)
+	assert.Contains(t, problemMessages(prepared.Problems), "is disabled")
+}
+
+func TestPrepareRequestServiceShorthandDoesNotDiscloseServices(t *testing.T) {
+	a := newAccessTest(t)
+
+	requester := a.createUser(t)
+	unpublished := a.createService(t, nil)
+	restricted := a.createService(t, nil)
+	published := a.createService(t, nil)
+
+	a.createCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		spec.Audience = &accessv1.Catalog_Spec_Audience{Users: []string{"someone-else"}}
+	}, restricted)
+	catalog := a.createCatalog(t, nil, published)
+
+	serviceSpec := func(ref *metav1.ObjectReference) *accessv1.Request_Spec {
+		return &accessv1.Request_Spec{
+			Resource: &accessv1.Request_Spec_Resource{
+				Type: &accessv1.Request_Spec_Resource_ServiceRef{
+					ServiceRef: ref,
+				},
+			},
+		}
+	}
+
+	for _, ref := range []*metav1.ObjectReference{
+		{Name: unpublished.Metadata.Name},
+		{Uid: unpublished.Metadata.Uid},
+		{Name: restricted.Metadata.Name},
+		{Uid: restricted.Metadata.Uid},
+		{Name: fmt.Sprintf("%s.default", utilrand.GetRandomStringCanonical(8))},
+		{Uid: vutils.UUIDv4()},
+	} {
+		prepared := a.prepare(t, requester, serviceSpec(ref), false)
+		require.True(t, HasFatalProblem(prepared.Problems))
+		assert.Equal(t, ServiceNotRequestableMessage, problemMessages(prepared.Problems))
+		assert.Empty(t, prepared.Candidates)
+		assert.Nil(t, prepared.Catalog)
+	}
+
+	prepared := a.prepare(t, requester, serviceSpec(&metav1.ObjectReference{Uid: published.Metadata.Uid}), false)
+	require.True(t, prepared.IsRequestable(), problemMessages(prepared.Problems))
+	assert.Equal(t, catalog.Metadata.Uid, prepared.Catalog.Metadata.Uid)
+
+	prepared = a.prepareAsSimulation(t, requester, serviceSpec(&metav1.ObjectReference{Uid: unpublished.Metadata.Uid}), false)
+	assert.Equal(t,
+		fmt.Sprintf("The Service %s is not part of any Catalog that can be requested", unpublished.Metadata.Name),
+		problemMessages(prepared.Problems))
+
+	prepared = a.prepareAsSimulation(t, requester, serviceSpec(&metav1.ObjectReference{Uid: vutils.UUIDv4()}), false)
+	assert.Equal(t, "The Service does not exist", problemMessages(prepared.Problems))
+}
+
+func TestPrepareRequestForSubjectChecksDelegationFirst(t *testing.T) {
+	a := newAccessTest(t)
+
+	nonDelegate := a.createUser(t)
+	delegate := a.createUser(t)
+	subject := a.createUser(t)
+
+	disabledSubject := a.createUser(t)
+	disabledSubject.Spec.IsDisabled = true
+	disabledSubject, err := a.octeliumC.CoreC().UpdateUser(a.ctx, disabledSubject)
+	require.NoError(t, err)
+
+	catalog := a.createCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		spec.Audience = &accessv1.Catalog_Spec_Audience{
+			OnBehalf: &accessv1.Catalog_Spec_Audience_OnBehalf{Users: []string{delegate.Metadata.Name}},
+		}
+	}, a.createService(t, nil))
+
+	forSubject := func(ref *metav1.ObjectReference) *accessv1.Request_Spec {
+		ret := catalogSpec(umetav1.GetObjectReference(catalog))
+		ret.Subject = &accessv1.Request_Spec_Subject{
+			Type: &accessv1.Request_Spec_Subject_UserRef{
+				UserRef: ref,
+			},
+		}
+		return ret
+	}
+
+	missingRef := &metav1.ObjectReference{Name: utilrand.GetRandomStringCanonical(8)}
+
+	for _, ref := range []*metav1.ObjectReference{
+		umetav1.GetObjectReference(subject),
+		umetav1.GetObjectReference(disabledSubject),
+		missingRef,
+		{Uid: vutils.UUIDv4()},
+	} {
+		prepared := a.prepare(t, nonDelegate, forSubject(ref), true)
+		require.True(t, HasFatalProblem(prepared.Problems))
+		assert.Equal(t, "You are not allowed to request access on behalf of others", problemMessages(prepared.Problems))
+		assert.Nil(t, prepared.Subject)
+	}
+
+	for _, ref := range []*metav1.ObjectReference{
+		{Name: nonDelegate.Metadata.Name},
+		{Uid: nonDelegate.Metadata.Uid},
+	} {
+		prepared := a.prepare(t, nonDelegate, forSubject(ref), true)
+		assert.True(t, prepared.IsRequestable(), problemMessages(prepared.Problems))
+		assert.Equal(t, nonDelegate.Metadata.Uid, prepared.Subject.Metadata.Uid)
+	}
+
+	prepared := a.prepare(t, delegate, forSubject(umetav1.GetObjectReference(subject)), true)
+	assert.True(t, prepared.IsRequestable(), problemMessages(prepared.Problems))
+
+	prepared = a.prepare(t, delegate, forSubject(missingRef), true)
+	assert.Equal(t, "The subject User does not exist", problemMessages(prepared.Problems))
+
+	prepared = a.prepare(t, delegate, forSubject(umetav1.GetObjectReference(disabledSubject)), true)
+	assert.Equal(t, "The subject User cannot be granted any access", problemMessages(prepared.Problems))
+
+	prepared = a.prepareAsSimulation(t, nonDelegate, forSubject(missingRef), true)
+	assert.Equal(t, "The subject User does not exist", problemMessages(prepared.Problems))
+
+	prepared = a.prepareAsSimulation(t, nonDelegate, forSubject(umetav1.GetObjectReference(subject)), true)
+	assert.Contains(t, problemMessages(prepared.Problems), "on behalf of others")
+	assert.Equal(t, subject.Metadata.Uid, prepared.Subject.Metadata.Uid)
 }

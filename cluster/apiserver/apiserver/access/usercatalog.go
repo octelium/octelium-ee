@@ -28,7 +28,6 @@ import (
 	"github.com/octelium/octelium/cluster/common/userctx"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
-	"github.com/octelium/octelium/pkg/common/pbutils"
 )
 
 func (s *ServerUser) ListCatalog(ctx context.Context, req *accessv1.ListUserCatalogOptions) (*accessv1.UserCatalogList, error) {
@@ -212,7 +211,7 @@ func (s *ServerUser) ListCatalogService(ctx context.Context,
 	}
 
 	for idx := start; idx < end; idx++ {
-		ret.Items = append(ret.Items, toUserCatalogService(items[idx]))
+		ret.Items = append(ret.Items, toUserService(items[idx]))
 	}
 
 	return ret, nil
@@ -246,12 +245,7 @@ func (s *ServerUser) listRequestableCatalogs(ctx context.Context, usr *corev1.Us
 			continue
 		}
 
-		ok, err := accesscmd.IsInAudience(ctx, celEngine, catalog, usr)
-		if err != nil {
-			ok = false
-		}
-
-		if !ok && !accesscmd.CanRequestOnBehalf(catalog, usr) {
+		if !accesscmd.CanSeeCatalog(ctx, celEngine, catalog, usr) {
 			continue
 		}
 
@@ -268,21 +262,12 @@ func (s *ServerUser) getRequestableCatalog(ctx context.Context,
 		return nil, serr.InternalWithErr(err)
 	}
 
-	if catalog == nil || catalog.Metadata.IsSystemHidden {
-		return nil, grpcutils.NotFound("The Catalog does not exist")
-	}
-
 	celEngine, err := s.cel.get(ctx)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	ok, err := accesscmd.IsInAudience(ctx, celEngine, catalog, usr)
-	if err != nil {
-		ok = false
-	}
-
-	if !ok && !accesscmd.CanRequestOnBehalf(catalog, usr) {
+	if !accesscmd.CanSeeCatalog(ctx, celEngine, catalog, usr) {
 		return nil, grpcutils.NotFound("The Catalog does not exist")
 	}
 
@@ -346,22 +331,38 @@ func catalogMatchesQuery(catalog *accessv1.Catalog, query string) bool {
 	return false
 }
 
-func toUserCatalogService(svc *corev1.Service) *userv1.Service {
-	return &userv1.Service{
+func toUserService(svc *corev1.Service) *userv1.Service {
+	ret := &userv1.Service{
 		ApiVersion: "user/v1",
 		Kind:       "Service",
-		Metadata:   pbutils.Clone(svc.Metadata).(*metav1.Metadata),
+		Metadata: &metav1.Metadata{
+			Uid:         svc.Metadata.Uid,
+			Name:        svc.Metadata.Name,
+			DisplayName: svc.Metadata.DisplayName,
+			Description: svc.Metadata.Description,
+		},
 		Spec: &userv1.Service_Spec{
-			Type: userv1.Service_Spec_Type(svc.Spec.Mode),
-			Port: uint32(ucorev1.ToService(svc).RealPort()),
+			Port:     uint32(ucorev1.ToService(svc).RealPort()),
+			Type:     userv1.Service_Spec_Type(ucorev1.ToService(svc).GetMode()),
+			IsTLS:    svc.Spec.IsTLS,
+			IsPublic: svc.Spec.IsPublic,
 		},
 		Status: &userv1.Service_Status{
-			Namespace: func() string {
-				if svc.Status.NamespaceRef != nil {
-					return svc.Status.NamespaceRef.Name
-				}
-				return ""
-			}(),
+			Namespace:       svc.Status.GetNamespaceRef().GetName(),
+			PrimaryHostname: svc.Status.GetPrimaryHostname(),
+			Addresses:       []string{},
 		},
 	}
+
+	for _, addr := range ucorev1.ToService(svc).Addresses() {
+		if addr.DualStackIP.Ipv4 != "" {
+			ret.Status.Addresses = append(ret.Status.Addresses, addr.DualStackIP.Ipv4)
+		}
+
+		if addr.DualStackIP.Ipv6 != "" {
+			ret.Status.Addresses = append(ret.Status.Addresses, addr.DualStackIP.Ipv6)
+		}
+	}
+
+	return ret
 }

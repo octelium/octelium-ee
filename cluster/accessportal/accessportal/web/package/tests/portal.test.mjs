@@ -260,7 +260,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await page.getByRole("button", { name: /Dashboard/ }).waitFor();
       assert.equal(await page.getByRole("button", { name: /Database/ }).count(), 0);
       assert.ok((await page.evaluate(() => window.calls)).some(
-        (call) => call.method === "listService" && call.request.namespace === "this-namespace",
+        (call) => call.method === "listService" && call.request.namespaceRef?.name === "this-namespace",
       ));
       await search.fill("database");
       await page.getByText("No services found", { exact: true }).waitFor();
@@ -268,6 +268,17 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await page.getByRole("option", { name: "All namespaces", exact: true }).click();
       await page.getByRole("button", { name: /Database/ }).waitFor();
       assert.equal(await search.inputValue(), "database");
+    });
+
+    it("discovers services through the access API only", async () => {
+      await load("/user/new?serviceRef.name=default.database");
+      await page.getByRole("button", { name: "Submit Request", exact: true }).waitFor();
+      await page.getByRole("button", { name: /Dashboard/ }).waitFor();
+      const methods = (await page.evaluate(() => window.calls)).map((call) => call.method);
+      for (const method of ["listService", "listNamespace", "getService"]) {
+        assert.ok(methods.includes(method), method);
+      }
+      assert.deepEqual(methods.filter((method) => method.startsWith("userv1.")), []);
     });
 
     it("keeps route changes and Select usable with an inaccessible shadow root", async () => {

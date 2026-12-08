@@ -12,8 +12,11 @@ import (
 	"context"
 	"slices"
 
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 )
@@ -61,6 +64,47 @@ func CanRequestOnBehalf(catalog *accessv1.Catalog, usr *corev1.User) bool {
 	}
 
 	return matchesUsersGroups(usr, onBehalf.Users, onBehalf.Groups)
+}
+
+func CanSeeCatalog(ctx context.Context, celEngine *celengine.CELEngine,
+	catalog *accessv1.Catalog, usr *corev1.User) bool {
+	if catalog == nil || catalog.Metadata == nil || catalog.Metadata.IsSystemHidden {
+		return false
+	}
+
+	if CanRequestOnBehalf(catalog, usr) {
+		return true
+	}
+
+	ok, err := IsInAudience(ctx, celEngine, catalog, usr)
+	return err == nil && ok
+}
+
+func IsDelegate(ctx context.Context, octeliumC octeliumc.ClientInterface, usr *corev1.User) (bool, error) {
+	catalogList, err := octeliumC.AccessC().ListCatalog(ctx, &rmetav1.ListOptions{})
+	if err != nil {
+		return false, err
+	}
+
+	for _, catalog := range catalogList.Items {
+		if !catalog.GetSpec().GetIsDisabled() && CanRequestOnBehalf(catalog, usr) {
+			return true, nil
+		}
+	}
+
+	return false, nil
+}
+
+func IsUserRef(usr *corev1.User, ref *metav1.ObjectReference) bool {
+	if usr == nil || usr.Metadata == nil || ref == nil {
+		return false
+	}
+
+	if ref.Uid != "" {
+		return ref.Uid == usr.Metadata.Uid
+	}
+
+	return ref.Name != "" && ref.Name == usr.Metadata.Name
 }
 
 func IsCatalogOwner(catalog *accessv1.Catalog, usr *corev1.User) bool {

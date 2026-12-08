@@ -227,8 +227,8 @@ func TestUserCatalogServiceMetadata(t *testing.T) {
 		Spec:     &corev1.Service_Spec{Mode: corev1.Service_Spec_HTTP},
 		Status:   &corev1.Service_Status{},
 	}
-	res := toUserCatalogService(svc)
+	res := toUserService(svc)
 	assert.Empty(t, res.Status.Namespace)
-	res.Metadata.Labels["team"] = "changed"
+	assert.Empty(t, res.Metadata.Labels)
 	assert.Equal(t, "platform", svc.Metadata.Labels["team"])
 }

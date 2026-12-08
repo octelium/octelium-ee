@@ -449,3 +449,82 @@ func TestListSubjectUserPagination(t *testing.T) {
 	_, err = srv.ListSubjectUser(ctx, &accessv1.ListSubjectUserOptions{Query: "al"})
 	assert.True(t, grpcerr.IsUnauthorized(err), "%+v", err)
 }
+
+func TestUserSubjectLookupRequiresDelegation(t *testing.T) {
+	l := newLifecycleTest(t)
+
+	nonDelegate := l.newUser(t)
+	delegate := l.newUser(t)
+	subject := l.newUser(t)
+
+	disabled := l.newUser(t)
+	disabled.Usr.Spec.IsDisabled = true
+	_, err := l.octeliumC.CoreC().UpdateUser(l.ctx, disabled.Usr)
+	require.NoError(t, err)
+
+	catalog := l.newCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		spec.Audience = &accessv1.Catalog_Spec_Audience{
+			OnBehalf: &accessv1.Catalog_Spec_Audience_OnBehalf{Users: []string{delegate.Usr.Metadata.Name}},
+		}
+	})
+
+	missingRef := &metav1.ObjectReference{Name: utilrand.GetRandomStringCanonical(8)}
+
+	_, deniedErr := l.userSrv.GetSubjectUser(nonDelegate.Ctx(), &accessv1.GetSubjectUserRequest{UserRef: missingRef})
+	require.True(t, grpcerr.IsUnauthorized(deniedErr), "%+v", deniedErr)
+
+	for _, ref := range []*metav1.ObjectReference{
+		umetav1.GetObjectReference(subject.Usr),
+		umetav1.GetObjectReference(disabled.Usr),
+		{Uid: subject.Usr.Metadata.Uid},
+	} {
+		_, err := l.userSrv.GetSubjectUser(nonDelegate.Ctx(), &accessv1.GetSubjectUserRequest{UserRef: ref})
+		assert.Equal(t, deniedErr.Error(), err.Error())
+	}
+
+	for _, ref := range []*metav1.ObjectReference{
+		{Name: nonDelegate.Usr.Metadata.Name},
+		{Uid: nonDelegate.Usr.Metadata.Uid},
+	} {
+		itm, err := l.userSrv.GetSubjectUser(nonDelegate.Ctx(), &accessv1.GetSubjectUserRequest{UserRef: ref})
+		require.NoError(t, err)
+		assert.Equal(t, nonDelegate.Usr.Metadata.Uid, itm.UserRef.Uid)
+	}
+
+	_, err = l.userSrv.GetSubjectUser(delegate.Ctx(), &accessv1.GetSubjectUserRequest{UserRef: missingRef})
+	assert.True(t, grpcerr.IsNotFound(err), "%+v", err)
+
+	itm, err := l.userSrv.GetSubjectUser(delegate.Ctx(), &accessv1.GetSubjectUserRequest{
+		UserRef: &metav1.ObjectReference{Name: subject.Usr.Metadata.Name},
+	})
+	require.NoError(t, err)
+	assert.Equal(t, subject.Usr.Metadata.Uid, itm.UserRef.Uid)
+
+	preview := func(usr *tstuser.User, ref *metav1.ObjectReference) *accessv1.RequestPreview {
+		spec := catalogRequestSpec(umetav1.GetObjectReference(catalog))
+		spec.Subject = &accessv1.Request_Spec_Subject{
+			Type: &accessv1.Request_Spec_Subject_UserRef{UserRef: ref},
+		}
+
+		ret, err := l.userSrv.PreviewRequest(usr.Ctx(), &accessv1.Request{Spec: spec})
+		require.NoError(t, err)
+		return ret
+	}
+
+	denied := preview(nonDelegate, missingRef)
+	assert.Equal(t, accessv1.RequestPreview_NOT_REQUESTABLE, denied.Outcome)
+	assert.Equal(t, "You are not allowed to request access on behalf of others", denied.Message)
+
+	for _, ref := range []*metav1.ObjectReference{
+		umetav1.GetObjectReference(subject.Usr),
+		umetav1.GetObjectReference(disabled.Usr),
+	} {
+		assert.True(t, proto.Equal(denied, preview(nonDelegate, ref)))
+	}
+
+	assert.Equal(t, "The subject User does not exist", preview(delegate, missingRef).Message)
+	assert.Equal(t, "The subject User cannot be granted any access",
+		preview(delegate, umetav1.GetObjectReference(disabled.Usr)).Message)
+	assert.Equal(t, accessv1.RequestPreview_NO_MATCH,
+		preview(delegate, umetav1.GetObjectReference(subject.Usr)).Outcome)
+}

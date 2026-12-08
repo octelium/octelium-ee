@@ -1426,6 +1426,10 @@ const (
 	UserService_ListCatalog_FullMethodName             = "/octelium.api.main.access.v1.UserService/ListCatalog"
 	UserService_GetCatalog_FullMethodName              = "/octelium.api.main.access.v1.UserService/GetCatalog"
 	UserService_ListCatalogService_FullMethodName      = "/octelium.api.main.access.v1.UserService/ListCatalogService"
+	UserService_ListService_FullMethodName             = "/octelium.api.main.access.v1.UserService/ListService"
+	UserService_GetService_FullMethodName              = "/octelium.api.main.access.v1.UserService/GetService"
+	UserService_ListNamespace_FullMethodName           = "/octelium.api.main.access.v1.UserService/ListNamespace"
+	UserService_GetNamespace_FullMethodName            = "/octelium.api.main.access.v1.UserService/GetNamespace"
 	UserService_ListSubjectUser_FullMethodName         = "/octelium.api.main.access.v1.UserService/ListSubjectUser"
 	UserService_GetSubjectUser_FullMethodName          = "/octelium.api.main.access.v1.UserService/GetSubjectUser"
 )
@@ -1481,6 +1485,21 @@ type UserServiceClient interface {
 	// ListCatalogService lists the Services that are included by a Catalog that
 	// the calling User can request
 	ListCatalogService(ctx context.Context, in *ListUserCatalogServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error)
+	// ListService lists the Services that the calling User can request. It is
+	// the union, without duplicates, of the Services that are included by the
+	// Catalogs listed by the ListCatalog method. A Service that none of these
+	// Catalogs includes is never listed.
+	ListService(ctx context.Context, in *ListUserServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error)
+	// GetService retrieves a specific Service that is listed by the
+	// ListService method
+	GetService(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Service, error)
+	// ListNamespace lists the Namespaces of the Services that are listed by the
+	// ListService method as well as the Namespaces that are included as a whole
+	// by the DYNAMIC Catalogs listed by the ListCatalog method
+	ListNamespace(ctx context.Context, in *ListUserNamespaceOptions, opts ...grpc.CallOption) (*userv1.NamespaceList, error)
+	// GetNamespace retrieves a specific Namespace that is listed by the
+	// ListNamespace method
+	GetNamespace(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Namespace, error)
 	// ListSubjectUser lists the Users that can be set as the subject of a
 	// Request created via the CreateRequestForSubject method. It is only
 	// available to the Users that are allowed to request on behalf of others
@@ -1629,6 +1648,46 @@ func (c *userServiceClient) ListCatalogService(ctx context.Context, in *ListUser
 	return out, nil
 }
 
+func (c *userServiceClient) ListService(ctx context.Context, in *ListUserServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(userv1.ServiceList)
+	err := c.cc.Invoke(ctx, UserService_ListService_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) GetService(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Service, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(userv1.Service)
+	err := c.cc.Invoke(ctx, UserService_GetService_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) ListNamespace(ctx context.Context, in *ListUserNamespaceOptions, opts ...grpc.CallOption) (*userv1.NamespaceList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(userv1.NamespaceList)
+	err := c.cc.Invoke(ctx, UserService_ListNamespace_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *userServiceClient) GetNamespace(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Namespace, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(userv1.Namespace)
+	err := c.cc.Invoke(ctx, UserService_GetNamespace_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *userServiceClient) ListSubjectUser(ctx context.Context, in *ListSubjectUserOptions, opts ...grpc.CallOption) (*SubjectUserList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(SubjectUserList)
@@ -1700,6 +1759,21 @@ type UserServiceServer interface {
 	// ListCatalogService lists the Services that are included by a Catalog that
 	// the calling User can request
 	ListCatalogService(context.Context, *ListUserCatalogServiceOptions) (*userv1.ServiceList, error)
+	// ListService lists the Services that the calling User can request. It is
+	// the union, without duplicates, of the Services that are included by the
+	// Catalogs listed by the ListCatalog method. A Service that none of these
+	// Catalogs includes is never listed.
+	ListService(context.Context, *ListUserServiceOptions) (*userv1.ServiceList, error)
+	// GetService retrieves a specific Service that is listed by the
+	// ListService method
+	GetService(context.Context, *metav1.GetOptions) (*userv1.Service, error)
+	// ListNamespace lists the Namespaces of the Services that are listed by the
+	// ListService method as well as the Namespaces that are included as a whole
+	// by the DYNAMIC Catalogs listed by the ListCatalog method
+	ListNamespace(context.Context, *ListUserNamespaceOptions) (*userv1.NamespaceList, error)
+	// GetNamespace retrieves a specific Namespace that is listed by the
+	// ListNamespace method
+	GetNamespace(context.Context, *metav1.GetOptions) (*userv1.Namespace, error)
 	// ListSubjectUser lists the Users that can be set as the subject of a
 	// Request created via the CreateRequestForSubject method. It is only
 	// available to the Users that are allowed to request on behalf of others
@@ -1756,6 +1830,18 @@ func (UnimplementedUserServiceServer) GetCatalog(context.Context, *metav1.GetOpt
 }
 func (UnimplementedUserServiceServer) ListCatalogService(context.Context, *ListUserCatalogServiceOptions) (*userv1.ServiceList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListCatalogService not implemented")
+}
+func (UnimplementedUserServiceServer) ListService(context.Context, *ListUserServiceOptions) (*userv1.ServiceList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListService not implemented")
+}
+func (UnimplementedUserServiceServer) GetService(context.Context, *metav1.GetOptions) (*userv1.Service, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetService not implemented")
+}
+func (UnimplementedUserServiceServer) ListNamespace(context.Context, *ListUserNamespaceOptions) (*userv1.NamespaceList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListNamespace not implemented")
+}
+func (UnimplementedUserServiceServer) GetNamespace(context.Context, *metav1.GetOptions) (*userv1.Namespace, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetNamespace not implemented")
 }
 func (UnimplementedUserServiceServer) ListSubjectUser(context.Context, *ListSubjectUserOptions) (*SubjectUserList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListSubjectUser not implemented")
@@ -2018,6 +2104,78 @@ func _UserService_ListCatalogService_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_ListService_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListUserServiceOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).ListService(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_ListService_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).ListService(ctx, req.(*ListUserServiceOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_GetService_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(metav1.GetOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).GetService(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_GetService_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).GetService(ctx, req.(*metav1.GetOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_ListNamespace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListUserNamespaceOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).ListNamespace(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_ListNamespace_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).ListNamespace(ctx, req.(*ListUserNamespaceOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _UserService_GetNamespace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(metav1.GetOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).GetNamespace(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_GetNamespace_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).GetNamespace(ctx, req.(*metav1.GetOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _UserService_ListSubjectUser_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListSubjectUserOptions)
 	if err := dec(in); err != nil {
@@ -2112,6 +2270,22 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListCatalogService",
 			Handler:    _UserService_ListCatalogService_Handler,
+		},
+		{
+			MethodName: "ListService",
+			Handler:    _UserService_ListService_Handler,
+		},
+		{
+			MethodName: "GetService",
+			Handler:    _UserService_GetService_Handler,
+		},
+		{
+			MethodName: "ListNamespace",
+			Handler:    _UserService_ListNamespace_Handler,
+		},
+		{
+			MethodName: "GetNamespace",
+			Handler:    _UserService_GetNamespace_Handler,
 		},
 		{
 			MethodName: "ListSubjectUser",

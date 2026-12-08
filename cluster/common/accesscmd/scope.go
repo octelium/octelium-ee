@@ -67,6 +67,32 @@ func GetCatalog(ctx context.Context, octeliumC octeliumc.ClientInterface,
 	return catalog, nil
 }
 
+func GetService(ctx context.Context, octeliumC octeliumc.ClientInterface,
+	ref *metav1.ObjectReference) (*corev1.Service, error) {
+	if ref == nil || (ref.Uid == "" && ref.Name == "") {
+		return nil, nil
+	}
+
+	getOpts := &rmetav1.GetOptions{
+		Uid: ref.Uid,
+	}
+	if ref.Uid == "" {
+		getOpts = &rmetav1.GetOptions{
+			Name: vutils.GetServiceFullNameFromName(ref.Name),
+		}
+	}
+
+	svc, err := octeliumC.CoreC().GetService(ctx, getOpts)
+	if err != nil {
+		if isUnresolvableRef(err) {
+			return nil, nil
+		}
+		return nil, err
+	}
+
+	return svc, nil
+}
+
 func GetAccessLevel(catalog *accessv1.Catalog, name string) *accessv1.Catalog_Spec_AccessLevel {
 	if catalog == nil || catalog.Spec == nil || len(catalog.Spec.AccessLevels) == 0 {
 		return nil
@@ -412,6 +438,20 @@ func CatalogMayIncludeService(catalog *accessv1.Catalog, svc *corev1.Service) bo
 	}
 
 	return false
+}
+
+func ResolveCatalogResources(ctx context.Context, octeliumC octeliumc.ClientInterface,
+	catalog *accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, error) {
+	if catalog == nil || catalog.Spec == nil {
+		return nil, nil, nil
+	}
+
+	services, namespaces, _, err := resolveCatalogServices(ctx, octeliumC, catalog)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	return services, namespaces, nil
 }
 
 func resolveCatalogServices(ctx context.Context, octeliumC octeliumc.ClientInterface,

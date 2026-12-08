@@ -187,6 +187,7 @@ func (s *ServerMain) SimulateRequest(ctx context.Context,
 		Spec:         req.Spec,
 		ForSubject:   requester.Metadata.Uid != subject.Metadata.Uid,
 		SkipDefaults: true,
+		IsSimulation: true,
 	})
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)

@@ -142,7 +142,7 @@ const ServicePicker = (props: {
               ? namespace && !q
                 ? "There are no Services visible to you in this namespace."
                 : "No services match your search."
-              : "There are no Services available to you right now."
+              : "No Services are offered to you. Ask your administrator for access to a Catalog."
           }
           action={
             filteredOut ? (

@@ -20,7 +20,6 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/celengine"
-	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -30,6 +29,8 @@ const (
 	DefaultRequestDeadline = 7 * 24 * time.Hour
 	DefaultMaxStartDelay   = 30 * 24 * time.Hour
 )
+
+const ServiceNotRequestableMessage = "The Service does not exist or is not part of any Catalog that can be requested"
 
 type PrepareRequestOpts struct {
 	OcteliumC octeliumc.ClientInterface
@@ -43,6 +44,8 @@ type PrepareRequestOpts struct {
 	ClusterConfig *accessv1.ClusterConfig
 
 	SkipDefaults bool
+
+	IsSimulation bool
 }
 
 type PreparedRequest struct {
@@ -111,6 +114,18 @@ func PrepareRequest(ctx context.Context, o *PrepareRequestOpts) (*PreparedReques
 		if err := apivalidation.CheckObjectRef(ref, &apivalidation.CheckGetOptionsOpts{}); err != nil {
 			addProblem(newFatalProblem("spec.subject.userRef", "Invalid subject reference"))
 			return ret, nil
+		}
+
+		if !o.IsSimulation && !IsUserRef(o.Requester, ref) {
+			isDelegate, err := IsDelegate(ctx, o.OcteliumC, o.Requester)
+			if err != nil {
+				return nil, err
+			}
+			if !isDelegate {
+				addProblem(newFatalProblem("spec.subject",
+					"You are not allowed to request access on behalf of others"))
+				return ret, nil
+			}
 		}
 
 		subject, err := GetUser(ctx, o.OcteliumC, ref)
@@ -193,7 +208,7 @@ func PrepareRequest(ctx context.Context, o *PrepareRequestOpts) (*PreparedReques
 		if err != nil {
 			return nil, err
 		}
-		if catalog == nil {
+		if catalog == nil || (!o.IsSimulation && !CanSeeCatalog(ctx, o.CELEngine, catalog, o.Requester)) {
 			addProblem(newFatalProblem("spec.resource.catalog.catalogRef", "The Catalog does not exist"))
 			return ret, nil
 		}
@@ -419,21 +434,15 @@ func resolveServiceShorthand(ctx context.Context, o *PrepareRequestOpts, subject
 		return nil, nil, nil, newFatalProblem("spec.resource.serviceRef", "The Service must be set"), nil
 	}
 
-	getOpts := &rmetav1.GetOptions{
-		Uid: ref.Uid,
-	}
-	if ref.Uid == "" {
-		getOpts = &rmetav1.GetOptions{
-			Name: vutils.GetServiceFullNameFromName(ref.Name),
-		}
-	}
-
-	svc, err := o.OcteliumC.CoreC().GetService(ctx, getOpts)
+	svc, err := GetService(ctx, o.OcteliumC, ref)
 	if err != nil {
-		if isUnresolvableRef(err) {
-			return nil, nil, nil, newFatalProblem("spec.resource.serviceRef", "The Service does not exist"), nil
-		}
 		return nil, nil, nil, nil, err
+	}
+	if svc == nil {
+		if !o.IsSimulation {
+			return nil, nil, nil, newFatalProblem("spec.resource.serviceRef", ServiceNotRequestableMessage), nil
+		}
+		return nil, nil, nil, newFatalProblem("spec.resource.serviceRef", "The Service does not exist"), nil
 	}
 
 	catalogList, err := o.OcteliumC.AccessC().ListCatalog(ctx, &rmetav1.ListOptions{})
@@ -466,6 +475,9 @@ func resolveServiceShorthand(ctx context.Context, o *PrepareRequestOpts, subject
 
 	switch len(candidates) {
 	case 0:
+		if !o.IsSimulation {
+			return nil, nil, nil, newFatalProblem("spec.resource.serviceRef", ServiceNotRequestableMessage), nil
+		}
 		return nil, svc, nil, newFatalProblem("spec.resource.serviceRef",
 			"The Service %s is not part of any Catalog that can be requested", svc.Metadata.Name), nil
 	case 1:
