@@ -10,7 +10,6 @@ package access
 
 import (
 	"context"
-	"slices"
 	"sort"
 	"strings"
 
@@ -40,7 +39,12 @@ func (s *ServerUser) ListService(ctx context.Context, req *accessv1.ListUserServ
 		}
 	}
 
-	services, _, err := s.getDiscoverableResources(ctx, i.User)
+	catalogs, err := s.listSubjectCatalogs(ctx, i.User, req.SubjectRef)
+	if err != nil {
+		return nil, err
+	}
+
+	services, _, err := s.getDiscoverableResources(ctx, catalogs)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +126,12 @@ func (s *ServerUser) ListNamespace(ctx context.Context, req *accessv1.ListUserNa
 		return nil, err
 	}
 
-	_, namespaces, err := s.getDiscoverableResources(ctx, i.User)
+	catalogs, err := s.listSubjectCatalogs(ctx, i.User, req.SubjectRef)
+	if err != nil {
+		return nil, err
+	}
+
+	_, namespaces, err := s.getDiscoverableResources(ctx, catalogs)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +183,7 @@ func (s *ServerUser) GetNamespace(ctx context.Context, req *metav1.GetOptions) (
 	}
 
 	for _, catalog := range catalogs {
-		if isNamespaceDiscoverable(catalog, ns) {
+		if accesscmd.CatalogIncludesNamespace(catalog, ns) {
 			return toUserNamespace(ns), nil
 		}
 	}
@@ -200,12 +209,7 @@ func (s *ServerUser) GetNamespace(ctx context.Context, req *metav1.GetOptions) (
 }
 
 func (s *ServerUser) getDiscoverableResources(ctx context.Context,
-	usr *corev1.User) ([]*corev1.Service, []*corev1.Namespace, error) {
-	catalogs, err := s.listRequestableCatalogs(ctx, usr)
-	if err != nil {
-		return nil, nil, err
-	}
-
+	catalogs []*accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, error) {
 	services := map[string]*corev1.Service{}
 	namespaces := map[string]*corev1.Namespace{}
 
@@ -220,9 +224,7 @@ func (s *ServerUser) getDiscoverableResources(ctx context.Context,
 		}
 
 		for _, ns := range catalogNamespaces {
-			if isNamespaceDiscoverable(catalog, ns) {
-				namespaces[ns.Metadata.Uid] = ns
-			}
+			namespaces[ns.Metadata.Uid] = ns
 		}
 	}
 
@@ -268,18 +270,6 @@ func (s *ServerUser) getDiscoverableResources(ctx context.Context,
 	})
 
 	return retServices, retNamespaces, nil
-}
-
-func isNamespaceDiscoverable(catalog *accessv1.Catalog, ns *corev1.Namespace) bool {
-	if accesscmd.GetMembership(catalog) != accessv1.Catalog_Spec_DYNAMIC {
-		return false
-	}
-
-	if (ns.Metadata.IsUserHidden || ns.Metadata.IsSystemHidden) && !catalog.Spec.AllowSystemResources {
-		return false
-	}
-
-	return slices.Contains(catalog.Spec.GetResourceCollection().GetService().GetNamespaces(), ns.Metadata.Name)
 }
 
 func matchesQuery(query string, md *metav1.Metadata) bool {

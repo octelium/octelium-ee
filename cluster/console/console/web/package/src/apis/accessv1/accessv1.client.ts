@@ -30,6 +30,7 @@ import type { SubjectUser } from "./accessv1";
 import type { GetSubjectUserRequest } from "./accessv1";
 import type { SubjectUserList } from "./accessv1";
 import type { ListSubjectUserOptions } from "./accessv1";
+import type { ListRequestServiceOptions } from "./accessv1";
 import type { Namespace } from "../userv1/userv1";
 import type { NamespaceList } from "../userv1/userv1";
 import type { ListUserNamespaceOptions } from "./accessv1";
@@ -703,7 +704,8 @@ export interface IUserServiceClient {
      */
     getInbox(input: GetInboxRequest, options?: RpcOptions): UnaryCall<GetInboxRequest, Inbox>;
     /**
-     * ListCatalog lists the Catalogs that the calling User can request
+     * ListCatalog lists the Catalogs that the calling User can request, either
+     * for itself or on behalf of others, unless `subjectRef` is set
      *
      * @generated from protobuf rpc: ListCatalog
      */
@@ -752,6 +754,14 @@ export interface IUserServiceClient {
      * @generated from protobuf rpc: GetNamespace
      */
     getNamespace(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Namespace>;
+    /**
+     * ListRequestService lists the Services that a Request grants or would
+     * grant once approved. The Request must be either created by the calling
+     * User or whose subject is the calling User.
+     *
+     * @generated from protobuf rpc: ListRequestService
+     */
+    listRequestService(input: ListRequestServiceOptions, options?: RpcOptions): UnaryCall<ListRequestServiceOptions, ServiceList>;
     /**
      * ListSubjectUser lists the Users that can be set as the subject of a
      * Request created via the CreateRequestForSubject method. It is only
@@ -889,7 +899,8 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<GetInboxRequest, Inbox>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListCatalog lists the Catalogs that the calling User can request
+     * ListCatalog lists the Catalogs that the calling User can request, either
+     * for itself or on behalf of others, unless `subjectRef` is set
      *
      * @generated from protobuf rpc: ListCatalog
      */
@@ -960,6 +971,17 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, Namespace>("unary", this._transport, method, opt, input);
     }
     /**
+     * ListRequestService lists the Services that a Request grants or would
+     * grant once approved. The Request must be either created by the calling
+     * User or whose subject is the calling User.
+     *
+     * @generated from protobuf rpc: ListRequestService
+     */
+    listRequestService(input: ListRequestServiceOptions, options?: RpcOptions): UnaryCall<ListRequestServiceOptions, ServiceList> {
+        const method = this.methods[17], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListRequestServiceOptions, ServiceList>("unary", this._transport, method, opt, input);
+    }
+    /**
      * ListSubjectUser lists the Users that can be set as the subject of a
      * Request created via the CreateRequestForSubject method. It is only
      * available to the Users that are allowed to request on behalf of others
@@ -968,7 +990,7 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListSubjectUser
      */
     listSubjectUser(input: ListSubjectUserOptions, options?: RpcOptions): UnaryCall<ListSubjectUserOptions, SubjectUserList> {
-        const method = this.methods[17], opt = this._transport.mergeOptions(options);
+        const method = this.methods[18], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListSubjectUserOptions, SubjectUserList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -978,7 +1000,7 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetSubjectUser
      */
     getSubjectUser(input: GetSubjectUserRequest, options?: RpcOptions): UnaryCall<GetSubjectUserRequest, SubjectUser> {
-        const method = this.methods[18], opt = this._transport.mergeOptions(options);
+        const method = this.methods[19], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetSubjectUserRequest, SubjectUser>("unary", this._transport, method, opt, input);
     }
 }
@@ -998,6 +1020,13 @@ export interface IReviewerServiceClient {
      * @generated from protobuf rpc: GetRequest
      */
     getRequest(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Request>;
+    /**
+     * ListRequestService lists the Services that a Request that the calling
+     * User participates in as a reviewer grants or would grant once approved
+     *
+     * @generated from protobuf rpc: ListRequestService
+     */
+    listRequestService(input: ListRequestServiceOptions, options?: RpcOptions): UnaryCall<ListRequestServiceOptions, ServiceList>;
     /**
      * GetReviewCase retrieves everything that a reviewer needs in order to
      * decide on a Request: the Request itself, the actions that the calling
@@ -1077,6 +1106,16 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
         return stackIntercept<GetOptions, Request>("unary", this._transport, method, opt, input);
     }
     /**
+     * ListRequestService lists the Services that a Request that the calling
+     * User participates in as a reviewer grants or would grant once approved
+     *
+     * @generated from protobuf rpc: ListRequestService
+     */
+    listRequestService(input: ListRequestServiceOptions, options?: RpcOptions): UnaryCall<ListRequestServiceOptions, ServiceList> {
+        const method = this.methods[1], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListRequestServiceOptions, ServiceList>("unary", this._transport, method, opt, input);
+    }
+    /**
      * GetReviewCase retrieves everything that a reviewer needs in order to
      * decide on a Request: the Request itself, the actions that the calling
      * User can currently take, the calling User's own decision, the subject's
@@ -1085,7 +1124,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: GetReviewCase
      */
     getReviewCase(input: GetReviewCaseRequest, options?: RpcOptions): UnaryCall<GetReviewCaseRequest, ReviewCase> {
-        const method = this.methods[1], opt = this._transport.mergeOptions(options);
+        const method = this.methods[2], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetReviewCaseRequest, ReviewCase>("unary", this._transport, method, opt, input);
     }
     /**
@@ -1095,7 +1134,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: ListRequest
      */
     listRequest(input: ListReviewerRequestOptions, options?: RpcOptions): UnaryCall<ListReviewerRequestOptions, RequestList> {
-        const method = this.methods[2], opt = this._transport.mergeOptions(options);
+        const method = this.methods[3], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListReviewerRequestOptions, RequestList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -1105,7 +1144,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: RequestInformation
      */
     requestInformation(input: RequestInformationRequest, options?: RpcOptions): UnaryCall<RequestInformationRequest, Request> {
-        const method = this.methods[3], opt = this._transport.mergeOptions(options);
+        const method = this.methods[4], opt = this._transport.mergeOptions(options);
         return stackIntercept<RequestInformationRequest, Request>("unary", this._transport, method, opt, input);
     }
     /**
@@ -1114,7 +1153,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: ListReview
      */
     listReview(input: ListReviewerReviewOptions, options?: RpcOptions): UnaryCall<ListReviewerReviewOptions, ReviewList> {
-        const method = this.methods[4], opt = this._transport.mergeOptions(options);
+        const method = this.methods[5], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListReviewerReviewOptions, ReviewList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -1123,7 +1162,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: GetReview
      */
     getReview(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Review> {
-        const method = this.methods[5], opt = this._transport.mergeOptions(options);
+        const method = this.methods[6], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetOptions, Review>("unary", this._transport, method, opt, input);
     }
     /**
@@ -1133,7 +1172,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: CancelReview
      */
     cancelReview(input: CancelReviewRequest, options?: RpcOptions): UnaryCall<CancelReviewRequest, OperationResult> {
-        const method = this.methods[6], opt = this._transport.mergeOptions(options);
+        const method = this.methods[7], opt = this._transport.mergeOptions(options);
         return stackIntercept<CancelReviewRequest, OperationResult>("unary", this._transport, method, opt, input);
     }
     /**
@@ -1147,7 +1186,7 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
      * @generated from protobuf rpc: SetReviewDecision
      */
     setReviewDecision(input: SetReviewDecisionRequest, options?: RpcOptions): UnaryCall<SetReviewDecisionRequest, Review> {
-        const method = this.methods[7], opt = this._transport.mergeOptions(options);
+        const method = this.methods[8], opt = this._transport.mergeOptions(options);
         return stackIntercept<SetReviewDecisionRequest, Review>("unary", this._transport, method, opt, input);
     }
 }

@@ -10,6 +10,7 @@ package accesscmd
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -413,6 +414,61 @@ func ScopeIncludesService(scope *accessv1.Request_Status_ResolvedScope, svc *cor
 	return false
 }
 
+func GetScopeServices(ctx context.Context, octeliumC octeliumc.ClientInterface,
+	scope *accessv1.Request_Status_ResolvedScope) ([]*corev1.Service, error) {
+	if scope == nil {
+		return nil, nil
+	}
+
+	seen := map[string]struct{}{}
+	var ret []*corev1.Service
+
+	for _, ref := range scope.ServiceRefs {
+		if _, ok := seen[ref.Uid]; ok {
+			continue
+		}
+
+		svc, err := octeliumC.CoreC().GetService(ctx, &rmetav1.GetOptions{
+			Uid: ref.Uid,
+		})
+		if err != nil {
+			if isUnresolvableRef(err) {
+				continue
+			}
+			return nil, err
+		}
+
+		seen[svc.Metadata.Uid] = struct{}{}
+		ret = append(ret, svc)
+	}
+
+	for _, ref := range scope.NamespaceRefs {
+		svcList, err := octeliumC.CoreC().ListService(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.namespaceRef.uid", ref.Uid),
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, svc := range svcList.Items {
+			if _, ok := seen[svc.Metadata.Uid]; ok || !ScopeIncludesService(scope, svc) {
+				continue
+			}
+
+			seen[svc.Metadata.Uid] = struct{}{}
+			ret = append(ret, svc)
+		}
+	}
+
+	sort.SliceStable(ret, func(i, j int) bool {
+		return ret[i].Metadata.Name < ret[j].Metadata.Name
+	})
+
+	return ret, nil
+}
+
 func CatalogMayIncludeService(catalog *accessv1.Catalog, svc *corev1.Service) bool {
 	coll := catalog.GetSpec().GetResourceCollection().GetService()
 	if coll == nil || svc == nil {
@@ -438,6 +494,18 @@ func CatalogMayIncludeService(catalog *accessv1.Catalog, svc *corev1.Service) bo
 	}
 
 	return false
+}
+
+func CatalogIncludesNamespace(catalog *accessv1.Catalog, ns *corev1.Namespace) bool {
+	if GetMembership(catalog) != accessv1.Catalog_Spec_DYNAMIC || ns == nil || ns.Metadata == nil {
+		return false
+	}
+
+	if (ns.Metadata.IsUserHidden || ns.Metadata.IsSystemHidden) && !catalog.Spec.AllowSystemResources {
+		return false
+	}
+
+	return slices.Contains(catalog.Spec.GetResourceCollection().GetService().GetNamespaces(), ns.Metadata.Name)
 }
 
 func ResolveCatalogResources(ctx context.Context, octeliumC octeliumc.ClientInterface,
@@ -526,7 +594,7 @@ func resolveCatalogServices(ctx context.Context, octeliumC octeliumc.ClientInter
 			addService(svc)
 		}
 
-		if GetMembership(catalog) == accessv1.Catalog_Spec_DYNAMIC {
+		if CatalogIncludesNamespace(catalog, ns) {
 			namespaces = append(namespaces, ns)
 		}
 	}

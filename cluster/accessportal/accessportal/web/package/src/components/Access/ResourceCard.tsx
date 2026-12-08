@@ -23,7 +23,9 @@ import {
 import { describeRpcError, isNotFoundError } from "@/utils/rpcError";
 
 import { ServiceTypeIcon } from "./icons";
-import { useCatalogs, useService } from "./hooks";
+import { useCatalogs, useRequestServices, useService } from "./hooks";
+
+const MAX_COLLAPSED_SERVICES = 12;
 
 const ResourceHeading = (props: {
   icon: React.ReactNode;
@@ -117,14 +119,24 @@ const CatalogResource = (props: {
   reviewer?: boolean;
 }) => {
   const [drawerOpen, setDrawerOpen] = React.useState(false);
+  const [showAllServices, setShowAllServices] = React.useState(false);
   const resource = requestResourceLabel(props.request);
   const scope = props.request.status?.resolvedScope;
   const query = useCatalogs();
+  const servicesQuery = useRequestServices(
+    scope ? props.request.metadata?.name : undefined,
+    props.reviewer,
+  );
   const catalog = query.data?.find(
     (item) => item.metadata?.name === resource.name,
   );
   const services =
-    scope?.serviceRefs.map((ref) => ref.name) ?? resource.services;
+    servicesQuery.data?.map((item) => item.metadata!.name) ??
+    scope?.serviceRefs.map((ref) => ref.name) ??
+    resource.services;
+  const visibleServices = showAllServices
+    ? services
+    : services.slice(0, MAX_COLLAPSED_SERVICES);
   const namespaces = scope?.namespaceRefs.map((ref) => ref.name) ?? [];
   const isPartial = resource.services.length > 0;
   const isDynamic =
@@ -187,14 +199,21 @@ const CatalogResource = (props: {
           {services.length > 0 && (
             <div className="flex flex-col gap-1.5">
               <Eyebrow>Services</Eyebrow>
-              <div className="flex flex-wrap gap-1.5">
-                {services.slice(0, 12).map((item) => (
+              <div className="flex flex-wrap items-center gap-1.5">
+                {visibleServices.map((item) => (
                   <MonoValue key={item}>{item}</MonoValue>
                 ))}
-                {services.length > 12 && (
-                  <span className="rounded-md px-1.5 py-0.5 text-xs font-medium text-slate-600">
-                    +{services.length - 12} more
-                  </span>
+                {services.length > MAX_COLLAPSED_SERVICES && (
+                  <Button
+                    variant="subtle"
+                    size="compact-xs"
+                    aria-expanded={showAllServices}
+                    onClick={() => setShowAllServices((value) => !value)}
+                  >
+                    {showAllServices
+                      ? "Show fewer"
+                      : `Show all ${services.length}`}
+                  </Button>
                 )}
               </div>
             </div>

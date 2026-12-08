@@ -1576,3 +1576,64 @@ func TestPrepareRequestForSubjectChecksDelegationFirst(t *testing.T) {
 	assert.Contains(t, problemMessages(prepared.Problems), "on behalf of others")
 	assert.Equal(t, subject.Metadata.Uid, prepared.Subject.Metadata.Uid)
 }
+
+func TestPrepareRequestSkipsHiddenNamespaces(t *testing.T) {
+	a := newAccessTest(t)
+
+	requester := a.createUser(t)
+
+	createNamespace := func(md *metav1.Metadata) *corev1.Namespace {
+		md.Name = utilrand.GetRandomStringCanonical(8)
+		ns, err := a.octeliumC.CoreC().CreateNamespace(a.ctx, &corev1.Namespace{
+			Metadata: md,
+			Spec:     &corev1.Namespace_Spec{},
+			Status:   &corev1.Namespace_Status{},
+		})
+		require.NoError(t, err)
+		return ns
+	}
+
+	hidden := createNamespace(&metav1.Metadata{IsSystem: true, IsUserHidden: true})
+	system := createNamespace(&metav1.Metadata{IsSystem: true})
+
+	_, err := a.octeliumC.CoreC().CreateService(a.ctx, &corev1.Service{
+		Metadata: &metav1.Metadata{
+			Name:         fmt.Sprintf("api.%s", hidden.Metadata.Name),
+			IsSystem:     true,
+			IsUserHidden: true,
+		},
+		Spec:   &corev1.Service_Spec{},
+		Status: &corev1.Service_Status{NamespaceRef: umetav1.GetObjectReference(hidden)},
+	})
+	require.NoError(t, err)
+
+	namespaceCatalog := func(ns *corev1.Namespace, membership accessv1.Catalog_Spec_Membership,
+		allowSystemResources bool) *accessv1.Catalog {
+		return a.createCatalog(t, func(spec *accessv1.Catalog_Spec) {
+			spec.ResourceCollection.Service.Namespaces = []string{ns.Metadata.Name}
+			spec.Membership = membership
+			spec.AllowSystemResources = allowSystemResources
+		})
+	}
+
+	catalog := namespaceCatalog(hidden, accessv1.Catalog_Spec_DYNAMIC, false)
+	assert.False(t, CatalogIncludesNamespace(catalog, hidden))
+
+	prepared := a.prepare(t, requester, catalogSpec(umetav1.GetObjectReference(catalog)), false)
+	require.True(t, HasFatalProblem(prepared.Problems))
+	assert.Contains(t, problemMessages(prepared.Problems),
+		fmt.Sprintf("The Catalog %s does not include any Service that can be requested", catalog.Metadata.Name))
+
+	catalog = namespaceCatalog(hidden, accessv1.Catalog_Spec_DYNAMIC, true)
+	assert.True(t, CatalogIncludesNamespace(catalog, hidden))
+
+	prepared = a.prepare(t, requester, catalogSpec(umetav1.GetObjectReference(catalog)), false)
+	require.Empty(t, prepared.Problems, problemMessages(prepared.Problems))
+	require.Len(t, prepared.Scope.Status.NamespaceRefs, 1)
+	assert.Equal(t, hidden.Metadata.Uid, prepared.Scope.Status.NamespaceRefs[0].Uid)
+	assert.Len(t, prepared.Scope.Status.ServiceRefs, 1)
+
+	assert.True(t, CatalogIncludesNamespace(namespaceCatalog(system, accessv1.Catalog_Spec_DYNAMIC, false), system))
+	assert.False(t, CatalogIncludesNamespace(namespaceCatalog(system, accessv1.Catalog_Spec_FIXED, false), system))
+	assert.False(t, CatalogIncludesNamespace(namespaceCatalog(system, accessv1.Catalog_Spec_DYNAMIC, false), hidden))
+}

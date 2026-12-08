@@ -39,6 +39,11 @@
                     ],
                     "type": "string",
                     "title": "Type"
+                },
+                "subjectRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SubjectRef only lists the Services of the Catalogs that can be requested for a specific User. It has the same semantics as the ListCatalog method's `subjectRef`."
                 }
             },
             "additionalProperties": false,

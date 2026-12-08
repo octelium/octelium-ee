@@ -281,6 +281,45 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       assert.deepEqual(methods.filter((method) => method.startsWith("userv1.")), []);
     });
 
+    it("discovers what can be requested for the chosen recipient", async () => {
+      await load();
+      await page.waitForFunction(() =>
+        ["listService", "listNamespace", "listCatalog"].every((method) =>
+          window.calls.some((call) => call.method === method && call.request.subjectRef?.name === "alice")));
+      await page.getByRole("button", { name: /Database/ }).click();
+      assert.equal(await page.getByRole("button", { name: /Database/ }).getAttribute("aria-pressed"), "true");
+      await page.getByText("Another user", { exact: true }).click();
+      await page.getByRole("textbox", { name: "Search users", exact: true }).fill("bo");
+      await page.getByRole("button", { name: /Bob Lee/ }).click();
+      await page.getByText("Recipient", { exact: true }).waitFor();
+      const dashboard = page.getByRole("button", { name: /Dashboard/ });
+      await dashboard.waitFor();
+      assert.equal(await page.getByRole("button", { name: /Database/ }).count(), 0);
+      assert.equal(await dashboard.getAttribute("aria-pressed"), "false");
+      await page.getByText("Catalogs", { exact: true }).click();
+      await page.getByRole("button", { name: /^Team namespace/ }).waitFor();
+      assert.equal(await page.getByRole("button", { name: /^Primary storage/ }).count(), 0);
+      const calls = await page.evaluate(() => window.calls);
+      for (const method of ["listService", "listNamespace", "listCatalog"]) {
+        assert.ok(calls.some((call) => call.method === method && call.request.subjectRef?.name === "bob"), method);
+      }
+    });
+
+    it("lists every Service of a large request to its reviewers", async () => {
+      await load("/reviewer/requests/queue-large");
+      const card = page.locator("section", { hasText: "Requested resource" });
+      const toggle = card.getByRole("button", { name: "Show all 14", exact: true });
+      await toggle.waitFor();
+      assert.equal(await card.getByText("this-namespace.dashboard", { exact: true }).count(), 0);
+      await toggle.click();
+      await card.getByText("this-namespace.dashboard", { exact: true }).waitFor();
+      await card.getByText("app12.default", { exact: true }).waitFor();
+      await card.getByRole("button", { name: "Show fewer", exact: true }).click();
+      await card.getByRole("button", { name: "Show all 14", exact: true }).waitFor();
+      assert.ok((await page.evaluate(() => window.calls)).some((call) =>
+        call.method === "listRequestService" && call.request.requestRef?.name === "queue-large"));
+    });
+
     it("keeps route changes and Select usable with an inaccessible shadow root", async () => {
       await load();
       await page.evaluate(() => {

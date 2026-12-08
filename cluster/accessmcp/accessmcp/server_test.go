@@ -357,9 +357,9 @@ func TestProtocolVersions(t *testing.T) {
 				toolMap[itm.Name] = itm
 			}
 
-			assert.Len(t, toolMap, 13)
+			assert.Len(t, toolMap, 14)
 			for _, name := range []string{
-				"list_catalogs", "list_catalog_services", "preview_request", "create_request",
+				"list_catalogs", "list_services", "list_catalog_services", "preview_request", "create_request",
 				"get_request", "list_requests", "cancel_request", "end_access", "respond_to_request",
 				"list_review_requests", "get_review_case", "set_review_decision", "request_information",
 			} {
@@ -819,4 +819,80 @@ func TestStatelessJSONRPC(t *testing.T) {
 	assert.False(t, res.Result.IsError)
 	require.Len(t, res.Result.StructuredContent.Catalogs, 1)
 	assert.Equal(t, cat.Metadata.Name, res.Result.StructuredContent.Catalogs[0].Name)
+}
+
+func TestListServices(t *testing.T) {
+	e := newTestEnv(t)
+
+	requester := e.newUser(t)
+	subject := e.newUser(t)
+
+	ns, err := e.octeliumC.CoreC().CreateNamespace(e.ctx, &corev1.Namespace{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+		Spec:     &corev1.Namespace_Spec{},
+		Status:   &corev1.Namespace_Status{},
+	})
+	require.NoError(t, err)
+
+	newService := func(name string) *corev1.Service {
+		svc, err := e.octeliumC.CoreC().CreateService(e.ctx, &corev1.Service{
+			Metadata: &metav1.Metadata{Name: fmt.Sprintf("%s.%s", name, ns.Metadata.Name)},
+			Spec:     &corev1.Service_Spec{Mode: corev1.Service_Spec_POSTGRES},
+			Status:   &corev1.Service_Status{NamespaceRef: umetav1.GetObjectReference(ns)},
+		})
+		require.NoError(t, err)
+		return svc
+	}
+
+	db := newService("db")
+	other := newService("other")
+
+	e.newCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		spec.ResourceCollection.Service.Services = []string{db.Metadata.Name}
+		spec.Audience = &accessv1.Catalog_Spec_Audience{
+			Users: []string{requester.Usr.Metadata.Name},
+		}
+	})
+	e.newCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		spec.ResourceCollection.Service.Services = []string{other.Metadata.Name}
+		spec.Audience = &accessv1.Catalog_Spec_Audience{
+			Users: []string{subject.Usr.Metadata.Name},
+			OnBehalf: &accessv1.Catalog_Spec_Audience_OnBehalf{
+				Users: []string{requester.Usr.Metadata.Name},
+			},
+		}
+	})
+
+	sess := e.connect(t, requester.Session.Metadata.Uid, "")
+
+	tools, err := sess.ListTools(e.ctx, nil)
+	require.NoError(t, err)
+	for _, itm := range tools.Tools {
+		if itm.Name == "list_services" {
+			assert.True(t, itm.Annotations.ReadOnlyHint)
+		}
+	}
+
+	services := callTool[serviceListView](t, sess, "list_services", map[string]any{})
+	require.Len(t, services.Services, 1)
+	assert.Equal(t, db.Metadata.Name, services.Services[0].Name)
+	assert.Equal(t, ns.Metadata.Name, services.Services[0].Namespace)
+	assert.Equal(t, "POSTGRES", services.Services[0].Type)
+	assert.EqualValues(t, 1, services.TotalCount)
+
+	assert.Len(t, callTool[serviceListView](t, sess, "list_services", map[string]any{
+		"query":     "DB",
+		"namespace": ns.Metadata.Name,
+	}).Services, 1)
+	assert.Empty(t, callTool[serviceListView](t, sess, "list_services", map[string]any{
+		"query": other.Metadata.Name,
+	}).Services)
+	assert.Empty(t, callTool[serviceListView](t, sess, "list_services", map[string]any{
+		"namespace": utilrand.GetRandomStringCanonical(8),
+	}).Services)
+
+	preview := callTool[previewView](t, sess, "preview_request", map[string]any{
+		"service": services.Services[0].Name,
+	})
+	assert.Empty(t, preview.Problems)
 }

@@ -36,7 +36,7 @@ func (s *ServerUser) ListCatalog(ctx context.Context, req *accessv1.ListUserCata
 		return nil, err
 	}
 
-	catalogs, err := s.listRequestableCatalogs(ctx, i.User)
+	catalogs, err := s.listSubjectCatalogs(ctx, i.User, req.GetSubjectRef())
 	if err != nil {
 		return nil, err
 	}
@@ -45,8 +45,15 @@ func (s *ServerUser) ListCatalog(ctx context.Context, req *accessv1.ListUserCata
 
 	var filtered []*accessv1.Catalog
 	for _, catalog := range catalogs {
-		if query != "" && !catalogMatchesQuery(catalog, query) {
-			continue
+		if query != "" {
+			isMatch, err := s.catalogMatchesQuery(ctx, catalog, query)
+			if err != nil {
+				return nil, err
+			}
+
+			if !isMatch {
+				continue
+			}
 		}
 		filtered = append(filtered, catalog)
 	}
@@ -255,6 +262,45 @@ func (s *ServerUser) listRequestableCatalogs(ctx context.Context, usr *corev1.Us
 	return ret, nil
 }
 
+func (s *ServerUser) listSubjectCatalogs(ctx context.Context,
+	usr *corev1.User, subjectRef *metav1.ObjectReference) ([]*accessv1.Catalog, error) {
+	if subjectRef != nil {
+		if err := apivalidation.CheckObjectRef(subjectRef, &apivalidation.CheckGetOptionsOpts{}); err != nil {
+			return nil, err
+		}
+	}
+
+	catalogs, err := s.listRequestableCatalogs(ctx, usr)
+	if err != nil || subjectRef == nil {
+		return catalogs, err
+	}
+
+	subject, err := s.getSubjectUser(ctx, usr, subjectRef)
+	if err != nil {
+		return nil, err
+	}
+
+	celEngine, err := s.cel.get(ctx)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	var ret []*accessv1.Catalog
+	for _, catalog := range catalogs {
+		problem, err := accesscmd.CheckRequestable(ctx, &accesscmd.CheckRequestableOpts{
+			CELEngine: celEngine,
+			Catalog:   catalog,
+			Requester: usr,
+			Subject:   subject,
+		})
+		if err == nil && problem == nil {
+			ret = append(ret, catalog)
+		}
+	}
+
+	return ret, nil
+}
+
 func (s *ServerUser) getRequestableCatalog(ctx context.Context,
 	usr *corev1.User, ref *metav1.ObjectReference) (*accessv1.Catalog, error) {
 	catalog, err := accesscmd.GetCatalog(ctx, s.octeliumC, ref)
@@ -310,7 +356,29 @@ func (s *ServerUser) getCatalogViewers(ctx context.Context,
 	return ret, nil
 }
 
-func catalogMatchesQuery(catalog *accessv1.Catalog, query string) bool {
+func (s *ServerUser) catalogMatchesQuery(ctx context.Context,
+	catalog *accessv1.Catalog, query string) (bool, error) {
+	if catalogMatchesLiteralQuery(catalog, query) {
+		return true, nil
+	}
+
+	services, _, err := accesscmd.ResolveCatalogResources(ctx, s.octeliumC, catalog)
+	if err != nil {
+		return false, serr.InternalWithErr(err)
+	}
+
+	for _, svc := range services {
+		for _, itm := range []string{svc.Metadata.Name, svc.Metadata.DisplayName} {
+			if itm != "" && strings.Contains(strings.ToLower(itm), query) {
+				return true, nil
+			}
+		}
+	}
+
+	return false, nil
+}
+
+func catalogMatchesLiteralQuery(catalog *accessv1.Catalog, query string) bool {
 	candidates := []string{
 		catalog.Metadata.Name,
 		catalog.Metadata.DisplayName,

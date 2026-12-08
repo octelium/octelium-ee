@@ -72,13 +72,14 @@ const ServiceCard = (props: {
 
 const ServicePicker = (props: {
   value?: string;
+  subject?: string;
   onChange: (service: UserP.Service) => void;
 }) => {
   const [query, setQuery] = React.useState("");
   const [namespace, setNamespace] = React.useState("");
 
-  const qry = useServices(namespace);
-  const namespacesQry = useNamespaces();
+  const qry = useServices(namespace, props.subject);
+  const namespacesQry = useNamespaces(props.subject);
 
   const services = qry.data ?? [];
   const q = query.toLowerCase().trim();

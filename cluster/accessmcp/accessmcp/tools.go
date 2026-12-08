@@ -16,6 +16,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/cluster/common/userctx"
+	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/pkg/errors"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -25,7 +27,7 @@ import (
 const instructions = `This server lets you request just-in-time access to the Services of an Octelium Cluster on behalf of the authenticated User, and review the access Requests of other Users when the User is a reviewer.
 
 To request access:
-1. Find what to request with list_catalogs (its query also matches Service names) and list_catalog_services.
+1. Find the Service that you need with list_services, then request it with service, or request one of its Catalogs when preview_request lists candidate Catalogs. Use list_catalogs and list_catalog_services to request a whole Catalog.
 2. Call preview_request with the arguments that you intend to pass to create_request. Address every reported problem. Do not create the Request if the outcome is DENIED, NO_MATCH or NOT_REQUESTABLE. existingRequests lists your pending and active Requests for the same Catalog and access level: check their services with get_request and reuse one that covers the Services that you need instead of creating a duplicate.
 3. Call create_request with a justification that describes the actual task.
 4. Poll get_request, at most every 30 seconds, until its state is no longer PENDING and its grant is no longer SCHEDULED or PROVISIONING (a SCHEDULED grant starts at accessStartsAt). If review.awaitingRequester is true, relay the reviewer's question to the User and answer it with respond_to_request.
@@ -45,8 +47,14 @@ const (
 var urgencies = []any{"VERY_LOW", "LOW", "NORMAL", "HIGH", "VERY_HIGH", "HIGHEST"}
 
 type listCatalogsInput struct {
-	Query string `json:"query,omitempty" jsonschema:"Only list the Catalogs whose name, display name or description contains this text, or that include a Service whose name contains it"`
+	Query string `json:"query,omitempty" jsonschema:"Only list the Catalogs whose name, display name or description contains this text, or that include a Service whose name or display name contains it"`
 	Page  uint32 `json:"page,omitempty" jsonschema:"The zero-based page number"`
+}
+
+type listServicesInput struct {
+	Query     string `json:"query,omitempty" jsonschema:"Only list the Services whose name, display name or description contains this text"`
+	Namespace string `json:"namespace,omitempty" jsonschema:"Only list the Services of this Namespace"`
+	Page      uint32 `json:"page,omitempty" jsonschema:"The zero-based page number"`
 }
 
 type listCatalogServicesInput struct {
@@ -195,6 +203,12 @@ func (s *server) addTools() {
 		Description: "List the access Catalogs that you can request. A Catalog groups Services and offers one or more access levels. It also shows your pending Request and your active access for each Catalog.",
 		Annotations: readOnlyAnnotations("List Catalogs"),
 	}, s.listCatalogs)
+
+	addTool(s, &mcp.Tool{
+		Name:        "list_services",
+		Description: "List the Services that you can request access to, across all the Catalogs that you can request.",
+		Annotations: readOnlyAnnotations("List Services"),
+	}, s.listServices)
 
 	addTool(s, &mcp.Tool{
 		Name:        "list_catalog_services",
@@ -359,6 +373,30 @@ func (s *server) listCatalogs(ctx context.Context, in *listCatalogsInput) (catal
 	}
 
 	return toCatalogListView(ret), nil
+}
+
+func (s *server) listServices(ctx context.Context, in *listServicesInput) (serviceListView, error) {
+	i, err := userctx.GetUserCtx(ctx)
+	if err != nil {
+		return serviceListView{}, err
+	}
+
+	req := &accessv1.ListUserServiceOptions{
+		Common:     getCommonListOptions(in.Page),
+		Query:      in.Query,
+		SubjectRef: umetav1.GetObjectReference(i.User),
+	}
+
+	if in.Namespace != "" {
+		req.NamespaceRef = getRef(in.Namespace)
+	}
+
+	ret, err := s.userSrv.ListService(ctx, req)
+	if err != nil {
+		return serviceListView{}, err
+	}
+
+	return toServiceListView(ret), nil
 }
 
 func (s *server) listCatalogServices(ctx context.Context, in *listCatalogServicesInput) (serviceListView, error) {

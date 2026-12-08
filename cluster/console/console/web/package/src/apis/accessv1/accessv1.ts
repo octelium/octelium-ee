@@ -3398,11 +3398,22 @@ export interface ListUserCatalogOptions {
     common?: CommonListOptions;
     /**
      * Query only lists the Catalogs whose name, display name or description
-     * contains it, or that include a Service whose name contains it.
+     * contains it, or that include a Service whose name or display name
+     * contains it.
      *
      * @generated from protobuf field: string query = 2
      */
     query: string;
+    /**
+     * SubjectRef only lists the Catalogs that can be requested for a specific
+     * User. If it is the calling User itself, it lists the Catalogs whose
+     * audience includes the calling User. Otherwise, it lists the Catalogs that
+     * the calling User can request on behalf of others and whose audience
+     * includes the subject.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference subjectRef = 3
+     */
+    subjectRef?: ObjectReference;
 }
 /**
  * ListReviewerRequestOptions is the list options of the ReviewerService's
@@ -3526,6 +3537,14 @@ export interface ListUserServiceOptions {
      * @generated from protobuf field: octelium.api.main.user.v1.Service.Spec.Type type = 4
      */
     type: Service_Spec_Type;
+    /**
+     * SubjectRef only lists the Services of the Catalogs that can be requested
+     * for a specific User. It has the same semantics as the ListCatalog
+     * method's `subjectRef`.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference subjectRef = 5
+     */
+    subjectRef?: ObjectReference;
 }
 /**
  * ListUserNamespaceOptions is the list options of the UserService's
@@ -3545,6 +3564,41 @@ export interface ListUserNamespaceOptions {
      * contains it.
      *
      * @generated from protobuf field: string query = 2
+     */
+    query: string;
+    /**
+     * SubjectRef only lists the Namespaces of the Catalogs that can be
+     * requested for a specific User. It has the same semantics as the
+     * ListCatalog method's `subjectRef`.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference subjectRef = 3
+     */
+    subjectRef?: ObjectReference;
+}
+/**
+ * ListRequestServiceOptions is the list options of the ListRequestService
+ * methods.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.ListRequestServiceOptions
+ */
+export interface ListRequestServiceOptions {
+    /**
+     * Common is the common list options. The list is ordered by name.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
+     */
+    common?: CommonListOptions;
+    /**
+     * RequestRef is the reference of the Request. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference requestRef = 2
+     */
+    requestRef?: ObjectReference;
+    /**
+     * Query only lists the Services whose name, display name or description
+     * contains it.
+     *
+     * @generated from protobuf field: string query = 3
      */
     query: string;
 }
@@ -11276,7 +11330,8 @@ class ListUserCatalogOptions$Type extends MessageType<ListUserCatalogOptions> {
     constructor() {
         super("octelium.api.main.access.v1.ListUserCatalogOptions", [
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "subjectRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ListUserCatalogOptions>): ListUserCatalogOptions {
@@ -11297,6 +11352,9 @@ class ListUserCatalogOptions$Type extends MessageType<ListUserCatalogOptions> {
                 case /* string query */ 2:
                     message.query = reader.string();
                     break;
+                case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 3:
+                    message.subjectRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.subjectRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -11315,6 +11373,9 @@ class ListUserCatalogOptions$Type extends MessageType<ListUserCatalogOptions> {
         /* string query = 2; */
         if (message.query !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.query);
+        /* octelium.api.main.meta.v1.ObjectReference subjectRef = 3; */
+        if (message.subjectRef)
+            ObjectReference.internalBinaryWrite(message.subjectRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -11455,7 +11516,8 @@ class ListUserServiceOptions$Type extends MessageType<ListUserServiceOptions> {
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
             { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 3, name: "namespaceRef", kind: "message", T: () => ObjectReference },
-            { no: 4, name: "type", kind: "enum", T: () => ["octelium.api.main.user.v1.Service.Spec.Type", Service_Spec_Type] }
+            { no: 4, name: "type", kind: "enum", T: () => ["octelium.api.main.user.v1.Service.Spec.Type", Service_Spec_Type] },
+            { no: 5, name: "subjectRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ListUserServiceOptions>): ListUserServiceOptions {
@@ -11483,6 +11545,9 @@ class ListUserServiceOptions$Type extends MessageType<ListUserServiceOptions> {
                 case /* octelium.api.main.user.v1.Service.Spec.Type type */ 4:
                     message.type = reader.int32();
                     break;
+                case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 5:
+                    message.subjectRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.subjectRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -11507,6 +11572,9 @@ class ListUserServiceOptions$Type extends MessageType<ListUserServiceOptions> {
         /* octelium.api.main.user.v1.Service.Spec.Type type = 4; */
         if (message.type !== 0)
             writer.tag(4, WireType.Varint).int32(message.type);
+        /* octelium.api.main.meta.v1.ObjectReference subjectRef = 5; */
+        if (message.subjectRef)
+            ObjectReference.internalBinaryWrite(message.subjectRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -11522,7 +11590,8 @@ class ListUserNamespaceOptions$Type extends MessageType<ListUserNamespaceOptions
     constructor() {
         super("octelium.api.main.access.v1.ListUserNamespaceOptions", [
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "subjectRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ListUserNamespaceOptions>): ListUserNamespaceOptions {
@@ -11543,6 +11612,9 @@ class ListUserNamespaceOptions$Type extends MessageType<ListUserNamespaceOptions
                 case /* string query */ 2:
                     message.query = reader.string();
                     break;
+                case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 3:
+                    message.subjectRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.subjectRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -11561,6 +11633,9 @@ class ListUserNamespaceOptions$Type extends MessageType<ListUserNamespaceOptions
         /* string query = 2; */
         if (message.query !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.query);
+        /* octelium.api.main.meta.v1.ObjectReference subjectRef = 3; */
+        if (message.subjectRef)
+            ObjectReference.internalBinaryWrite(message.subjectRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -11571,6 +11646,67 @@ class ListUserNamespaceOptions$Type extends MessageType<ListUserNamespaceOptions
  * @generated MessageType for protobuf message octelium.api.main.access.v1.ListUserNamespaceOptions
  */
 export const ListUserNamespaceOptions = new ListUserNamespaceOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListRequestServiceOptions$Type extends MessageType<ListRequestServiceOptions> {
+    constructor() {
+        super("octelium.api.main.access.v1.ListRequestServiceOptions", [
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
+            { no: 2, name: "requestRef", kind: "message", T: () => ObjectReference },
+            { no: 3, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<ListRequestServiceOptions>): ListRequestServiceOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.query = "";
+        if (value !== undefined)
+            reflectionMergePartial<ListRequestServiceOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListRequestServiceOptions): ListRequestServiceOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
+                    message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference requestRef */ 2:
+                    message.requestRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.requestRef);
+                    break;
+                case /* string query */ 3:
+                    message.query = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListRequestServiceOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
+        if (message.common)
+            CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference requestRef = 2; */
+        if (message.requestRef)
+            ObjectReference.internalBinaryWrite(message.requestRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* string query = 3; */
+        if (message.query !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.query);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.ListRequestServiceOptions
+ */
+export const ListRequestServiceOptions = new ListRequestServiceOptions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ListReviewerReviewOptions$Type extends MessageType<ListReviewerReviewOptions> {
     constructor() {
@@ -16228,6 +16364,7 @@ export const UserService = new ServiceType("octelium.api.main.access.v1.UserServ
     { name: "GetService", options: {}, I: GetOptions, O: Service },
     { name: "ListNamespace", options: {}, I: ListUserNamespaceOptions, O: NamespaceList },
     { name: "GetNamespace", options: {}, I: GetOptions, O: Namespace },
+    { name: "ListRequestService", options: {}, I: ListRequestServiceOptions, O: ServiceList },
     { name: "ListSubjectUser", options: {}, I: ListSubjectUserOptions, O: SubjectUserList },
     { name: "GetSubjectUser", options: {}, I: GetSubjectUserRequest, O: SubjectUser }
 ]);
@@ -16236,6 +16373,7 @@ export const UserService = new ServiceType("octelium.api.main.access.v1.UserServ
  */
 export const ReviewerService = new ServiceType("octelium.api.main.access.v1.ReviewerService", [
     { name: "GetRequest", options: {}, I: GetOptions, O: Request },
+    { name: "ListRequestService", options: {}, I: ListRequestServiceOptions, O: ServiceList },
     { name: "GetReviewCase", options: {}, I: GetReviewCaseRequest, O: ReviewCase },
     { name: "ListRequest", options: {}, I: ListReviewerRequestOptions, O: RequestList },
     { name: "RequestInformation", options: {}, I: RequestInformationRequest, O: Request },

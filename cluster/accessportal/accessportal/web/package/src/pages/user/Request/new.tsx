@@ -375,7 +375,11 @@ const NewRequest = () => {
   const [justification, setJustification] = React.useState("");
   const [durationChoice, setDuration] = React.useState<MetaP.Duration>();
 
-  const catalogsQry = useCatalogs();
+  const discoverySubject =
+    requestFor === "subject"
+      ? (subject?.userRef?.name ?? "")
+      : (status?.user?.metadata?.name ?? "");
+  const catalogsQry = useCatalogs(discoverySubject);
   const catalogs = catalogsQry.data ?? [];
   const inboxQry = useInbox();
   const canRequestOnBehalf = !!inboxQry.data?.canRequestOnBehalf;
@@ -628,6 +632,7 @@ const NewRequest = () => {
                   } else {
                     setRequestFor("subject");
                   }
+                  setSelection(undefined);
                 }}
                 data={[
                   { value: "self", label: "Myself" },
@@ -671,7 +676,15 @@ const NewRequest = () => {
                   <Badge className="ml-auto">Current recipient</Badge>
                 </div>
               ) : (
-                <SubjectPicker value={subject} onChange={setSubject} />
+                <SubjectPicker
+                  value={subject}
+                  onChange={(value) => {
+                    if (value?.userRef?.name !== subject?.userRef?.name) {
+                      setSelection(undefined);
+                    }
+                    setSubject(value);
+                  }}
+                />
               )}
             </div>
           </SectionCard>
@@ -700,6 +713,7 @@ const NewRequest = () => {
               {tab === "service" ? (
                 <ServicePicker
                   value={selection?.kind === "service" ? selection.name : undefined}
+                  subject={discoverySubject}
                   onChange={(svc) =>
                     setSelection({
                       kind: "service",

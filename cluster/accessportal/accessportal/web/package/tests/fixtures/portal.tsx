@@ -89,7 +89,8 @@ Object.getPrototypeOf(getUserClient()).listService = async (
     response: UserP.ServiceList.create({
       items: services.filter(
         (service) =>
-          !request.namespaceRef?.name || service.status?.namespace === request.namespaceRef.name,
+          (!request.namespaceRef?.name || service.status?.namespace === request.namespaceRef.name) &&
+          (request.subjectRef?.name !== "bob" || service.status?.namespace === "this-namespace"),
       ),
     }),
   };
@@ -236,7 +237,15 @@ const reviewCases = [
     steps: ["team-lead"],
     askedInfo: "Which incident is this for?",
   }),
+  request("queue-large", S.PENDING, { requester: "dave", steps: ["team-lead"] }),
 ];
+
+reviewCases[2].status!.resolvedScope = AccessP.Request_Status_ResolvedScope.create({
+  ...reviewCases[2].status!.resolvedScope,
+  membership: AccessP.Catalog_Spec_Membership.DYNAMIC,
+  serviceRefs: Array.from({ length: 13 }, (_, index) => ({ name: `app${index}.default` })),
+  namespaceRefs: [{ name: "this-namespace" }],
+});
 
 const behalfActive = request("behalf-active", S.APPROVED, {
   subject: "bob",
@@ -309,7 +318,40 @@ const notFound = () => {
   throw new RpcError("not found", "NOT_FOUND");
 };
 
-stub(getUserClient(), "listCatalog", () => AccessP.UserCatalogList.create({ items: catalogs }));
+const requestServices =
+  (items: () => AccessP.Request[]) => (options: AccessP.ListRequestServiceOptions) => {
+    const item =
+      items().find((value) => value.metadata?.name === options.requestRef?.name) ?? notFound();
+    const scope = item.status?.resolvedScope;
+    return UserP.ServiceList.create({
+      items: [
+        ...(scope?.serviceRefs ?? []).map(
+          (ref) =>
+            services.find((service) => service.metadata?.name === ref.name) ??
+            UserP.Service.create({ metadata: { name: ref.name } }),
+        ),
+        ...services.filter((service) =>
+          scope?.namespaceRefs.some((ref) => ref.name === service.status?.namespace),
+        ),
+      ],
+    });
+  };
+
+stub(getUserClient(), "listCatalog", (options: AccessP.ListUserCatalogOptions) =>
+  AccessP.UserCatalogList.create({
+    items: catalogs.filter(
+      (item) => options.subjectRef?.name !== "bob" || item.metadata?.name === "team-namespace",
+    ),
+  }),
+);
+stub(getUserClient(), "listSubjectUser", () =>
+  AccessP.SubjectUserList.create({
+    items: [{ userRef: { name: "bob" }, displayName: "Bob Lee", email: "bob@example.com" }],
+    listResponseMeta: { totalCount: 1, itemsPerPage: 6 },
+  }),
+);
+stub(getUserClient(), "listRequestService", requestServices(() => [...myRequests, behalfActive]));
+stub(getReviewerClient(), "listRequestService", requestServices(() => [...queue, ...reviewCases]));
 stub(getUserClient(), "listCatalogService", (options: AccessP.ListUserCatalogServiceOptions) =>
   UserP.ServiceList.create({ items: catalogServices[options.catalogRef?.name ?? ""] ?? [] }),
 );

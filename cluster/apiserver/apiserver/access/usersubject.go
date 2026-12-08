@@ -90,15 +90,25 @@ func (s *ServerUser) GetSubjectUser(ctx context.Context, req *accessv1.GetSubjec
 		return nil, err
 	}
 
-	if accesscmd.IsUserRef(i.User, req.UserRef) {
-		return toSubjectUser(i.User), nil
-	}
-
-	if err := s.checkCanRequestOnBehalf(ctx, i.User); err != nil {
+	item, err := s.getSubjectUser(ctx, i.User, req.UserRef)
+	if err != nil {
 		return nil, err
 	}
 
-	item, err := s.octeliumC.CoreC().GetUser(ctx, apivalidation.ObjectReferenceToRGetOptions(req.UserRef))
+	return toSubjectUser(item), nil
+}
+
+func (s *ServerUser) getSubjectUser(ctx context.Context,
+	usr *corev1.User, ref *metav1.ObjectReference) (*corev1.User, error) {
+	if accesscmd.IsUserRef(usr, ref) {
+		return usr, nil
+	}
+
+	if err := s.checkCanRequestOnBehalf(ctx, usr); err != nil {
+		return nil, err
+	}
+
+	item, err := s.octeliumC.CoreC().GetUser(ctx, apivalidation.ObjectReferenceToRGetOptions(ref))
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
 	}
@@ -107,7 +117,7 @@ func (s *ServerUser) GetSubjectUser(ctx context.Context, req *accessv1.GetSubjec
 		return nil, grpcutils.NotFound("User not found")
 	}
 
-	return toSubjectUser(item), nil
+	return item, nil
 }
 
 func (s *ServerUser) checkCanRequestOnBehalf(ctx context.Context, usr *corev1.User) error {

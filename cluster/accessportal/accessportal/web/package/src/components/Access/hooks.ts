@@ -3,12 +3,16 @@ import * as MetaP from "@/apis/metav1/metav1";
 import * as UserP from "@/apis/userv1/userv1";
 import { useQuery } from "@tanstack/react-query";
 
-import { getUserClient } from "@/utils/client";
+import { getReviewerClient, getUserClient } from "@/utils/client";
 
 const MAX_PAGES = 1000;
 
+const subjectRef = (subject: string) =>
+  subject ? MetaP.ObjectReference.create({ name: subject }) : undefined;
+
 export const listAllServices = async (
   namespace = "",
+  subject = "",
   signal?: AbortSignal,
 ): Promise<UserP.Service[]> => {
   const items: UserP.Service[] = [];
@@ -21,6 +25,7 @@ export const listAllServices = async (
         namespaceRef: namespace
           ? MetaP.ObjectReference.create({ name: namespace })
           : undefined,
+        subjectRef: subjectRef(subject),
       }),
       { abort: signal },
     );
@@ -33,6 +38,7 @@ export const listAllServices = async (
 };
 
 export const listAllNamespaces = async (
+  subject = "",
   signal?: AbortSignal,
 ): Promise<UserP.Namespace[]> => {
   const items: UserP.Namespace[] = [];
@@ -42,6 +48,7 @@ export const listAllNamespaces = async (
     const { response } = await getUserClient().listNamespace(
       AccessP.ListUserNamespaceOptions.create({
         common: { page, itemsPerPage: 500 },
+        subjectRef: subjectRef(subject),
       }),
       { abort: signal },
     );
@@ -54,6 +61,7 @@ export const listAllNamespaces = async (
 };
 
 export const listAllCatalogs = async (
+  subject = "",
   signal?: AbortSignal,
 ): Promise<AccessP.UserCatalog[]> => {
   const items: AccessP.UserCatalog[] = [];
@@ -63,6 +71,7 @@ export const listAllCatalogs = async (
     const { response } = await getUserClient().listCatalog(
       AccessP.ListUserCatalogOptions.create({
         common: { page, itemsPerPage: 500 },
+        subjectRef: subjectRef(subject),
       }),
       { abort: signal },
     );
@@ -74,26 +83,26 @@ export const listAllCatalogs = async (
   return items;
 };
 
-export const useServices = (namespace = "", enabled = true) =>
+export const useServices = (namespace = "", subject = "", enabled = true) =>
   useQuery({
-    queryKey: ["user", "listService", namespace],
-    queryFn: ({ signal }) => listAllServices(namespace, signal),
+    queryKey: ["user", "listService", namespace, subject],
+    queryFn: ({ signal }) => listAllServices(namespace, subject, signal),
     staleTime: 60 * 1000,
     enabled,
   });
 
-export const useNamespaces = (enabled = true) =>
+export const useNamespaces = (subject = "", enabled = true) =>
   useQuery({
-    queryKey: ["user", "listNamespace"],
-    queryFn: ({ signal }) => listAllNamespaces(signal),
+    queryKey: ["user", "listNamespace", subject],
+    queryFn: ({ signal }) => listAllNamespaces(subject, signal),
     staleTime: 5 * 60 * 1000,
     enabled,
   });
 
-export const useCatalogs = () =>
+export const useCatalogs = (subject = "") =>
   useQuery({
-    queryKey: ["user", "listCatalog"],
-    queryFn: ({ signal }) => listAllCatalogs(signal),
+    queryKey: ["user", "listCatalog", subject],
+    queryFn: ({ signal }) => listAllCatalogs(subject, signal),
     staleTime: 60 * 1000,
   });
 
@@ -126,6 +135,39 @@ export const useCatalogServices = (catalogName?: string) =>
     enabled: !!catalogName,
     staleTime: 60 * 1000,
     queryFn: ({ signal }) => listCatalogServices(catalogName!, signal),
+  });
+
+export const listRequestServices = async (
+  requestName: string,
+  reviewer: boolean,
+  signal?: AbortSignal,
+): Promise<UserP.Service[]> => {
+  const items: UserP.Service[] = [];
+  let page = 0;
+  const client = reviewer ? getReviewerClient() : getUserClient();
+
+  for (;;) {
+    const { response } = await client.listRequestService(
+      AccessP.ListRequestServiceOptions.create({
+        common: { page, itemsPerPage: 500 },
+        requestRef: MetaP.ObjectReference.create({ name: requestName }),
+      }),
+      { abort: signal },
+    );
+    items.push(...response.items);
+    if (!response.listResponseMeta?.hasMore || page > MAX_PAGES) break;
+    page += 1;
+  }
+
+  return items;
+};
+
+export const useRequestServices = (requestName?: string, reviewer = false) =>
+  useQuery({
+    queryKey: [reviewer ? "reviewer" : "user", "listRequestService", requestName],
+    enabled: !!requestName,
+    staleTime: 60 * 1000,
+    queryFn: ({ signal }) => listRequestServices(requestName!, reviewer, signal),
   });
 
 export const useInbox = () =>
