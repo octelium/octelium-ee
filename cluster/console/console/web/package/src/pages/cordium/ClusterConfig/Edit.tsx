@@ -59,6 +59,7 @@ const Edit = (props: {
           <RuleList
             title="Space ownership rules"
             description="Conditions can use ctx.user and ctx.space. DENY rules are checked before ALLOW rules. If no rule matches, or ownership is not configured, Space creation is denied."
+            context="spaceOwnership"
             items={spec.space.ownership?.rules ?? []}
             create={() => CordiumP.ClusterConfig_Spec_Space_Ownership_Rule.create({ effect: ownershipEffects.ALLOW, condition: newCondition() })}
             onChange={(rules) => update((next) => { next.space!.ownership = CordiumP.ClusterConfig_Spec_Space_Ownership.create({ rules }); })}
@@ -90,7 +91,8 @@ const Edit = (props: {
                 <>
                   <RuleList
                     title="Workspace storage class rules"
-                    description="The first matching rule selects the StorageClass. Conditions can use workspace."
+                    description="The first matching rule selects the StorageClass. Conditions can use ctx.workspace."
+                    context="workspaceStorageClass"
                     items={spec.workspace.storage.storageClass?.rules ?? []}
                     create={() => CordiumP.ClusterConfig_Spec_Workspace_Storage_StorageClass_Rule.create({ condition: newCondition() })}
                     onChange={(rules) => update((next) => { next.workspace!.storage!.storageClass = CordiumP.ClusterConfig_Spec_Workspace_Storage_StorageClass.create({ rules }); })}
@@ -100,6 +102,7 @@ const Edit = (props: {
                   <RuleList
                     title="Volume snapshot class rules"
                     description="The first matching rule selects the VolumeSnapshotClass. Conditions can use ctx.workspace and ctx.template. When no rule matches, Kubernetes uses the CSI driver's default snapshot class."
+                    context="volumeSnapshotClass"
                     items={spec.workspace.storage.volumeSnapshotClass?.rules ?? []}
                     create={() => CordiumP.ClusterConfig_Spec_Workspace_Storage_VolumeSnapshotClass_Rule.create({ condition: newCondition() })}
                     onChange={(rules) => update((next) => { next.workspace!.storage!.volumeSnapshotClass = CordiumP.ClusterConfig_Spec_Workspace_Storage_VolumeSnapshotClass.create({ rules }); })}
@@ -196,6 +199,7 @@ const Edit = (props: {
                 <RuleList
                   title="Volume storage class rules"
                   description="The first matching rule selects the StorageClass. Conditions can use ctx.volume to distinguish shared and exclusive Volumes. When no rule matches, Kubernetes uses its default storage class."
+                  context="volumeStorageClass"
                   items={spec.volume.storage.storageClass?.rules ?? []}
                   create={() => CordiumP.ClusterConfig_Spec_Volume_Storage_StorageClass_Rule.create({ condition: newCondition() })}
                   onChange={(rules) => update((next) => { next.volume!.storage!.storageClass = CordiumP.ClusterConfig_Spec_Volume_Storage_StorageClass.create({ rules }); })}

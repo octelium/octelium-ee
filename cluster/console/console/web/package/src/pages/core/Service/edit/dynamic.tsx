@@ -234,6 +234,7 @@ const RuleForm = (props: {
           />
           <CELEditor
             label="Rule CEL"
+            context="service"
             exp={type.eval}
             onChange={(value) => {
               type.eval = value;

@@ -1,5 +1,6 @@
 import * as CordiumP from "@/apis/cordiumv1/cordiumv1";
 import Cond from "@/components/Condition";
+import type { CELContext } from "@/components/Condition/celContext";
 import EditItem from "@/components/EditItem";
 import ItemMessage from "@/components/ItemMessage";
 import { strToNum } from "@/utils/convert";
@@ -75,6 +76,7 @@ export const ComputeLimit = (props: {
 export const RuleList = <T extends { condition?: CordiumP.Condition }>(props: {
   title: string;
   description: string;
+  context: CELContext;
   items: T[];
   create: () => T;
   onChange: (items: T[]) => void;
@@ -133,7 +135,7 @@ export const RuleList = <T extends { condition?: CordiumP.Condition }>(props: {
                 </div>
               </div>
               {props.children(item, update)}
-              <Cond item={item.condition ?? newCondition()} onChange={(condition) => update({ ...item, condition })} />
+              <Cond item={item.condition ?? newCondition()} context={props.context} onChange={(condition) => update({ ...item, condition })} />
             </div>
           );
         })}

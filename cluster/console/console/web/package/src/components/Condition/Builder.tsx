@@ -30,7 +30,7 @@ import {
 import * as React from "react";
 import { getBlock, recognize } from "./blocks";
 import { looksComplete } from "./cel";
-import type { CELContext } from "./celSchema";
+import { celContexts, type CELContext } from "./celContext";
 import { CELEditor } from "./CELEditor";
 import { OPAEditor } from "./Editor";
 import { BlockFields } from "./fields";
@@ -792,8 +792,7 @@ const EmptyState = (props: {
 export type ConditionBuilderProps = {
   value?: ConditionNode;
   onChange: (node?: ConditionNode) => void;
-  scope?: PickerScope;
-  context?: CELContext;
+  context: CELContext;
   header?: React.ReactNode;
   emptyTitle?: string;
   emptyText?: string;
@@ -803,8 +802,8 @@ export type ConditionBuilderProps = {
 };
 
 const ConditionBuilder = (props: ConditionBuilderProps) => {
-  const scope = props.scope ?? "request";
-  const context = props.context ?? "core";
+  const context = props.context;
+  const scope: PickerScope = celContexts[context].blocks ? "request" : "basic";
   const [mode, setMode] = React.useState<"visual" | "cel">("visual");
   const [celDraft, setCelDraft] = React.useState("");
   const [picker, setPicker] = React.useState<

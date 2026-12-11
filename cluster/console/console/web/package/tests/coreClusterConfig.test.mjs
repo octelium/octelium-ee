@@ -233,6 +233,27 @@ describe("Core ClusterConfig", () => {
     });
   }
 
+  it("completes each authenticator rule condition with the input that the authserver evaluates it with", async () => {
+    await load({ scenario: "rules" });
+    const menu = page.locator(".cm-tooltip-autocomplete");
+    for (const [title, expected] of [
+      ["Post-Authentication Rules", ["authenticator", "info", "session", "user"]],
+      ["Authentication Enforcement Rules", ["authenticatorList", "identityProvider", "session", "user"]],
+      ["Registration Enforcement Rules", ["authenticatorList", "identityProvider", "session", "user"]],
+    ]) {
+      const rules = section(title);
+      const id = await rules.getByRole("radio", { name: "CEL", exact: true }).first().getAttribute("id");
+      await page.locator(`label[for="${id}"]`).click();
+      const editor = rules.getByRole("textbox", { name: "Condition as CEL", exact: true });
+      await editor.fill("ctx.");
+      await editor.press("Control+Space");
+      await menu.getByText(expected[0], { exact: true }).waitFor();
+      assert.deepEqual((await menu.locator(".cm-completionLabel").allTextContents()).sort(), expected, title);
+      await editor.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+    }
+  });
+
   for (const theme of ["light", "dark"]) {
     for (const width of [1920, 1440, 1024, 768, 414, 390, 360, 320]) {
       it(`fits the new controls in the ${theme} theme at ${width}px`, async () => {

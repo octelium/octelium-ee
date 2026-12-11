@@ -125,6 +125,28 @@ describe("Cordium ClusterConfig", () => {
     assert.deepEqual(saved.spec.space.ownership.rules[1], { effect: "DENY", condition: { matchAny: true } });
   });
 
+  it("completes each rule condition with the input that Cordium evaluates it with", async () => {
+    await load();
+    const menu = page.locator(".cm-tooltip-autocomplete");
+    for (const [title, expected] of [
+      ["Space ownership rules", ["space", "user"]],
+      ["Workspace storage class rules", ["workspace"]],
+      ["Volume snapshot class rules", ["template", "workspace"]],
+      ["Volume storage class rules", ["volume"]],
+    ]) {
+      const rules = section(title);
+      const id = await rules.getByRole("radio", { name: "CEL", exact: true }).last().getAttribute("id");
+      await page.locator(`label[for="${id}"]`).click();
+      const editor = rules.getByRole("textbox", { name: "Condition as CEL", exact: true });
+      await editor.fill("ctx.");
+      await editor.press("Control+Space");
+      await menu.getByText(expected[0], { exact: true }).waitFor();
+      assert.deepEqual((await menu.locator(".cm-completionLabel").allTextContents()).sort(), expected, title);
+      await editor.press("Escape");
+      await menu.waitFor({ state: "hidden" });
+    }
+  });
+
   it("configures and removes optional sections from an empty singleton", async () => {
     await load({ scenario: "empty" });
     for (const title of ["Spaces", "Workspaces", "Volumes", "AI agent"]) await configure(title);

@@ -360,10 +360,10 @@ export const ConditionEdit = (props: {
         x.oneofKind === "match" ? (
           <Input.Wrapper
             label="CEL expression"
-            description="Must evaluate to true. ctx.request is the access Request and ctx.user the User who created it."
+            description="Must evaluate to true. ctx.request is the access Request, ctx.requester the User who created it and ctx.subject the User it is for. ctx.catalog, ctx.accessLevel, ctx.services and ctx.namespaces describe the requested scope."
           >
             <CELEditor
-              context="access"
+              context="accessPolicy"
               exp={x.match}
               onChange={(next: string) => {
                 if (condition.type.oneofKind === "match") condition.type.match = next ?? "";

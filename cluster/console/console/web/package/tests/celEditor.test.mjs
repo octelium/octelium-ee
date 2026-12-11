@@ -219,36 +219,36 @@ describe("CEL editor", () => {
     assert.ok(result.options.some((option) => option.label === '"WORKLOAD"'));
   });
 
-  it("suggests the core request context by default", async () => {
+  it("suggests the core request context for core Policies", async () => {
     await load();
-    const result = await complete("ctx.", "core");
+    const result = await complete("ctx.", "policy");
     for (const label of ["request", "session", "user", "groups", "device", "service", "namespace"]) {
       assert.ok(result.options.some((option) => option.label === label), label);
     }
-    assert.ok((await complete("ctx.request.", "core")).options.some(
+    assert.ok((await complete("ctx.request.", "policy")).options.some(
       (option) => option.label === "http",
     ));
   });
 
-  it("suggests only the access Request context for access Policies", async () => {
-    await load({ context: "access" });
+  it("suggests the access Policy context for access Policies", async () => {
+    await load({ context: "accessPolicy" });
     await content().fill("ctx.");
     await content().press("Control+Space");
-    await menu().getByText("request", { exact: true }).waitFor();
+    await menu().getByText("requester", { exact: true }).waitFor();
     assert.equal(await menu().getByText("session", { exact: true }).count(), 0);
-    await menu().getByText("request", { exact: true }).click();
-    assert.equal(await content().innerText(), "ctx.request");
+    await menu().getByText("requester", { exact: true }).click();
+    assert.equal(await content().innerText(), "ctx.requester");
 
-    const root = await complete("ctx.", "access");
+    const root = await complete("ctx.", "accessPolicy");
     assert.deepEqual(
       root.options.map((option) => option.label).sort(),
-      ["request", "user"],
+      ["accessLevel", "catalog", "namespaces", "request", "requester", "services", "subject", "user"],
     );
-    const request = await complete("ctx.request.", "access");
+    const request = await complete("ctx.request.", "accessPolicy");
     for (const label of ["apiVersion", "kind", "metadata", "spec", "status"]) {
       assert.ok(request.options.some((option) => option.label === label), label);
     }
-    const spec = await complete("ctx.request.spec.", "access");
+    const spec = await complete("ctx.request.spec.", "accessPolicy");
     for (const label of ["urgency", "resource", "subject", "justification", "deadline", "duration"]) {
       assert.ok(spec.options.some((option) => option.label === label), label);
     }
@@ -257,15 +257,31 @@ describe("CEL editor", () => {
       "ctx.request.spec.subject.userRef.",
       "ctx.request.status.userRef.",
     ]) {
-      const result = await complete(expression, "access");
+      const result = await complete(expression, "accessPolicy");
       assert.ok(result.options.some((option) => option.label === "uid"), expression);
     }
-    const urgency = await complete("ctx.request.spec.urgency == ", "access");
+    const urgency = await complete("ctx.request.spec.urgency == ", "accessPolicy");
     assert.ok(urgency.options.some((option) => option.label === '"NORMAL"'));
-    const user = await complete("ctx.user.spec.", "access");
+    const user = await complete("ctx.user.spec.", "accessPolicy");
     assert.ok(user.options.some((option) => option.label === "email"));
     for (const expression of ["ctx.session.", "ctx.request.http.", "ctx.service."]) {
-      assert.equal(await complete(expression, "access"), null, expression);
+      assert.equal(await complete(expression, "accessPolicy"), null, expression);
+    }
+  });
+
+  it("shows the fields, examples and global functions of its own context in the large editor", async () => {
+    await load({ context: "deviceManager" });
+    await page.getByRole("button", { name: "Open the large CEL editor" }).click();
+    const dialog = page.getByRole("dialog", { name: "CEL expression" });
+    await dialog.getByText("ctx.device", { exact: true }).waitFor();
+    await dialog.getByText("ctx.user", { exact: true }).waitFor();
+    assert.equal(await dialog.getByText("ctx.request", { exact: true }).count(), 0);
+    await dialog.getByText("Examples", { exact: true }).click();
+    await dialog.getByText("macOS Devices", { exact: true }).waitFor();
+    assert.equal(await dialog.getByText("Read-only HTTP methods", { exact: true }).count(), 0);
+    await dialog.getByText("Functions", { exact: true }).click();
+    for (const name of ["now", "json.parse", "time.isWeekdayInTZ", "net.isIPInRange", "math.greatest"]) {
+      await dialog.getByText(name, { exact: true }).waitFor();
     }
   });
 

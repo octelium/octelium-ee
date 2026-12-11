@@ -737,7 +737,12 @@ export const SourceField = (props: {
         />
       </div>
       {kind === "eval" && (
-        <CELEditor label={`${props.label} CEL`} exp={text} onChange={set} />
+        <CELEditor
+          label={`${props.label} CEL`}
+          context="service"
+          exp={text}
+          onChange={set}
+        />
       )}
       {kind === "opa" && (
         <OPAEditor label={`${props.label} Rego`} exp={text} onChange={set} />

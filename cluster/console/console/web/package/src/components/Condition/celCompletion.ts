@@ -25,6 +25,9 @@ const BUILTIN_FUNCTIONS: FunctionEntry[] = [
   ["double", "value", "double", "Convert a value to a floating-point number."],
   ["string", "value", "string", "Convert a value to a string."],
   ["bool", "value", "bool", "Convert a value to a boolean."],
+  ["bytes", "value", "bytes", "Convert a value to bytes."],
+  ["dyn", "value", "dyn", "Treat a value as dynamically typed."],
+  ["matches", "string, pattern", "bool", "Match a string against a regular expression."],
   ["duration", "string", "duration", "Parse a duration such as \"300s\"."],
   ["timestamp", "string", "timestamp", "Parse an RFC 3339 timestamp."],
   ["now", "", "timestamp", "The current time. Use getHours(\"Europe/Berlin\"), getDayOfWeek(…) and friends to read it in a timezone."],
@@ -55,6 +58,49 @@ export const CEL_NAMESPACES: Record<string, { description: string; functions: Fu
     functions: [
       ["parse", "string", "value", "Parse a JSON string, e.g. a header value."],
       ["marshal", "value", "string", "Serialize a value to a JSON string."],
+      ["encode", "value", "string", "Encode a value as a JSON string with its keys sorted."],
+    ],
+  },
+  base64: {
+    description: "Base64 functions",
+    functions: [
+      ["encode", "bytes", "string", "Encode bytes as a base64 string."],
+      ["decode", "string", "bytes", "Decode a base64 string to bytes."],
+    ],
+  },
+  math: {
+    description: "Math functions",
+    functions: [
+      ["greatest", "values", "number", "The greatest of the numbers or of a list of numbers."],
+      ["least", "values", "number", "The least of the numbers or of a list of numbers."],
+      ["abs", "number", "number", "The absolute value of a number."],
+      ["sign", "number", "number", "The sign of a number: -1, 0 or 1."],
+      ["ceil", "double", "double", "Round a number up."],
+      ["floor", "double", "double", "Round a number down."],
+      ["round", "double", "double", "Round a number to the nearest integer, halves away from zero."],
+      ["trunc", "double", "double", "Drop the fractional part of a number."],
+      ["sqrt", "number", "double", "The square root of a number."],
+      ["isInf", "double", "bool", "Check whether a number is infinite."],
+      ["isNaN", "double", "bool", "Check whether a number is NaN."],
+      ["isFinite", "double", "bool", "Check whether a number is finite."],
+      ["bitAnd", "a, b", "int", "Bitwise AND of two integers."],
+      ["bitOr", "a, b", "int", "Bitwise OR of two integers."],
+      ["bitXor", "a, b", "int", "Bitwise XOR of two integers."],
+      ["bitNot", "value", "int", "Bitwise NOT of an integer."],
+      ["bitShiftLeft", "value, bits", "int", "Shift the bits of an integer to the left."],
+      ["bitShiftRight", "value, bits", "int", "Shift the bits of an integer to the right."],
+    ],
+  },
+  strings: {
+    description: "String functions",
+    functions: [
+      ["quote", "string", "string", "Quote a string as a CEL string literal."],
+    ],
+  },
+  cel: {
+    description: "Local variables",
+    functions: [
+      ["bind", "name, value, expression", "value", "Bind a value to a name used in an expression."],
     ],
   },
 };
@@ -121,6 +167,11 @@ const methods = (schema: JSONSchema7): SchemaCompletion[] => {
           ["exists_one", "item, predicate", "bool", "Check whether exactly one item matches."],
           ["filter", "item, predicate", "list", "Keep the items that match."],
           ["map", "item, expression", "list", "Transform each item."],
+          ["hasAny", "list", "bool", "Check whether the list contains any of the items of another list."],
+          ["hasAll", "list", "bool", "Check whether the list contains every item of another list."],
+          ["min", "", "value", "The smallest item of the list."],
+          ["max", "", "value", "The largest item of the list."],
+          ["join", "separator", "string", "Join a list of strings."],
           ["size", "", "int", "Count the items in the list."],
         ]
       : type === "string"
@@ -129,6 +180,19 @@ const methods = (schema: JSONSchema7): SchemaCompletion[] => {
             ["startsWith", "string", "bool", "Check the start of this string."],
             ["endsWith", "string", "bool", "Check the end of this string."],
             ["matches", "pattern", "bool", "Match this string against a regular expression."],
+            ["toLower", "", "string", "Convert this string to lower case."],
+            ["toUpper", "", "string", "Convert this string to upper case."],
+            ["lowerAscii", "", "string", "Convert the ASCII letters of this string to lower case."],
+            ["upperAscii", "", "string", "Convert the ASCII letters of this string to upper case."],
+            ["trim", "", "string", "Remove the leading and trailing whitespace."],
+            ["replace", "old, new", "string", "Replace every occurrence of a substring."],
+            ["split", "separator", "list", "Split this string into a list of strings."],
+            ["substring", "start, end", "string", "Return a part of this string."],
+            ["indexOf", "string", "int", "The index of the first occurrence of a substring, or -1."],
+            ["lastIndexOf", "string", "int", "The index of the last occurrence of a substring, or -1."],
+            ["charAt", "index", "string", "The character at an index."],
+            ["reverse", "", "string", "Reverse the characters of this string."],
+            ["format", "list", "string", "Format this string with a list of arguments, e.g. \"%s-%d\".format([a, b])."],
             ["size", "", "int", "Count the characters in this string."],
           ]
         : schema.additionalProperties

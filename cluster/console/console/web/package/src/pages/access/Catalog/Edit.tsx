@@ -1,5 +1,6 @@
 import * as AccessP from "@/apis/accessv1/accessv1";
 import { Session_Status_Authentication_Info_AAL } from "@/apis/corev1/corev1";
+import { CELEditor } from "@/components/Condition/Editor";
 import DurationPicker from "@/components/DurationPicker";
 import EditItem from "@/components/EditItem";
 import SelectInlinePolicies from "@/components/ResourceLayout/SelectInlinePolicies";
@@ -9,6 +10,7 @@ import { useListKeys } from "@/utils/forms";
 import {
   ActionIcon,
   Button,
+  Input,
   NumberInput,
   SegmentedControl,
   Switch,
@@ -435,18 +437,22 @@ const Edit = (props: {
               updateReq();
             }}
           />
-          <TextInput
+          <Input.Wrapper
             label="Requester condition"
             description="Optional CEL expression over ctx.user. Matching Users can request too."
-            placeholder={'"sre" in ctx.user.spec.groups'}
-            classNames={{ input: "font-mono" }}
-            value={req.spec?.audience?.match ?? ""}
-            onChange={(event) => {
-              audience().match = event.target.value;
-              pruneAudience();
-              updateReq();
-            }}
-          />
+          >
+            <CELEditor
+              label="Requester condition"
+              context="catalogAudience"
+              placeholder={'"sre" in ctx.user.spec.groups'}
+              exp={req.spec?.audience?.match ?? ""}
+              onChange={(next) => {
+                audience().match = next;
+                pruneAudience();
+                updateReq();
+              }}
+            />
+          </Input.Wrapper>
           <Principals
             label="On behalf"
             description="These can request this Catalog for other Users."

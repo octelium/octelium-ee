@@ -985,6 +985,7 @@ const ConditionSection = (props: {
       {spec.condition && (
         <Cond
           item={spec.condition}
+          context="deviceManager"
           onChange={(value) => {
             spec.condition = value;
             update();

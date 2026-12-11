@@ -223,6 +223,7 @@ const ReasoningEditor = (props: { value: Reasoning; update: Update }) => {
           />
           <CELEditor
             label="Reasoning CEL"
+            context="service"
             exp={type.eval}
             onChange={(next) => {
               type.eval = next;

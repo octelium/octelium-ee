@@ -340,7 +340,7 @@ export const RuleCard = (props: {
             <ConditionBuilder
               value={props.node}
               onChange={props.onNode}
-              scope="request"
+              context="policy"
               emptyText={
                 rule
                   ? "A rule without a condition never matches. Start from a common use case, browse every condition or write CEL."

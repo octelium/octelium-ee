@@ -206,7 +206,7 @@ describe("Access pages", () => {
     await page.getByRole("button", { name: /^Requirements/ }).click();
     await page.getByRole("button", { name: /^Who can request/ }).click();
     await page.getByRole("button", { name: /^Requirements/ }).click();
-    assert.equal(await condition.inputValue(), 'ctx.user.metadata.name == "alice"');
+    assert.equal(await condition.innerText(), 'ctx.user.metadata.name == "alice"');
     assert.equal(await required.isChecked(), true);
     await page.getByRole("textbox", { name: "Name", exact: true }).last().waitFor();
     assert.equal(await page.getByRole("textbox", { name: "Name", exact: true }).last().inputValue(), "full");

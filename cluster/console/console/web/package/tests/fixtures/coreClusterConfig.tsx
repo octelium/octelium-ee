@@ -67,6 +67,18 @@ if (params.get("scenario") === "bytes") {
     inlineBytes: new TextEncoder().encode(svg),
   };
 }
+if (params.get("scenario") === "rules") {
+  const condition = (match: string) => CoreP.Condition.create({ type: { oneofKind: "match", match } });
+  config.spec!.authenticator!.postAuthenticationRules = [
+    CoreP.ClusterConfig_Spec_Authenticator_Rule.create({ name: "fido-only", effect: CoreP.ClusterConfig_Spec_Authenticator_Rule_Effect.ALLOW, condition: condition('ctx.authenticator.status.type == "FIDO"') }),
+  ];
+  config.spec!.authenticator!.authenticationEnforcementRules = [
+    CoreP.ClusterConfig_Spec_Authenticator_EnforcementRule.create({ effect: CoreP.ClusterConfig_Spec_Authenticator_EnforcementRule_Effect.ENFORCE, condition: condition("size(ctx.authenticatorList.items) > 0") }),
+  ];
+  config.spec!.authenticator!.registrationEnforcementRules = [
+    CoreP.ClusterConfig_Spec_Authenticator_EnforcementRule.create({ effect: CoreP.ClusterConfig_Spec_Authenticator_EnforcementRule_Effect.RECOMMEND, condition: condition("size(ctx.authenticatorList.items) == 0") }),
+  ];
+}
 if (params.get("scenario") === "config") {
   config.spec!.authentication!.login!.icon!.type = { oneofKind: "fromConfig", fromConfig: "brand-icon" };
   config.spec!.authentication!.geolocation!.type = { oneofKind: "mmdb", mmdb: { type: { oneofKind: "fromConfig", fromConfig: "geo-database" } } };

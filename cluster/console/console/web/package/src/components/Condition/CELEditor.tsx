@@ -46,12 +46,18 @@ import {
   schemaAutocomplete,
   schemaFields,
 } from "./celCompletion";
-import { celSchemas, type CELContext } from "./celSchema";
+import { celContexts, type CELContext } from "./celContext";
 import { celHighlight, celLanguage, celTheme } from "./celTheme";
 
-const completions: Record<CELContext, Extension> = {
-  core: schemaAutocomplete(celSchemas.core),
-  access: schemaAutocomplete(celSchemas.access),
+const completions = new Map<CELContext, Extension>();
+
+const completionOf = (context: CELContext) => {
+  let completion = completions.get(context);
+  if (!completion) {
+    completion = schemaAutocomplete(celContexts[context].schema);
+    completions.set(context, completion);
+  }
+  return completion;
 };
 
 const baseExtensions: Extension[] = [
@@ -103,7 +109,7 @@ const editorExtensions = (args: {
 }) => [
   ...baseExtensions,
   placeholder(args.hint),
-  completions[args.context],
+  completionOf(args.context),
   floatingTooltips(),
   ...(args.room ? [roomForActions] : []),
   EditorView.contentAttributes.of({
@@ -117,70 +123,12 @@ const roomForActions = EditorView.theme({
   ".cm-content": { paddingRight: "30px" },
 });
 
-const EXAMPLES: Record<CELContext, { title: string; expr: string }[]> = {
-  core: [
-    { title: "User is in a Group", expr: '"admins" in ctx.user.spec.groups' },
-    {
-      title: "Read-only HTTP methods",
-      expr: 'ctx.request.http.method in ["GET", "HEAD", "OPTIONS"]',
-    },
-    {
-      title: "HTTP path prefix",
-      expr: 'ctx.request.http.path.startsWith("/api/")',
-    },
-    {
-      title: "Business hours in a timezone",
-      expr: 'now().getDayOfWeek("Europe/Berlin") in [1, 2, 3, 4, 5] && now().getHours("Europe/Berlin") >= 9 && now().getHours("Europe/Berlin") < 17',
-    },
-    {
-      title: "Source IP range",
-      expr: 'net.isIPInRange(ctx.request.ip, "10.0.0.0/8")',
-    },
-    {
-      title: "Multi-factor Session",
-      expr: 'ctx.session.status.authentication.info.aal in ["AAL2", "AAL3"]',
-    },
-    {
-      title: "User label",
-      expr: 'ctx.user.metadata.labels["team"] == "payments"',
-    },
-    {
-      title: "User email domain",
-      expr: 'ctx.user.spec.email.endsWith("@example.com")',
-    },
-    {
-      title: "MCP tool call",
-      expr: 'ctx.request.mcp.method == "tools/call" && ctx.request.mcp.name == "delete_repository"',
-    },
-    {
-      title: "Healthy Device",
-      expr: 'has(ctx.device.status.posture) && ctx.device.status.posture.threatFree == "PASS"',
-    },
-    {
-      title: "Policy attribute",
-      expr: "ctx.request.http.path in attrs.allowedPaths",
-    },
-    {
-      title: "JSON body field",
-      expr: 'ctx.request.http.bodyMap.action != "delete"',
-    },
-  ],
-  access: [
-    { title: "Requester is in a Group", expr: '"sre" in ctx.user.spec.groups' },
-    { title: "Urgent request", expr: 'ctx.request.spec.urgency == "HIGH"' },
-    {
-      title: "Short access",
-      expr: 'ctx.request.spec.duration <= duration("4h")',
-    },
-  ],
-};
-
 const fieldsCache = new Map<CELContext, ReturnType<typeof schemaFields>>();
 
 const fieldsOf = (context: CELContext) => {
   let fields = fieldsCache.get(context);
   if (!fields) {
-    fields = schemaFields(celSchemas[context]);
+    fields = schemaFields(celContexts[context].schema);
     fieldsCache.set(context, fields);
   }
   return fields;
@@ -275,7 +223,7 @@ const Reference = (props: {
               />
             ),
           )
-        : EXAMPLES[props.context]
+        : celContexts[props.context].examples
             .filter((item) => hit(item.title, item.expr))
             .map((item) => (
               <ReferenceItem
@@ -430,7 +378,7 @@ export const CELEditor = (props: {
   exp: string;
   label?: string;
   invalid?: boolean;
-  context?: CELContext;
+  context: CELContext;
   placeholder?: string;
   expandable?: boolean;
   onChange: (value: string) => void;
@@ -438,7 +386,7 @@ export const CELEditor = (props: {
   const viewRef = useRef<EditorView | null>(null);
   const [expanded, setExpanded] = useState(false);
   const [copied, setCopied] = useState(false);
-  const context = props.context ?? "core";
+  const { context } = props;
   const label = props.label ?? "CEL expression";
   const expandable = props.expandable ?? true;
 

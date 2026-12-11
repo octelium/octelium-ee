@@ -9,12 +9,12 @@ import * as React from "react";
 import { createRoot } from "react-dom/client";
 import { CELEditor } from "@/components/Condition/Editor";
 import { schemaCompletionSource } from "@/components/Condition/celCompletion";
-import { celSchemas, type CELContext } from "@/components/Condition/celSchema";
+import { celContexts, type CELContext } from "@/components/Condition/celContext";
 import themeMantine from "@/utils/theme/mantine";
 import cssVariablesResolver from "@/utils/theme/cssVariables";
 
 const params = new URLSearchParams(window.location.search);
-const context = (params.get("context") ?? "core") as CELContext;
+const context = (params.get("context") ?? "policy") as CELContext;
 
 Object.assign(window, {
   celFixture: {
@@ -22,8 +22,8 @@ Object.assign(window, {
       const state = EditorState.create({ doc });
       const schema =
         typeof customSchema === "string"
-          ? celSchemas[customSchema]
-          : (customSchema ?? celSchemas[context]);
+          ? celContexts[customSchema].schema
+          : (customSchema ?? celContexts[context].schema);
       const result = await schemaCompletionSource(schema)(
         new CompletionContext(state, doc.length, true),
       );

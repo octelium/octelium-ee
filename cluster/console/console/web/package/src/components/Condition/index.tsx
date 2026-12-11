@@ -2,14 +2,13 @@ import { Condition } from "@/apis/corev1/corev1";
 import * as React from "react";
 import ConditionBuilder from "./Builder";
 import { looksComplete } from "./cel";
-import type { CELContext } from "./celSchema";
+import type { CELContext } from "./celContext";
 import {
   compileNode,
   conditionIssues,
   parseCondition,
   type ConditionNode,
 } from "./model";
-import type { PickerScope } from "./Picker";
 
 export const isConditionComplete = (condition: Condition): boolean => {
   switch (condition.type.oneofKind) {
@@ -51,8 +50,7 @@ const parseItem = (item?: Condition) =>
 
 const Cond = (props: {
   item?: Condition;
-  scope?: PickerScope;
-  context?: CELContext;
+  context: CELContext;
   onChange: (condition: Condition) => void;
 }) => {
   const [node, setNode] = React.useState<ConditionNode | undefined>(() =>
@@ -84,7 +82,6 @@ const Cond = (props: {
       <ConditionBuilder
         value={node}
         onChange={change}
-        scope={props.scope ?? "basic"}
         context={props.context}
       />
     </div>

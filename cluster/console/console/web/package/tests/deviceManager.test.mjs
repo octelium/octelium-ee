@@ -249,6 +249,27 @@ describe("DeviceManager pages", () => {
     assert.equal((await value()).spec.condition, undefined);
   });
 
+  it("completes the condition with the Device and its owner", async () => {
+    await load("/edit-only", { name: "fleet" });
+    await choose("Devices", "Devices that match a condition");
+    const id = await page
+      .getByRole("radio", { name: "CEL", exact: true })
+      .getAttribute("id");
+    await page.locator(`label[for="${id}"]`).click();
+    const editor = page.getByRole("textbox", {
+      name: "Condition as CEL",
+      exact: true,
+    });
+    await editor.fill("ctx.");
+    await editor.press("Control+Space");
+    const menu = page.locator(".cm-tooltip-autocomplete");
+    await menu.getByText("device", { exact: true }).waitFor();
+    assert.deepEqual(
+      (await menu.locator(".cm-completionLabel").allTextContents()).sort(),
+      ["device", "user"],
+    );
+  });
+
   it("saves the edited manager from the item drawer", async () => {
     await load("/enterprise/devicemanagers/fleet/edit");
     await page.getByLabel("Server URL").fill("https://fleet2.example.com");

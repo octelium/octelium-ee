@@ -558,6 +558,7 @@ const Edit = (props: {
                           </Group>
 
                           <Cond
+                            context="authenticatorPostAuthentication"
                             item={
                               req.spec!.authenticator!.postAuthenticationRules[
                                 ruleIdx
@@ -683,6 +684,7 @@ const Edit = (props: {
                           </Group>
 
                           <Cond
+                            context="authenticatorEnforcement"
                             item={
                               req.spec!.authenticator!
                                 .authenticationEnforcementRules[ruleIdx]
@@ -808,6 +810,7 @@ const Edit = (props: {
                           </Group>
 
                           <Cond
+                            context="authenticatorEnforcement"
                             item={
                               req.spec!.authenticator!
                                 .registrationEnforcementRules[ruleIdx]

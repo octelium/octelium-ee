@@ -105,7 +105,11 @@ const Content = React.lazy(async () => {
     }
     case "cel": {
       const { CELEditor } = await import("@/components/Condition/Editor");
-      return { default: () => <CELEditor exp="" onChange={() => {}} /> };
+      return {
+        default: () => (
+          <CELEditor context="policy" exp="" onChange={() => {}} />
+        ),
+      };
     }
     case "flags": {
       const { CountryFlag } = await import("@/components/SelectCountry");
