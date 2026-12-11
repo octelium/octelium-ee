@@ -1,4 +1,4 @@
-FROM golang:1.27.4-bookworm AS builder
+FROM golang:1.27.4-trixie AS builder
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends \
@@ -15,21 +15,15 @@ ADD . /build/
 
 RUN make build-logstore
 
-FROM debian:12
+FROM alpine:3.25 AS certs
+RUN apk --no-cache add ca-certificates
+
+FROM gcr.io/distroless/cc-debian13
 
 ARG OCTELIUM_UID=3454
 ARG OCTELIUM_GID=3454
 
-RUN groupadd --gid "${OCTELIUM_GID}" octelium \
-    && useradd \
-        --uid "${OCTELIUM_UID}" \
-        --gid "${OCTELIUM_GID}" \
-        --home-dir /app \
-        --no-create-home \
-        --shell /usr/sbin/nologin \
-        octelium \
-    && mkdir -p /app /octelium-data \
-    && chown -R "${OCTELIUM_UID}:${OCTELIUM_GID}" /app /octelium-data
+COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
 
 WORKDIR /app
 

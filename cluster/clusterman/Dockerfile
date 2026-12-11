@@ -4,10 +4,12 @@ RUN mkdir /build
 ADD . /build/
 WORKDIR /build
 RUN make build-clusterman
-FROM alpine:3.24
-RUN apk --no-cache add ca-certificates bash curl openssl
-RUN adduser -S -D -H -u 3454 -h /app octelium
-USER octelium
+FROM alpine:3.25 AS certs
+RUN apk --no-cache add ca-certificates
+
+FROM gcr.io/distroless/static-debian13
+COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+USER 3454:65533
 COPY --from=builder /build/bin/octeliumee-clusterman /app/
 ENTRYPOINT ["/app/octeliumee-clusterman"]
 CMD ["run"]
