@@ -60,7 +60,7 @@ let config = CordiumP.ClusterConfig.create({
       storage: {
         storageClass: {
           rules: [
-            { storageClass: "fast", condition: { type: { oneofKind: "match", match: "workspace.metadata.name == 'build'" } } },
+            { storageClass: "fast", condition: { type: { oneofKind: "match", match: "ctx.workspace.metadata.name == 'build'" } } },
             { storageClass: "standard", condition: matchAny },
           ],
         },
