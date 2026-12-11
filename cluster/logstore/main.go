@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(logstore.Run, nil)
+	components.RunComponent(logstore.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

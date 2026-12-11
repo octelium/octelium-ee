@@ -19,7 +19,11 @@ import (
 	"go.uber.org/zap"
 )
 
-const defaultProviderUpdateDebounce = 350 * time.Millisecond
+const (
+	defaultProviderUpdateDebounce = 350 * time.Millisecond
+	defaultProviderUpdateMaxDelay = 5 * time.Second
+	providerChangeCheckTimeout    = 15 * time.Second
+)
 
 type providerInstance struct {
 	p *provider
@@ -66,7 +70,7 @@ func (p *providerInstance) Retrieve(
 
 	zap.L().Debug("Retrieving provider config")
 
-	cfg, err := p.p.getConfig(ctx)
+	cfg, err := p.p.retrieveConfig(ctx)
 	if err != nil {
 		if watcherID != 0 {
 			_ = p.closeWatcher(context.Background(), watcherID)
@@ -128,6 +132,7 @@ type providerWatcher struct {
 
 	fn     confmap.WatcherFunc
 	closed bool
+	fired  bool
 	active int
 
 	done     chan struct{}
@@ -147,12 +152,13 @@ func (w *providerWatcher) notify(event *confmap.ChangeEvent) {
 	}
 
 	w.mu.Lock()
-	if w.closed || w.fn == nil {
+	if w.closed || w.fired || w.fn == nil {
 		w.mu.Unlock()
 		return
 	}
 
 	fn := w.fn
+	w.fired = true
 	w.active++
 	w.mu.Unlock()
 
@@ -232,18 +238,7 @@ func (p *provider) unregisterWatcher(ctx context.Context, watcherID uint64) erro
 	watcher := p.watchers[watcherID]
 	delete(p.watchers, watcherID)
 
-	var stopCh chan struct{}
-	var doneCh chan struct{}
-
-	if len(p.watchers) == 0 && p.updateLoopRunning {
-		stopCh = p.updateStopCh
-		doneCh = p.updateDoneCh
-
-		p.updateCh = nil
-		p.updateStopCh = nil
-		p.updateDoneCh = nil
-		p.updateLoopRunning = false
-	}
+	stopCh, doneCh := p.stopUpdateLoopIfIdleLocked()
 	p.mu.Unlock()
 
 	if stopCh != nil {
@@ -268,6 +263,46 @@ func (p *provider) unregisterWatcher(ctx context.Context, watcherID uint64) erro
 	}
 }
 
+func (p *provider) closeAllWatchers() {
+	p.mu.Lock()
+	watchers := p.watchers
+	p.watchers = nil
+	stopCh, _ := p.stopUpdateLoopIfIdleLocked()
+	p.mu.Unlock()
+
+	if stopCh != nil {
+		close(stopCh)
+	}
+
+	for _, watcher := range watchers {
+		watcher.mu.Lock()
+		watcher.closed = true
+		watcher.fn = nil
+		if watcher.active == 0 {
+			watcher.doneOnce.Do(func() {
+				close(watcher.done)
+			})
+		}
+		watcher.mu.Unlock()
+	}
+}
+
+func (p *provider) stopUpdateLoopIfIdleLocked() (chan struct{}, chan struct{}) {
+	if len(p.watchers) != 0 || !p.updateLoopRunning {
+		return nil, nil
+	}
+
+	stopCh := p.updateStopCh
+	doneCh := p.updateDoneCh
+
+	p.updateCh = nil
+	p.updateStopCh = nil
+	p.updateDoneCh = nil
+	p.updateLoopRunning = false
+
+	return stopCh, doneCh
+}
+
 func (p *provider) ensureUpdateLoopLocked() {
 	if p.updateLoopRunning {
 		return
@@ -276,6 +311,11 @@ func (p *provider) ensureUpdateLoopLocked() {
 	debounce := p.updateDebounce
 	if debounce <= 0 {
 		debounce = defaultProviderUpdateDebounce
+	}
+
+	maxDelay := p.updateMaxDelay
+	if maxDelay <= 0 {
+		maxDelay = defaultProviderUpdateMaxDelay
 	}
 
 	p.updateLoopGeneration++
@@ -290,12 +330,13 @@ func (p *provider) ensureUpdateLoopLocked() {
 	p.updateDoneCh = doneCh
 	p.updateLoopRunning = true
 
-	go p.runUpdateLoop(generation, debounce, updateCh, stopCh, doneCh)
+	go p.runUpdateLoop(generation, debounce, maxDelay, updateCh, stopCh, doneCh)
 }
 
 func (p *provider) runUpdateLoop(
 	generation uint64,
 	debounce time.Duration,
+	maxDelay time.Duration,
 	updateCh <-chan struct{},
 	stopCh <-chan struct{},
 	doneCh chan<- struct{},
@@ -308,31 +349,41 @@ func (p *provider) runUpdateLoop(
 	}
 
 	var timerCh <-chan time.Time
+	var pendingSince time.Time
+
+	stopTimer := func() {
+		if timerCh != nil && !timer.Stop() {
+			select {
+			case <-timer.C:
+			default:
+			}
+		}
+	}
 
 	for {
 		select {
 		case <-updateCh:
-			if timerCh != nil && !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
+			stopTimer()
+
+			if pendingSince.IsZero() {
+				pendingSince = time.Now()
 			}
 
-			timer.Reset(debounce)
+			delay := debounce
+			if remaining := maxDelay - time.Since(pendingSince); remaining < delay {
+				delay = max(remaining, 0)
+			}
+
+			timer.Reset(delay)
 			timerCh = timer.C
 
 		case <-timerCh:
 			timerCh = nil
+			pendingSince = time.Time{}
 			p.notifyWatchers(generation)
 
 		case <-stopCh:
-			if timerCh != nil && !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
-				}
-			}
+			stopTimer()
 			return
 		}
 	}
@@ -355,6 +406,10 @@ func (p *provider) notifyWatchers(generation uint64) {
 		return
 	}
 
+	if !p.needsReload() {
+		return
+	}
+
 	zap.L().Debug("Config provider sending a debounced update",
 		zap.Int("watchers", len(watchers)),
 	)
@@ -363,6 +418,28 @@ func (p *provider) notifyWatchers(generation uint64) {
 	for _, watcher := range watchers {
 		watcher.notify(event)
 	}
+}
+
+func (p *provider) needsReload() bool {
+	if served, _ := p.getServed(); served == "" {
+		return true
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), providerChangeCheckTimeout)
+	defer cancel()
+
+	ret, err := p.checkChanged(ctx)
+	if err != nil {
+		zap.L().Warn("Could not check whether the collector config changed. Trying again later", zap.Error(err))
+		p.retryUpdateLater()
+		return false
+	}
+
+	if !ret {
+		zap.L().Debug("The collector config did not change. Skipping the reload")
+	}
+
+	return ret
 }
 
 func (p *provider) sendUpdate() {

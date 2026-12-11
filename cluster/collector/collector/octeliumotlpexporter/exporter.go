@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials"
 	_ "google.golang.org/grpc/encoding/gzip"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
@@ -144,6 +145,16 @@ func (e *baseExporter) start(ctx context.Context, _ component.Host) error {
 	if e.config.Compression == "gzip" {
 		dialOpts = append(dialOpts,
 			grpc.WithDefaultCallOptions(grpc.UseCompressor("gzip")),
+		)
+	}
+
+	if e.config.Keepalive != nil {
+		dialOpts = append(dialOpts,
+			grpc.WithKeepaliveParams(keepalive.ClientParameters{
+				Time:                e.config.Keepalive.Time,
+				Timeout:             e.config.Keepalive.Timeout,
+				PermitWithoutStream: e.config.Keepalive.PermitWithoutStream,
+			}),
 		)
 	}
 

@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	_ "google.golang.org/grpc/encoding/gzip"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
 )
 
@@ -205,6 +206,9 @@ func (s *Server) initGRPC(ctx context.Context) error {
 		cred,
 		grpc.ReadBufferSize(32*1024),
 		grpc.MaxConcurrentStreams(1000000),
+		grpc.MaxRecvMsgSize(maxRecvMsgSize),
+		grpc.KeepaliveParams(getKeepaliveServerParameters()),
+		grpc.KeepaliveEnforcementPolicy(getKeepaliveEnforcementPolicy()),
 		grpc.ChainUnaryInterceptor(s.limitQueries),
 	)
 
@@ -223,6 +227,9 @@ func (s *Server) initGRPC(ctx context.Context) error {
 			grpc.Creds(insecure.NewCredentials()),
 			grpc.ReadBufferSize(32*1024),
 			grpc.MaxConcurrentStreams(1000),
+			grpc.MaxRecvMsgSize(maxRecvMsgSize),
+			grpc.KeepaliveParams(getKeepaliveServerParameters()),
+			grpc.KeepaliveEnforcementPolicy(getKeepaliveEnforcementPolicy()),
 		)
 		plogotlp.RegisterGRPCServer(ingestSrv, srvLog)
 	}
@@ -284,6 +291,22 @@ func (s *Server) initGRPC(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+const maxRecvMsgSize = 16 << 20
+
+func getKeepaliveServerParameters() keepalive.ServerParameters {
+	return keepalive.ServerParameters{
+		Time:    time.Minute,
+		Timeout: 20 * time.Second,
+	}
+}
+
+func getKeepaliveEnforcementPolicy() keepalive.EnforcementPolicy {
+	return keepalive.EnforcementPolicy{
+		MinTime:             10 * time.Second,
+		PermitWithoutStream: true,
+	}
 }
 
 func (s *Server) listenIngest() (net.Listener, error) {

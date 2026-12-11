@@ -35,7 +35,7 @@ const (
 	maxQueuedExports        = 32
 	maxQueuedDataPoints     = int64(200000)
 	maxQueuedEstimatedBytes = int64(128 << 20)
-	maxDataPointsPerExport  = 50000
+	maxDataPointsPerExport  = 100000
 	maxAttributesPerPoint   = 64
 	maxAttributeKeyBytes    = 255
 	maxAttributeValueBytes  = 4096
@@ -148,7 +148,30 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 		return pmetricotlp.NewExportResponse(), status.Error(codes.Unavailable, "metricstore is shutting down")
 	}
 
-	points, estimatedBytes, err := inspectMetrics(req.Metrics())
+	resp := pmetricotlp.NewExportResponse()
+	metrics := req.Metrics()
+	copied := false
+
+	points, estimatedBytes, err := inspectMetrics(metrics)
+	if status.Code(err) == codes.InvalidArgument {
+		metrics = pmetric.NewMetrics()
+		req.Metrics().CopyTo(metrics)
+		copied = true
+
+		rejected, rejectErr := dropInvalidMetricPoints(metrics)
+		if rejectErr != nil {
+			zap.L().Debug("Rejecting invalid OTLP metric data points",
+				zap.Int64("rejected", rejected), zap.Error(rejectErr))
+			resp.PartialSuccess().SetRejectedDataPoints(rejected)
+			resp.PartialSuccess().SetErrorMessage(status.Convert(rejectErr).Message())
+		}
+
+		points, estimatedBytes, err = inspectMetrics(metrics)
+		if err == nil && points == 0 {
+			s.rejectedExports.Add(1)
+			return resp, nil
+		}
+	}
 	if err != nil {
 		s.rejectedExports.Add(1)
 		return pmetricotlp.NewExportResponse(), err
@@ -159,8 +182,10 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 		return pmetricotlp.NewExportResponse(), status.Error(codes.Unavailable, "metricstore ingestion queue is full")
 	}
 
-	metrics := pmetric.NewMetrics()
-	req.Metrics().CopyTo(metrics)
+	if !copied {
+		metrics = pmetric.NewMetrics()
+		req.Metrics().CopyTo(metrics)
+	}
 
 	item := &pendingMetricExport{
 		ctx:            ctx,
@@ -184,7 +209,7 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 			return pmetricotlp.NewExportResponse(), err
 		}
 		s.acceptedExports.Add(1)
-		return pmetricotlp.NewExportResponse(), nil
+		return resp, nil
 
 	case <-ctx.Done():
 		return pmetricotlp.NewExportResponse(), ctx.Err()
@@ -284,6 +309,9 @@ func inspectMetrics(metrics pmetric.Metrics) (int64, int64, error) {
 						if dp.ExplicitBounds().Len() > maxHistogramBuckets || dp.BucketCounts().Len() > maxHistogramBuckets+1 {
 							return 0, 0, status.Error(codes.InvalidArgument, "histogram has too many buckets")
 						}
+						if err := validateHistogramPoint(dp); err != nil {
+							return 0, 0, err
+						}
 						attrSize, err := inspectAttributeMap(dp.Attributes())
 						if err != nil {
 							return 0, 0, err
@@ -308,6 +336,9 @@ func inspectMetrics(metrics pmetric.Metrics) (int64, int64, error) {
 						if bucketCount > maxHistogramBuckets {
 							return 0, 0, status.Error(codes.InvalidArgument, "exponential histogram has too many buckets")
 						}
+						if err := validateExponentialHistogramPoint(dp); err != nil {
+							return 0, 0, err
+						}
 						attrSize, err := inspectAttributeMap(dp.Attributes())
 						if err != nil {
 							return 0, 0, err
@@ -330,6 +361,112 @@ func inspectMetrics(metrics pmetric.Metrics) (int64, int64, error) {
 	}
 
 	return points, estimatedBytes, nil
+}
+
+func dropInvalidMetricPoints(metrics pmetric.Metrics) (int64, error) {
+	var rejected int64
+	var firstErr error
+
+	reject := func(count int, err error) bool {
+		if err == nil {
+			return false
+		}
+
+		rejected += int64(count)
+		if firstErr == nil {
+			firstErr = err
+		}
+		return true
+	}
+
+	metrics.ResourceMetrics().RemoveIf(func(rm pmetric.ResourceMetrics) bool {
+		rm.ScopeMetrics().RemoveIf(func(sm pmetric.ScopeMetrics) bool {
+			sm.Metrics().RemoveIf(func(metric pmetric.Metric) bool {
+				switch metric.Type() {
+				case pmetric.MetricTypeGauge:
+					metric.Gauge().DataPoints().RemoveIf(func(dp pmetric.NumberDataPoint) bool {
+						return reject(1, checkMetricPoint(rm, sm, metric, func(m pmetric.Metric) {
+							dp.CopyTo(m.SetEmptyGauge().DataPoints().AppendEmpty())
+						}))
+					})
+					return metric.Gauge().DataPoints().Len() == 0
+
+				case pmetric.MetricTypeSum:
+					sum := metric.Sum()
+					sum.DataPoints().RemoveIf(func(dp pmetric.NumberDataPoint) bool {
+						return reject(1, checkMetricPoint(rm, sm, metric, func(m pmetric.Metric) {
+							dest := m.SetEmptySum()
+							dest.SetAggregationTemporality(sum.AggregationTemporality())
+							dest.SetIsMonotonic(sum.IsMonotonic())
+							dp.CopyTo(dest.DataPoints().AppendEmpty())
+						}))
+					})
+					return sum.DataPoints().Len() == 0
+
+				case pmetric.MetricTypeHistogram:
+					histogram := metric.Histogram()
+					histogram.DataPoints().RemoveIf(func(dp pmetric.HistogramDataPoint) bool {
+						return reject(1, checkMetricPoint(rm, sm, metric, func(m pmetric.Metric) {
+							dest := m.SetEmptyHistogram()
+							dest.SetAggregationTemporality(histogram.AggregationTemporality())
+							dp.CopyTo(dest.DataPoints().AppendEmpty())
+						}))
+					})
+					return histogram.DataPoints().Len() == 0
+
+				case pmetric.MetricTypeExponentialHistogram:
+					histogram := metric.ExponentialHistogram()
+					histogram.DataPoints().RemoveIf(func(dp pmetric.ExponentialHistogramDataPoint) bool {
+						return reject(1, checkMetricPoint(rm, sm, metric, func(m pmetric.Metric) {
+							dest := m.SetEmptyExponentialHistogram()
+							dest.SetAggregationTemporality(histogram.AggregationTemporality())
+							dp.CopyTo(dest.DataPoints().AppendEmpty())
+						}))
+					})
+					return histogram.DataPoints().Len() == 0
+
+				case pmetric.MetricTypeSummary:
+					reject(metric.Summary().DataPoints().Len(),
+						status.Error(codes.InvalidArgument, "OTLP summary metrics are not supported"))
+					return true
+
+				default:
+					reject(0, status.Error(codes.InvalidArgument, "unsupported OTLP metric type"))
+					return true
+				}
+			})
+			return sm.Metrics().Len() == 0
+		})
+		return rm.ScopeMetrics().Len() == 0
+	})
+
+	return rejected, firstErr
+}
+
+func checkMetricPoint(rm pmetric.ResourceMetrics, sm pmetric.ScopeMetrics, metric pmetric.Metric,
+	setPoint func(pmetric.Metric)) error {
+	single := pmetric.NewMetrics()
+
+	singleRM := single.ResourceMetrics().AppendEmpty()
+	rm.Resource().CopyTo(singleRM.Resource())
+	singleRM.SetSchemaUrl(rm.SchemaUrl())
+
+	singleSM := singleRM.ScopeMetrics().AppendEmpty()
+	sm.Scope().CopyTo(singleSM.Scope())
+	singleSM.SetSchemaUrl(sm.SchemaUrl())
+
+	singleMetric := singleSM.Metrics().AppendEmpty()
+	singleMetric.SetName(metric.Name())
+	singleMetric.SetUnit(metric.Unit())
+	singleMetric.SetDescription(metric.Description())
+	setPoint(singleMetric)
+
+	if _, _, err := inspectMetrics(single); err != nil {
+		return err
+	}
+
+	_, err := buildMetricWriteBatch(single)
+	return err
 }
 
 func validateNumberPointValue(point pmetric.NumberDataPoint, monotonic bool) error {
@@ -488,6 +625,15 @@ func (s *srvMetric) processPendingExports(items []*pendingMetricExport) {
 	err := s.storeMetricWriteBatch(ctx, batch)
 	cancel()
 
+	if err != nil && len(valid) > 1 && status.Code(err) == codes.InvalidArgument {
+		zap.L().Warn("Could not store a merged metricstore write batch. Storing the exports separately",
+			zap.Int("exports", len(valid)), zap.Error(err))
+		for _, item := range valid {
+			s.finishPendingExport(item, toStoreStatusError(s.storePendingExport(item)))
+		}
+		return
+	}
+
 	if err == nil {
 		points := len(batch.numberPoints) + len(batch.histogramPoints) + len(batch.exponentialPoints)
 		s.storedPoints.Add(uint64(points))
@@ -505,8 +651,58 @@ func (s *srvMetric) processPendingExports(items []*pendingMetricExport) {
 		s.s.requestDatabaseRecovery(err)
 	}
 
+	err = toStoreStatusError(err)
 	for _, item := range valid {
 		s.finishPendingExport(item, err)
+	}
+}
+
+func (s *srvMetric) storePendingExport(item *pendingMetricExport) error {
+	batch, err := buildMetricWriteBatch(item.metrics)
+	if err != nil {
+		return err
+	}
+	batch.normalize()
+
+	ctx, cancel := context.WithTimeout(context.Background(), ingestCommitTimeout)
+	defer cancel()
+
+	if err := s.storeMetricWriteBatch(ctx, batch); err != nil {
+		s.s.requestDatabaseRecovery(err)
+		return err
+	}
+
+	s.storedPoints.Add(uint64(len(batch.numberPoints) + len(batch.histogramPoints) + len(batch.exponentialPoints)))
+	return nil
+}
+
+type storeError struct {
+	err error
+}
+
+func (e *storeError) Error() string {
+	return e.err.Error()
+}
+
+func (e *storeError) Unwrap() error {
+	return e.err
+}
+
+func (e *storeError) GRPCStatus() *status.Status {
+	return status.Newf(codes.Unavailable, "Could not store metrics: %s", e.err)
+}
+
+func toStoreStatusError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	if st, ok := status.FromError(err); ok && st.Code() != codes.Unknown {
+		return err
+	}
+
+	return &storeError{
+		err: err,
 	}
 }
 
@@ -701,10 +897,7 @@ func appendHistogramMetric(batch *metricWriteBatch, metric pmetric.Metric, sm pm
 		dp := dps.At(i)
 		bounds := dp.ExplicitBounds().AsRaw()
 		counts := dp.BucketCounts().AsRaw()
-		if err := validateExplicitHistogram(counts, bounds, dp.Count()); err != nil {
-			return err
-		}
-		if err := validateHistogramValues(dp.HasSum(), dp.Sum(), dp.HasMin(), dp.Min(), dp.HasMax(), dp.Max()); err != nil {
+		if err := validateHistogramPoint(dp); err != nil {
 			return err
 		}
 
@@ -761,27 +954,12 @@ func appendExponentialHistogramMetric(batch *metricWriteBatch, metric pmetric.Me
 		dp := dps.At(i)
 		positiveCounts := dp.Positive().BucketCounts().AsRaw()
 		negativeCounts := dp.Negative().BucketCounts().AsRaw()
-		if err := validateExponentialHistogram(positiveCounts, negativeCounts, dp.ZeroCount(), dp.Count()); err != nil {
-			return err
-		}
-		if err := validateHistogramValues(dp.HasSum(), dp.Sum(), dp.HasMin(), dp.Min(), dp.HasMax(), dp.Max()); err != nil {
+		if err := validateExponentialHistogramPoint(dp); err != nil {
 			return err
 		}
 
 		scale := dp.Scale()
-		if scale < -10 || scale > 20 {
-			return status.Error(codes.InvalidArgument, "exponential histogram scale must be within [-10, 20]")
-		}
 		zeroThreshold := dp.ZeroThreshold()
-		if math.IsNaN(zeroThreshold) || math.IsInf(zeroThreshold, 0) || zeroThreshold < 0 {
-			return status.Error(codes.InvalidArgument, "invalid exponential histogram zero threshold")
-		}
-		if err := validateBucketOffset(dp.Positive().Offset(), len(positiveCounts)); err != nil {
-			return err
-		}
-		if err := validateBucketOffset(dp.Negative().Offset(), len(negativeCounts)); err != nil {
-			return err
-		}
 		descriptor := &descriptorRecord{
 			name:                metric.Name(),
 			kind:                vmetricsv1.MetricDescriptor_EXPONENTIAL_HISTOGRAM,
@@ -944,6 +1122,36 @@ func aggregationTemporalityToProto(value pmetric.AggregationTemporality) vmetric
 	default:
 		return vmetricsv1.MetricDescriptor_TEMPORALITY_UNSET
 	}
+}
+
+func validateHistogramPoint(dp pmetric.HistogramDataPoint) error {
+	if err := validateExplicitHistogram(dp.BucketCounts().AsRaw(), dp.ExplicitBounds().AsRaw(), dp.Count()); err != nil {
+		return err
+	}
+	return validateHistogramValues(dp.HasSum(), dp.Sum(), dp.HasMin(), dp.Min(), dp.HasMax(), dp.Max())
+}
+
+func validateExponentialHistogramPoint(dp pmetric.ExponentialHistogramDataPoint) error {
+	positiveCounts := dp.Positive().BucketCounts().AsRaw()
+	negativeCounts := dp.Negative().BucketCounts().AsRaw()
+	if err := validateExponentialHistogram(positiveCounts, negativeCounts, dp.ZeroCount(), dp.Count()); err != nil {
+		return err
+	}
+	if err := validateHistogramValues(dp.HasSum(), dp.Sum(), dp.HasMin(), dp.Min(), dp.HasMax(), dp.Max()); err != nil {
+		return err
+	}
+
+	if dp.Scale() < -10 || dp.Scale() > 20 {
+		return status.Error(codes.InvalidArgument, "exponential histogram scale must be within [-10, 20]")
+	}
+	zeroThreshold := dp.ZeroThreshold()
+	if math.IsNaN(zeroThreshold) || math.IsInf(zeroThreshold, 0) || zeroThreshold < 0 {
+		return status.Error(codes.InvalidArgument, "invalid exponential histogram zero threshold")
+	}
+	if err := validateBucketOffset(dp.Positive().Offset(), len(positiveCounts)); err != nil {
+		return err
+	}
+	return validateBucketOffset(dp.Negative().Offset(), len(negativeCounts))
 }
 
 func validateExplicitHistogram(counts []uint64, bounds []float64, count uint64) error {

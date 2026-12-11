@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net"
 	"sync"
+	"time"
 
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"go.opentelemetry.io/collector/component"
@@ -27,10 +28,20 @@ import (
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/keepalive"
 	"google.golang.org/grpc/status"
 )
 
-const dataFormatProtobuf = "protobuf"
+const (
+	dataFormatProtobuf = "protobuf"
+
+	keepaliveTime               = time.Minute
+	keepaliveTimeout            = 20 * time.Second
+	keepaliveMinTime            = 10 * time.Second
+	gracefulStopTimeout         = 10 * time.Second
+	defaultMaxRecvMsgSize       = 16 << 20
+	defaultMaxConcurrentStreams = 1024
+)
 
 var receiverRegistry sync.Map
 
@@ -142,6 +153,14 @@ func (r *octeliumOTLPReceiver) Start(ctx context.Context, host component.Host) e
 		cred,
 		grpc.MaxRecvMsgSize(r.maxRecvMsgSize()),
 		grpc.MaxConcurrentStreams(r.maxConcurrentStreams()),
+		grpc.KeepaliveParams(keepalive.ServerParameters{
+			Time:    keepaliveTime,
+			Timeout: keepaliveTimeout,
+		}),
+		grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{
+			MinTime:             keepaliveMinTime,
+			PermitWithoutStream: true,
+		}),
 	}
 
 	if r.cfg.ReadBufferSize > 0 {
@@ -229,8 +248,14 @@ func (r *octeliumOTLPReceiver) Shutdown(ctx context.Context) error {
 			close(done)
 		}()
 
+		timer := time.NewTimer(gracefulStopTimeout)
+		defer timer.Stop()
+
 		select {
 		case <-done:
+		case <-timer.C:
+			serverGRPC.Stop()
+			<-done
 		case <-ctx.Done():
 			serverGRPC.Stop()
 			<-done
@@ -257,7 +282,7 @@ func (r *octeliumOTLPReceiver) maxRecvMsgSize() int {
 		return r.cfg.MaxRecvMsgSizeMiB << 20
 	}
 
-	return 16 << 20
+	return defaultMaxRecvMsgSize
 }
 
 func (r *octeliumOTLPReceiver) maxConcurrentStreams() uint32 {

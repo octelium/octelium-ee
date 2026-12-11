@@ -274,8 +274,13 @@ func TestMetricExportRejectsInvalidBatchWithoutWrites(t *testing.T) {
 	client := pmetricotlp.NewGRPCClient(conn)
 	req := metricStoreAllKindsExport(time.Now().Add(-time.Minute), 0)
 	req.Metrics().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().At(3).Histogram().DataPoints().At(0).SetCount(99)
-	_, err := client.Export(t.Context(), req)
-	assert.Equal(t, codes.InvalidArgument, status.Code(err))
+	req.Metrics().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics().RemoveIf(func(m pmetric.Metric) bool {
+		return m.Name() != "test.histogram"
+	})
+	resp, err := client.Export(t.Context(), req)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, resp.PartialSuccess().RejectedDataPoints())
+	assert.Contains(t, resp.PartialSuccess().ErrorMessage(), "histogram bucket counts do not match point count")
 	var count int
 	require.NoError(t, metric.s.database().QueryRow(`SELECT COUNT(*) FROM metric_descriptors`).Scan(&count))
 	assert.Zero(t, count)

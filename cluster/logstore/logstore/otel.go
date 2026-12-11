@@ -33,7 +33,7 @@ const (
 	logBatchWait       = 100 * time.Millisecond
 	logEnqueueTimeout  = 2 * time.Second
 	logShutdownTimeout = 10 * time.Second
-	maxLogsPerExport   = 5000
+	maxLogsPerExport   = 100000
 	maxLogRecordSize   = 256 * 1024
 	maxAccessLogSize   = 25000
 )
@@ -54,6 +54,7 @@ type pendingLog struct {
 }
 
 type pendingLogBatch struct {
+	ctx   context.Context
 	items []pendingLog
 	done  chan error
 }
@@ -141,6 +142,8 @@ func parseLogRecord(lr plog.LogRecord) (*pendingLog, error) {
 
 func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogotlp.ExportResponse, error) {
 	var items []pendingLog
+	var rejected int64
+	var rejectErr error
 
 	for i := range req.Logs().ResourceLogs().Len() {
 		scopeLogs := req.Logs().ResourceLogs().At(i).ScopeLogs()
@@ -148,12 +151,20 @@ func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogot
 			logRecords := scopeLogs.At(j).LogRecords()
 			for k := range logRecords.Len() {
 				if len(items) >= maxLogsPerExport {
-					return plogotlp.NewExportResponse(), errors.Errorf("Too many logs in one export request")
+					rejected++
+					if rejectErr == nil {
+						rejectErr = errors.Errorf("Too many logs in one export request")
+					}
+					continue
 				}
 
 				item, err := parseLogRecord(logRecords.At(k))
 				if err != nil {
-					return plogotlp.NewExportResponse(), err
+					rejected++
+					if rejectErr == nil {
+						rejectErr = err
+					}
+					continue
 				}
 
 				if item == nil {
@@ -165,11 +176,20 @@ func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogot
 		}
 	}
 
+	resp := plogotlp.NewExportResponse()
+	if rejected > 0 {
+		zap.L().Debug("Rejecting invalid OTLP log records",
+			zap.Int64("rejected", rejected), zap.Error(rejectErr))
+		resp.PartialSuccess().SetRejectedLogRecords(rejected)
+		resp.PartialSuccess().SetErrorMessage(rejectErr.Error())
+	}
+
 	if len(items) == 0 {
-		return plogotlp.NewExportResponse(), nil
+		return resp, nil
 	}
 
 	batch := &pendingLogBatch{
+		ctx:   ctx,
 		items: items,
 		done:  make(chan error, 1),
 	}
@@ -183,7 +203,7 @@ func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogot
 		if err != nil {
 			return plogotlp.NewExportResponse(), err
 		}
-		return plogotlp.NewExportResponse(), nil
+		return resp, nil
 
 	case <-ctx.Done():
 		return plogotlp.NewExportResponse(), ctx.Err()
@@ -211,7 +231,7 @@ func (s *srvLog) enqueue(ctx context.Context, batch *pendingLogBatch) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
-		return errors.Errorf("LogStore queue is full")
+		return status.Error(codes.Unavailable, "LogStore queue is full")
 	}
 }
 
@@ -295,12 +315,31 @@ func (s *srvLog) startProcessLoop(ctx context.Context) {
 			return
 		}
 
-		batches := pending
+		batches := make([]*pendingLogBatch, 0, len(pending))
+		for _, batch := range pending {
+			if batch.ctx != nil && batch.ctx.Err() != nil {
+				batch.done <- batch.ctx.Err()
+				continue
+			}
+			batches = append(batches, batch)
+		}
 		pending = nil
 		itemCount = 0
 
-		err := s.s.insertLogBatches(flushCtx, batches)
+		if len(batches) == 0 {
+			return
+		}
 
+		err := s.s.insertLogBatches(flushCtx, batches)
+		if err != nil && len(batches) > 1 && flushCtx.Err() == nil {
+			zap.L().Warn("Could not insert LogStore batches. Inserting them separately", zap.Error(err))
+			for _, batch := range batches {
+				batch.done <- toInsertStatusError(s.s.insertLogBatches(flushCtx, []*pendingLogBatch{batch}))
+			}
+			return
+		}
+
+		err = toInsertStatusError(err)
 		for _, batch := range batches {
 			batch.done <- err
 		}
@@ -346,6 +385,34 @@ func (s *srvLog) startProcessLoop(ctx context.Context) {
 			flush(flushCtx)
 			return
 		}
+	}
+}
+
+type insertError struct {
+	err error
+}
+
+func (e *insertError) Error() string {
+	return e.err.Error()
+}
+
+func (e *insertError) Unwrap() error {
+	return e.err
+}
+
+func (e *insertError) GRPCStatus() *status.Status {
+	return status.Newf(codes.Unavailable, "Could not insert logs: %s", e.err)
+}
+
+func toInsertStatusError(err error) error {
+	if err == nil {
+		return nil
+	}
+
+	zap.L().Warn("Could not insert LogStore batch", zap.Error(err))
+
+	return &insertError{
+		err: err,
 	}
 }
 

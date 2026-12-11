@@ -12,6 +12,9 @@ import (
 	"context"
 	"net"
 	"strconv"
+	"time"
+
+	"go.uber.org/zap"
 
 	"go.opentelemetry.io/otel/attribute"
 	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
@@ -91,7 +94,7 @@ func (f *factory) createLogs(
 	oce := newExporter(oCfg, set)
 	oce.remote = f.remote
 
-	return exporterhelper.NewLogs(
+	ret, err := exporterhelper.NewLogs(
 		ctx,
 		set,
 		cfg,
@@ -104,6 +107,19 @@ func (f *factory) createLogs(
 		exporterhelper.WithShutdown(oce.shutdown),
 		exporterhelper.WithAttrs(endpointAttributes(oCfg)...),
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	if oCfg.ShutdownTimeout <= 0 {
+		return ret, nil
+	}
+
+	return &boundedLogs{
+		Logs:    ret,
+		timeout: oCfg.ShutdownTimeout,
+		logger:  set.Logger,
+	}, nil
 }
 
 func (f *factory) createMetrics(
@@ -115,7 +131,7 @@ func (f *factory) createMetrics(
 	oce := newExporter(oCfg, set)
 	oce.remote = f.remote
 
-	return exporterhelper.NewMetrics(
+	ret, err := exporterhelper.NewMetrics(
 		ctx,
 		set,
 		cfg,
@@ -128,4 +144,64 @@ func (f *factory) createMetrics(
 		exporterhelper.WithShutdown(oce.shutdown),
 		exporterhelper.WithAttrs(endpointAttributes(oCfg)...),
 	)
+	if err != nil {
+		return nil, err
+	}
+
+	if oCfg.ShutdownTimeout <= 0 {
+		return ret, nil
+	}
+
+	return &boundedMetrics{
+		Metrics: ret,
+		timeout: oCfg.ShutdownTimeout,
+		logger:  set.Logger,
+	}, nil
+}
+
+type boundedLogs struct {
+	exporter.Logs
+	timeout time.Duration
+	logger  *zap.Logger
+}
+
+func (e *boundedLogs) Shutdown(ctx context.Context) error {
+	return shutdownWithTimeout(ctx, e.Logs, e.timeout, e.logger)
+}
+
+type boundedMetrics struct {
+	exporter.Metrics
+	timeout time.Duration
+	logger  *zap.Logger
+}
+
+func (e *boundedMetrics) Shutdown(ctx context.Context) error {
+	return shutdownWithTimeout(ctx, e.Metrics, e.timeout, e.logger)
+}
+
+func shutdownWithTimeout(
+	ctx context.Context,
+	c component.Component,
+	timeout time.Duration,
+	logger *zap.Logger,
+) error {
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- c.Shutdown(ctx)
+	}()
+
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+
+	select {
+	case err := <-errCh:
+		return err
+	case <-timer.C:
+	case <-ctx.Done():
+	}
+
+	logger.Warn("The exporter did not shut down in time. Letting it finish in the background",
+		zap.Duration("timeout", timeout))
+
+	return nil
 }

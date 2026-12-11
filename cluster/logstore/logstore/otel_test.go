@@ -140,8 +140,10 @@ func TestOTLPBatchRejectsInvalidInput(t *testing.T) {
 	srvLog, _ := startTestLogProcessor(t, ts.ctx, ts.srv)
 
 	{
-		_, err := srvLog.Export(ts.ctx, newExportRequest([]byte("{invalid")))
-		assert.NotNil(t, err)
+		resp, err := srvLog.Export(ts.ctx, newExportRequest([]byte("{invalid")))
+		assert.Nil(t, err, "%+v", err)
+		assert.EqualValues(t, 1, resp.PartialSuccess().RejectedLogRecords())
+		assert.NotEmpty(t, resp.PartialSuccess().ErrorMessage())
 	}
 
 	{
@@ -149,8 +151,9 @@ func TestOTLPBatchRejectsInvalidInput(t *testing.T) {
 			ApiVersion: "enterprise/v1",
 			Kind:       "UnknownLog",
 		}
-		_, err := srvLog.Export(ts.ctx, newExportRequest(marshalLog(t, unknown)))
-		assert.NotNil(t, err)
+		resp, err := srvLog.Export(ts.ctx, newExportRequest(marshalLog(t, unknown)))
+		assert.Nil(t, err, "%+v", err)
+		assert.EqualValues(t, 1, resp.PartialSuccess().RejectedLogRecords())
 	}
 
 	{
@@ -168,16 +171,18 @@ func TestOTLPBatchRejectsInvalidInput(t *testing.T) {
 		data, err := pbutils.MarshalJSON(oversized, false)
 		assert.Nil(t, err, "%+v", err)
 
-		_, err = srvLog.Export(ts.ctx, newExportRequest(data))
-		assert.NotNil(t, err)
+		resp, err := srvLog.Export(ts.ctx, newExportRequest(data))
+		assert.Nil(t, err, "%+v", err)
+		assert.EqualValues(t, 1, resp.PartialSuccess().RejectedLogRecords())
 	}
 
 	{
 		req := plogotlp.NewExportRequest()
 		req.Logs().ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty().LogRecords().AppendEmpty().Body().SetInt(1)
 
-		_, err := srvLog.Export(ts.ctx, req)
-		assert.NotNil(t, err)
+		resp, err := srvLog.Export(ts.ctx, req)
+		assert.Nil(t, err, "%+v", err)
+		assert.EqualValues(t, 1, resp.PartialSuccess().RejectedLogRecords())
 	}
 
 	assert.Equal(t, 0, getTableCount(t, ts.srv, "access_logs"))
@@ -200,9 +205,10 @@ func TestOTLPBatchRejectsTooManyLogs(t *testing.T) {
 		logs[idx] = body
 	}
 
-	_, err := srvLog.Export(ts.ctx, newExportRequest(logs...))
-	assert.NotNil(t, err)
-	assert.Equal(t, 0, getTableCount(t, ts.srv, "component_logs"))
+	resp, err := srvLog.Export(ts.ctx, newExportRequest(logs...))
+	assert.Nil(t, err, "%+v", err)
+	assert.EqualValues(t, 1, resp.PartialSuccess().RejectedLogRecords())
+	assert.Equal(t, maxLogsPerExport, getTableCount(t, ts.srv, "component_logs"))
 }
 
 func TestOTLPDropsDebugComponentLogsInProduction(t *testing.T) {

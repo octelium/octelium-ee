@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(metricstore.Run, nil)
+	components.RunComponent(metricstore.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

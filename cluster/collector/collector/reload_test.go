@@ -16,6 +16,7 @@ import (
 	"time"
 
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/cluster/common/tests"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/otelcol"
@@ -68,10 +69,17 @@ func TestServerReloadWithConcurrentTrafficAndRecoveringMetricstore(t *testing.T)
 	require.Eventually(t, func() bool {
 		return logs.logRecordCount() > 0
 	}, 5*time.Second, 10*time.Millisecond)
+	servedDigest, _ := srv.p.getServed()
+	cc, err := tst.C.OcteliumC.EnterpriseV1Utils().GetClusterConfig(ctx)
+	require.NoError(t, err)
+	cc.Spec.Collector = &enterprisev1.ClusterConfig_Spec_Collector{AdditionalInlineConfig: "processors:\n  batch/reload: {}\n"}
+	_, err = tst.C.OcteliumC.EnterpriseC().UpdateClusterConfig(ctx, cc)
+	require.NoError(t, err)
 	srv.p.sendUpdate()
 	require.Eventually(t, func() bool {
-		return srv.collector.GetState() == otelcol.StateClosing
-	}, 3*time.Second, 10*time.Millisecond)
+		digest, _ := srv.p.getServed()
+		return digest != servedDigest
+	}, 5*time.Second, 10*time.Millisecond)
 	time.Sleep(3 * time.Second)
 	listener, err := net.Listen("tcp", metrics.endpoint())
 	require.NoError(t, err)

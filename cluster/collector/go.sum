@@ -821,6 +821,8 @@ github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/cre
 github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/credentialsfile v0.165.0/go.mod h1:ES7NpVsTrG0v/t8k3FOkEtoGQlcif3il2Lc9hwnP9sE=
 github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/secretprovider v0.165.0 h1:eHSGOVfgeK7sLAsA3baD6pNs69fg67e1DcCByVPnu8o=
 github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/secretprovider v0.165.0/go.mod h1:I+4tYrXtTKqsPuK96mvkBiWZA9FpjKEJaBQlVOFm/fU=
+github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.165.0 h1:P6L4n5cYobacKVBrohe7Fkhsl5Od41edR1lasGmcqek=
+github.com/open-telemetry/opentelemetry-collector-contrib/extension/storage/filestorage v0.165.0/go.mod h1:GPMD8itkRYL4w39cU7Bx6+Ez4gt4zz0x8RldjvcVrcM=
 github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension v0.165.0 h1:ltK5QJ+wNcmfc77hyBfltIjVvdq2tjCWAhnZTR3PcGQ=
 github.com/open-telemetry/opentelemetry-collector-contrib/extension/sumologicextension v0.165.0/go.mod h1:T9t5f5jIRd3BpIBYYvNlamyboxT+LQfL3JIuG9uyLCk=
 github.com/open-telemetry/opentelemetry-collector-contrib/internal/aws/ecsutil v0.165.0 h1:W/DbVSj8mj/1qvUyCrMZnN+J36OlL+saYXz+GPMKMls=
@@ -1087,6 +1089,8 @@ github.com/zeebo/xxh3 v1.1.0 h1:s7DLGDK45Dyfg7++yxI0khrfwq9661w9EN78eP/UZVs=
 github.com/zeebo/xxh3 v1.1.0/go.mod h1:IisAie1LELR4xhVinxWS5+zf1lA4p0MW4T+w+W07F5s=
 go.elastic.co/fastjson v1.5.1 h1:zeh1xHrFH79aQ6Xsw7YxixvnOdAl3OSv0xch/jRDzko=
 go.elastic.co/fastjson v1.5.1/go.mod h1:WtvH5wz8z9pDOPqNYSYKoLLv/9zCWZLeejHWuvdL/EM=
+go.etcd.io/bbolt v1.5.0 h1:S7GAl7Fxv12yohbwFfIbQCGDWbQbtDGPET4P/bD4lxU=
+go.etcd.io/bbolt v1.5.0/go.mod h1:mkltfYE5aUHQxUct9N9V+Kp7aSjFqjgrhcXIS70Lrdk=
 go.opentelemetry.io/auto/sdk v1.2.1 h1:jXsnJ4Lmnqd11kwkBV2LgLoFMZKizbCi5fNZ/ipaZ64=
 go.opentelemetry.io/auto/sdk v1.2.1/go.mod h1:KRTj+aOaElaLi+wW1kO/DZRXwkF4C5xPbEe3ZiIhN7Y=
 go.opentelemetry.io/collector/client v1.71.0 h1:6Jt+Uyj044/62IN97/CtBTVSR37Bsc7WEPWLGiXJbUw=

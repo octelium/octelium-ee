@@ -12,6 +12,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/config/configoptional"
@@ -32,6 +33,16 @@ type Config struct {
 	MaxCallRecvMsgSizeMiB int               `mapstructure:"max_call_recv_msg_size_mib"`
 	MaxCallSendMsgSizeMiB int               `mapstructure:"max_call_send_msg_size_mib"`
 	Remote                bool              `mapstructure:"remote"`
+	Keepalive             *KeepaliveConfig  `mapstructure:"keepalive"`
+	ShutdownTimeout       time.Duration     `mapstructure:"shutdown_timeout"`
+
+	_ struct{}
+}
+
+type KeepaliveConfig struct {
+	Time                time.Duration `mapstructure:"time"`
+	Timeout             time.Duration `mapstructure:"timeout"`
+	PermitWithoutStream bool          `mapstructure:"permit_without_stream"`
 
 	_ struct{}
 }
@@ -58,6 +69,20 @@ func (c *Config) Validate() error {
 	case "", "gzip":
 	default:
 		return errors.New(`compression must be empty or "gzip"`)
+	}
+
+	if c.ShutdownTimeout < 0 {
+		return errors.New("shutdown_timeout cannot be negative")
+	}
+
+	if c.Keepalive != nil {
+		if c.Keepalive.Time <= 0 {
+			return errors.New("keepalive time must be positive")
+		}
+
+		if c.Keepalive.Timeout <= 0 {
+			return errors.New("keepalive timeout must be positive")
+		}
 	}
 
 	return nil

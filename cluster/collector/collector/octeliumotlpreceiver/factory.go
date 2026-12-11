@@ -31,9 +31,7 @@ func createDefaultConfig() component.Config {
 	return &Config{
 		Endpoint:             ":8080",
 		MaxRecvMsgSizeMiB:    16,
-		MaxConcurrentStreams: 1024,
-		ReadBufferSize:       512 * 1024,
-		WriteBufferSize:      0,
+		MaxConcurrentStreams: defaultMaxConcurrentStreams,
 	}
 }
 

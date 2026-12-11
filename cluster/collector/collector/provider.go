@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
@@ -24,6 +25,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/collector/confmap"
+	"go.opentelemetry.io/collector/otelcol"
 	"go.uber.org/zap"
 )
 
@@ -41,10 +43,26 @@ type provider struct {
 	updateLoopGeneration uint64
 	updateLoopRunning    bool
 	updateDebounce       time.Duration
+	updateMaxDelay       time.Duration
 
 	internalLogstoreEndpoint    string
 	internalMetricstoreEndpoint string
 	remoteEndpoint              string
+
+	factories        *otelcol.Factories
+	storageDir       string
+	memoryLimitBytes int64
+
+	targetLevel    atomic.Int32
+	activeLevel    atomic.Int32
+	retrieveFailed atomic.Bool
+	retryPending   atomic.Bool
+
+	stateMu       sync.Mutex
+	servedDigest  string
+	servedLevel   int32
+	failedDigests map[int32]string
+	lastConfigs   map[int32]map[string]any
 }
 
 type mt = map[string]any
@@ -913,6 +931,18 @@ func (p *provider) getTypeName(exp *enterprisev1.CollectorExporter) string {
 }
 
 func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
+	return c.getConfigForLevel(ctx, c.getActiveLevel())
+}
+
+func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[string]any, error) {
+	ret, err := c.getInitConfigForLevel(level)
+	if err != nil {
+		return nil, errors.Errorf("Could not get init config: %+v", err)
+	}
+
+	if level >= collectorLevelInternal {
+		return ret, nil
+	}
 
 	octeliumC := c.octeliumC
 	cc, err := octeliumC.EnterpriseV1Utils().GetClusterConfig(ctx)
@@ -925,18 +955,15 @@ func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
 		return nil, err
 	}
 
-	ret, err := c.getInitConfig(ctx)
-	if err != nil {
-		return nil, errors.Errorf("Could not get init config: %+v", err)
-	}
 	exportersMap := ret["exporters"].(map[string]any)
 	extensionsMap := ret["extensions"].(map[string]any)
+	processorsMap := ret["processors"].(map[string]any)
 	serviceMap := ret["service"].(map[string]any)
 	serviceExtensions := serviceMap["extensions"].([]string)
 	pipelinesMap := serviceMap["pipelines"].(map[string]any)
 
-	if cc.Spec.Collector == nil || len(exporterList.Items) == 0 {
-		zap.L().Debug("No exporters in the ClusterConfig. Nothing to be done...")
+	if cc.Spec.Collector == nil {
+		zap.L().Debug("No Collector in the ClusterConfig. Nothing to be done...")
 		return ret, nil
 	}
 
@@ -965,6 +992,14 @@ func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
 			continue
 		}
 
+		if err := c.validateExporterInfo(info); err != nil {
+			zap.L().Warn("Invalid exporter config. Ignoring it...",
+				zap.String("name", exp.Metadata.Name),
+				zap.Error(err),
+			)
+			continue
+		}
+
 		exporterInfoList = append(exporterInfoList, info)
 		zap.L().Debug("Exporter added", zap.String("name", info.Exporter.Metadata.Name))
 		exportersMap[c.getTypeName(info.Exporter)] = info.exporterMap
@@ -973,6 +1008,8 @@ func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
 			serviceExtensions = append(serviceExtensions, k)
 		}
 	}
+
+	serviceMap["extensions"] = serviceExtensions
 
 	for _, pipeline := range cc.Spec.Collector.Pipelines {
 		if pipeline.IsDisabled {
@@ -1018,13 +1055,34 @@ func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
 			continue
 		}
 
+		decoupleProcessor := fmt.Sprintf("%s/%s-%s", decoupleProcessorType, pipelineType, pipeline.Name)
+		processorsMap[decoupleProcessor] = c.getDecoupleProcessorConfig()
+
 		pipelineMap := mt{
 			"receivers":  []string{"octelium_otlp"},
 			"exporters":  exporters,
-			"processors": []string{"memory_limiter", "batch"},
+			"processors": []string{decoupleProcessor, exportersMemoryLimiter, "batch"},
 		}
 
 		pipelinesMap[fmt.Sprintf("%s/%s", pipelineType, pipeline.Name)] = pipelineMap
+	}
+
+	isValidated := false
+	if level == collectorLevelFull && cc.Spec.Collector.AdditionalInlineConfig != "" {
+		merged, err := c.mergeInlineConfig(ctx, ret, cc.Spec.Collector.AdditionalInlineConfig)
+		if err != nil {
+			zap.L().Warn("Could not apply the additional inline config. Ignoring it...", zap.Error(err))
+		} else {
+			ret = merged
+			isValidated = true
+		}
+	}
+
+	if !isValidated {
+		if err := c.validateConfig(ctx, ret); err != nil {
+			zap.L().Warn("Invalid collector config. Using the internal pipelines only", zap.Error(err))
+			return c.getInitConfigForLevel(collectorLevelInternal)
+		}
 	}
 
 	zap.L().Debug("Successfully obtained provider config",
@@ -1036,47 +1094,81 @@ func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
 }
 
 const (
-	internalExporterTimeout              = "10s"
-	internalExporterRetryInitialInterval = "1s"
-	internalExporterRetryMaxInterval     = "15s"
-	internalExporterRetryMaxElapsedTime  = "2m"
-	internalExporterQueueSizeBytes       = 32 << 20
-	internalExporterBatchMinSizeBytes    = 256 << 10
-	internalExporterBatchMaxSizeBytes    = 4 << 20
-	internalExporterBatchFlushTimeout    = "200ms"
-	internalMetricstoreBatchFlushTimeout = "2s"
-	internalExporterConsumers            = 1
-	internalExporterMaxRecvMessageMiB    = 4
-	internalLogstoreMaxSendMessageMiB    = 16
-	internalMetricstoreMaxSendMessageMiB = 8
+	internalExporterTimeout                  = "15s"
+	internalExporterShutdownTimeout          = "30s"
+	internalExporterRetryInitialInterval     = "1s"
+	internalExporterRetryMaxInterval         = "15s"
+	internalExporterRetryMaxElapsedTime      = "10m"
+	internalExporterQueueSizeBytes           = 64 << 20
+	internalExporterPersistentQueueSizeBytes = 256 << 20
+	internalExporterBatchMinSizeBytes        = 256 << 10
+	internalLogstoreBatchMaxSizeBytes        = 4 << 20
+	internalMetricstoreBatchMaxSizeBytes     = 2 << 20
+	internalExporterBatchFlushTimeout        = "200ms"
+	internalMetricstoreBatchFlushTimeout     = "2s"
+	internalExporterConsumers                = 2
+	internalExporterMaxRecvMessageMiB        = 4
+	internalLogstoreMaxSendMessageMiB        = 16
+	internalMetricstoreMaxSendMessageMiB     = 8
+	internalExporterKeepaliveTime            = "30s"
+	internalExporterKeepaliveTimeout         = "10s"
+	receiverMaxRecvMessageMiB                = 16
+	receiverMaxConcurrentStreams             = 1024
+	queueStorageExtension                    = "file_storage/queue"
+	queueStorageTimeout                      = "5s"
+	queueStorageMaxSizeBytes                 = 768 << 20
+	queueStorageCompactionInterval           = "30s"
+	decoupleProcessorType                    = "octelium_decouple"
+	decoupleProcessorQueueSize               = 128
+	decoupleProcessorMaxQueuedBytes          = 32 << 20
+	decoupleProcessorShutdownTimeout         = "5s"
+	internalMemoryLimiter                    = "memory_limiter"
+	exportersMemoryLimiter                   = "memory_limiter/exporters"
+	memoryLimiterCheckInterval               = "500ms"
+	defaultCollectorMemoryLimitBytes         = int64(2 << 30)
 )
 
 func (c *provider) getInternalExporterConfig(
 	endpoint string,
 	maxSendMessageMiB int,
 	flushTimeout string,
+	maxBatchSizeBytes int,
+	useStorage bool,
 ) map[string]any {
+	queue := mt{
+		"enabled":           true,
+		"num_consumers":     internalExporterConsumers,
+		"wait_for_result":   false,
+		"block_on_overflow": false,
+		"sizer":             "bytes",
+		"queue_size":        internalExporterQueueSizeBytes,
+		"batch": mt{
+			"flush_timeout": flushTimeout,
+			"min_size":      internalExporterBatchMinSizeBytes,
+			"max_size":      maxBatchSizeBytes,
+			"sizer":         "bytes",
+		},
+	}
+
+	if useStorage {
+		queue["queue_size"] = internalExporterPersistentQueueSizeBytes
+		queue["storage"] = queueStorageExtension
+	}
+
 	ret := mt{
 		"endpoint":                   endpoint,
 		"compression":                "gzip",
-		"wait_for_ready":             true,
+		"wait_for_ready":             false,
 		"timeout":                    internalExporterTimeout,
+		"shutdown_timeout":           internalExporterShutdownTimeout,
 		"max_call_recv_msg_size_mib": internalExporterMaxRecvMessageMiB,
 		"max_call_send_msg_size_mib": maxSendMessageMiB,
-		"sending_queue": mt{
-			"enabled":           true,
-			"num_consumers":     internalExporterConsumers,
-			"wait_for_result":   false,
-			"block_on_overflow": false,
-			"sizer":             "bytes",
-			"queue_size":        internalExporterQueueSizeBytes,
-			"batch": mt{
-				"flush_timeout": flushTimeout,
-				"min_size":      internalExporterBatchMinSizeBytes,
-				"max_size":      internalExporterBatchMaxSizeBytes,
-				"sizer":         "bytes",
-			},
+		"keepalive": mt{
+			"time":                  internalExporterKeepaliveTime,
+			"timeout":               internalExporterKeepaliveTimeout,
+			"permit_without_stream": false,
 		},
+		"sending_queue": queue,
 		"retry_on_failure": mt{
 			"enabled":          true,
 			"initial_interval": internalExporterRetryInitialInterval,
@@ -1099,6 +1191,18 @@ func kafkaExporterSignalCapabilities(
 }
 
 func (c *provider) getInitConfig(ctx context.Context) (map[string]any, error) {
+	return c.getInitConfigForLevel(collectorLevelFull)
+}
+
+func (c *provider) getInitConfigForLevel(level int32) (map[string]any, error) {
+	useStorage := c.storageDir != "" && level < collectorLevelInternalMemoryQueue
+
+	extensions := mt{}
+	serviceExtensions := []string{}
+	if useStorage {
+		extensions[queueStorageExtension] = c.getQueueStorageConfig()
+		serviceExtensions = append(serviceExtensions, queueStorageExtension)
+	}
 
 	return mt{
 		"exporters": mt{
@@ -1106,45 +1210,86 @@ func (c *provider) getInitConfig(ctx context.Context) (map[string]any, error) {
 				c.getInternalLogstoreEndpoint(),
 				internalLogstoreMaxSendMessageMiB,
 				internalExporterBatchFlushTimeout,
+				internalLogstoreBatchMaxSizeBytes,
+				useStorage,
 			),
 			"octelium_otlp/metricstore": c.getInternalExporterConfig(
 				c.getInternalMetricstoreEndpoint(),
 				internalMetricstoreMaxSendMessageMiB,
 				internalMetricstoreBatchFlushTimeout,
+				internalMetricstoreBatchMaxSizeBytes,
+				useStorage,
 			),
 		},
-		"extensions": mt{},
+		"extensions": extensions,
 		"receivers": mt{
 			"octelium_otlp": mt{
 				"endpoint":               fmt.Sprintf(":%d", c.port),
-				"max_recv_msg_size_mib":  16,
-				"max_concurrent_streams": 1024,
-				"read_buffer_size":       512 * 1024,
+				"max_recv_msg_size_mib":  receiverMaxRecvMessageMiB,
+				"max_concurrent_streams": receiverMaxConcurrentStreams,
 			},
 		},
 		"processors": mt{
-			"batch": mt{},
-			"memory_limiter": mt{
-				"check_interval": "1s",
-				"limit_mib":      800,
-			},
+			"batch":                c.getUserBatchProcessorConfig(),
+			internalMemoryLimiter:  c.getMemoryLimiterConfig(75, 15),
+			exportersMemoryLimiter: c.getMemoryLimiterConfig(50, 10),
 		},
 		"service": mt{
-			"extensions": []string{},
+			"extensions": serviceExtensions,
 			"pipelines": mt{
 				"logs": mt{
 					"receivers":  []string{"octelium_otlp"},
-					"processors": []string{"memory_limiter", "batch"},
+					"processors": []string{internalMemoryLimiter},
 					"exporters":  []string{"octelium_otlp/logstore"},
 				},
 				"metrics": mt{
 					"receivers":  []string{"octelium_otlp"},
-					"processors": []string{"memory_limiter", "batch"},
+					"processors": []string{internalMemoryLimiter},
 					"exporters":  []string{"octelium_otlp/metricstore"},
 				},
 			},
 		},
 	}, nil
+}
+
+func (c *provider) getQueueStorageConfig() map[string]any {
+	return mt{
+		"directory": c.storageDir,
+		"timeout":   queueStorageTimeout,
+		"max_size":  queueStorageMaxSizeBytes,
+		"recreate":  true,
+		"compaction": mt{
+			"directory":      c.storageDir,
+			"on_start":       false,
+			"on_rebound":     true,
+			"check_interval": queueStorageCompactionInterval,
+		},
+	}
+}
+
+func (c *provider) getUserBatchProcessorConfig() map[string]any {
+	return mt{}
+}
+
+func (c *provider) getDecoupleProcessorConfig() map[string]any {
+	return mt{
+		"queue_size":       decoupleProcessorQueueSize,
+		"max_queued_bytes": decoupleProcessorMaxQueuedBytes,
+		"shutdown_timeout": decoupleProcessorShutdownTimeout,
+	}
+}
+
+func (c *provider) getMemoryLimiterConfig(limitPercentage, spikePercentage int64) map[string]any {
+	total := c.memoryLimitBytes
+	if total <= 0 {
+		total = defaultCollectorMemoryLimitBytes
+	}
+
+	return mt{
+		"check_interval":  memoryLimiterCheckInterval,
+		"limit_mib":       max(total*limitPercentage/100>>20, 1),
+		"spike_limit_mib": total * spikePercentage / 100 >> 20,
+	}
 }
 
 type exporterInfo struct {

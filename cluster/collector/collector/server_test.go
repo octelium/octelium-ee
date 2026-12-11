@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumdecoupleprocessor"
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumotlpexporter"
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumotlpreceiver"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
@@ -1843,7 +1844,7 @@ func TestSplunkExporterConfigurationLoadsWithRegisteredFactory(t *testing.T) {
 	var err error
 	factories.Receivers, err = otelcol.MakeFactoryMap[receiver.Factory](octeliumotlpreceiver.NewFactory())
 	require.NoError(t, err)
-	factories.Processors, err = otelcol.MakeFactoryMap[processor.Factory](memorylimiterprocessor.NewFactory(), batchprocessor.NewFactory())
+	factories.Processors, err = otelcol.MakeFactoryMap[processor.Factory](memorylimiterprocessor.NewFactory(), batchprocessor.NewFactory(), octeliumdecoupleprocessor.NewFactory())
 	require.NoError(t, err)
 	factories.Exporters, err = otelcol.MakeFactoryMap[exporter.Factory](octeliumotlpexporter.NewFactory(nil), splunkhecexporter.NewFactory())
 	require.NoError(t, err)

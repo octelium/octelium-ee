@@ -14,6 +14,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/components"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/cluster/common/k8sutils"
+	"github.com/octelium/octelium/cluster/common/vutils"
 	oc "github.com/octelium/octelium/cluster/genesis/genesis/components"
 	utils_types "github.com/octelium/octelium/pkg/utils/types"
 	appsv1 "k8s.io/api/apps/v1"
@@ -50,6 +51,11 @@ func getCollectorService() *k8scorev1.Service {
 
 	return ret
 }
+
+const (
+	collectorDataVolumeName = "collector-data"
+	collectorDataMountPath  = "/octelium-collector-data"
+)
 
 func getCollectorDeployment(o *CommonOpts) *appsv1.Deployment {
 
@@ -96,11 +102,43 @@ func getCollectorDeployment(o *CommonOpts) *appsv1.Deployment {
 										Name:  "OCTELIUM_REGION_UID",
 										Value: o.Region.Metadata.Uid,
 									},
+									{
+										Name:  "OCTELIUM_COLLECTOR_STORAGE_DIR",
+										Value: collectorDataMountPath,
+									},
 								}
 
 								return ret
 							}(),
+							VolumeMounts: []k8scorev1.VolumeMount{
+								{
+									Name:      collectorDataVolumeName,
+									MountPath: collectorDataMountPath,
+								},
+							},
 							LivenessProbe: getDefaultLivenessProbe(),
+							ReadinessProbe: &k8scorev1.Probe{
+								InitialDelaySeconds: 5,
+								TimeoutSeconds:      4,
+								PeriodSeconds:       10,
+								FailureThreshold:    3,
+								ProbeHandler: k8scorev1.ProbeHandler{
+									GRPC: &k8scorev1.GRPCAction{
+										Port:    int32(vutils.HealthCheckPortMain),
+										Service: utils_types.StrToPtr("readiness"),
+									},
+								},
+							},
+						},
+					},
+					Volumes: []k8scorev1.Volume{
+						{
+							Name: collectorDataVolumeName,
+							VolumeSource: k8scorev1.VolumeSource{
+								EmptyDir: &k8scorev1.EmptyDirVolumeSource{
+									SizeLimit: new(resource.MustParse("2Gi")),
+								},
+							},
 						},
 					},
 				},
