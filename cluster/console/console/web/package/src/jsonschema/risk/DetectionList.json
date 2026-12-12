@@ -408,6 +408,16 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel",
                     "additionalProperties": false,
                     "description": "ImpossibleTravel is an impossible travel rule."
+                },
+                "riskTarget": {
+                    "enum": [
+                        "RISK_TARGET_UNSET",
+                        "USER",
+                        "SESSION"
+                    ],
+                    "type": "string",
+                    "title": "Risk Target",
+                    "description": "RiskTarget is the entity whose risk the Signals of the Detection contribute to"
                 }
             },
             "additionalProperties": false,

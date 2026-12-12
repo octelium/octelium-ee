@@ -14,9 +14,11 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/raccessv1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
@@ -129,6 +131,29 @@ func (s *Server) setInitResources(ctx context.Context) error {
 			Status: &accessv1.ClusterConfig_Status{},
 		},
 			uaccessv1.API, uaccessv1.Version, uaccessv1.KindClusterConfig); err != nil {
+			return err
+		}
+	}
+
+	if _, err := s.GetResource(ctx, &rmetav1.GetOptions{
+		Name: "default",
+	}, uriskv1.API, uriskv1.Version, uriskv1.KindClusterConfig); err != nil {
+		if !grpcerr.IsNotFound(err) {
+			return err
+		}
+
+		zap.L().Debug("Initializing a default cluster-config for risk")
+
+		if _, err := s.CreateResource(ctx, &riskv1.ClusterConfig{
+			ApiVersion: uriskv1.APIVersion,
+			Kind:       uriskv1.KindClusterConfig,
+			Metadata: &metav1.Metadata{
+				Name: "default",
+			},
+			Spec:   &riskv1.ClusterConfig_Spec{},
+			Status: &riskv1.ClusterConfig_Status{},
+		},
+			uriskv1.API, uriskv1.Version, uriskv1.KindClusterConfig); err != nil {
 			return err
 		}
 	}

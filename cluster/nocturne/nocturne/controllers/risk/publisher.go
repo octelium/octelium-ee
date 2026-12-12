@@ -1,0 +1,235 @@
+// Copyright (c) 2025-present Octelium Labs, LLC. All rights reserved.
+//
+// This software is licensed under the Octelium Enterprise Source-Available License.
+// Commercial and production use is strictly prohibited without a valid
+// Commercial Agreement from Octelium Labs, LLC.
+//
+// See the LICENSE file in the repository root for full license text.
+
+package risk
+
+import (
+	"context"
+	"time"
+
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/cluster/common/ovutils"
+	"github.com/octelium/octelium-ee/cluster/common/riskutils"
+	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	oc "github.com/octelium/octelium/cluster/common/octeliumc"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/grpcerr"
+	"github.com/octelium/octelium/pkg/utils/ldflags"
+	"go.uber.org/zap"
+	"google.golang.org/grpc"
+)
+
+const (
+	publishInterval     = 10 * time.Second
+	publishLease        = 5 * time.Minute
+	publishRenewBefore  = 2 * time.Minute
+	maxPublishesPerTick = 200
+	publishPageSize     = 500
+)
+
+type Publisher struct {
+	octeliumC octeliumc.ClientInterface
+	c         riskv1.MainServiceClient
+	published map[string]*metav1.ObjectReference
+}
+
+func NewPublisher(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Publisher, error) {
+	var host string
+	switch {
+	case ovutils.IsMockMode():
+		host = "localhost:40002"
+	case ldflags.IsTest():
+		host = "localhost:32126"
+	default:
+		host = "octeliumee-riskman.octelium.svc:8080"
+	}
+
+	grpcOpts, err := oc.DefaultDialOpts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	conn, err := grpc.NewClient(host, grpcOpts...)
+	if err != nil {
+		return nil, err
+	}
+
+	return newPublisher(octeliumC, riskv1.NewMainServiceClient(conn)), nil
+}
+
+func newPublisher(octeliumC octeliumc.ClientInterface, c riskv1.MainServiceClient) *Publisher {
+	return &Publisher{
+		octeliumC: octeliumC,
+		c:         c,
+		published: make(map[string]*metav1.ObjectReference),
+	}
+}
+
+func (p *Publisher) Run(ctx context.Context) {
+	go func() {
+		ticker := time.NewTicker(publishInterval)
+		defer ticker.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if err := p.publish(ctx, time.Now()); err != nil {
+					zap.L().Warn("Could not publish risk", zap.Error(err))
+				}
+			}
+		}
+	}()
+}
+
+func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRisk, error) {
+	cc, err := p.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+	if err != nil {
+		return nil, err
+	}
+
+	ret := make(map[string]*riskv1.EntityRisk)
+	if !cc.Spec.GetPublication().GetIsEnabled() {
+		return ret, nil
+	}
+
+	for page := uint32(0); ; page++ {
+		itemList, err := p.c.ListEntityRisk(ctx, &riskv1.ListEntityRiskOptions{
+			Common: &metav1.CommonListOptions{
+				Page:         page,
+				ItemsPerPage: publishPageSize,
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, itm := range itemList.Items {
+			ret[getKey(itm.EntityRef)] = itm
+		}
+
+		if !itemList.ListResponseMeta.GetHasMore() {
+			return ret, nil
+		}
+	}
+}
+
+func getKey(ref *metav1.ObjectReference) string {
+	return ref.Kind + ":" + ref.Uid
+}
+
+func (p *Publisher) publish(ctx context.Context, now time.Time) error {
+	desired, err := p.getDesired(ctx)
+	if err != nil {
+		return err
+	}
+
+	writes := 0
+
+	for key, ref := range p.published {
+		if _, ok := desired[key]; ok {
+			continue
+		}
+		if writes >= maxPublishesPerTick {
+			return nil
+		}
+
+		isWritten, err := p.setRisk(ctx, ref, nil, now)
+		if err != nil {
+			zap.L().Warn("Could not clear risk", zap.String("key", key), zap.Error(err))
+			continue
+		}
+		if isWritten {
+			writes++
+		}
+		delete(p.published, key)
+	}
+
+	for key, itm := range desired {
+		if writes >= maxPublishesPerTick {
+			return nil
+		}
+
+		expiresAt := now.Add(publishLease)
+		if itm.ExpiresAt != nil && itm.ExpiresAt.AsTime().Before(expiresAt) {
+			expiresAt = itm.ExpiresAt.AsTime()
+		}
+
+		isWritten, err := p.setRisk(ctx, itm.EntityRef, &corev1.RiskState{
+			Level:     riskutils.ToRiskLevel(itm.Level),
+			UpdatedAt: pbutils.Timestamp(now),
+			ExpiresAt: pbutils.Timestamp(expiresAt),
+		}, now)
+		if err != nil {
+			zap.L().Warn("Could not publish risk", zap.String("key", key), zap.Error(err))
+			continue
+		}
+		if isWritten {
+			writes++
+		}
+		p.published[key] = itm.EntityRef
+	}
+
+	return nil
+}
+
+func needsRiskUpdate(cur, desired *corev1.RiskState, now time.Time) bool {
+	switch {
+	case desired == nil:
+		return cur != nil
+	case cur == nil, cur.Level != desired.Level:
+		return true
+	}
+
+	curAt, desiredAt := cur.ExpiresAt.AsTime(), desired.ExpiresAt.AsTime()
+
+	return desiredAt.Before(curAt) || (desiredAt.After(curAt) && curAt.Sub(now) < publishRenewBefore)
+}
+
+func (p *Publisher) setRisk(ctx context.Context,
+	ref *metav1.ObjectReference, risk *corev1.RiskState, now time.Time) (bool, error) {
+	opts := &rmetav1.GetOptions{Uid: ref.Uid}
+
+	switch ref.Kind {
+	case ucorev1.KindUser:
+		usr, err := p.octeliumC.CoreC().GetUser(ctx, opts)
+		if err != nil {
+			if grpcerr.IsNotFound(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		if !needsRiskUpdate(usr.Status.Risk, risk, now) {
+			return false, nil
+		}
+		usr.Status.Risk = risk
+		_, err = p.octeliumC.CoreC().UpdateUser(ctx, usr)
+		return err == nil, err
+	case ucorev1.KindSession:
+		sess, err := p.octeliumC.CoreC().GetSession(ctx, opts)
+		if err != nil {
+			if grpcerr.IsNotFound(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		if !needsRiskUpdate(sess.Status.Risk, risk, now) {
+			return false, nil
+		}
+		sess.Status.Risk = risk
+		_, err = p.octeliumC.CoreC().UpdateSession(ctx, sess)
+		return err == nil, err
+	default:
+		return false, nil
+	}
+}

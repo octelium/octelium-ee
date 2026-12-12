@@ -118,6 +118,7 @@ ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = 
 func getRevision(spec *riskv1.Detection_Spec) string {
 	spec = pbutils.Clone(spec).(*riskv1.Detection_Spec)
 	spec.IsDisabled = false
+	spec.RiskTarget = riskv1.Detection_Spec_RISK_TARGET_UNSET
 
 	specBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(spec)
 

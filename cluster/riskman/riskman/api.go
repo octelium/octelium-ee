@@ -61,13 +61,46 @@ func (s *srvMain) GetStatus(ctx context.Context, req *riskv1.GetStatusRequest) (
 	return s.s.getStatus(ctx)
 }
 
+func (s *srvMain) DismissSignal(ctx context.Context, req *riskv1.DismissSignalRequest) (*riskv1.Signal, error) {
+	return s.s.dismissSignal(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskRequest) (*riskv1.EntityRisk, error) {
+	return s.s.getEntityRisk(ctx, req.EntityRef)
+}
+
+func (s *srvMain) ListEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
+	return s.s.listEntityRisk(ctx, req)
+}
+
+func (s *srvMain) SetEntityRisk(ctx context.Context, req *riskv1.SetEntityRiskRequest) (*riskv1.EntityRisk, error) {
+	return s.s.setEntityRisk(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) ClearEntityRisk(ctx context.Context, req *riskv1.ClearEntityRiskRequest) (*riskv1.EntityRisk, error) {
+	return s.s.clearEntityRisk(ctx, req)
+}
+
+func (s *srvMain) AcknowledgeCase(ctx context.Context, req *riskv1.AcknowledgeCaseRequest) (*riskv1.Case, error) {
+	return s.s.acknowledgeCase(ctx, req)
+}
+
+func (s *srvMain) ResolveCase(ctx context.Context, req *riskv1.ResolveCaseRequest) (*riskv1.Case, error) {
+	return s.s.resolveCase(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) ReopenCase(ctx context.Context, req *riskv1.ReopenCaseRequest) (*riskv1.Case, error) {
+	return s.s.reopenCase(ctx, req)
+}
+
 func (s *srvMain) PreviewDetection(ctx context.Context, req *riskv1.PreviewDetectionRequest) (*riskv1.PreviewDetectionResponse, error) {
 	return s.s.previewDetection(ctx, req, time.Now().UTC())
 }
 
 const signalCols = `uid, name, detection_uid, detection_name, severity, category,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
-	first_at, last_at, match_count, measures, labels, evidence, state, coverage, created_at, updated_at`
+	first_at, last_at, match_count, measures, labels, evidence, state, coverage, created_at, updated_at,
+	dismissed_at, dismiss_reason, case_uid, case_name, case_dismissed`
 
 func scanSignal(row rowScanner) (*riskv1.Signal, error) {
 	var uid, name, detectionUID, detectionName string
@@ -77,13 +110,17 @@ func scanSignal(row rowScanner) (*riskv1.Signal, error) {
 	var matchCount uint32
 	var measures, labels sql.NullString
 	var evidence any
+	var dismissedAt sql.NullTime
+	var dismissReason, caseUID, caseName sql.NullString
+	var caseDismissed sql.NullBool
 
 	refDests, setRefs := scanRefs(&refs)
 
 	dests := []any{&uid, &name, &detectionUID, &detectionName, &severity, &category}
 	dests = append(dests, refDests...)
 	dests = append(dests, &firstAt, &lastAt, &matchCount, &measures, &labels, &evidence,
-		&state, &coverage, &createdAt, &updatedAt)
+		&state, &coverage, &createdAt, &updatedAt,
+		&dismissedAt, &dismissReason, &caseUID, &caseName, &caseDismissed)
 
 	if err := row.Scan(dests...); err != nil {
 		return nil, err
@@ -114,9 +151,26 @@ func scanSignal(row rowScanner) (*riskv1.Signal, error) {
 			MatchCount:   matchCount,
 		},
 		Status: &riskv1.Signal_Status{
-			State:    riskv1.Signal_Status_State(state),
-			Coverage: riskv1.Signal_Status_Coverage(coverage),
+			State:     riskv1.Signal_Status_State(state),
+			Coverage:  riskv1.Signal_Status_Coverage(coverage),
+			ExpiresAt: pbutils.Timestamp(lastAt.Add(riskutils.GetSignalLifetime(riskv1.Severity(severity)))),
 		},
+	}
+
+	if caseUID.Valid {
+		ret.Status.CaseRef = getRiskRef(uriskv1.KindCase, caseUID.String, caseName.String)
+	}
+
+	switch {
+	case dismissedAt.Valid:
+		ret.Status.Dismissal = &riskv1.Signal_Status_Dismissal{
+			CreatedAt: pbutils.Timestamp(dismissedAt.Time),
+			Reason:    dismissReason.String,
+		}
+	case caseDismissed.Bool:
+		ret.Status.Dismissal = &riskv1.Signal_Status_Dismissal{
+			Reason: "Dismissed by its Case resolution",
+		}
 	}
 
 	if measures.Valid {

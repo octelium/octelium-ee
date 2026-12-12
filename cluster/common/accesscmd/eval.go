@@ -12,8 +12,10 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -343,14 +345,16 @@ func BuildCELContext(in *EvalInput) map[string]any {
 		ret["request"] = pbutils.MustConvertToMap(in.Request)
 	}
 
+	now := time.Now()
+
 	if in.Requester != nil {
-		requester := pbutils.MustConvertToMap(in.Requester)
+		requester := pbutils.MustConvertToMap(riskutils.GetEffectiveUser(in.Requester, now))
 		ret["requester"] = requester
 		ret["user"] = requester
 	}
 
 	if in.Subject != nil {
-		ret["subject"] = pbutils.MustConvertToMap(in.Subject)
+		ret["subject"] = pbutils.MustConvertToMap(riskutils.GetEffectiveUser(in.Subject, now))
 	}
 
 	if in.Scope != nil {

@@ -1,0 +1,628 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/ResponsePolicyList",
+    "definitions": {
+        "ResponsePolicyList": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version (i.e. \"risk/v1\")"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource name (i.e. `ResponsePolicyList`)."
+                },
+                "items": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Items is the list of ResponsePolicies."
+                },
+                "listResponseMeta": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ListResponseMeta",
+                    "additionalProperties": false,
+                    "description": "ListResponseMeta is common information about the list."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Response Policy List",
+            "description": "ResponsePolicyList is the list of ResponsePolicies returned by the ListResponsePolicy method."
+        },
+        "octelium.api.main.meta.v1.Duration": {
+            "properties": {
+                "milliseconds": {
+                    "type": "integer",
+                    "description": "Milliseconds is the duration set in milliseconds"
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Seconds is the duration set in seconds"
+                },
+                "minutes": {
+                    "type": "integer",
+                    "description": "Minutes is the duration set in minutes"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "Hours is the duration set in hours"
+                },
+                "days": {
+                    "type": "integer",
+                    "description": "Days is the duration set in days"
+                },
+                "weeks": {
+                    "type": "integer",
+                    "description": "Weeks is the duration set in weeks"
+                },
+                "months": {
+                    "type": "integer",
+                    "description": "Months is the duration set in months"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "milliseconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "seconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minutes"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "hours"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "days"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "weeks"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "months"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "milliseconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "seconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minutes"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "hours"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "days"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "weeks"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "months"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Duration",
+            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
+        },
+        "octelium.api.main.meta.v1.ListResponseMeta": {
+            "properties": {
+                "page": {
+                    "type": "integer",
+                    "description": "Page is the page number. Starts with zero."
+                },
+                "itemsPerPage": {
+                    "type": "integer",
+                    "description": "ItemsPerPage is the number of items per page."
+                },
+                "totalCount": {
+                    "type": "integer",
+                    "description": "TotalCount is the total count of items that can be obtained."
+                },
+                "hasMore": {
+                    "type": "boolean",
+                    "description": "HasMore shows whether a next page is available"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "List Response Meta",
+            "description": "ListResponseMeta is the pagination information that is common to every List response."
+        },
+        "octelium.api.main.meta.v1.Metadata": {
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the unique UUID value for the object assigned by the Cluster. Read-only."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the object. It must be unique within a certain API/Version/Kind tuple."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the timestamp of creation of the object. Read-only.",
+                    "format": "date-time"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "description": "UpdatedAt is the timestamp of when the object was last updated. Read-only.",
+                    "format": "date-time"
+                },
+                "displayName": {
+                    "type": "string",
+                    "description": "DisplayName is the name that can be shown publicly for the object. Doesn't need to be unique."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Description is used to describe the object in a short sentence. Maximum characters are 1000."
+                },
+                "labels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Labels is a map of string keys and values to organize objects."
+                },
+                "tags": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Tags is an optional array of tags that classify the Resource."
+                },
+                "annotations": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Annotations is a map of string keys and values that can be used to store arbitrary metadata about the object."
+                },
+                "picURL": {
+                    "type": "string",
+                    "description": "PicURL is the Picture URL of the resource."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is a unique ID that represent the current version of the resource object. Used by the Cluster to detect updates."
+                },
+                "lastResourceVersion": {
+                    "type": "string",
+                    "description": "LastResourceVersion is the ResourceVersion of the last update of the Resource."
+                },
+                "actorRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ActorRef is the object reference to the Actor resource, typically a Session, who is responsible for the current resource change. If ActorRef is not set, then the current change of the resource was done by the Cluster"
+                },
+                "actorOperation": {
+                    "type": "string",
+                    "description": "ActorOperation is the gRPC full method triggered by the actorRef to modify the Resource"
+                },
+                "isSystem": {
+                    "type": "boolean",
+                    "description": "IsSystem means that the resource is created by the Cluster and it cannot be managed by the administrators. Read-only."
+                },
+                "specLabels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "SpecLabels is map used internally by the Cluster for quick searches among lists of objects. Read-only."
+                },
+                "isUserHidden": {
+                    "type": "boolean",
+                    "description": "IsUserHidden means that the resource object is hidden from ordinary Users and should not be exposed via the User APIs."
+                },
+                "isSystemHidden": {
+                    "type": "boolean",
+                    "description": "IsSystemHidden means that the resource object is hidden by the Cluster and should not be exposed via the APIs."
+                },
+                "systemLabels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "SystemLabels is a similar map to specLabels. Used only by the Cluster."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Metadata",
+            "description": "Metadata is the metadata that is common to every Cluster resource. It carries the resource's identity (i.e. its UID and name), its human-readable information as well as the Cluster-managed bookkeeping of the resource's versioning and provenance."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.Action.Spec": {
+            "properties": {
+                "user": {
+                    "type": "string",
+                    "description": "User is the name of the target User. It is required unless Session is set."
+                },
+                "session": {
+                    "type": "string",
+                    "description": "Session is the name of the target Session. RestrictAccess restricts only the Session when it is set, otherwise every Session of the User."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is why the Action is taken."
+                },
+                "restrictAccess": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec.RestrictAccess",
+                    "additionalProperties": false,
+                    "description": "RestrictAccess restricts the access."
+                },
+                "revokeSession": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec.RevokeSession",
+                    "additionalProperties": false,
+                    "description": "RevokeSession revokes the Session."
+                },
+                "requireReauthentication": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec.RequireReauthentication",
+                    "additionalProperties": false,
+                    "description": "RequireReauthentication requires a re-authentication."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "restrictAccess"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "revokeSession"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "requireReauthentication"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "restrictAccess"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "revokeSession"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "requireReauthentication"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Spec",
+            "description": "Spec is the Action specification"
+        },
+        "octelium.api.main.risk.v1.Action.Spec.RequireReauthentication": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Require Reauthentication",
+            "description": "RequireReauthentication requires the Session to authenticate again with an Authenticator before any further access. It only applies to the Sessions of HUMAN Users that have at least one Authenticator. It cannot be reverted and it ends when the Session authenticates."
+        },
+        "octelium.api.main.risk.v1.Action.Spec.RestrictAccess": {
+            "properties": {
+                "duration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Duration is how long the access is restricted. It defaults to 1 hour and it cannot be longer than 7 days."
+                },
+                "services": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Services is the list of the names of the restricted Services. All the Services are restricted if it is empty."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Restrict Access",
+            "description": "RestrictAccess denies the access of the User or of the Session to Services with a PolicyTrigger until it expires. The deny rule has the priority -4 so that it takes precedence over any allow rule."
+        },
+        "octelium.api.main.risk.v1.Action.Spec.RevokeSession": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Revoke Session",
+            "description": "RevokeSession deletes the Session, which must authenticate again. It cannot be reverted."
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version (i.e. \"risk/v1\")"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource name (i.e. `ResponsePolicy`)."
+                },
+                "metadata": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Metadata",
+                    "additionalProperties": false,
+                    "description": "Metadata is the object's metadata."
+                },
+                "spec": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec",
+                    "additionalProperties": false,
+                    "description": "Spec is the ResponsePolicy specification."
+                },
+                "status": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Status",
+                    "additionalProperties": false,
+                    "description": "Status is the current status of the ResponsePolicy."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Response Policy",
+            "description": "ResponsePolicy creates Actions whenever the risk of a User or a Session reaches a level or whenever a Signal of some Detections is raised"
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec": {
+            "properties": {
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "REPORT_ONLY",
+                        "REQUIRE_APPROVAL",
+                        "AUTOMATIC"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is how the Actions are created"
+                },
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled disables the ResponsePolicy."
+                },
+                "trigger": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger",
+                    "additionalProperties": false,
+                    "description": "Trigger is when the ResponsePolicy creates Actions."
+                },
+                "users": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Users restricts the ResponsePolicy to the Users of the given names."
+                },
+                "groups": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Groups restricts the ResponsePolicy to the Users that belong to one of the Groups of the given names."
+                },
+                "excludedUsers": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "ExcludedUsers is the list of the names of the Users that are never acted upon."
+                },
+                "excludedGroups": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "ExcludedGroups is the list of the names of the Groups whose Users are never acted upon."
+                },
+                "actions": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Actions is the list of the Actions to create. Their User and Session must be empty since they are set to the matching entity. The Actions that require a Session are skipped for the entities that have none."
+                },
+                "maxActionsPerHour": {
+                    "type": "integer",
+                    "description": "MaxActionsPerHour is the maximum number of the times per hour that the ResponsePolicy creates its Actions as AUTOMATIC. Beyond it, they are created as PENDING_APPROVAL. It defaults to 20."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Spec",
+            "description": "Spec is the ResponsePolicy specification"
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger": {
+            "properties": {
+                "riskLevel": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel",
+                    "additionalProperties": false,
+                    "description": "RiskLevel is a risk level trigger."
+                },
+                "signal": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal",
+                    "additionalProperties": false,
+                    "description": "Signal is a Signal trigger."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "riskLevel"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "signal"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "riskLevel"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "signal"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Trigger",
+            "description": "Trigger is when the ResponsePolicy creates Actions"
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel": {
+            "properties": {
+                "entityKind": {
+                    "enum": [
+                        "ENTITY_KIND_UNSET",
+                        "USER",
+                        "SESSION"
+                    ],
+                    "type": "string",
+                    "title": "Entity Kind",
+                    "description": "EntityKind is the kind of the matched entities"
+                },
+                "minLevel": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Signal if it is a true positive"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Risk Level",
+            "description": "RiskLevel matches the Users or the Sessions whose risk is at least a level. The Actions are created once when an entity starts matching. They are created again only after the entity stops matching and matches again."
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal": {
+            "properties": {
+                "detections": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Detections is the list of the names of the Detections."
+                },
+                "minSeverity": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Signal if it is a true positive"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Signal",
+            "description": "Signal matches the Signals of some Detections. The Actions are created once for every matching Signal."
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Status": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Status",
+            "description": "Status is the current status of the ResponsePolicy"
+        }
+    }
+}

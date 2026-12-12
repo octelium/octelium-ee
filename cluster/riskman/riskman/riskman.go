@@ -52,6 +52,7 @@ type Server struct {
 	tailLimit         uint32
 
 	mu           sync.Mutex
+	caseMu       sync.Mutex
 	sourceErrors map[riskv1.Event_Kind]string
 	nextAttempts map[string]time.Time
 	failures     map[string]int
@@ -127,7 +128,7 @@ func Run(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	for _, fn := range []func(ctx context.Context){
-		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup,
+		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runRisk,
 	} {
 		wg.Go(func() {
 			fn(ctx)

@@ -140,9 +140,13 @@ func newSignal(det *riskv1.Detection, uid string) *riskv1.Signal {
 }
 
 func getDetectionRef(uid, name string) *metav1.ObjectReference {
+	return getRiskRef(uriskv1.KindDetection, uid, name)
+}
+
+func getRiskRef(kind, uid, name string) *metav1.ObjectReference {
 	return &metav1.ObjectReference{
 		ApiVersion: uriskv1.APIVersion,
-		Kind:       uriskv1.KindDetection,
+		Kind:       kind,
 		Uid:        uid,
 		Name:       name,
 	}

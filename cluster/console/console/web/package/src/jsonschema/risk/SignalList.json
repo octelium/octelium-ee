@@ -503,12 +503,44 @@
                     "type": "string",
                     "title": "Coverage",
                     "description": "Coverage is whether every log that the Signal depends on has been read"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time after which the Signal no longer contributes to any risk. It is 4 hours after the last Event of a LOW Signal, 24 hours after the last Event of a MEDIUM or a HIGH Signal and 72 hours after the last Event of a CRITICAL Signal.",
+                    "format": "date-time"
+                },
+                "dismissal": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Signal.Status.Dismissal",
+                    "additionalProperties": false,
+                    "description": "Dismissal is set when the Signal is dismissed."
+                },
+                "caseRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "CaseRef is the reference of the Case that the Signal belongs to, if any."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Status",
             "description": "Status is the current status of the Signal"
+        },
+        "octelium.api.main.risk.v1.Signal.Status.Dismissal": {
+            "properties": {
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is when the Signal was dismissed.",
+                    "format": "date-time"
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is why the Signal was dismissed."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Dismissal",
+            "description": "Dismissal is the dismissal of a Signal"
         }
     }
 }

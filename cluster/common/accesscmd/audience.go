@@ -11,8 +11,10 @@ package accesscmd
 import (
 	"context"
 	"slices"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -52,7 +54,7 @@ func IsInAudience(ctx context.Context, celEngine *celengine.CELEngine,
 
 	return celEngine.EvalPolicy(ctx, audience.Match, map[string]any{
 		"ctx": map[string]any{
-			"user": pbutils.MustConvertToMap(usr),
+			"user": pbutils.MustConvertToMap(riskutils.GetEffectiveUser(usr, time.Now())),
 		},
 	})
 }

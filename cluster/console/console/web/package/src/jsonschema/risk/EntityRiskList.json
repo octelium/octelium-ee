@@ -1,0 +1,186 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/EntityRiskList",
+    "definitions": {
+        "EntityRiskList": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version (i.e. \"risk/v1\")"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource name (i.e. `EntityRiskList`)."
+                },
+                "items": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.EntityRisk"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Items is the list of EntityRisks."
+                },
+                "listResponseMeta": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ListResponseMeta",
+                    "additionalProperties": false,
+                    "description": "ListResponseMeta is common information about the list."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Entity Risk List",
+            "description": "EntityRiskList is the list of EntityRisks returned by the ListEntityRisk method."
+        },
+        "octelium.api.main.meta.v1.ListResponseMeta": {
+            "properties": {
+                "page": {
+                    "type": "integer",
+                    "description": "Page is the page number. Starts with zero."
+                },
+                "itemsPerPage": {
+                    "type": "integer",
+                    "description": "ItemsPerPage is the number of items per page."
+                },
+                "totalCount": {
+                    "type": "integer",
+                    "description": "TotalCount is the total count of items that can be obtained."
+                },
+                "hasMore": {
+                    "type": "boolean",
+                    "description": "HasMore shows whether a next page is available"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "List Response Meta",
+            "description": "ListResponseMeta is the pagination information that is common to every List response."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.EntityRisk": {
+            "properties": {
+                "entityRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "EntityRef is the reference of the User or the Session."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User of the Session, if known."
+                },
+                "level": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Signal if it is a true positive"
+                },
+                "computedLevel": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Signal if it is a true positive"
+                },
+                "override": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EntityRisk.Override",
+                    "additionalProperties": false,
+                    "description": "Override is the manual risk level, if any."
+                },
+                "signalRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "SignalRefs is the list of the contributing Signals, highest severity first. At most 20 Signals are included."
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is when the Level ends unless new Signals are raised.",
+                    "format": "date-time"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "description": "UpdatedAt is when the Level last changed.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Entity Risk",
+            "description": "EntityRisk is the current risk of a User or a Session"
+        },
+        "octelium.api.main.risk.v1.EntityRisk.Override": {
+            "properties": {
+                "level": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Signal if it is a true positive"
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is why the manual risk level was set."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is when the manual risk level was set.",
+                    "format": "date-time"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is when the manual risk level expires.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Override",
+            "description": "Override is a manual risk level"
+        }
+    }
+}

@@ -27,6 +27,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/integrations"
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/requests"
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/reviews"
+	riskcontroller "github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/risk"
 	sesscontroller "github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/sessions"
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/devicemanager/devicemgrcommon"
 	ewatcher "github.com/octelium/octelium-ee/cluster/nocturne/nocturne/watcher"
@@ -217,6 +218,21 @@ func runDefaultRegionControllers(ctx context.Context, octeliumC octeliumc.Client
 		}
 
 		sessCtl.RunFailures(ctx)
+	}
+
+	{
+		ctl := riskcontroller.NewActionController(octeliumC)
+		if err := watchers.NewRiskV1(octeliumC).Action(ctx, nil,
+			ctl.OnAdd, ctl.OnUpdate, ctl.OnDelete); err != nil {
+			return err
+		}
+		ctl.RunSweep(ctx)
+
+		publisher, err := riskcontroller.NewPublisher(ctx, octeliumC)
+		if err != nil {
+			return err
+		}
+		publisher.Run(ctx)
 	}
 
 	ewatcher.InitWatcher(&ewatcher.Opts{

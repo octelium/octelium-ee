@@ -29,6 +29,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/policyportal/policyportal"
 	"github.com/octelium/octelium-ee/cluster/rscstore/rscstore"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/authv1"
 	"github.com/octelium/octelium/apis/main/corev1"
@@ -238,6 +239,25 @@ func Run(ctx context.Context) error {
 			}
 
 			_, err = rscSrv.CreateResource(ctx, clusterCfg, uaccessv1.API, uaccessv1.Version, uaccessv1.KindClusterConfig)
+			if err != nil {
+				return err
+			}
+		}
+
+		{
+			clusterCfg := &riskv1.ClusterConfig{
+				ApiVersion: uriskv1.APIVersion,
+				Kind:       uriskv1.KindClusterConfig,
+				Metadata: &metav1.Metadata{
+					Uid:             uuid.New().String(),
+					ResourceVersion: uuid.New().String(),
+					Name:            "default",
+				},
+				Spec:   &riskv1.ClusterConfig_Spec{},
+				Status: &riskv1.ClusterConfig_Status{},
+			}
+
+			_, err = rscSrv.CreateResource(ctx, clusterCfg, uriskv1.API, uriskv1.Version, uriskv1.KindClusterConfig)
 			if err != nil {
 				return err
 			}

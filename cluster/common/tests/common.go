@@ -17,10 +17,12 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/ucordiumv1"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/cordiumv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/raccessv1"
 	"github.com/octelium/octelium/apis/rsc/rcordiumv1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
@@ -125,6 +127,16 @@ The initial SecretStore powered by the Kubernetes Cluster of the default Region
 		},
 		Spec:   &accessv1.ClusterConfig_Spec{},
 		Status: &accessv1.ClusterConfig_Status{},
+	})
+
+	rscs = append(rscs, &riskv1.ClusterConfig{
+		ApiVersion: uriskv1.APIVersion,
+		Kind:       uriskv1.KindClusterConfig,
+		Metadata: &metav1.Metadata{
+			Name: "default",
+		},
+		Spec:   &riskv1.ClusterConfig_Spec{},
+		Status: &riskv1.ClusterConfig_Status{},
 	})
 
 	rscs = append(rscs, &cordiumv1.ClusterConfig{

@@ -185,6 +185,9 @@ func ValidateSpec(spec *riskv1.Detection_Spec) error {
 	if _, ok := riskv1.Detection_Spec_Category_name[int32(spec.Category)]; !ok {
 		return errors.Errorf("Invalid category: %d", spec.Category)
 	}
+	if _, ok := riskv1.Detection_Spec_RiskTarget_name[int32(spec.RiskTarget)]; !ok {
+		return errors.Errorf("Invalid riskTarget: %d", spec.RiskTarget)
+	}
 
 	if err := validateDuration("interval", spec.Interval, MinInterval, MaxInterval); err != nil {
 		return err

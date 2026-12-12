@@ -124,10 +124,38 @@ var schemaQueries = []string{
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 )`,
+	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMP`,
+	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS dismiss_reason VARCHAR`,
+	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_uid VARCHAR`,
+	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_name VARCHAR`,
+	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_dismissed BOOLEAN`,
+	`CREATE TABLE IF NOT EXISTS risk_override (
+	kind VARCHAR NOT NULL,
+	uid VARCHAR NOT NULL,
+	name VARCHAR NOT NULL,
+	user_uid VARCHAR, user_name VARCHAR,
+	level UTINYINT NOT NULL,
+	reason VARCHAR NOT NULL,
+	created_at TIMESTAMP NOT NULL,
+	expires_at TIMESTAMP NOT NULL,
+	PRIMARY KEY (kind, uid)
+)`,
+	`CREATE TABLE IF NOT EXISTS response_episode (
+	policy_uid VARCHAR NOT NULL,
+	entity_key VARCHAR NOT NULL,
+	prefix VARCHAR NOT NULL,
+	user_uid VARCHAR, user_name VARCHAR,
+	session_uid VARCHAR, session_name VARCHAR,
+	action_state UTINYINT NOT NULL,
+	started_at TIMESTAMP NOT NULL,
+	ended_at TIMESTAMP,
+	is_done BOOLEAN NOT NULL
+)`,
 }
 
 var schemaTables = []string{
 	"event", "source_state", "coverage_gap", "session_location", "dim_user", "detection_state", "match", "signal",
+	"risk_override", "response_episode",
 }
 
 func (s *Server) initDB(ctx context.Context) error {

@@ -36,6 +36,8 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 		{query: `DELETE FROM event WHERE ts < ?`, arg: eventCutoff},
 		{query: `DELETE FROM session_location WHERE updated_at < ?`, arg: eventCutoff},
 		{query: `DELETE FROM coverage_gap WHERE detected_at < ?`, arg: signalCutoff},
+		{query: `DELETE FROM risk_override WHERE expires_at < ?`, arg: now},
+		{query: `DELETE FROM response_episode WHERE ended_at < ?`, arg: signalCutoff},
 	} {
 		if _, err := s.db.ExecContext(ctx, item.query, item.arg); err != nil {
 			return err
