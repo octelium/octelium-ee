@@ -22,6 +22,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/agent"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/cluster"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
+	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/risk"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/visibility"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
@@ -33,6 +34,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/userv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vaccessv1"
@@ -46,6 +48,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/user"
 	"github.com/octelium/octelium/cluster/common/clusterconfig"
@@ -145,6 +148,10 @@ func Run(ctx context.Context) error {
 
 				rcordiumv1.RegisterResourceServiceServer(s, &struct {
 					rcordiumv1.UnimplementedResourceServiceServer
+				}{})
+
+				rriskv1.RegisterResourceServiceServer(s, &struct {
+					rriskv1.UnimplementedResourceServiceServer
 				}{})
 
 				return nil
@@ -355,6 +362,15 @@ func Run(ctx context.Context) error {
 		accessv1.RegisterMainServiceServer(s, access.NewServerMain(octeliumC))
 		accessv1.RegisterReviewerServiceServer(s, access.NewServerReviewer(octeliumC))
 		accessv1.RegisterUserServiceServer(s, accessUserSrv)
+	}
+
+	{
+		riskSrv, err := risk.NewServer(ctx, octeliumC)
+		if err != nil {
+			return err
+		}
+
+		riskv1.RegisterMainServiceServer(s, riskSrv)
 	}
 
 	go func() {

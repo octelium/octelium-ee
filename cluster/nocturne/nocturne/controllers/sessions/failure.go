@@ -10,6 +10,7 @@ package sessioncontroller
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
@@ -107,7 +108,12 @@ func (c *Controller) handleFailures(ctx context.Context, msgs []*rpubsubv1.Messa
 			continue
 		}
 
-		items = append(items, getFailureAuthenticationLog(failure))
+		item := getFailureAuthenticationLog(failure)
+		if len(msg.Id) > 0 {
+			item.Metadata.Id = getFailureLogID(msg.Id)
+		}
+
+		items = append(items, item)
 	}
 
 	if len(items) > 0 {
@@ -126,6 +132,12 @@ func (c *Controller) handleFailures(ctx context.Context, msgs []*rpubsubv1.Messa
 	})
 
 	return err
+}
+
+func getFailureLogID(msgID []byte) string {
+	sum := vutils.Sha256SumHex(append([]byte(authevents.TopicFailure+":"), msgID...))
+
+	return fmt.Sprintf("%s-%s-%s-%s-%s", sum[:4], sum[4:8], sum[8:32], sum[32:36], sum[36:40])
 }
 
 func getFailureAuthenticationLog(failure *authevents.Failure) *enterprisev1.AuthenticationLog {

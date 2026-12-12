@@ -1,0 +1,158 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/EventFilter",
+    "definitions": {
+        "EventFilter": {
+            "properties": {
+                "kinds": {
+                    "items": {
+                        "enum": [
+                            "KIND_UNSET",
+                            "ACCESS",
+                            "AUTHENTICATION",
+                            "AUDIT"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Kind",
+                    "description": "Kind is the kind of the log that the Event comes from"
+                },
+                "outcomes": {
+                    "items": {
+                        "enum": [
+                            "OUTCOME_UNSET",
+                            "ALLOWED",
+                            "DENIED",
+                            "SUCCESS",
+                            "FAILURE"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Outcome",
+                    "description": "Outcome is the outcome of the logged operation"
+                },
+                "modes": {
+                    "items": {
+                        "enum": [
+                            "MODE_UNSET",
+                            "TCP",
+                            "UDP",
+                            "HTTP",
+                            "SSH",
+                            "KUBERNETES",
+                            "POSTGRES",
+                            "MYSQL",
+                            "GRPC",
+                            "WEB",
+                            "DNS",
+                            "SOCKS5",
+                            "RDP_WEB",
+                            "MCP",
+                            "LLM",
+                            "RDP"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Mode",
+                    "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
+                },
+                "actions": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Actions matches the actions of the Events. Every item is a glob pattern where `*` matches any sequence of characters, `?` matches any single character and `[...]` matches a character class."
+                },
+                "targets": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Targets matches the targets of the Events. Every item is a glob pattern where `*` matches any sequence of characters, `?` matches any single character and `[...]` matches a character class."
+                },
+                "reasons": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Reasons matches the reasons of the Events exactly."
+                },
+                "flags": {
+                    "items": {
+                        "enum": [
+                            "FLAG_UNSET",
+                            "GUARDRAIL_DENIED",
+                            "GUARDRAIL_MODIFIED",
+                            "GUARDRAIL_ERROR",
+                            "TOKEN_RATE_LIMITED",
+                            "CONTENT_FILTERED",
+                            "PROTOCOL_ERROR",
+                            "TOOL_ERROR"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Flag",
+                    "description": "Flag is a mode-specific property of the logged operation"
+                },
+                "users": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Users matches the Events of the Users of the given names."
+                },
+                "groups": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Groups matches the Events of the Users that belong to one of the Groups of the given names."
+                },
+                "userTypes": {
+                    "items": {
+                        "enum": [
+                            "TYPE_UNKNOWN",
+                            "HUMAN",
+                            "WORKLOAD"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Type",
+                    "description": "Type is the type of the User"
+                },
+                "services": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Services matches the Events of the Services of the given names."
+                },
+                "namespaces": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Namespaces matches the Events of the Services that belong to one of the Namespaces of the given names."
+                },
+                "countries": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Countries matches the country codes of the downstream IP addresses."
+                },
+                "sourceNetworks": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "SourceNetworks matches the downstream IP addresses that belong to one of the given CIDRs (e.g. `10.0.0.0/8`)."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Event Filter",
+            "description": "EventFilter matches Events. An Event matches the EventFilter when it matches every one of its non-empty lists, and it matches a list when it matches at least one of the list's items. An empty EventFilter matches every Event."
+        }
+    }
+}

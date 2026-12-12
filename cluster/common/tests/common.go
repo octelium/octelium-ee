@@ -25,6 +25,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcordiumv1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
+	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	ot "github.com/octelium/octelium/cluster/common/tests"
 	"github.com/octelium/octelium/cluster/rscserver/rscserver"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -153,6 +154,10 @@ The initial SecretStore powered by the Kubernetes Cluster of the default Region
 
 				rcordiumv1.RegisterResourceServiceServer(s, &struct {
 					rcordiumv1.UnimplementedResourceServiceServer
+				}{})
+
+				rriskv1.RegisterResourceServiceServer(s, &struct {
+					rriskv1.UnimplementedResourceServiceServer
 				}{})
 
 				return nil

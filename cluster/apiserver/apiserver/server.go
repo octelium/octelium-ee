@@ -17,11 +17,13 @@ import (
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/cluster"
 	eesrv "github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/policyportal"
+	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/risk"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/support"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/visibility"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vaccessv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcordiumv1"
@@ -144,6 +146,11 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
+	riskSrv, err := risk.NewServer(ctx, octeliumC)
+	if err != nil {
+		return err
+	}
+
 	visibilityv1.RegisterAccessLogServiceServer(s, srvVisibilityAccessLog)
 	visibilityv1.RegisterAuthenticationLogServiceServer(s, srvVisibilityAuthenticationLog)
 	visibilityv1.RegisterAuditLogServiceServer(s, srvVisibilityAuditLog)
@@ -163,6 +170,8 @@ func Run(ctx context.Context) error {
 	accessv1.RegisterMainServiceServer(s, accessMainSrv)
 	accessv1.RegisterReviewerServiceServer(s, accessReviewSrv)
 	accessv1.RegisterUserServiceServer(s, accessUserSrv)
+
+	riskv1.RegisterMainServiceServer(s, riskSrv)
 
 	go func() {
 		zap.L().Debug("running gRPC server.")

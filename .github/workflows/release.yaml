@@ -67,6 +67,7 @@ jobs:
             console
             publicserver
             logstore
+            riskman
             rscstore
             metricstore
             policyportal

@@ -1,0 +1,182 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/GetSignalSummaryResponse",
+    "definitions": {
+        "GetSignalSummaryResponse": {
+            "properties": {
+                "totalCount": {
+                    "type": "integer",
+                    "description": "TotalCount is the total number of the ACTIVE Signals of the time range."
+                },
+                "severities": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Severities is the number of the Signals per severity."
+                },
+                "categories": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Categories is the number of the Signals per category."
+                },
+                "topDetections": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "TopDetections is the list of the Detections with the most Signals."
+                },
+                "topUsers": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "TopUsers is the list of the Users with the most Signals."
+                },
+                "dataPoints": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DataPoints is the number of the Signals per severity over time, according to the first Event of every Signal."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Get Signal Summary Response",
+            "description": "GetSignalSummaryResponse is the response of the GetSignalSummary method."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount": {
+            "properties": {
+                "category": {
+                    "enum": [
+                        "CATEGORY_UNSET",
+                        "AUTHENTICATION",
+                        "ACCESS",
+                        "ADMINISTRATION",
+                        "AI",
+                        "DATA",
+                        "NETWORK"
+                    ],
+                    "type": "string",
+                    "title": "Category",
+                    "description": "Category is the kind of threat that the Detection detects"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Signals."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Category Count",
+            "description": "CategoryCount is the number of the Signals of a category"
+        },
+        "octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint": {
+            "properties": {
+                "timestamp": {
+                    "type": "string",
+                    "description": "Timestamp is the start of the time bucket.",
+                    "format": "date-time"
+                },
+                "low": {
+                    "type": "integer",
+                    "description": "Low is the number of the LOW Signals."
+                },
+                "medium": {
+                    "type": "integer",
+                    "description": "Medium is the number of the MEDIUM Signals."
+                },
+                "high": {
+                    "type": "integer",
+                    "description": "High is the number of the HIGH Signals."
+                },
+                "critical": {
+                    "type": "integer",
+                    "description": "Critical is the number of the CRITICAL Signals."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Data Point",
+            "description": "DataPoint is the number of the Signals per severity of a time bucket"
+        },
+        "octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount": {
+            "properties": {
+                "ref": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "Ref is the reference of the resource."
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Signals."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Ref Count",
+            "description": "RefCount is the number of the Signals of a resource"
+        },
+        "octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount": {
+            "properties": {
+                "severity": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Signal if it is a true positive"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Signals."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Severity Count",
+            "description": "SeverityCount is the number of the Signals of a severity"
+        }
+    }
+}

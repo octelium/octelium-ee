@@ -19,6 +19,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/collectorutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
+	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
@@ -63,6 +64,8 @@ type Server struct {
 	grpcDone        chan struct{}
 
 	statfsFn func(path string) (uint64, uint64, error)
+
+	tailEpoch string
 }
 
 func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Server, error) {
@@ -254,6 +257,10 @@ func (s *Server) initGRPC(ctx context.Context) error {
 		s: s,
 	})
 
+	criskv1.RegisterLogTailServiceServer(grpcSrv, &srvLogTail{
+		s: s,
+	})
+
 	zap.L().Debug("Starting gRPC sever", zap.Bool("mockMode", ovutils.IsMockMode()))
 
 	go grpcSrv.Serve(lis)
@@ -347,6 +354,14 @@ func (s *Server) initDB(ctx context.Context) error {
 		return err
 	}
 
+	if err := s.initLogSequences(ctx); err != nil {
+		return err
+	}
+
+	if err := s.initLogTail(ctx); err != nil {
+		return err
+	}
+
 	return s.setSessionLocations(ctx)
 }
 
@@ -404,8 +419,7 @@ func (s *Server) doCleanup(ctx context.Context) error {
 
 	{
 		for _, table := range getLogTables() {
-			if _, err := s.db.ExecContext(ctx,
-				fmt.Sprintf(`DELETE FROM %s WHERE %s < ?`, table, colCreatedAt), monthAgo); err != nil {
+			if _, err := s.deleteLogs(ctx, table, fmt.Sprintf(`%s < $1`, colCreatedAt), monthAgo); err != nil {
 				zap.L().Warn("Could not cleanup logs", zap.String("table", table), zap.Error(err))
 			}
 		}
@@ -460,16 +474,5 @@ func (s *Server) cleanupByMaxCount(ctx context.Context, table, where string, lim
 		deleteWhere = fmt.Sprintf(`%s AND %s`, where, deleteWhere)
 	}
 
-	result, err := s.db.ExecContext(ctx,
-		fmt.Sprintf(`DELETE FROM %s WHERE %s`, table, deleteWhere), cutoff)
-	if err != nil {
-		return 0, err
-	}
-
-	deleted, err := result.RowsAffected()
-	if err != nil {
-		return 0, nil
-	}
-
-	return deleted, nil
+	return s.deleteLogs(ctx, table, deleteWhere, cutoff)
 }

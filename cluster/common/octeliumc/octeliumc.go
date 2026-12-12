@@ -27,6 +27,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rpubsubv1"
 	"github.com/octelium/octelium/apis/rsc/rratelimitv1"
+	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	"github.com/octelium/octelium/apis/rsc/rvectorv1"
 	"github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -51,6 +52,8 @@ type Client struct {
 
 	cordiumC        rcordiumv1.ResourceServiceClient
 	cordiumV1UtilsC *cordiumV1UtilsC
+
+	riskC rriskv1.ResourceServiceClient
 }
 
 type CoreV1Utils interface {
@@ -160,6 +163,7 @@ func NewClient(ctx context.Context, opts *Opts) (*Client, error) {
 		enterpriseC: renterprisev1.NewResourceServiceClient(grpcConn),
 		accessC:     raccessv1.NewResourceServiceClient(grpcConn),
 		cordiumC:    rcordiumv1.NewResourceServiceClient(cordiumConn),
+		riskC:       rriskv1.NewResourceServiceClient(grpcConn),
 
 		coreV1UtilsC: &coreV1UtilsC{},
 
@@ -212,6 +216,10 @@ func (c *Client) CordiumC() rcordiumv1.ResourceServiceClient {
 	return c.cordiumC
 }
 
+func (c *Client) RiskC() rriskv1.ResourceServiceClient {
+	return c.riskC
+}
+
 func (c *Client) CoreV1Utils() octeliumc.CoreV1Utils {
 	return c.coreV1UtilsC
 }
@@ -237,6 +245,7 @@ type ClientInterface interface {
 	AccessV1Utils() AccessV1Utils
 	CordiumC() rcordiumv1.ResourceServiceClient
 	CordiumV1Utils() CordiumV1Utils
+	RiskC() rriskv1.ResourceServiceClient
 }
 
 type coreV1UtilsC struct {

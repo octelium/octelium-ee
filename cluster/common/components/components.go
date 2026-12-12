@@ -30,6 +30,7 @@ const MetricStore components.ComponentType = "metricstore"
 const PolicyPortal components.ComponentType = "policyportal"
 const AccessPortal components.ComponentType = "accessportal"
 const AccessMCP components.ComponentType = "accessmcp"
+const RiskMan components.ComponentType = "riskman"
 
 const ClusterMan = "clusterman"
 const Console = "console"

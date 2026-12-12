@@ -69,6 +69,8 @@ build-rscstore:
 	cd cluster/rscstore && GOWORK=off CGO_ENABLED=1 GOOS=linux go build $(LDFLAGS) -o ../../bin/octeliumee-rscstore .
 build-metricstore:
 	cd cluster/metricstore && GOWORK=off CGO_ENABLED=1 GOOS=linux go build $(LDFLAGS) -o ../../bin/octeliumee-metricstore .
+build-riskman:
+	cd cluster/riskman && GOWORK=off CGO_ENABLED=1 GOOS=linux go build $(LDFLAGS) -o ../../bin/octeliumee-riskman .
 build-policyportal:
 	CGO_ENABLED=0 GOOS=linux go build $(LDFLAGS) -o bin/octeliumee-policyportal github.com/octelium/octelium-ee/cluster/policyportal
 build-e2e:
@@ -123,7 +125,7 @@ protoc-install:
 gen-go-main:
 	mkdir -p apis/main/metav1 apis/main/corev1 apis/main/authv1 apis/main/userv1
 	mkdir -p apis/main/enterprisev1 apis/main/cordiumv1
-	mkdir -p apis/main/accessv1 apis/main/visibilityv1
+	mkdir -p apis/main/accessv1 apis/main/visibilityv1 apis/main/riskv1
 	mkdir -p apis/main/visibilityv1/vmetav1
 	mkdir -p apis/main/visibilityv1/vcorev1
 	mkdir -p apis/main/visibilityv1/venterprisev1
@@ -146,6 +148,8 @@ gen-go-main:
 		--go_out=apis/main/enterprisev1 --go-grpc_out=apis/main/enterprisev1 $(PROTO_GO_OPT_GRPC)
 	protoc -I . -I $(PROTO_IN_MAIN)/accessv1 accessv1.proto \
 		--go_out=apis/main/accessv1 --go-grpc_out=apis/main/accessv1 $(PROTO_GO_OPT_GRPC)
+	protoc -I . -I $(PROTO_IN_MAIN)/riskv1 riskv1.proto \
+		--go_out=apis/main/riskv1 --go-grpc_out=apis/main/riskv1 $(PROTO_GO_OPT_GRPC)
 
 	
 
@@ -175,7 +179,7 @@ gen-go-main:
 
 gen-go-cluster:
 	mkdir -p apis/cluster/cclusterv1 apis/cluster/coctovigilv1
-	mkdir -p apis/cluster/csecretmanv1 apis/cluster/caccessv1
+	mkdir -p apis/cluster/csecretmanv1 apis/cluster/caccessv1 apis/cluster/criskv1
 	protoc -I . -I $(PROTO_IN_CLUSTER)/clusterv1 cclusterv1.proto \
 		--go_out=apis/cluster/cclusterv1 --go-grpc_out=apis/cluster/cclusterv1 $(PROTO_GO_OPT)
 	protoc -I . -I $(PROTO_IN_CLUSTER)/octovigilv1 coctovigilv1.proto \
@@ -186,10 +190,12 @@ gen-go-cluster:
 		--go_out=apis/cluster/cbootstrapv1 --go-grpc_out=apis/cluster/cbootstrapv1 $(PROTO_GO_OPT)
 	protoc -I . -I $(PROTO_IN_CLUSTER)/accessv1 caccessv1.proto \
 		--go_out=apis/cluster/caccessv1 --go-grpc_out=apis/cluster/caccessv1 $(PROTO_GO_OPT_GRPC)
+	protoc -I . -I $(PROTO_IN_CLUSTER)/riskv1 criskv1.proto \
+		--go_out=apis/cluster/criskv1 --go-grpc_out=apis/cluster/criskv1 $(PROTO_GO_OPT_GRPC)
 
 gen-go-rsc:
 	mkdir -p apis/rsc/rmetav1 apis/rsc/rcorev1 apis/rsc/rcachev1 apis/rsc/rratelimitv1 apis/rsc/rlockv1 apis/rsc/rvectorv1 apis/rsc/rpubsubv1
-	mkdir -p apis/rsc/renterprisev1 apis/rsc/raccessv1 apis/rsc/rcordiumv1
+	mkdir -p apis/rsc/renterprisev1 apis/rsc/raccessv1 apis/rsc/rcordiumv1 apis/rsc/rriskv1
 	protoc -I . -I $(PROTO_IN_RSC)/metav1 rmetav1.proto \
 		--go_out=apis/rsc/rmetav1 --go-grpc_out=apis/rsc/rmetav1 $(PROTO_GO_OPT)
 	protoc -I . -I $(PROTO_IN_RSC)/corev1 rcorev1.proto \
@@ -203,6 +209,8 @@ gen-go-rsc:
 		--go_out=apis/rsc/rcachev1 --go-grpc_out=apis/rsc/rcachev1 $(PROTO_GO_OPT_GRPC)
 	protoc -I . -I $(PROTO_IN_RSC)/accessv1 raccessv1.proto \
 		--go_out=apis/rsc/raccessv1 --go-grpc_out=apis/rsc/raccessv1 $(PROTO_GO_OPT_GRPC)
+	protoc -I . -I $(PROTO_IN_RSC)/riskv1 rriskv1.proto \
+		--go_out=apis/rsc/rriskv1 --go-grpc_out=apis/rsc/rriskv1 $(PROTO_GO_OPT_GRPC)
 	protoc -I . -I $(PROTO_IN_RSC)/ratelimitv1 rratelimitv1.proto \
 		--go_out=apis/rsc/rratelimitv1 --go-grpc_out=apis/rsc/rratelimitv1 $(PROTO_GO_OPT_GRPC)
 	protoc -I . -I $(PROTO_IN_RSC)/lockv1 rlockv1.proto \
@@ -243,6 +251,7 @@ gen-json-schema:
 	mkdir -p tmp/jsonschema/enterprise
 	mkdir -p tmp/jsonschema/access
 	mkdir -p tmp/jsonschema/cordium
+	mkdir -p tmp/jsonschema/risk
 	protoc -I . -I $(PROTO_IN_MAIN)/corev1 \
 		--jsonschema_opt=enums_as_strings_only \
 		--jsonschema_opt=disallow_bigints_as_strings \
@@ -269,10 +278,18 @@ gen-json-schema:
 		--jsonschema_opt=disallow_additional_properties \
 		--jsonschema_opt=enforce_oneof \
 		--jsonschema_out=./tmp/jsonschema/cordium --proto_path=$(PROTO_IN_MAIN)/cordiumv1
+	protoc -I . -I $(PROTO_IN_MAIN)/corev1 -I $(PROTO_IN_MAIN)/metav1 \
+		-I $(PROTO_IN_MAIN)/riskv1 riskv1.proto \
+		--jsonschema_opt=enums_as_strings_only \
+		--jsonschema_opt=disallow_bigints_as_strings \
+		--jsonschema_opt=disallow_additional_properties \
+		--jsonschema_opt=enforce_oneof \
+		--jsonschema_out=./tmp/jsonschema/risk --proto_path=$(PROTO_IN_MAIN)/riskv1
 	cp -r ./tmp/jsonschema/core ./cluster/console/console/web/package/src/jsonschema
 	cp -r ./tmp/jsonschema/enterprise ./cluster/console/console/web/package/src/jsonschema
 	cp -r ./tmp/jsonschema/access ./cluster/console/console/web/package/src/jsonschema
 	cp -r ./tmp/jsonschema/cordium ./cluster/console/console/web/package/src/jsonschema
+	cp -r ./tmp/jsonschema/risk ./cluster/console/console/web/package/src/jsonschema
 
 
 tidy:
@@ -294,6 +311,7 @@ tidy:
 	cd cluster/logstore; $(CMD_TIDY)
 	cd cluster/rscstore; $(CMD_TIDY)
 	cd cluster/metricstore; $(CMD_TIDY)
+	cd cluster/riskman; $(CMD_TIDY)
 	cd cluster/policyportal; $(CMD_TIDY)
 	cd cluster/accessportal; $(CMD_TIDY)
 	cd cluster/accessmcp; $(CMD_TIDY)

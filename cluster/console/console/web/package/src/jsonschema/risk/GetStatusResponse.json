@@ -1,0 +1,192 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/GetStatusResponse",
+    "definitions": {
+        "GetStatusResponse": {
+            "properties": {
+                "sources": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.Source"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Sources is the read state of every log source."
+                },
+                "detections": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.DetectionState"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Detections is the evaluation state of every Detection."
+                },
+                "oldestEventAt": {
+                    "type": "string",
+                    "description": "OldestEventAt is the creation time of the oldest stored Event.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Get Status Response",
+            "description": "GetStatusResponse is the response of the GetStatus method."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.GetStatusResponse.DetectionState": {
+            "properties": {
+                "detectionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRef is the reference of the Detection."
+                },
+                "evaluatedThrough": {
+                    "type": "string",
+                    "description": "EvaluatedThrough is the time before which the Detection has been evaluated.",
+                    "format": "date-time"
+                },
+                "lastRunAt": {
+                    "type": "string",
+                    "description": "LastRunAt is the time of the last evaluation.",
+                    "format": "date-time"
+                },
+                "lastRunDurationMs": {
+                    "type": "integer",
+                    "description": "LastRunDurationMs is the duration of the last evaluation in milliseconds."
+                },
+                "lastError": {
+                    "type": "string",
+                    "description": "LastError is the error of the last evaluation, if it failed."
+                },
+                "consecutiveFailures": {
+                    "type": "integer",
+                    "description": "ConsecutiveFailures is the number of the consecutive failed evaluations."
+                },
+                "activeSignalCount": {
+                    "type": "integer",
+                    "description": "ActiveSignalCount is the number of the ACTIVE Signals of the Detection."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Detection State",
+            "description": "DetectionState is the evaluation state of a Detection"
+        },
+        "octelium.api.main.risk.v1.GetStatusResponse.Gap": {
+            "properties": {
+                "reason": {
+                    "enum": [
+                        "REASON_UNSET",
+                        "RETENTION",
+                        "RESET"
+                    ],
+                    "type": "string",
+                    "title": "Reason",
+                    "description": "Reason is why the logs are missing"
+                },
+                "from": {
+                    "type": "string",
+                    "description": "From is the start of the gap, if known.",
+                    "format": "date-time"
+                },
+                "to": {
+                    "type": "string",
+                    "description": "To is the end of the gap.",
+                    "format": "date-time"
+                },
+                "detectedAt": {
+                    "type": "string",
+                    "description": "DetectedAt is when the gap was detected.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Gap",
+            "description": "Gap is a time range of a log source whose logs are known to be missing"
+        },
+        "octelium.api.main.risk.v1.GetStatusResponse.Source": {
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "ACCESS",
+                        "AUTHENTICATION",
+                        "AUDIT"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of the log that the Event comes from"
+                },
+                "watermark": {
+                    "type": "string",
+                    "description": "Watermark is the time before which every log of the source is considered to have been read.",
+                    "format": "date-time"
+                },
+                "lastReadAt": {
+                    "type": "string",
+                    "description": "LastReadAt is the last time the source was successfully read.",
+                    "format": "date-time"
+                },
+                "isCaughtUp": {
+                    "type": "boolean",
+                    "description": "IsCaughtUp is true when the last read reached the newest log."
+                },
+                "pendingCount": {
+                    "type": "integer",
+                    "description": "PendingCount is the number of the logs that remain to be read."
+                },
+                "eventCount": {
+                    "type": "integer",
+                    "description": "EventCount is the number of the stored Events of the source."
+                },
+                "lateCount": {
+                    "type": "integer",
+                    "description": "LateCount is the number of the logs that have been read after the watermark had passed their creation time."
+                },
+                "gaps": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.Gap"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Gaps is the list of the most recent gaps of the source."
+                },
+                "lastError": {
+                    "type": "string",
+                    "description": "LastError is the error of the last failed read, if the source is not being read."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Source",
+            "description": "Source is the read state of a log source"
+        }
+    }
+}

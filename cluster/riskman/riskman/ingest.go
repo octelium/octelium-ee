@@ -1,0 +1,479 @@
+// Copyright (c) 2025-present Octelium Labs, LLC. All rights reserved.
+//
+// This software is licensed under the Octelium Enterprise Source-Available License.
+// Commercial and production use is strictly prohibited without a valid
+// Commercial Agreement from Octelium Labs, LLC.
+//
+// See the LICENSE file in the repository root for full license text.
+
+package riskman
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/octelium/octelium/apis/cluster/criskv1"
+	"github.com/octelium/octelium/apis/main/riskv1"
+	"go.uber.org/zap"
+)
+
+const (
+	ingestInterval    = 2 * time.Second
+	maxReadsPerSource = 20
+)
+
+type source struct {
+	kind  riskv1.Event_Kind
+	table criskv1.ReadLogsRequest_Table
+}
+
+var sources = []source{
+	{kind: riskv1.Event_AUTHENTICATION, table: criskv1.ReadLogsRequest_AUTHENTICATION},
+	{kind: riskv1.Event_ACCESS, table: criskv1.ReadLogsRequest_ACCESS},
+	{kind: riskv1.Event_AUDIT, table: criskv1.ReadLogsRequest_AUDIT},
+}
+
+type sourceState struct {
+	kind        riskv1.Event_Kind
+	exists      bool
+	epoch       string
+	cursor      uint64
+	deletedSeen uint64
+	headSeq     uint64
+	watermark   time.Time
+	maxTs       time.Time
+	lastReadAt  time.Time
+	eventCount  uint64
+	lateCount   uint64
+}
+
+type coverageGap struct {
+	kind   riskv1.Event_Kind
+	reason riskv1.GetStatusResponse_Gap_Reason
+	from   time.Time
+	to     time.Time
+}
+
+func (s *Server) runIngest(ctx context.Context) {
+	runLoop(ctx, ingestInterval, s.doIngest)
+}
+
+func (s *Server) doIngest(ctx context.Context) {
+	for _, src := range sources {
+		for range maxReadsPerSource {
+			caughtUp, err := s.ingestSource(ctx, src, time.Now().UTC())
+			s.setSourceError(src.kind, err)
+			if err != nil {
+				zap.L().Warn("Could not ingest logs", zap.String("kind", src.kind.String()), zap.Error(err))
+				break
+			}
+			if caughtUp {
+				break
+			}
+		}
+	}
+}
+
+func (s *Server) setSourceError(kind riskv1.Event_Kind, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if err == nil {
+		delete(s.sourceErrors, kind)
+	} else {
+		s.sourceErrors[kind] = err.Error()
+	}
+}
+
+func (s *Server) getSourceError(kind riskv1.Event_Kind) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.sourceErrors[kind]
+}
+
+func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (bool, error) {
+	state, err := s.getSourceState(ctx, s.db, src.kind)
+	if err != nil {
+		return false, err
+	}
+
+	resp, err := s.tailC.ReadLogs(ctx, &criskv1.ReadLogsRequest{
+		Table:    src.table,
+		AfterSeq: state.cursor,
+		Limit:    s.tailLimit,
+	})
+	if err != nil {
+		return false, err
+	}
+
+	var gaps []*coverageGap
+
+	switch {
+	case !state.exists:
+		state.exists = true
+		state.epoch = resp.Epoch
+		state.deletedSeen = resp.MaxDeletedSeq
+	case state.epoch != resp.Epoch || state.cursor > max(resp.HeadSeq, resp.MaxDeletedSeq):
+		gaps = append(gaps, &coverageGap{
+			kind:   src.kind,
+			reason: riskv1.GetStatusResponse_Gap_RESET,
+			from:   state.maxTs,
+			to:     now,
+		})
+		state.epoch = resp.Epoch
+		state.cursor = 0
+		state.deletedSeen = resp.MaxDeletedSeq
+		return false, s.commitIngest(ctx, state, nil, gaps, time.Time{})
+	}
+
+	if resp.MaxDeletedSeq > state.cursor && resp.MaxDeletedSeq > state.deletedSeen {
+		gaps = append(gaps, &coverageGap{
+			kind:   src.kind,
+			reason: riskv1.GetStatusResponse_Gap_RETENTION,
+			to:     resp.GetMaxDeletedAt().AsTime(),
+		})
+		state.deletedSeen = resp.MaxDeletedSeq
+	}
+
+	var records []*eventRecord
+	var batchMaxTs time.Time
+	for _, item := range resp.Items {
+		record := getEventRecord(item)
+		if record == nil {
+			continue
+		}
+
+		if ts := record.ev.CreatedAt.AsTime(); ts.After(batchMaxTs) {
+			batchMaxTs = ts
+		}
+
+		records = append(records, record)
+	}
+
+	lateBefore := state.watermark
+
+	caughtUp := resp.NextSeq >= resp.HeadSeq
+
+	watermark := batchMaxTs.Add(-s.lateness)
+	if caughtUp {
+		watermark = now.Add(-s.lateness)
+	}
+	if watermark.After(state.watermark) && (caughtUp || !batchMaxTs.IsZero()) {
+		state.watermark = watermark
+	}
+	if batchMaxTs.After(state.maxTs) {
+		state.maxTs = batchMaxTs
+	}
+
+	if resp.NextSeq > state.cursor {
+		state.cursor = resp.NextSeq
+	}
+	state.headSeq = resp.HeadSeq
+	state.lastReadAt = now
+
+	if err := s.commitIngest(ctx, state, records, gaps, lateBefore); err != nil {
+		return false, err
+	}
+
+	return caughtUp, nil
+}
+
+func (s *Server) commitIngest(ctx context.Context, state *sourceState,
+	records []*eventRecord, gaps []*coverageGap, lateBefore time.Time) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	records, err = s.filterNewRecords(ctx, tx, records)
+	if err != nil {
+		return err
+	}
+
+	if err := s.setSessionLocations(ctx, tx, records); err != nil {
+		return err
+	}
+
+	if err := s.insertEvents(ctx, tx, records); err != nil {
+		return err
+	}
+
+	state.eventCount += uint64(len(records))
+	for _, record := range records {
+		if record.ev.CreatedAt.AsTime().Before(lateBefore) {
+			state.lateCount++
+		}
+	}
+
+	if err := s.saveSourceState(ctx, tx, state); err != nil {
+		return err
+	}
+
+	for _, gap := range gaps {
+		zap.L().Warn("Detected a coverage gap",
+			zap.String("kind", gap.kind.String()), zap.String("reason", gap.reason.String()))
+
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO coverage_gap (kind, reason, from_ts, to_ts, detected_at) VALUES (?, ?, ?, ?, ?)`,
+			int32(gap.kind), int32(gap.reason), nullTime(gap.from), nullTime(gap.to), time.Now().UTC()); err != nil {
+			return err
+		}
+	}
+
+	return tx.Commit()
+}
+
+func (s *Server) filterNewRecords(ctx context.Context, tx *sql.Tx, records []*eventRecord) ([]*eventRecord, error) {
+	if len(records) == 0 {
+		return nil, nil
+	}
+
+	minTs := records[0].ev.CreatedAt.AsTime()
+	maxTs := minTs
+	args := make([]any, 2, len(records)+2)
+	for _, record := range records {
+		ts := record.ev.CreatedAt.AsTime()
+		if ts.Before(minTs) {
+			minTs = ts
+		}
+		if ts.After(maxTs) {
+			maxTs = ts
+		}
+		args = append(args, record.ev.Id)
+	}
+	args[0], args[1] = minTs, maxTs
+
+	rows, err := tx.QueryContext(ctx,
+		`SELECT id FROM event WHERE ts >= ? AND ts <= ? AND id IN (`+placeholders(len(records))+`)`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	seen := make(map[string]bool)
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		seen[id] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+
+	var ret []*eventRecord
+	for _, record := range records {
+		if seen[record.ev.Id] {
+			continue
+		}
+		seen[record.ev.Id] = true
+		ret = append(ret, record)
+	}
+
+	return ret, nil
+}
+
+func (s *Server) setSessionLocations(ctx context.Context, tx *sql.Tx, records []*eventRecord) error {
+	var sessionUIDs []any
+	for _, record := range records {
+		ev := record.ev
+		switch {
+		case ev.Kind == riskv1.Event_AUTHENTICATION && ev.Outcome == riskv1.Event_SUCCESS &&
+			ev.GetSessionRef().GetUid() != "" && ev.Country != "":
+			if _, err := tx.ExecContext(ctx, `
+INSERT INTO session_location (session_uid, country, asn, updated_at) VALUES (?, ?, ?, ?)
+ON CONFLICT (session_uid) DO UPDATE SET country = excluded.country, asn = excluded.asn, updated_at = excluded.updated_at
+WHERE excluded.updated_at >= session_location.updated_at`,
+				ev.SessionRef.Uid, ev.Country, nullInt(ev.Asn), ev.CreatedAt.AsTime()); err != nil {
+				return err
+			}
+		case ev.Kind == riskv1.Event_ACCESS && ev.Country == "" && ev.GetSessionRef().GetUid() != "":
+			sessionUIDs = append(sessionUIDs, ev.SessionRef.Uid)
+		}
+	}
+
+	if len(sessionUIDs) == 0 {
+		return nil
+	}
+
+	rows, err := tx.QueryContext(ctx,
+		`SELECT session_uid, country, asn FROM session_location WHERE session_uid IN (`+placeholders(len(sessionUIDs))+`)`,
+		sessionUIDs...)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+
+	type location struct {
+		country string
+		asn     int64
+	}
+
+	locations := make(map[string]location)
+	for rows.Next() {
+		var uid string
+		var country sql.NullString
+		var asn sql.NullInt64
+		if err := rows.Scan(&uid, &country, &asn); err != nil {
+			return err
+		}
+		locations[uid] = location{country: country.String, asn: asn.Int64}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+
+	for _, record := range records {
+		ev := record.ev
+		if ev.Kind != riskv1.Event_ACCESS || ev.Country != "" {
+			continue
+		}
+		if loc, ok := locations[ev.GetSessionRef().GetUid()]; ok {
+			ev.Country = loc.country
+			ev.Asn = loc.asn
+		}
+	}
+
+	return nil
+}
+
+func (s *Server) insertEvents(ctx context.Context, tx *sql.Tx, records []*eventRecord) error {
+	if len(records) == 0 {
+		return nil
+	}
+
+	stmt, err := tx.PrepareContext(ctx, `
+INSERT INTO event (id, kind, ts, ingested_at, outcome, reason, mode, action, target, code,
+	user_uid, user_name, session_uid, session_name, device_uid, device_name,
+	service_uid, service_name, namespace_uid, namespace_name,
+	source_ip, ip_key, country, asn, lat, lon, radius, flags)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if err != nil {
+		return err
+	}
+	defer stmt.Close()
+
+	now := time.Now().UTC()
+
+	for _, record := range records {
+		ev := record.ev
+
+		var lat, lon, radius any
+		if c := record.coordinates; c != nil {
+			lat, lon, radius = c.Latitude, c.Longitude, c.AccuracyRadius
+		}
+
+		if _, err := stmt.ExecContext(ctx,
+			ev.Id, int32(ev.Kind), ev.CreatedAt.AsTime(), now, int32(ev.Outcome),
+			nullStr(ev.Reason), int32(ev.Mode), nullStr(ev.Action), nullStr(ev.Target), ev.Code,
+			nullStr(ev.GetUserRef().GetUid()), nullStr(ev.GetUserRef().GetName()),
+			nullStr(ev.GetSessionRef().GetUid()), nullStr(ev.GetSessionRef().GetName()),
+			nullStr(ev.GetDeviceRef().GetUid()), nullStr(ev.GetDeviceRef().GetName()),
+			nullStr(ev.GetServiceRef().GetUid()), nullStr(ev.GetServiceRef().GetName()),
+			nullStr(ev.GetNamespaceRef().GetUid()), nullStr(ev.GetNamespaceRef().GetName()),
+			nullStr(ev.SourceIP), nullStr(getIPKey(ev.SourceIP)), nullStr(ev.Country), nullInt(ev.Asn),
+			lat, lon, radius, getFlagsMask(ev.Flags)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+type querier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func (s *Server) getSourceState(ctx context.Context, q querier, kind riskv1.Event_Kind) (*sourceState, error) {
+	ret := &sourceState{
+		kind: kind,
+	}
+
+	var watermark, maxTs, lastReadAt sql.NullTime
+
+	err := q.QueryRowContext(ctx, `
+SELECT epoch, cursor_seq, deleted_seen, head_seq, watermark, max_ts, last_read_at, event_count, late_count
+FROM source_state WHERE kind = ?`, int32(kind)).Scan(
+		&ret.epoch, &ret.cursor, &ret.deletedSeen, &ret.headSeq,
+		&watermark, &maxTs, &lastReadAt, &ret.eventCount, &ret.lateCount)
+	switch {
+	case err == nil:
+		ret.exists = true
+		ret.watermark = watermark.Time
+		ret.maxTs = maxTs.Time
+		ret.lastReadAt = lastReadAt.Time
+	case errors.Is(err, sql.ErrNoRows):
+	default:
+		return nil, err
+	}
+
+	return ret, nil
+}
+
+func (s *Server) saveSourceState(ctx context.Context, tx *sql.Tx, state *sourceState) error {
+	_, err := tx.ExecContext(ctx, `
+INSERT OR REPLACE INTO source_state
+	(kind, epoch, cursor_seq, deleted_seen, head_seq, watermark, max_ts, last_read_at, event_count, late_count)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		int32(state.kind), state.epoch, state.cursor, state.deletedSeen, state.headSeq,
+		nullTime(state.watermark), nullTime(state.maxTs), nullTime(state.lastReadAt),
+		state.eventCount, state.lateCount)
+
+	return err
+}
+
+func (s *Server) getWatermark(ctx context.Context) (time.Time, error) {
+	var ret time.Time
+	for _, src := range sources {
+		state, err := s.getSourceState(ctx, s.db, src.kind)
+		if err != nil {
+			return time.Time{}, err
+		}
+		if !state.exists || state.watermark.IsZero() {
+			return time.Time{}, nil
+		}
+		if ret.IsZero() || state.watermark.Before(ret) {
+			ret = state.watermark
+		}
+	}
+
+	return ret, nil
+}
+
+func placeholders(n int) string {
+	if n <= 0 {
+		return ""
+	}
+
+	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
+}
+
+func nullStr(arg string) any {
+	if arg == "" {
+		return nil
+	}
+
+	return arg
+}
+
+func nullInt(arg int64) any {
+	if arg == 0 {
+		return nil
+	}
+
+	return arg
+}
+
+func nullTime(arg time.Time) any {
+	if arg.IsZero() {
+		return nil
+	}
+
+	return arg.UTC()
+}

@@ -31,6 +31,7 @@ const (
 	colRegionUID    = "region_uid"
 	colPolicyUID    = "policy_uid"
 	colCountryCode  = "country_code"
+	colIngestSeq    = "ingest_seq"
 )
 
 type logColumn struct {
@@ -55,6 +56,23 @@ func (c *logColumn) sourceExpr(source string) string {
 
 func getLogTables() []string {
 	return []string{"access_logs", "component_logs", "authentication_logs", "audit_logs"}
+}
+
+func getTailLogTables() []string {
+	return []string{"access_logs", "authentication_logs", "audit_logs"}
+}
+
+func isTailLogTable(table string) bool {
+	switch table {
+	case "access_logs", "authentication_logs", "audit_logs":
+		return true
+	default:
+		return false
+	}
+}
+
+func getLogSequenceName(table string) string {
+	return fmt.Sprintf("%s_seq", table)
 }
 
 func getLogTableName(table logTable) (string, error) {
@@ -113,11 +131,16 @@ func getLogInsertQuery(table logTable) (string, error) {
 func getLogTableInsertQuery(table string) string {
 	columns := getLogTableColumns(table)
 
-	names := make([]string, 0, len(columns)+1)
-	values := make([]string, 0, len(columns)+1)
+	names := make([]string, 0, len(columns)+2)
+	values := make([]string, 0, len(columns)+2)
 
 	names = append(names, "rsc")
 	values = append(values, "CAST($1 AS JSON)")
+
+	if isTailLogTable(table) {
+		names = append(names, colIngestSeq)
+		values = append(values, fmt.Sprintf("nextval('%s')", getLogSequenceName(table)))
+	}
 
 	for _, column := range columns {
 		names = append(names, column.name)
@@ -187,6 +210,88 @@ UPDATE %s SET %s WHERE rowid IN (
 
 	if total > 0 {
 		zap.L().Info("Backfilled the LogStore indexed columns",
+			zap.String("table", table), zap.Int64("logs", total))
+	}
+
+	return nil
+}
+
+func (s *Server) initLogSequences(ctx context.Context) error {
+	for _, table := range getTailLogTables() {
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf(
+			`ALTER TABLE %s ADD COLUMN IF NOT EXISTS %s UBIGINT`, table, colIngestSeq)); err != nil {
+			return err
+		}
+
+		seqName := getLogSequenceName(table)
+
+		var seqCount int
+		if err := s.db.QueryRowContext(ctx,
+			`SELECT COUNT(*) FROM duckdb_sequences() WHERE sequence_name = $1`, seqName).Scan(&seqCount); err != nil {
+			return err
+		}
+
+		if seqCount > 0 {
+			if _, err := s.db.ExecContext(ctx, fmt.Sprintf(
+				`UPDATE %s SET %s = nextval('%s') WHERE %s IS NULL`,
+				table, colIngestSeq, seqName, colIngestSeq)); err != nil {
+				return err
+			}
+			continue
+		}
+
+		if err := s.backfillLogSequence(ctx, table); err != nil {
+			return err
+		}
+
+		var last uint64
+		if err := s.db.QueryRowContext(ctx, fmt.Sprintf(
+			`SELECT COALESCE(MAX(%s), 0) FROM %s`, colIngestSeq, table)).Scan(&last); err != nil {
+			return err
+		}
+
+		if _, err := s.db.ExecContext(ctx, fmt.Sprintf(
+			`CREATE SEQUENCE IF NOT EXISTS %s START WITH %d`, seqName, last+1)); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *Server) backfillLogSequence(ctx context.Context, table string) error {
+	total := int64(0)
+
+	for {
+		var last uint64
+		if err := s.db.QueryRowContext(ctx, fmt.Sprintf(
+			`SELECT COALESCE(MAX(%s), 0) FROM %s`, colIngestSeq, table)).Scan(&last); err != nil {
+			return err
+		}
+
+		result, err := s.db.ExecContext(ctx, fmt.Sprintf(`
+UPDATE %s SET %s = pending.seq FROM (
+	SELECT rowid AS rid, $1 + row_number() OVER (ORDER BY %s NULLS FIRST, rowid) AS seq
+	FROM %s WHERE %s IS NULL ORDER BY %s NULLS FIRST, rowid LIMIT %d
+) pending WHERE %s.rowid = pending.rid`,
+			table, colIngestSeq, colCreatedAt, table, colIngestSeq, colCreatedAt,
+			logBackfillBatchSize, table), last)
+		if err != nil {
+			return err
+		}
+
+		count, err := result.RowsAffected()
+		if err != nil {
+			return err
+		}
+		if count == 0 {
+			break
+		}
+		total += count
+	}
+
+	if total > 0 {
+		zap.L().Info("Backfilled the LogStore ingestion sequence",
 			zap.String("table", table), zap.Int64("logs", total))
 	}
 

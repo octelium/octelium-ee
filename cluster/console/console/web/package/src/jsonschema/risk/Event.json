@@ -1,0 +1,167 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/Event",
+    "definitions": {
+        "Event": {
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "ACCESS",
+                        "AUTHENTICATION",
+                        "AUDIT"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of the log that the Event comes from"
+                },
+                "id": {
+                    "type": "string",
+                    "description": "ID is the ID of the log."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the creation time of the log.",
+                    "format": "date-time"
+                },
+                "outcome": {
+                    "enum": [
+                        "OUTCOME_UNSET",
+                        "ALLOWED",
+                        "DENIED",
+                        "SUCCESS",
+                        "FAILURE"
+                    ],
+                    "type": "string",
+                    "title": "Outcome",
+                    "description": "Outcome is the outcome of the logged operation"
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is the reason of the outcome. It is the AccessLog reason type of the ACCESS Events and the failure reason of the AUTHENTICATION Events."
+                },
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "TCP",
+                        "UDP",
+                        "HTTP",
+                        "SSH",
+                        "KUBERNETES",
+                        "POSTGRES",
+                        "MYSQL",
+                        "GRPC",
+                        "WEB",
+                        "DNS",
+                        "SOCKS5",
+                        "RDP_WEB",
+                        "MCP",
+                        "LLM",
+                        "RDP"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
+                },
+                "action": {
+                    "type": "string",
+                    "description": "Action is what has been done. It is, for example, the HTTP method, the Kubernetes verb, the MCP method, the SSH or Postgres entry type and the DNS query type of the ACCESS Events, the authentication type (e.g. `CREDENTIAL`, `IDENTITY_PROVIDER` or `REFRESH_TOKEN`) of the AUTHENTICATION Events and the API method (e.g. `DeleteUser`) of the AUDIT Events."
+                },
+                "target": {
+                    "type": "string",
+                    "description": "Target is what the action has been done to. It is, for example, the HTTP path, the Kubernetes resource, the MCP tool name, the LLM model, the DNS name and the SSH user of the ACCESS Events, the Credential or the IdentityProvider of the AUTHENTICATION Events and the resource (e.g. `core/v1/User/alice`) of the AUDIT Events."
+                },
+                "code": {
+                    "type": "integer",
+                    "description": "Code is the mode-specific status code (e.g. the HTTP status code, the gRPC status code or the DNS rcode), if any."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User."
+                },
+                "sessionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SessionRef is the reference of the Session."
+                },
+                "deviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DeviceRef is the reference of the Device."
+                },
+                "serviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ServiceRef is the reference of the Service of the ACCESS Events."
+                },
+                "namespaceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "NamespaceRef is the reference of the Namespace of the Service of the ACCESS Events."
+                },
+                "sourceIP": {
+                    "type": "string",
+                    "description": "SourceIP is the IP address of the downstream."
+                },
+                "country": {
+                    "type": "string",
+                    "description": "Country is the country code of the downstream IP address, if known."
+                },
+                "asn": {
+                    "type": "integer",
+                    "description": "ASN is the autonomous system number of the downstream IP address, if known."
+                },
+                "flags": {
+                    "items": {
+                        "enum": [
+                            "FLAG_UNSET",
+                            "GUARDRAIL_DENIED",
+                            "GUARDRAIL_MODIFIED",
+                            "GUARDRAIL_ERROR",
+                            "TOKEN_RATE_LIMITED",
+                            "CONTENT_FILTERED",
+                            "PROTOCOL_ERROR",
+                            "TOOL_ERROR"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Flag",
+                    "description": "Flag is a mode-specific property of the logged operation"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Event",
+            "description": "Event is the normalized form of an AccessLog, an AuthenticationLog or an AuditLog that the Detections are evaluated against."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        }
+    }
+}

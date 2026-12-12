@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/cluster/rscserver/rscserver"
@@ -50,6 +51,10 @@ func NewServer(ctx context.Context) (*Server, error) {
 
 			raccessv1.RegisterResourceServiceServer(s, &struct {
 				raccessv1.UnimplementedResourceServiceServer
+			}{})
+
+			rriskv1.RegisterResourceServiceServer(s, &struct {
+				rriskv1.UnimplementedResourceServiceServer
 			}{})
 
 			return nil

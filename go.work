@@ -17,6 +17,7 @@ use (
 	./cluster/nocturne
 	./cluster/policyportal
 	./cluster/publicserver
+	./cluster/riskman
 	./cluster/rscserver
 	./cluster/rscstore
 	./cluster/secretman

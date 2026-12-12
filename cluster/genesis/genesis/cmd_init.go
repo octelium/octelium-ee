@@ -125,7 +125,7 @@ func (g *Genesis) installOcteliumResources(ctx context.Context, clusterCfg *core
 
 					SystemLabels: map[string]string{
 						"octelium-apiserver": "true",
-						"apiserver-path":     "/octelium.api.main.enterprise,/octelium.api.main.access,/octelium.api.main.clusterman,/octelium.api.main.visibility",
+						"apiserver-path":     "/octelium.api.main.enterprise,/octelium.api.main.access,/octelium.api.main.clusterman,/octelium.api.main.visibility,/octelium.api.main.risk",
 					},
 				},
 				Spec: &corev1.Service_Spec{
@@ -379,6 +379,10 @@ func (g *Genesis) setVolumes(ctx context.Context) error {
 	}
 
 	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-metricstore", 5000, "")); err != nil {
+		return err
+	}
+
+	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-riskman", 5000, "")); err != nil {
 		return err
 	}
 
