@@ -332,26 +332,26 @@
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef is the reference of the User of the Signal, if any."
+                    "description": "UserRef is the reference of the User of the first match of the Signal, if any."
                 },
                 "sessionRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "SessionRef is the reference of the Session of the Signal, if any."
+                    "description": "SessionRef is the reference of the Session of the first match of the Signal, if any."
                 },
                 "deviceRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "DeviceRef is the reference of the Device of the Signal, if any."
+                    "description": "DeviceRef is the reference of the Device of the first match of the Signal, if any."
                 },
                 "serviceRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "ServiceRef is the reference of the Service of the Signal, if any."
+                    "description": "ServiceRef is the reference of the Service of the first match of the Signal, if any."
                 },
                 "sourceIP": {
                     "type": "string",
-                    "description": "SourceIP is the downstream IP address of the Signal, if any."
+                    "description": "SourceIP is the downstream IP address of the first match of the Signal, if any."
                 },
                 "firstEventAt": {
                     "type": "string",
@@ -377,7 +377,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Labels is the list of the named values of the Signal."
+                    "description": "Labels is the list of the distinct named values of the merged matches, earliest first. At most 20 Labels are included."
                 },
                 "evidence": {
                     "items": {
@@ -385,7 +385,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Evidence is the list of the earliest Events of the Signal. At most 20 Events are included."
+                    "description": "Evidence is the list of the Events of the earliest matches of the Signal. At most 20 Events are included. The Events that are no longer stored only include their ID."
                 },
                 "matchCount": {
                     "type": "integer",

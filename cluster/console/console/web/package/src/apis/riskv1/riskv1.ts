@@ -440,7 +440,8 @@ export interface EventFilter {
     users: string[];
     /**
      * Groups matches the Events of the Users that belong to one of the Groups
-     * of the given names.
+     * of the given names. The current Groups of the Users are used, including
+     * for past Events.
      *
      * @generated from protobuf field: repeated string groups = 9
      */
@@ -552,7 +553,8 @@ export interface Detection_Spec {
     /**
      * Suppression merges the consecutive matches of the same group into the
      * same Signal as long as each one starts within the suppression duration
-     * after the end of the previous one. It defaults to 1 hour.
+     * after the end of the previous one. It defaults to 1 hour. A change of
+     * the Detection's specification starts new Signals.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.Duration suppression = 5
      */
@@ -724,8 +726,8 @@ export interface Detection_Spec_NewValue {
 /**
  * Sequence raises a Signal whenever, for a group, an Event matching its
  * last Step occurs after at least the minimum count of Events matching
- * its first Step within the maximum span, counted since the previous
- * Event matching the last Step.
+ * its first Step within the maximum span. Only the Events of the first
+ * Step that occur after the previous Event of the last Step are counted.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.Sequence
  */
@@ -766,7 +768,7 @@ export interface Detection_Spec_Sequence_Step {
     filter?: EventFilter;
     /**
      * MinCount is the minimum number of the Events of the Step. It
-     * defaults to 1.
+     * defaults to 1. It cannot be greater than 1 for the last Step.
      *
      * @generated from protobuf field: uint32 minCount = 2
      */
@@ -776,7 +778,8 @@ export interface Detection_Spec_Sequence_Step {
  * ImpossibleTravel raises a Signal whenever two consecutive successful
  * AUTHENTICATION Events of a User with known geolocations imply a travel
  * speed higher than the maximum speed. The accuracy radii of both
- * geolocations are subtracted from the distance.
+ * geolocations are subtracted from the distance. Two Events that occur
+ * at the same time are matched whenever they are far enough apart.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel
  */
@@ -989,7 +992,8 @@ export interface PreviewDetectionRequest {
      */
     from?: Timestamp;
     /**
-     * To is the end of the time range. It defaults to now. The time range
+     * To is the end of the time range. It defaults to the time before which
+     * every log that the Detection depends on has been read. The time range
      * cannot be longer than 7 days.
      *
      * @generated from protobuf field: google.protobuf.Timestamp to = 3
@@ -1023,20 +1027,22 @@ export interface PreviewDetectionResponse {
      */
     matchCount: number;
     /**
-     * From is the start of the evaluated time range, aligned to the interval.
+     * From is the start of the evaluated time range. It is the requested start
+     * aligned down to the interval.
      *
      * @generated from protobuf field: google.protobuf.Timestamp from = 4
      */
     from?: Timestamp;
     /**
-     * To is the end of the evaluated time range, aligned to the interval.
+     * To is the end of the evaluated time range. It is the requested end
+     * aligned up to the interval.
      *
      * @generated from protobuf field: google.protobuf.Timestamp to = 5
      */
     to?: Timestamp;
     /**
-     * IsPartial is true when some of the logs of the evaluated time range are
-     * known to be missing.
+     * IsPartial is true when some of the logs that the evaluated time range
+     * depends on are missing or have not been read yet.
      *
      * @generated from protobuf field: bool isPartial = 6
      */
@@ -1104,31 +1110,36 @@ export interface Signal_Spec {
      */
     category: Detection_Spec_Category;
     /**
-     * UserRef is the reference of the User of the Signal, if any.
+     * UserRef is the reference of the User of the first match of the Signal,
+     * if any.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 4
      */
     userRef?: ObjectReference;
     /**
-     * SessionRef is the reference of the Session of the Signal, if any.
+     * SessionRef is the reference of the Session of the first match of the
+     * Signal, if any.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 5
      */
     sessionRef?: ObjectReference;
     /**
-     * DeviceRef is the reference of the Device of the Signal, if any.
+     * DeviceRef is the reference of the Device of the first match of the
+     * Signal, if any.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference deviceRef = 6
      */
     deviceRef?: ObjectReference;
     /**
-     * ServiceRef is the reference of the Service of the Signal, if any.
+     * ServiceRef is the reference of the Service of the first match of the
+     * Signal, if any.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference serviceRef = 7
      */
     serviceRef?: ObjectReference;
     /**
-     * SourceIP is the downstream IP address of the Signal, if any.
+     * SourceIP is the downstream IP address of the first match of the Signal,
+     * if any.
      *
      * @generated from protobuf field: string sourceIP = 8
      */
@@ -1153,14 +1164,16 @@ export interface Signal_Spec {
      */
     measures: Signal_Spec_Measure[];
     /**
-     * Labels is the list of the named values of the Signal.
+     * Labels is the list of the distinct named values of the merged matches,
+     * earliest first. At most 20 Labels are included.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Signal.Spec.Label labels = 12
      */
     labels: Signal_Spec_Label[];
     /**
-     * Evidence is the list of the earliest Events of the Signal. At most 20
-     * Events are included.
+     * Evidence is the list of the Events of the earliest matches of the
+     * Signal. At most 20 Events are included. The Events that are no longer
+     * stored only include their ID.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event evidence = 13
      */
@@ -1250,7 +1263,8 @@ export enum Signal_Status_State {
     ACTIVE = 1,
     /**
      * RETRACTED is a Signal whose matches have all disappeared after a
-     * re-evaluation that included late logs.
+     * re-evaluation that included late logs. It keeps the details that it
+     * had before it was retracted, except for its MatchCount.
      *
      * @generated from protobuf enum value: RETRACTED = 2;
      */
@@ -1363,6 +1377,7 @@ export interface ListSignalOptions {
     categories: Detection_Spec_Category[];
     /**
      * From filters the Signals whose last Event is at or after the given time.
+     * It must be before To.
      *
      * @generated from protobuf field: google.protobuf.Timestamp from = 8
      */
@@ -1381,7 +1396,8 @@ export interface ListSignalOptions {
     includeRetracted: boolean;
 }
 /**
- * GetSignalSummaryRequest is the request of the GetSignalSummary method.
+ * GetSignalSummaryRequest is the request of the GetSignalSummary method. The
+ * summary includes the Signals whose first Event is within the time range.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryRequest
  */
@@ -1406,7 +1422,8 @@ export interface GetSignalSummaryRequest {
  */
 export interface GetSignalSummaryResponse {
     /**
-     * TotalCount is the total number of the ACTIVE Signals of the time range.
+     * TotalCount is the total number of the ACTIVE Signals whose first Event is
+     * within the time range.
      *
      * @generated from protobuf field: uint32 totalCount = 1
      */
@@ -1658,13 +1675,15 @@ export interface GetStatusResponse_Source {
      */
     isCaughtUp: boolean;
     /**
-     * PendingCount is the number of the logs that remain to be read.
+     * PendingCount is an estimate of the number of the logs that remain to be
+     * read.
      *
      * @generated from protobuf field: uint64 pendingCount = 5
      */
     pendingCount: number;
     /**
-     * EventCount is the number of the stored Events of the source.
+     * EventCount is the number of the distinct Events that have been read
+     * from the source, including the ones that have since expired.
      *
      * @generated from protobuf field: uint64 eventCount = 6
      */
@@ -1741,6 +1760,13 @@ export interface GetStatusResponse_DetectionState {
      * @generated from protobuf field: uint64 activeSignalCount = 7
      */
     activeSignalCount: number;
+    /**
+     * ActiveFrom is the time from which the current specification of the
+     * Detection is evaluated. The Events before it are only used as history.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp activeFrom = 8
+     */
+    activeFrom?: Timestamp;
 }
 /**
  * Severity is the impact of a Signal if it is a true positive
@@ -4484,7 +4510,8 @@ class GetStatusResponse_DetectionState$Type extends MessageType<GetStatusRespons
             { no: 4, name: "lastRunDurationMs", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
             { no: 5, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 6, name: "consecutiveFailures", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 7, name: "activeSignalCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ }
+            { no: 7, name: "activeSignalCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 8, name: "activeFrom", kind: "message", T: () => Timestamp }
         ]);
     }
     create(value?: PartialMessage<GetStatusResponse_DetectionState>): GetStatusResponse_DetectionState {
@@ -4523,6 +4550,9 @@ class GetStatusResponse_DetectionState$Type extends MessageType<GetStatusRespons
                 case /* uint64 activeSignalCount */ 7:
                     message.activeSignalCount = reader.uint64().toNumber();
                     break;
+                case /* google.protobuf.Timestamp activeFrom */ 8:
+                    message.activeFrom = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.activeFrom);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -4556,6 +4586,9 @@ class GetStatusResponse_DetectionState$Type extends MessageType<GetStatusRespons
         /* uint64 activeSignalCount = 7; */
         if (message.activeSignalCount !== 0)
             writer.tag(7, WireType.Varint).uint64(message.activeSignalCount);
+        /* google.protobuf.Timestamp activeFrom = 8; */
+        if (message.activeFrom)
+            Timestamp.internalBinaryWrite(message.activeFrom, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

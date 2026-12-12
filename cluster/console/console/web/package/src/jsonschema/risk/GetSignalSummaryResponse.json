@@ -6,7 +6,7 @@
             "properties": {
                 "totalCount": {
                     "type": "integer",
-                    "description": "TotalCount is the total number of the ACTIVE Signals of the time range."
+                    "description": "TotalCount is the total number of the ACTIVE Signals whose first Event is within the time range."
                 },
                 "severities": {
                     "items": {

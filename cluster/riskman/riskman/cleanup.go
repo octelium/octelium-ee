@@ -35,8 +35,6 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 	}{
 		{query: `DELETE FROM event WHERE ts < ?`, arg: eventCutoff},
 		{query: `DELETE FROM session_location WHERE updated_at < ?`, arg: eventCutoff},
-		{query: `DELETE FROM match WHERE last_at < ?`, arg: signalCutoff},
-		{query: `DELETE FROM signal WHERE last_at < ?`, arg: signalCutoff},
 		{query: `DELETE FROM coverage_gap WHERE detected_at < ?`, arg: signalCutoff},
 	} {
 		if _, err := s.db.ExecContext(ctx, item.query, item.arg); err != nil {
@@ -44,5 +42,20 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 		}
 	}
 
-	return nil
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
+		`DELETE FROM match WHERE signal_uid IN (SELECT uid FROM signal WHERE last_at < ?)`, signalCutoff); err != nil {
+		return err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM signal WHERE last_at < ?`, signalCutoff); err != nil {
+		return err
+	}
+
+	return tx.Commit()
 }

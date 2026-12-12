@@ -168,7 +168,7 @@ var templates = []*riskv1.DetectionTemplate{
 	{
 		Name:        "llm-guardrail-violations",
 		DisplayName: "Repeated LLM guardrail violations",
-		Description: "A User repeatedly triggers denying guardrails of LLM Services.",
+		Description: "A User repeatedly triggers denying guardrails of LLM Services, on either the request or the response.",
 		Spec: &riskv1.Detection_Spec{
 			Severity: riskv1.Severity_MEDIUM,
 			Category: riskv1.Detection_Spec_AI,
@@ -193,7 +193,7 @@ var templates = []*riskv1.DetectionTemplate{
 	},
 	{
 		Name:        "mcp-tool-errors",
-		DisplayName: "MCP tool error burst",
+		DisplayName: "MCP tool and protocol error burst",
 		Description: "A User causes many MCP tool or protocol errors on the same Service.",
 		Spec: &riskv1.Detection_Spec{
 			Severity: riskv1.Severity_LOW,
@@ -220,7 +220,7 @@ var templates = []*riskv1.DetectionTemplate{
 	{
 		Name:        "bulk-deletions",
 		DisplayName: "Bulk resource deletions",
-		Description: "A User deletes many Cluster resources in a short period of time.",
+		Description: "A User deletes many distinct Cluster resources in a short period of time.",
 		Spec: &riskv1.Detection_Spec{
 			Severity: riskv1.Severity_HIGH,
 			Category: riskv1.Detection_Spec_ADMINISTRATION,
@@ -234,7 +234,8 @@ var templates = []*riskv1.DetectionTemplate{
 					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
 					Conditions: []*riskv1.Detection_Spec_Threshold_Condition{
 						{
-							Aggregation: riskv1.Detection_Spec_Threshold_Condition_COUNT,
+							Aggregation: riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT,
+							Field:       riskv1.Event_TARGET,
 							Min:         20,
 						},
 					},

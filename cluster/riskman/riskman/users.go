@@ -60,5 +60,20 @@ func (s *Server) syncUsers(ctx context.Context) error {
 		}
 	}
 
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	s.usersSynced = true
+	s.mu.Unlock()
+
+	return nil
+}
+
+func (s *Server) isUsersSynced() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.usersSynced
 }

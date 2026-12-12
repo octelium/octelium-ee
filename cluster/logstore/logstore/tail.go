@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -30,6 +31,7 @@ const (
 
 	defaultTailLimit = 500
 	maxTailLimit     = 2000
+	maxTailBytes     = 3 << 20
 )
 
 type srvLogTail struct {
@@ -183,6 +185,7 @@ func (s *Server) readLogs(ctx context.Context, req *criskv1.ReadLogsRequest) (*c
 	}
 	defer rows.Close()
 
+	size := 0
 	for rows.Next() {
 		var seq uint64
 		rsc := make(map[string]any)
@@ -191,18 +194,24 @@ func (s *Server) readLogs(ctx context.Context, req *criskv1.ReadLogsRequest) (*c
 			return nil, grpcutils.InternalWithErr(err)
 		}
 
-		ret.NextSeq = seq
-
 		item, err := getTailLogItem(req.Table, seq, rsc)
 		if err != nil {
 			zap.L().Warn("Skipping an invalid log while tailing",
 				zap.String("table", table), zap.Uint64("seq", seq), zap.Error(err))
+			ret.NextSeq = seq
 			continue
 		}
 
 		if item != nil {
+			itemSize := proto.Size(item)
+			if len(ret.Items) > 0 && size+itemSize > maxTailBytes {
+				break
+			}
+			size += itemSize
 			ret.Items = append(ret.Items, item)
 		}
+
+		ret.NextSeq = seq
 	}
 
 	if err := rows.Err(); err != nil {

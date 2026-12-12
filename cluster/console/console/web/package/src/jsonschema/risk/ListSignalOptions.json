@@ -61,7 +61,7 @@
                 },
                 "from": {
                     "type": "string",
-                    "description": "From filters the Signals whose last Event is at or after the given time.",
+                    "description": "From filters the Signals whose last Event is at or after the given time. It must be before To.",
                     "format": "date-time"
                 },
                 "to": {

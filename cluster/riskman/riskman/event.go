@@ -42,6 +42,10 @@ func getEventRecord(item *criskv1.ReadLogsResponse_Item) *eventRecord {
 		return nil
 	}
 
+	if addr, err := netip.ParseAddr(ret.ev.SourceIP); err == nil {
+		ret.ev.SourceIP = addr.Unmap().WithZone("").String()
+	}
+
 	return ret
 }
 
@@ -211,7 +215,6 @@ func getAuthenticationEvent(log *enterprisev1.AuthenticationLog) *eventRecord {
 		Kind:       riskv1.Event_AUTHENTICATION,
 		Id:         log.GetMetadata().GetId(),
 		CreatedAt:  log.GetMetadata().GetCreatedAt(),
-		Outcome:    riskv1.Event_SUCCESS,
 		Action:     getEnumName(info.GetType()),
 		UserRef:    entry.UserRef,
 		SessionRef: entry.SessionRef,
@@ -221,7 +224,10 @@ func getAuthenticationEvent(log *enterprisev1.AuthenticationLog) *eventRecord {
 		Asn:        geoip.GetNetwork().GetAsn(),
 	}
 
-	if entry.Status == enterprisev1.AuthenticationLog_Entry_FAILURE {
+	switch entry.Status {
+	case enterprisev1.AuthenticationLog_Entry_STATUS_UNSET, enterprisev1.AuthenticationLog_Entry_SUCCESS:
+		ev.Outcome = riskv1.Event_SUCCESS
+	case enterprisev1.AuthenticationLog_Entry_FAILURE:
 		ev.Outcome = riskv1.Event_FAILURE
 		ev.Reason = getEnumName(entry.GetFailure().GetReason())
 	}
@@ -300,28 +306,39 @@ func getFlagsFromMask(mask uint32) []riskv1.Event_Flag {
 	return ret
 }
 
+func getAddrKey(addr netip.Addr) string {
+	if addr.Is4() {
+		b := addr.As4()
+		return "4" + hex.EncodeToString(b[:])
+	}
+
+	b := addr.As16()
+	return "6" + hex.EncodeToString(b[:])
+}
+
 func getIPKey(arg string) string {
 	addr, err := netip.ParseAddr(arg)
 	if err != nil {
 		return ""
 	}
 
-	b := addr.WithZone("").As16()
-	return hex.EncodeToString(b[:])
+	return getAddrKey(addr.Unmap().WithZone(""))
 }
 
 func getNetworkKeyRange(prefix netip.Prefix) (string, string) {
-	lo := prefix.Masked().Addr().As16()
-	hi := lo
-
-	bits := prefix.Bits()
-	if prefix.Addr().Is4() {
-		bits += 96
+	if prefix.Addr().Is4In6() && prefix.Bits() >= 96 {
+		prefix = netip.PrefixFrom(prefix.Addr().Unmap(), prefix.Bits()-96)
 	}
 
-	for i := bits; i < 128; i++ {
+	prefix = prefix.Masked()
+
+	lo := prefix.Addr()
+	hi := lo.AsSlice()
+	for i := prefix.Bits(); i < len(hi)*8; i++ {
 		hi[i/8] |= 1 << (7 - uint(i%8))
 	}
 
-	return hex.EncodeToString(lo[:]), hex.EncodeToString(hi[:])
+	hiAddr, _ := netip.AddrFromSlice(hi)
+
+	return getAddrKey(lo), getAddrKey(hiAddr)
 }

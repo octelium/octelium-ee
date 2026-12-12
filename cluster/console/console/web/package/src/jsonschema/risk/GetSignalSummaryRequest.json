@@ -18,7 +18,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Get Signal Summary Request",
-            "description": "GetSignalSummaryRequest is the request of the GetSignalSummary method."
+            "description": "GetSignalSummaryRequest is the request of the GetSignalSummary method. The summary includes the Signals whose first Event is within the time range."
         }
     }
 }

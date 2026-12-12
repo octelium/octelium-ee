@@ -12,24 +12,31 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/vutils"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/proto"
 )
 
 const (
 	scheduleInterval = 10 * time.Second
 	maxRunRange      = 24 * time.Hour
-	rescanMargin     = 2 * time.Minute
 	maxBackoff       = 10 * time.Minute
+	compilerVersion  = "1"
 )
 
 type detectionState struct {
 	uid                 string
+	revision            string
+	activeFrom          time.Time
 	evaluatedThrough    time.Time
+	scannedThrough      time.Time
 	lastRunAt           time.Time
 	lastRunDurationMs   uint32
 	lastError           string
@@ -50,16 +57,6 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 		return err
 	}
 
-	watermark, err := s.getWatermark(ctx)
-	if err != nil {
-		return err
-	}
-
-	rewindFrom, err := s.getRewindFrom(ctx, now)
-	if err != nil {
-		return err
-	}
-
 	active := make(map[string]bool)
 
 	for _, det := range detList.Items {
@@ -74,7 +71,7 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 			continue
 		}
 
-		if err := s.runDetection(ctx, det, watermark, rewindFrom, now); err != nil {
+		if err := s.runDetection(ctx, det, now); err != nil {
 			zap.L().Warn("Could not run Detection",
 				zap.String("name", det.Metadata.Name), zap.Error(err))
 			if err := s.setDetectionFailure(ctx, uid, err, now); err != nil {
@@ -111,49 +108,67 @@ func (s *Server) setDetectionFailure(ctx context.Context, uid string, runErr err
 	s.mu.Unlock()
 
 	_, err := s.db.ExecContext(ctx, `
-UPDATE detection_state SET last_error = ?, last_run_at = ?, consecutive_failures = consecutive_failures + 1
-WHERE uid = ?`, runErr.Error(), now, uid)
+INSERT INTO detection_state (uid, last_error, last_run_at, consecutive_failures) VALUES (?, ?, ?, 1)
+ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = excluded.last_run_at,
+	consecutive_failures = detection_state.consecutive_failures + 1`, uid, runErr.Error(), now)
 
 	return err
 }
 
-func (s *Server) getRewindFrom(ctx context.Context, now time.Time) (time.Time, error) {
-	s.mu.Lock()
-	lastScan := s.lastScan
-	s.mu.Unlock()
+func getRevision(spec *riskv1.Detection_Spec) string {
+	spec = pbutils.Clone(spec).(*riskv1.Detection_Spec)
+	spec.IsDisabled = false
 
-	if lastScan.IsZero() {
-		lastScan = now.Add(-s.correctionHorizon)
-	}
+	specBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(spec)
 
-	var ret sql.NullTime
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT MIN(ts) FROM event WHERE ingested_at >= ?`, lastScan.Add(-rescanMargin)).Scan(&ret); err != nil {
-		return time.Time{}, err
-	}
-
-	s.mu.Lock()
-	s.lastScan = now
-	s.mu.Unlock()
-
-	return ret.Time, nil
+	return vutils.Sha256SumHex(append([]byte(compilerVersion+":"), specBytes...))[:32]
 }
 
-func (s *Server) getDetectionState(ctx context.Context, uid string) (*detectionState, error) {
+func isUserFilter(f *riskv1.EventFilter) bool {
+	return len(f.GetGroups()) > 0 || len(f.GetUserTypes()) > 0
+}
+
+func usesUsers(spec *riskv1.Detection_Spec) bool {
+	if isUserFilter(spec.Filter) {
+		return true
+	}
+
+	for _, exception := range spec.Exceptions {
+		if isUserFilter(exception) {
+			return true
+		}
+	}
+
+	for _, step := range spec.GetSequence().GetSteps() {
+		if isUserFilter(step.Filter) {
+			return true
+		}
+	}
+
+	return false
+}
+
+func (s *Server) getDetectionState(ctx context.Context, q querier, uid string) (*detectionState, error) {
 	ret := &detectionState{
 		uid: uid,
 	}
 
-	var lastRunAt sql.NullTime
+	var revision, lastError sql.NullString
+	var activeFrom, evaluatedThrough, scannedThrough, lastRunAt sql.NullTime
 	var lastRunDurationMs sql.NullInt64
-	var lastError sql.NullString
 
-	err := s.db.QueryRowContext(ctx, `
-SELECT evaluated_through, last_run_at, last_run_duration_ms, last_error, consecutive_failures
+	err := q.QueryRowContext(ctx, `
+SELECT revision, active_from, evaluated_through, scanned_through,
+	last_run_at, last_run_duration_ms, last_error, consecutive_failures
 FROM detection_state WHERE uid = ?`, uid).Scan(
-		&ret.evaluatedThrough, &lastRunAt, &lastRunDurationMs, &lastError, &ret.consecutiveFailures)
+		&revision, &activeFrom, &evaluatedThrough, &scannedThrough,
+		&lastRunAt, &lastRunDurationMs, &lastError, &ret.consecutiveFailures)
 	switch {
 	case err == nil:
+		ret.revision = revision.String
+		ret.activeFrom = activeFrom.Time
+		ret.evaluatedThrough = evaluatedThrough.Time
+		ret.scannedThrough = scannedThrough.Time
 		ret.lastRunAt = lastRunAt.Time
 		ret.lastRunDurationMs = uint32(lastRunDurationMs.Int64)
 		ret.lastError = lastError.String
@@ -172,55 +187,103 @@ type execer interface {
 func (s *Server) saveDetectionState(ctx context.Context, e execer, state *detectionState) error {
 	_, err := e.ExecContext(ctx, `
 INSERT OR REPLACE INTO detection_state
-	(uid, evaluated_through, last_run_at, last_run_duration_ms, last_error, consecutive_failures)
-VALUES (?, ?, ?, ?, ?, ?)`,
-		state.uid, state.evaluatedThrough.UTC(), nullTime(state.lastRunAt), state.lastRunDurationMs,
+	(uid, revision, active_from, evaluated_through, scanned_through,
+	last_run_at, last_run_duration_ms, last_error, consecutive_failures)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		state.uid, state.revision, nullTime(state.activeFrom), nullTime(state.evaluatedThrough),
+		nullTime(state.scannedThrough), nullTime(state.lastRunAt), state.lastRunDurationMs,
 		nullStr(state.lastError), state.consecutiveFailures)
 
 	return err
 }
 
-func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection,
-	watermark, rewindFrom, now time.Time) error {
+func (s *Server) activateDetection(ctx context.Context, uid, revision string,
+	prev *detectionState, interval time.Duration, now time.Time) error {
+	activeFrom := alignDown(now.Add(-s.lateness), interval)
+	if prev != nil && !prev.evaluatedThrough.IsZero() {
+		activeFrom = alignDown(prev.evaluatedThrough, interval)
+	}
+
+	var scannedThrough sql.NullTime
+	if err := s.db.QueryRowContext(ctx, `SELECT MAX(ingested_at) FROM event`).Scan(&scannedThrough); err != nil {
+		return err
+	}
+
+	return s.saveDetectionState(ctx, s.db, &detectionState{
+		uid:              uid,
+		revision:         revision,
+		activeFrom:       activeFrom,
+		evaluatedThrough: activeFrom,
+		scannedThrough:   scannedThrough.Time,
+	})
+}
+
+func (s *Server) getRewind(ctx context.Context, kinds []riskv1.Event_Kind,
+	scannedThrough, now time.Time) (time.Time, time.Time, error) {
+	floor := now.Add(-s.correctionHorizon)
+	if scannedThrough.IsZero() {
+		scannedThrough = floor
+	}
+
+	b := &builder{}
+	query := fmt.Sprintf(`SELECT MIN(ts) FILTER (WHERE ts >= %s), MAX(ingested_at) FROM event
+WHERE ingested_at > %s AND %s`, b.p(floor.UTC()), b.p(scannedThrough.UTC()), b.in("kind", enumArgs(kinds)))
+
+	var rewindFrom, maxIngestedAt sql.NullTime
+	if err := s.db.QueryRowContext(ctx, query, b.args...).Scan(&rewindFrom, &maxIngestedAt); err != nil {
+		return time.Time{}, time.Time{}, err
+	}
+
+	return rewindFrom.Time, maxIngestedAt.Time, nil
+}
+
+func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection, now time.Time) error {
 	if err := riskutils.ValidateSpec(det.Spec); err != nil {
 		return err
 	}
 
-	interval := riskutils.GetInterval(det.Spec)
+	if usesUsers(det.Spec) && !s.isUsersSynced() {
+		return nil
+	}
 
-	state, err := s.getDetectionState(ctx, det.Metadata.Uid)
+	interval := riskutils.GetInterval(det.Spec)
+	kinds := riskutils.GetKinds(det.Spec)
+	revision := getRevision(det.Spec)
+
+	state, err := s.getDetectionState(ctx, s.db, det.Metadata.Uid)
 	if err != nil {
 		return err
 	}
 
-	if state == nil {
-		return s.saveDetectionState(ctx, s.db, &detectionState{
-			uid:              det.Metadata.Uid,
-			evaluatedThrough: alignDown(now.Add(-s.lateness), interval),
-		})
+	if state == nil || state.revision != revision || state.evaluatedThrough.IsZero() {
+		return s.activateDetection(ctx, det.Metadata.Uid, revision, state, interval, now)
 	}
 
-	lo := state.evaluatedThrough
-	if !rewindFrom.IsZero() && rewindFrom.Before(lo) {
-		target := alignDown(rewindFrom, interval)
-		if floor := alignDown(now.Add(-s.correctionHorizon), interval); target.Before(floor) {
-			target = floor
-		}
-		if target.Before(lo) {
-			lo = target
-		}
+	watermark, err := s.getWatermark(ctx, s.db, kinds)
+	if err != nil {
+		return err
 	}
-
 	if watermark.IsZero() {
 		return nil
 	}
 
+	rewindFrom, scannedThrough, err := s.getRewind(ctx, kinds, state.scannedThrough, now)
+	if err != nil {
+		return err
+	}
+
+	lo := state.evaluatedThrough
+	if !rewindFrom.IsZero() {
+		if target := alignDown(rewindFrom, interval); target.Before(lo) {
+			lo = target
+		}
+	}
+	if lo.Before(state.activeFrom) {
+		lo = state.activeFrom
+	}
+
 	hi := alignDown(watermark, interval)
 	if !lo.Before(hi) {
-		if lo.Before(state.evaluatedThrough) {
-			state.evaluatedThrough = lo
-			return s.saveDetectionState(ctx, s.db, state)
-		}
 		return nil
 	}
 
@@ -230,36 +293,47 @@ func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection,
 
 	startedAt := time.Now()
 
-	matches, err := s.evaluate(ctx, det.Spec, lo, hi)
+	matches, err := s.evaluate(ctx, s.db, det.Spec, lo, hi, 0)
 	if err != nil {
 		return err
 	}
 
-	isPartial, err := s.hasGap(ctx, lo.Add(-riskutils.GetLookback(det.Spec)), hi)
+	gaps, err := s.getGaps(ctx, s.db, kinds, now)
 	if err != nil {
 		return err
 	}
 
+	lookback := riskutils.GetLookback(det.Spec)
 	for _, m := range matches {
-		m.isPartial = isPartial
+		bucket := alignDown(m.triggerAt, interval)
+		m.isPartial = hasGap(gaps, bucket.Add(-lookback), bucket.Add(interval))
 	}
 
-	state.evaluatedThrough = hi
+	if hi.After(state.evaluatedThrough) {
+		state.evaluatedThrough = hi
+	}
+	if scannedThrough.After(state.scannedThrough) {
+		state.scannedThrough = scannedThrough
+	}
 	state.lastRunAt = now
-	state.lastRunDurationMs = uint32(time.Since(startedAt).Milliseconds())
 	state.lastError = ""
 	state.consecutiveFailures = 0
 
-	return s.applyMatches(ctx, det, lo, hi, matches, isPartial, state)
+	return s.applyMatches(ctx, det, revision, lo, hi, matches, state, startedAt)
 }
 
-func (s *Server) evaluate(ctx context.Context, spec *riskv1.Detection_Spec, lo, hi time.Time) ([]*match, error) {
+type queryer interface {
+	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
+}
+
+func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.Detection_Spec,
+	lo, hi time.Time, limit int) ([]*match, error) {
 	c, err := compile(spec, lo.UTC(), hi.UTC())
 	if err != nil {
 		return nil, err
 	}
 
-	rows, err := s.db.QueryContext(ctx, c.query, c.args...)
+	rows, err := q.QueryContext(ctx, c.query, c.args...)
 	if err != nil {
 		return nil, err
 	}
@@ -267,6 +341,10 @@ func (s *Server) evaluate(ctx context.Context, spec *riskv1.Detection_Spec, lo, 
 
 	var ret []*match
 	for rows.Next() {
+		if limit > 0 && len(ret) >= limit {
+			return nil, errTooManyMatches
+		}
+
 		m, err := c.scan(rows)
 		if err != nil {
 			return nil, err
@@ -277,15 +355,50 @@ func (s *Server) evaluate(ctx context.Context, spec *riskv1.Detection_Spec, lo, 
 	return ret, rows.Err()
 }
 
-func (s *Server) hasGap(ctx context.Context, lo, hi time.Time) (bool, error) {
-	var count int64
-	if err := s.db.QueryRowContext(ctx, `
-SELECT COUNT(*) FROM coverage_gap
-WHERE (from_ts IS NULL OR from_ts < ?) AND (to_ts IS NULL OR to_ts >= ?)`, hi.UTC(), lo.UTC()).Scan(&count); err != nil {
-		return false, err
+var errTooManyMatches = errors.New("too many matches")
+
+type gapRange struct {
+	from time.Time
+	to   time.Time
+}
+
+func (s *Server) getGaps(ctx context.Context, q queryer, kinds []riskv1.Event_Kind, now time.Time) ([]*gapRange, error) {
+	ret := []*gapRange{
+		{
+			to: now.Add(-s.eventRetention),
+		},
 	}
 
-	return count > 0, nil
+	b := &builder{}
+	rows, err := q.QueryContext(ctx,
+		`SELECT from_ts, to_ts FROM coverage_gap WHERE `+b.in("kind", enumArgs(kinds)), b.args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var from, to sql.NullTime
+		if err := rows.Scan(&from, &to); err != nil {
+			return nil, err
+		}
+		ret = append(ret, &gapRange{
+			from: from.Time,
+			to:   to.Time,
+		})
+	}
+
+	return ret, rows.Err()
+}
+
+func hasGap(gaps []*gapRange, lo, hi time.Time) bool {
+	for _, gap := range gaps {
+		if (gap.from.IsZero() || gap.from.Before(hi)) && (gap.to.IsZero() || !gap.to.Before(lo)) {
+			return true
+		}
+	}
+
+	return false
 }
 
 func (s *Server) cleanupDetectionStates(ctx context.Context, active map[string]bool) error {
@@ -293,25 +406,25 @@ func (s *Server) cleanupDetectionStates(ctx context.Context, active map[string]b
 	if err != nil {
 		return err
 	}
+	defer rows.Close()
 
 	var stale []string
 	for rows.Next() {
 		var uid string
 		if err := rows.Scan(&uid); err != nil {
-			rows.Close()
 			return err
 		}
 		if !active[uid] {
 			stale = append(stale, uid)
 		}
 	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
 	rows.Close()
 
 	for _, uid := range stale {
 		if _, err := s.db.ExecContext(ctx, `DELETE FROM detection_state WHERE uid = ?`, uid); err != nil {
-			return err
-		}
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM match WHERE detection_uid = ?`, uid); err != nil {
 			return err
 		}
 

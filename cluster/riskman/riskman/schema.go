@@ -10,7 +10,12 @@ package riskman
 
 import (
 	"context"
+	"database/sql"
+
+	"github.com/pkg/errors"
 )
+
+const schemaVersion = "1"
 
 const refColumns = `user_uid VARCHAR, user_name VARCHAR,
 	session_uid VARCHAR, session_name VARCHAR,
@@ -49,6 +54,7 @@ var schemaQueries = []string{
 	epoch VARCHAR NOT NULL,
 	cursor_seq UBIGINT NOT NULL,
 	deleted_seen UBIGINT NOT NULL,
+	deleted_at_seen TIMESTAMP,
 	head_seq UBIGINT NOT NULL,
 	watermark TIMESTAMP,
 	max_ts TIMESTAMP,
@@ -65,6 +71,7 @@ var schemaQueries = []string{
 )`,
 	`CREATE TABLE IF NOT EXISTS session_location (
 	session_uid VARCHAR PRIMARY KEY,
+	source_ip VARCHAR,
 	country VARCHAR,
 	asn BIGINT,
 	updated_at TIMESTAMP NOT NULL
@@ -72,7 +79,10 @@ var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS dim_user (uid VARCHAR NOT NULL, name VARCHAR, type UTINYINT, groups VARCHAR[])`,
 	`CREATE TABLE IF NOT EXISTS detection_state (
 	uid VARCHAR PRIMARY KEY,
-	evaluated_through TIMESTAMP NOT NULL,
+	revision VARCHAR,
+	active_from TIMESTAMP,
+	evaluated_through TIMESTAMP,
+	scanned_through TIMESTAMP,
 	last_run_at TIMESTAMP,
 	last_run_duration_ms UINTEGER,
 	last_error VARCHAR,
@@ -80,6 +90,7 @@ var schemaQueries = []string{
 )`,
 	`CREATE TABLE IF NOT EXISTS match (
 	detection_uid VARCHAR NOT NULL,
+	revision VARCHAR NOT NULL,
 	occurrence VARCHAR NOT NULL,
 	group_key VARCHAR NOT NULL,
 	trigger_at TIMESTAMP NOT NULL,
@@ -97,14 +108,13 @@ var schemaQueries = []string{
 	name VARCHAR NOT NULL,
 	detection_uid VARCHAR NOT NULL,
 	detection_name VARCHAR NOT NULL,
+	revision VARCHAR NOT NULL,
 	group_key VARCHAR NOT NULL,
 	severity UTINYINT NOT NULL,
 	category UTINYINT NOT NULL,
 	` + refColumns + `,
 	first_at TIMESTAMP NOT NULL,
 	last_at TIMESTAMP NOT NULL,
-	first_trigger_at TIMESTAMP NOT NULL,
-	last_trigger_at TIMESTAMP NOT NULL,
 	match_count UINTEGER NOT NULL,
 	measures VARCHAR,
 	labels VARCHAR,
@@ -116,12 +126,39 @@ var schemaQueries = []string{
 )`,
 }
 
+var schemaTables = []string{
+	"event", "source_state", "coverage_gap", "session_location", "dim_user", "detection_state", "match", "signal",
+}
+
 func (s *Server) initDB(ctx context.Context) error {
+	if _, err := s.db.ExecContext(ctx,
+		`CREATE TABLE IF NOT EXISTS schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)`); err != nil {
+		return err
+	}
+
+	var version string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		for _, table := range schemaTables {
+			if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS `+table); err != nil {
+				return err
+			}
+		}
+	case err != nil:
+		return err
+	case version != schemaVersion:
+		return errors.Errorf("Unsupported RiskMan database schema version: %s", version)
+	}
+
 	for _, query := range schemaQueries {
 		if _, err := s.db.ExecContext(ctx, query); err != nil {
 			return err
 		}
 	}
 
-	return nil
+	_, err = s.db.ExecContext(ctx,
+		`INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT (key) DO NOTHING`, schemaVersion)
+
+	return err
 }

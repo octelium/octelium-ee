@@ -266,6 +266,30 @@ func TestGetAuthenticationEvent(t *testing.T) {
 	ev = getAuthenticationEvent(log).ev
 	assert.Equal(t, riskv1.Event_FAILURE, ev.Outcome)
 	assert.Equal(t, "INVALID_CREDENTIAL", ev.Reason)
+
+	log.Entry.Status = enterprisev1.AuthenticationLog_Entry_SUCCESS
+	assert.Equal(t, riskv1.Event_SUCCESS, getAuthenticationEvent(log).ev.Outcome)
+
+	log.Entry.Status = enterprisev1.AuthenticationLog_Entry_STATUS_UNSET
+	assert.Equal(t, riskv1.Event_SUCCESS, getAuthenticationEvent(log).ev.Outcome)
+
+	log.Entry.Status = enterprisev1.AuthenticationLog_Entry_Status(100)
+	ev = getAuthenticationEvent(log).ev
+	assert.Equal(t, riskv1.Event_OUTCOME_UNSET, ev.Outcome)
+	assert.Equal(t, "", ev.Reason)
+
+	log.Entry.Status = enterprisev1.AuthenticationLog_Entry_SUCCESS
+	log.Entry.Authentication.Info.Downstream.IpAddress = "::ffff:203.0.113.7"
+	record = getEventRecord(&criskv1.ReadLogsResponse_Item{
+		Type: &criskv1.ReadLogsResponse_Item_AuthenticationLog{AuthenticationLog: log},
+	})
+	assert.Equal(t, "203.0.113.7", record.ev.SourceIP)
+
+	log.Entry.Authentication.Info.Downstream.IpAddress = "2001:0db8:0000::0001"
+	record = getEventRecord(&criskv1.ReadLogsResponse_Item{
+		Type: &criskv1.ReadLogsResponse_Item_AuthenticationLog{AuthenticationLog: log},
+	})
+	assert.Equal(t, "2001:db8::1", record.ev.SourceIP)
 }
 
 func TestGetAuditEvent(t *testing.T) {
@@ -293,6 +317,12 @@ func TestGetAuditEvent(t *testing.T) {
 	assert.Equal(t, "core/v1/User/bob", record.ev.Target)
 }
 
+func TestFlagsCapacity(t *testing.T) {
+	for value := range riskv1.Event_Flag_name {
+		assert.Less(t, value, int32(32))
+	}
+}
+
 func TestFlagsMask(t *testing.T) {
 	flags := []riskv1.Event_Flag{riskv1.Event_GUARDRAIL_DENIED, riskv1.Event_TOOL_ERROR}
 	mask := getFlagsMask(flags)
@@ -303,12 +333,14 @@ func TestFlagsMask(t *testing.T) {
 
 func TestIPKey(t *testing.T) {
 	assert.Equal(t, "", getIPKey("invalid"))
-	assert.Equal(t, "00000000000000000000ffff0a000001", getIPKey("10.0.0.1"))
+	assert.Equal(t, "40a000001", getIPKey("10.0.0.1"))
 	assert.Equal(t, getIPKey("10.0.0.1"), getIPKey("::ffff:10.0.0.1"))
+	assert.Equal(t, "620010db8000000000000000000000001", getIPKey("2001:db8::1"))
+	assert.Equal(t, getIPKey("2001:db8::1"), getIPKey("2001:0db8:0000::0001"))
 
 	lo, hi := getNetworkKeyRange(netip.MustParsePrefix("10.0.0.0/8"))
-	assert.Equal(t, "00000000000000000000ffff0a000000", lo)
-	assert.Equal(t, "00000000000000000000ffff0affffff", hi)
+	assert.Equal(t, "40a000000", lo)
+	assert.Equal(t, "40affffff", hi)
 	assert.True(t, getIPKey("10.20.30.40") >= lo && getIPKey("10.20.30.40") <= hi)
 	assert.False(t, getIPKey("11.0.0.0") >= lo && getIPKey("11.0.0.0") <= hi)
 	assert.False(t, getIPKey("2001:db8::1") >= lo && getIPKey("2001:db8::1") <= hi)
@@ -320,6 +352,20 @@ func TestIPKey(t *testing.T) {
 	lo, hi = getNetworkKeyRange(netip.MustParsePrefix("192.168.1.5/32"))
 	assert.Equal(t, lo, hi)
 	assert.Equal(t, getIPKey("192.168.1.5"), lo)
+
+	inRange := func(prefix, ip string) bool {
+		lo, hi := getNetworkKeyRange(netip.MustParsePrefix(prefix))
+		return getIPKey(ip) >= lo && getIPKey(ip) <= hi
+	}
+
+	assert.True(t, inRange("::/0", "2001:db8::1"))
+	assert.False(t, inRange("::/0", "192.0.2.1"))
+	assert.True(t, inRange("0.0.0.0/0", "192.0.2.1"))
+	assert.False(t, inRange("0.0.0.0/0", "2001:db8::1"))
+	assert.True(t, inRange("::ffff:10.0.0.0/104", "10.1.2.3"))
+	assert.False(t, inRange("::ffff:10.0.0.0/104", "11.1.2.3"))
+	assert.True(t, inRange("2001:db8::1/128", "2001:db8::1"))
+	assert.False(t, inRange("2001:db8::1/128", "2001:db8::2"))
 }
 
 func TestAlignDown(t *testing.T) {

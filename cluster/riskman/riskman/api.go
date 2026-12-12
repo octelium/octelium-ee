@@ -27,6 +27,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const (
@@ -34,6 +35,7 @@ const (
 	maxItemsPerPage     = 500
 	maxPreviewRange     = 7 * 24 * time.Hour
 	maxPreviewItems     = 100
+	maxPreviewMatches   = 100000
 	maxTopItems         = 10
 	maxStatusGaps       = 20
 )
@@ -146,6 +148,18 @@ func refCond(b *builder, uidCol, nameCol string, ref *metav1.ObjectReference) (s
 	}
 }
 
+func getTime(arg *timestamppb.Timestamp, def time.Time) (time.Time, error) {
+	if arg == nil {
+		return def, nil
+	}
+
+	if err := arg.CheckValid(); err != nil {
+		return time.Time{}, grpcutils.InvalidArg("Invalid timestamp: %s", err)
+	}
+
+	return arg.AsTime(), nil
+}
+
 func (s *Server) getSignal(ctx context.Context, req *metav1.GetOptions) (*riskv1.Signal, error) {
 	b := &builder{}
 	cond, err := refCond(b, "uid", "name", &metav1.ObjectReference{Uid: req.Uid, Name: req.Name})
@@ -153,7 +167,13 @@ func (s *Server) getSignal(ctx context.Context, req *metav1.GetOptions) (*riskv1
 		return nil, err
 	}
 
-	ret, err := scanSignal(s.db.QueryRowContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	defer tx.Rollback()
+
+	ret, err := scanSignal(tx.QueryRowContext(ctx,
 		fmt.Sprintf(`SELECT %s FROM signal WHERE %s`, signalCols, cond), b.args...))
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
@@ -162,7 +182,7 @@ func (s *Server) getSignal(ctx context.Context, req *metav1.GetOptions) (*riskv1
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := s.setEvidence(ctx, ret); err != nil {
+	if err := s.setEvidence(ctx, tx, ret); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
@@ -215,17 +235,19 @@ func scanEvent(row rowScanner) (*riskv1.Event, error) {
 	}, nil
 }
 
-func (s *Server) setEvidence(ctx context.Context, sig *riskv1.Signal) error {
-	if len(sig.Spec.Evidence) == 0 {
+func (s *Server) setEvidence(ctx context.Context, q queryer, sigs ...*riskv1.Signal) error {
+	var args []any
+	for _, sig := range sigs {
+		for _, ev := range sig.Spec.Evidence {
+			args = append(args, ev.Id)
+		}
+	}
+
+	if len(args) == 0 {
 		return nil
 	}
 
-	args := make([]any, 0, len(sig.Spec.Evidence))
-	for _, ev := range sig.Spec.Evidence {
-		args = append(args, ev.Id)
-	}
-
-	rows, err := s.db.QueryContext(ctx,
+	rows, err := q.QueryContext(ctx,
 		fmt.Sprintf(`SELECT %s FROM event WHERE id IN (%s)`, eventCols, placeholders(len(args))), args...)
 	if err != nil {
 		return err
@@ -244,9 +266,11 @@ func (s *Server) setEvidence(ctx context.Context, sig *riskv1.Signal) error {
 		return err
 	}
 
-	for i, ev := range sig.Spec.Evidence {
-		if full, ok := events[ev.Id]; ok {
-			sig.Spec.Evidence[i] = full
+	for _, sig := range sigs {
+		for i, ev := range sig.Spec.Evidence {
+			if full, ok := events[ev.Id]; ok {
+				sig.Spec.Evidence[i] = full
+			}
 		}
 	}
 
@@ -287,11 +311,23 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 	if len(req.Categories) > 0 {
 		conds = append(conds, b.in("category", enumArgs(req.Categories)))
 	}
+	from, err := getTime(req.From, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	to, err := getTime(req.To, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	if req.From != nil && req.To != nil && !from.Before(to) {
+		return nil, grpcutils.InvalidArg("from must be before to")
+	}
+
 	if req.From != nil {
-		conds = append(conds, fmt.Sprintf("last_at >= %s", b.p(req.From.AsTime())))
+		conds = append(conds, fmt.Sprintf("last_at >= %s", b.p(from)))
 	}
 	if req.To != nil {
-		conds = append(conds, fmt.Sprintf("first_at < %s", b.p(req.To.AsTime())))
+		conds = append(conds, fmt.Sprintf("first_at < %s", b.p(to)))
 	}
 
 	where := "true"
@@ -317,28 +353,28 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 		},
 	}
 
-	if err := s.db.QueryRowContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	defer tx.Rollback()
+
+	if err := tx.QueryRowContext(ctx,
 		fmt.Sprintf(`SELECT COUNT(*) FROM signal WHERE %s`, where), b.args...).
 		Scan(&ret.ListResponseMeta.TotalCount); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
+	if err := queryRows(ctx, tx, fmt.Sprintf(
 		`SELECT %s FROM signal WHERE %s ORDER BY last_at DESC, uid LIMIT %d OFFSET %d`,
-		signalCols, where, itemsPerPage, uint64(page)*uint64(itemsPerPage)), b.args...)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		sig, err := scanSignal(rows)
+		signalCols, where, itemsPerPage, uint64(page)*uint64(itemsPerPage)), b.args, func(row rowScanner) error {
+		sig, err := scanSignal(row)
 		if err != nil {
-			return nil, grpcutils.InternalWithErr(err)
+			return err
 		}
 		ret.Items = append(ret.Items, sig)
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
@@ -349,13 +385,13 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 
 func (s *Server) getSignalSummary(ctx context.Context,
 	req *riskv1.GetSignalSummaryRequest, now time.Time) (*riskv1.GetSignalSummaryResponse, error) {
-	to := now
-	if req.To != nil {
-		to = req.To.AsTime()
+	to, err := getTime(req.To, now)
+	if err != nil {
+		return nil, err
 	}
-	from := to.Add(-7 * 24 * time.Hour)
-	if req.From != nil {
-		from = req.From.AsTime()
+	from, err := getTime(req.From, to.Add(-7*24*time.Hour))
+	if err != nil {
+		return nil, err
 	}
 	if !from.Before(to) {
 		return nil, grpcutils.InvalidArg("from must be before to")
@@ -366,17 +402,23 @@ func (s *Server) getSignalSummary(ctx context.Context,
 		bucket = 24 * time.Hour
 	}
 
-	where := `state = $1 AND last_at >= $2 AND first_at < $3`
+	where := `state = $1 AND first_at >= $2 AND first_at < $3`
 	args := []any{int32(riskv1.Signal_Status_ACTIVE), from.UTC(), to.UTC()}
 
 	ret := &riskv1.GetSignalSummaryResponse{}
 
-	if err := s.db.QueryRowContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	defer tx.Rollback()
+
+	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM signal WHERE `+where, args...).Scan(&ret.TotalCount); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := queryRows(ctx, s.db, `SELECT severity, COUNT(*) FROM signal WHERE `+where+
+	if err := queryRows(ctx, tx, `SELECT severity, COUNT(*) FROM signal WHERE `+where+
 		` GROUP BY severity ORDER BY severity`, args, func(row rowScanner) error {
 		item := &riskv1.GetSignalSummaryResponse_SeverityCount{}
 		var severity int32
@@ -390,7 +432,7 @@ func (s *Server) getSignalSummary(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := queryRows(ctx, s.db, `SELECT category, COUNT(*) FROM signal WHERE `+where+
+	if err := queryRows(ctx, tx, `SELECT category, COUNT(*) FROM signal WHERE `+where+
 		` GROUP BY category ORDER BY category`, args, func(row rowScanner) error {
 		item := &riskv1.GetSignalSummaryResponse_CategoryCount{}
 		var category int32
@@ -404,7 +446,7 @@ func (s *Server) getSignalSummary(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT detection_uid, any_value(detection_name), COUNT(*) AS c
+	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT detection_uid, any_value(detection_name), COUNT(*) AS c
 FROM signal WHERE %s GROUP BY detection_uid ORDER BY c DESC, detection_uid LIMIT %d`, where, maxTopItems),
 		args, func(row rowScanner) error {
 			var uid, name string
@@ -419,7 +461,7 @@ FROM signal WHERE %s GROUP BY detection_uid ORDER BY c DESC, detection_uid LIMIT
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT user_uid, any_value(user_name), COUNT(*) AS c
+	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT user_uid, any_value(user_name), COUNT(*) AS c
 FROM signal WHERE %s AND user_uid IS NOT NULL GROUP BY user_uid ORDER BY c DESC, user_uid LIMIT %d`, where, maxTopItems),
 		args, func(row rowScanner) error {
 			var uid string
@@ -435,7 +477,7 @@ FROM signal WHERE %s AND user_uid IS NOT NULL GROUP BY user_uid ORDER BY c DESC,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT epoch_us(last_at) // %d AS b,
+	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT epoch_us(first_at) // %d AS b,
 	COUNT(*) FILTER (WHERE severity = %d), COUNT(*) FILTER (WHERE severity = %d),
 	COUNT(*) FILTER (WHERE severity = %d), COUNT(*) FILTER (WHERE severity = %d)
 FROM signal WHERE %s GROUP BY b ORDER BY b`, bucket.Microseconds(),
@@ -456,8 +498,8 @@ FROM signal WHERE %s GROUP BY b ORDER BY b`, bucket.Microseconds(),
 	return ret, nil
 }
 
-func queryRows(ctx context.Context, db *sql.DB, query string, args []any, fn func(row rowScanner) error) error {
-	rows, err := db.QueryContext(ctx, query, args...)
+func queryRows(ctx context.Context, q queryer, query string, args []any, fn func(row rowScanner) error) error {
+	rows, err := q.QueryContext(ctx, query, args...)
 	if err != nil {
 		return err
 	}
@@ -475,8 +517,19 @@ func queryRows(ctx context.Context, db *sql.DB, query string, args []any, fn fun
 func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, error) {
 	ret := &riskv1.GetStatusResponse{}
 
+	detList, err := s.octeliumC.RiskC().ListDetection(ctx, &rmetav1.ListOptions{})
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	defer tx.Rollback()
+
 	for _, src := range sources {
-		state, err := s.getSourceState(ctx, s.db, src.kind)
+		state, err := s.getSourceState(ctx, tx, src.kind)
 		if err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
@@ -498,7 +551,7 @@ func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, erro
 			item.PendingCount = state.headSeq - state.cursor
 		}
 
-		if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT reason, from_ts, to_ts, detected_at
+		if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT reason, from_ts, to_ts, detected_at
 FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatusGaps),
 			[]any{int32(src.kind)}, func(row rowScanner) error {
 				var reason int32
@@ -526,13 +579,8 @@ FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatus
 		ret.Sources = append(ret.Sources, item)
 	}
 
-	detList, err := s.octeliumC.RiskC().ListDetection(ctx, &rmetav1.ListOptions{})
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
 	activeCounts := make(map[string]uint64)
-	if err := queryRows(ctx, s.db,
+	if err := queryRows(ctx, tx,
 		`SELECT detection_uid, COUNT(*) FROM signal WHERE state = $1 GROUP BY detection_uid`,
 		[]any{int32(riskv1.Signal_Status_ACTIVE)}, func(row rowScanner) error {
 			var uid string
@@ -552,12 +600,17 @@ FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatus
 			ActiveSignalCount: activeCounts[det.Metadata.Uid],
 		}
 
-		state, err := s.getDetectionState(ctx, det.Metadata.Uid)
+		state, err := s.getDetectionState(ctx, tx, det.Metadata.Uid)
 		if err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
 		if state != nil {
-			item.EvaluatedThrough = pbutils.Timestamp(state.evaluatedThrough)
+			if !state.activeFrom.IsZero() {
+				item.ActiveFrom = pbutils.Timestamp(state.activeFrom)
+			}
+			if !state.evaluatedThrough.IsZero() {
+				item.EvaluatedThrough = pbutils.Timestamp(state.evaluatedThrough)
+			}
 			if !state.lastRunAt.IsZero() {
 				item.LastRunAt = pbutils.Timestamp(state.lastRunAt)
 			}
@@ -570,7 +623,7 @@ FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatus
 	}
 
 	var oldest sql.NullTime
-	if err := s.db.QueryRowContext(ctx, `SELECT MIN(ts) FROM event`).Scan(&oldest); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT MIN(ts) FROM event`).Scan(&oldest); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 	if oldest.Valid {
@@ -586,13 +639,33 @@ func (s *Server) previewDetection(ctx context.Context,
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	to := now
-	if req.To != nil {
-		to = req.To.AsTime()
+	interval := riskutils.GetInterval(req.Spec)
+	kinds := riskutils.GetKinds(req.Spec)
+	lookback := riskutils.GetLookback(req.Spec)
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
 	}
-	from := to.Add(-24 * time.Hour)
-	if req.From != nil {
-		from = req.From.AsTime()
+	defer tx.Rollback()
+
+	watermark, err := s.getWatermark(ctx, tx, kinds)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	defaultTo := now
+	if !watermark.IsZero() && watermark.Before(now) {
+		defaultTo = alignDown(watermark, interval)
+	}
+
+	to, err := getTime(req.To, defaultTo)
+	if err != nil {
+		return nil, err
+	}
+	from, err := getTime(req.From, to.Add(-24*time.Hour))
+	if err != nil {
+		return nil, err
 	}
 	if !from.Before(to) {
 		return nil, grpcutils.InvalidArg("from must be before to")
@@ -601,29 +674,27 @@ func (s *Server) previewDetection(ctx context.Context,
 		return nil, grpcutils.InvalidArg("The preview range must not exceed %s", maxPreviewRange)
 	}
 
-	interval := riskutils.GetInterval(req.Spec)
 	lo := alignDown(from, interval)
-	hi := alignDown(to, interval)
-	if !lo.Before(hi) {
-		hi = lo.Add(interval)
+	hi := alignUp(to, interval)
+
+	matches, err := s.evaluate(ctx, tx, req.Spec, lo, hi, maxPreviewMatches)
+	if err != nil {
+		if errors.Is(err, errTooManyMatches) {
+			return nil, grpcutils.InvalidArg(
+				"The preview has more than %d matches. Narrow down the Detection or the time range", maxPreviewMatches)
+		}
+		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	matches, err := s.evaluate(ctx, req.Spec, lo, hi)
+	gaps, err := s.getGaps(ctx, tx, kinds, now)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	isPartial, err := s.hasGap(ctx, lo.Add(-riskutils.GetLookback(req.Spec)), hi)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	watermark, err := s.getWatermark(ctx)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	if watermark.Before(hi) {
-		isPartial = true
+	for _, m := range matches {
+		bucket := alignDown(m.triggerAt, interval)
+		m.isPartial = hasGap(gaps, bucket.Add(-lookback), bucket.Add(interval)) ||
+			watermark.Before(bucket.Add(interval))
 	}
 
 	idx := 0
@@ -634,7 +705,6 @@ func (s *Server) previewDetection(ctx context.Context,
 
 	grouped := make(map[string][]*match)
 	for _, m := range matches {
-		m.isPartial = isPartial
 		grouped[m.signalUID] = append(grouped[m.signalUID], m)
 	}
 
@@ -662,17 +732,15 @@ func (s *Server) previewDetection(ctx context.Context,
 		MatchCount: uint32(len(matches)),
 		From:       pbutils.Timestamp(lo),
 		To:         pbutils.Timestamp(hi),
-		IsPartial:  isPartial,
+		IsPartial:  hasGap(gaps, lo.Add(-lookback), hi) || watermark.Before(hi),
 	}
 
 	if len(items) > maxPreviewItems {
 		items = items[:maxPreviewItems]
 	}
 
-	for _, sig := range items {
-		if err := s.setEvidence(ctx, sig); err != nil {
-			return nil, grpcutils.InternalWithErr(err)
-		}
+	if err := s.setEvidence(ctx, tx, items...); err != nil {
+		return nil, grpcutils.InternalWithErr(err)
 	}
 
 	ret.Items = items

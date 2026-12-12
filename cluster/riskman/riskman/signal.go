@@ -14,6 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,32 +27,51 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 )
 
+const (
+	maxLabels            = 20
+	maxSignalNamePrefix  = 31
+	signalNameRandomSize = 8
+)
+
 type signalRange struct {
-	uid          string
-	groupKey     string
-	firstTrigger time.Time
-	lastTrigger  time.Time
-	isNew        bool
+	uid      string
+	groupKey string
+	firstAt  time.Time
+	lastAt   time.Time
+	isNew    bool
+}
+
+func compareMatches(a, b *match) int {
+	if ret := a.triggerAt.Compare(b.triggerAt); ret != 0 {
+		return ret
+	}
+
+	return strings.Compare(a.occurrence, b.occurrence)
 }
 
 func assignMatches(ranges []*signalRange, prev map[string]string, matches []*match,
 	suppression time.Duration, newUID func() string) []*signalRange {
 	byUID := make(map[string]*signalRange)
+	byGroup := make(map[string][]*signalRange)
 	for _, r := range ranges {
 		byUID[r.uid] = r
+		byGroup[r.groupKey] = append(byGroup[r.groupKey], r)
 	}
 
 	extend := func(r *signalRange, m *match) {
-		if m.triggerAt.Before(r.firstTrigger) {
-			r.firstTrigger = m.triggerAt
+		if m.firstAt.Before(r.firstAt) {
+			r.firstAt = m.firstAt
 		}
-		if m.triggerAt.After(r.lastTrigger) {
-			r.lastTrigger = m.triggerAt
+		if m.lastAt.After(r.lastAt) {
+			r.lastAt = m.lastAt
 		}
 	}
 
 	slices.SortStableFunc(matches, func(a, b *match) int {
-		return a.triggerAt.Compare(b.triggerAt)
+		if ret := a.firstAt.Compare(b.firstAt); ret != 0 {
+			return ret
+		}
+		return compareMatches(a, b)
 	})
 
 	for _, m := range matches {
@@ -64,27 +84,26 @@ func assignMatches(ranges []*signalRange, prev map[string]string, matches []*mat
 		}
 
 		var best *signalRange
-		for _, r := range ranges {
-			if r.groupKey != m.groupKey ||
-				m.triggerAt.Before(r.firstTrigger.Add(-suppression)) ||
-				m.triggerAt.After(r.lastTrigger.Add(suppression)) {
+		for _, r := range byGroup[m.groupKey] {
+			if m.firstAt.After(r.lastAt.Add(suppression)) || m.lastAt.Before(r.firstAt.Add(-suppression)) {
 				continue
 			}
-			if best == nil || r.lastTrigger.After(best.lastTrigger) {
+			if best == nil || r.lastAt.After(best.lastAt) {
 				best = r
 			}
 		}
 
 		if best == nil {
 			best = &signalRange{
-				uid:          newUID(),
-				groupKey:     m.groupKey,
-				firstTrigger: m.triggerAt,
-				lastTrigger:  m.triggerAt,
-				isNew:        true,
+				uid:      newUID(),
+				groupKey: m.groupKey,
+				firstAt:  m.firstAt,
+				lastAt:   m.lastAt,
+				isNew:    true,
 			}
 			ranges = append(ranges, best)
 			byUID[best.uid] = best
+			byGroup[best.groupKey] = append(byGroup[best.groupKey], best)
 		}
 
 		m.signalUID = best.uid
@@ -94,13 +113,22 @@ func assignMatches(ranges []*signalRange, prev map[string]string, matches []*mat
 	return ranges
 }
 
+func getSignalName(detectionName string) string {
+	prefix := detectionName
+	if len(prefix) > maxSignalNamePrefix {
+		prefix = strings.TrimRight(prefix[:maxSignalNamePrefix], "-")
+	}
+
+	return fmt.Sprintf("%s-%s", prefix, utilrand.GetRandomStringLowercase(signalNameRandomSize))
+}
+
 func newSignal(det *riskv1.Detection, uid string) *riskv1.Signal {
 	return &riskv1.Signal{
 		ApiVersion: uriskv1.APIVersion,
 		Kind:       uriskv1.KindSignal,
 		Metadata: &metav1.Metadata{
 			Uid:  uid,
-			Name: fmt.Sprintf("%s-%s", det.Metadata.Name, utilrand.GetRandomStringCanonical(8)),
+			Name: getSignalName(det.Metadata.Name),
 		},
 		Spec: &riskv1.Signal_Spec{
 			DetectionRef: getDetectionRef(det.Metadata.Uid, det.Metadata.Name),
@@ -142,14 +170,16 @@ func aggregateSignal(sig *riskv1.Signal, matches []*match) {
 		return
 	}
 
-	slices.SortStableFunc(matches, func(a, b *match) int {
-		return a.triggerAt.Compare(b.triggerAt)
-	})
+	slices.SortStableFunc(matches, compareMatches)
 
-	latest := matches[len(matches)-1]
+	first := matches[0]
 
-	firstAt, lastAt := matches[0].firstAt, matches[0].lastAt
+	firstAt, lastAt := first.firstAt, first.lastAt
 	coverage := riskv1.Signal_Status_COMPLETE
+	var measures []*riskv1.Signal_Spec_Measure
+	var labels []*riskv1.Signal_Spec_Label
+	var evidence []string
+
 	for _, m := range matches {
 		if m.firstAt.Before(firstAt) {
 			firstAt = m.firstAt
@@ -160,21 +190,38 @@ func aggregateSignal(sig *riskv1.Signal, matches []*match) {
 		if m.isPartial {
 			coverage = riskv1.Signal_Status_PARTIAL
 		}
-	}
 
-	var evidence []string
-	for i := len(matches) - 1; i >= 0 && len(evidence) < maxEvidence; i-- {
-		for _, id := range matches[i].evidence {
-			if len(evidence) >= maxEvidence {
-				break
+		for _, measure := range m.measures {
+			idx := slices.IndexFunc(measures, func(item *riskv1.Signal_Spec_Measure) bool {
+				return item.Name == measure.Name
+			})
+			switch {
+			case idx < 0:
+				measures = append(measures, &riskv1.Signal_Spec_Measure{
+					Name:  measure.Name,
+					Value: measure.Value,
+				})
+			case measure.Value > measures[idx].Value:
+				measures[idx].Value = measure.Value
 			}
-			if !slices.Contains(evidence, id) {
+		}
+
+		for _, label := range m.labels {
+			if len(labels) < maxLabels && !slices.ContainsFunc(labels, func(item *riskv1.Signal_Spec_Label) bool {
+				return item.Name == label.Name && item.Value == label.Value
+			}) {
+				labels = append(labels, label)
+			}
+		}
+
+		for _, id := range m.evidence {
+			if len(evidence) < maxEvidence && !slices.Contains(evidence, id) {
 				evidence = append(evidence, id)
 			}
 		}
 	}
 
-	refs := latest.refs
+	refs := first.refs
 	spec.UserRef = getRef(ucorev1.KindUser, refs.userUID, refs.userName)
 	spec.SessionRef = getRef(ucorev1.KindSession, refs.sessionUID, refs.sessionName)
 	spec.DeviceRef = getRef(ucorev1.KindDevice, refs.deviceUID, refs.deviceName)
@@ -182,8 +229,8 @@ func aggregateSignal(sig *riskv1.Signal, matches []*match) {
 	spec.SourceIP = refs.sourceIP
 	spec.FirstEventAt = pbutils.Timestamp(firstAt)
 	spec.LastEventAt = pbutils.Timestamp(lastAt)
-	spec.Measures = latest.measures
-	spec.Labels = latest.labels
+	spec.Measures = measures
+	spec.Labels = labels
 	spec.MatchCount = uint32(len(matches))
 	spec.Evidence = nil
 	for _, id := range evidence {
@@ -194,8 +241,8 @@ func aggregateSignal(sig *riskv1.Signal, matches []*match) {
 	sig.Status.Coverage = coverage
 }
 
-func (s *Server) applyMatches(ctx context.Context, det *riskv1.Detection,
-	lo, hi time.Time, matches []*match, isPartial bool, state *detectionState) error {
+func (s *Server) applyMatches(ctx context.Context, det *riskv1.Detection, revision string,
+	lo, hi time.Time, matches []*match, state *detectionState, startedAt time.Time) error {
 	uid := det.Metadata.Uid
 	now := time.Now().UTC()
 
@@ -208,47 +255,45 @@ func (s *Server) applyMatches(ctx context.Context, det *riskv1.Detection,
 	prev := make(map[string]string)
 	touched := make(map[string]bool)
 
-	rows, err := tx.QueryContext(ctx,
-		`SELECT occurrence, signal_uid FROM match WHERE detection_uid = ? AND trigger_at >= ? AND trigger_at < ?`,
-		uid, lo, hi)
-	if err != nil {
+	if err := queryRows(ctx, tx, `
+SELECT occurrence, signal_uid FROM match
+WHERE detection_uid = $1 AND revision = $2 AND trigger_at >= $3 AND trigger_at < $4`,
+		[]any{uid, revision, lo, hi}, func(row rowScanner) error {
+			var occurrence, signalUID string
+			if err := row.Scan(&occurrence, &signalUID); err != nil {
+				return err
+			}
+			prev[occurrence] = signalUID
+			touched[signalUID] = true
+			return nil
+		}); err != nil {
 		return err
 	}
-	for rows.Next() {
-		var occurrence, signalUID string
-		if err := rows.Scan(&occurrence, &signalUID); err != nil {
-			rows.Close()
-			return err
-		}
-		prev[occurrence] = signalUID
-		touched[signalUID] = true
-	}
-	rows.Close()
 
 	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM match WHERE detection_uid = ? AND trigger_at >= ? AND trigger_at < ?`, uid, lo, hi); err != nil {
+		`DELETE FROM match WHERE detection_uid = ? AND revision = ? AND trigger_at >= ? AND trigger_at < ?`,
+		uid, revision, lo, hi); err != nil {
 		return err
 	}
 
 	suppression := riskutils.GetSuppression(det.Spec)
 
 	var ranges []*signalRange
-	rows, err = tx.QueryContext(ctx, `
-SELECT uid, group_key, first_trigger_at, last_trigger_at FROM signal
-WHERE detection_uid = ? AND state = ? AND last_trigger_at >= ?`,
-		uid, int32(riskv1.Signal_Status_ACTIVE), lo.Add(-suppression))
-	if err != nil {
+	if err := queryRows(ctx, tx, `
+SELECT uid, group_key, first_at, last_at FROM signal
+WHERE detection_uid = $1 AND revision = $2 AND state = $3 AND last_at >= $4`,
+		[]any{uid, revision, int32(riskv1.Signal_Status_ACTIVE),
+			lo.Add(-suppression - riskutils.GetLookback(det.Spec))},
+		func(row rowScanner) error {
+			r := &signalRange{}
+			if err := row.Scan(&r.uid, &r.groupKey, &r.firstAt, &r.lastAt); err != nil {
+				return err
+			}
+			ranges = append(ranges, r)
+			return nil
+		}); err != nil {
 		return err
 	}
-	for rows.Next() {
-		r := &signalRange{}
-		if err := rows.Scan(&r.uid, &r.groupKey, &r.firstTrigger, &r.lastTrigger); err != nil {
-			rows.Close()
-			return err
-		}
-		ranges = append(ranges, r)
-	}
-	rows.Close()
 
 	ranges = assignMatches(ranges, prev, matches, suppression, func() string {
 		return uuid.New().String()
@@ -261,22 +306,21 @@ WHERE detection_uid = ? AND state = ? AND last_trigger_at >= ?`,
 
 		sig := newSignal(det, r.uid)
 		if _, err := tx.ExecContext(ctx, `
-INSERT INTO signal (uid, name, detection_uid, detection_name, group_key, severity, category,
-	first_at, last_at, first_trigger_at, last_trigger_at, match_count, state, coverage, created_at, updated_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
-			r.uid, sig.Metadata.Name, uid, det.Metadata.Name, r.groupKey,
-			int32(det.Spec.Severity), int32(det.Spec.Category),
-			r.firstTrigger, r.lastTrigger, r.firstTrigger, r.lastTrigger,
+INSERT INTO signal (uid, name, detection_uid, detection_name, revision, group_key, severity, category,
+	first_at, last_at, match_count, state, coverage, created_at, updated_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?, ?, ?)`,
+			r.uid, sig.Metadata.Name, uid, det.Metadata.Name, revision, r.groupKey,
+			int32(det.Spec.Severity), int32(det.Spec.Category), r.firstAt.UTC(), r.lastAt.UTC(),
 			int32(riskv1.Signal_Status_ACTIVE), int32(riskv1.Signal_Status_COMPLETE), now, now); err != nil {
 			return err
 		}
 	}
 
 	stmt, err := tx.PrepareContext(ctx, `
-INSERT INTO match (detection_uid, occurrence, group_key, trigger_at, first_at, last_at, signal_uid,
+INSERT INTO match (detection_uid, revision, occurrence, group_key, trigger_at, first_at, last_at, signal_uid,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
 	measures, labels, evidence, is_partial)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -286,9 +330,9 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 		measures, _ := json.Marshal(m.measures)
 		labels, _ := json.Marshal(m.labels)
 
-		args := []any{uid, m.occurrence, m.groupKey, m.triggerAt, m.firstAt.UTC(), m.lastAt.UTC(), m.signalUID}
+		args := []any{uid, revision, m.occurrence, m.groupKey, m.triggerAt, m.firstAt.UTC(), m.lastAt.UTC(), m.signalUID}
 		args = append(args, m.refs.values()...)
-		args = append(args, string(measures), string(labels), getStringList(m.evidence), isPartial)
+		args = append(args, string(measures), string(labels), getStringList(m.evidence), m.isPartial)
 
 		if _, err := stmt.ExecContext(ctx, args...); err != nil {
 			return err
@@ -299,6 +343,8 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err := s.refreshSignals(ctx, tx, det, touched, now); err != nil {
 		return err
 	}
+
+	state.lastRunDurationMs = uint32(time.Since(startedAt).Milliseconds())
 
 	if err := s.saveDetectionState(ctx, tx, state); err != nil {
 		return err
@@ -328,28 +374,20 @@ func (s *Server) refreshSignals(ctx context.Context, tx *sql.Tx, det *riskv1.Det
 		grouped[uid] = nil
 	}
 
-	rows, err := tx.QueryContext(ctx, `
-SELECT signal_uid, trigger_at, first_at, last_at,
+	if err := queryRows(ctx, tx, `
+SELECT signal_uid, occurrence, trigger_at, first_at, last_at,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
 	measures, labels, evidence, is_partial
-FROM match WHERE signal_uid IN (`+placeholders(len(args))+`)`, args...)
-	if err != nil {
-		return err
-	}
-
-	for rows.Next() {
-		m, err := scanMatch(rows)
+FROM match WHERE signal_uid IN (`+placeholders(len(args))+`)`, args, func(row rowScanner) error {
+		m, err := scanMatch(row)
 		if err != nil {
-			rows.Close()
 			return err
 		}
 		grouped[m.signalUID] = append(grouped[m.signalUID], m)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+		return nil
+	}); err != nil {
 		return err
 	}
-	rows.Close()
 
 	for uid, matches := range grouped {
 		sig := newSignal(det, uid)
@@ -373,13 +411,10 @@ FROM match WHERE signal_uid IN (`+placeholders(len(args))+`)`, args...)
 			evidence = append(evidence, ev.Id)
 		}
 
-		firstTrigger, lastTrigger := matches[0].triggerAt, matches[len(matches)-1].triggerAt
-		latest := matches[len(matches)-1]
-
 		args := []any{int32(det.Spec.Severity), int32(det.Spec.Category)}
-		args = append(args, latest.refs.values()...)
+		args = append(args, matches[0].refs.values()...)
 		args = append(args,
-			spec.FirstEventAt.AsTime(), spec.LastEventAt.AsTime(), firstTrigger, lastTrigger, spec.MatchCount,
+			spec.FirstEventAt.AsTime(), spec.LastEventAt.AsTime(), spec.MatchCount,
 			string(measures), string(labels), getStringList(evidence),
 			int32(sig.Status.State), int32(sig.Status.Coverage), now, uid)
 
@@ -387,7 +422,7 @@ FROM match WHERE signal_uid IN (`+placeholders(len(args))+`)`, args...)
 UPDATE signal SET severity = ?, category = ?,
 	user_uid = ?, user_name = ?, session_uid = ?, session_name = ?, device_uid = ?, device_name = ?,
 	service_uid = ?, service_name = ?, source_ip = ?,
-	first_at = ?, last_at = ?, first_trigger_at = ?, last_trigger_at = ?, match_count = ?,
+	first_at = ?, last_at = ?, match_count = ?,
 	measures = ?, labels = ?, evidence = ?, state = ?, coverage = ?, updated_at = ?
 WHERE uid = ?`, args...); err != nil {
 			return err
@@ -408,7 +443,7 @@ func scanMatch(rows rowScanner) (*match, error) {
 
 	refDests, setRefs := scanRefs(&ret.refs)
 
-	dests := []any{&ret.signalUID, &ret.triggerAt, &ret.firstAt, &ret.lastAt}
+	dests := []any{&ret.signalUID, &ret.occurrence, &ret.triggerAt, &ret.firstAt, &ret.lastAt}
 	dests = append(dests, refDests...)
 	dests = append(dests, &measures, &labels, &evidence, &ret.isPartial)
 

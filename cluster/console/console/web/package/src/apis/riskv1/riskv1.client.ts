@@ -90,8 +90,9 @@ export interface IMainServiceClient {
     listDetectionTemplate(input: ListDetectionTemplateOptions, options?: RpcOptions): UnaryCall<ListDetectionTemplateOptions, DetectionTemplateList>;
     /**
      * PreviewDetection evaluates a Detection specification over a past time
-     * range exactly like the Cluster evaluates a Detection, without storing
-     * anything, and returns the Signals that it would have raised.
+     * range like the Cluster evaluates a Detection, without storing anything,
+     * and returns the Signals that it would have raised. The matches are only
+     * merged with each other, regardless of the Signals that already exist.
      *
      * @generated from protobuf rpc: PreviewDetection
      */
@@ -197,8 +198,9 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     }
     /**
      * PreviewDetection evaluates a Detection specification over a past time
-     * range exactly like the Cluster evaluates a Detection, without storing
-     * anything, and returns the Signals that it would have raised.
+     * range like the Cluster evaluates a Detection, without storing anything,
+     * and returns the Signals that it would have raised. The matches are only
+     * merged with each other, regardless of the Signals that already exist.
      *
      * @generated from protobuf rpc: PreviewDetection
      */

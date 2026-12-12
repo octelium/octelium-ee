@@ -66,6 +66,40 @@ func TestDefaults(t *testing.T) {
 	travel := &riskv1.Detection_Spec_ImpossibleTravel{}
 	assert.Equal(t, DefaultMaxSpeedKmh, GetMaxSpeedKmh(travel))
 	assert.Equal(t, DefaultMinDistanceKm, GetMinDistanceKm(travel))
+	assert.Equal(t, 72058*time.Second, GetTravelLookback(travel))
+	assert.Equal(t, 20016*time.Hour/100, GetLookback(&riskv1.Detection_Spec{
+		Type: &riskv1.Detection_Spec_ImpossibleTravel_{
+			ImpossibleTravel: &riskv1.Detection_Spec_ImpossibleTravel{MaxSpeedKmh: 100},
+		},
+	}))
+}
+
+func TestGetKinds(t *testing.T) {
+	spec := newThresholdSpec()
+	assert.Equal(t, []riskv1.Event_Kind{
+		riskv1.Event_ACCESS, riskv1.Event_AUTHENTICATION, riskv1.Event_AUDIT,
+	}, GetKinds(spec))
+
+	spec.Filter = &riskv1.EventFilter{Kinds: []riskv1.Event_Kind{riskv1.Event_AUDIT, riskv1.Event_ACCESS}}
+	assert.Equal(t, []riskv1.Event_Kind{riskv1.Event_ACCESS, riskv1.Event_AUDIT}, GetKinds(spec))
+
+	spec.Type = &riskv1.Detection_Spec_ImpossibleTravel_{
+		ImpossibleTravel: &riskv1.Detection_Spec_ImpossibleTravel{},
+	}
+	assert.Empty(t, GetKinds(spec))
+
+	spec.Filter = nil
+	assert.Equal(t, []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION}, GetKinds(spec))
+
+	spec.Type = &riskv1.Detection_Spec_Sequence_{
+		Sequence: &riskv1.Detection_Spec_Sequence{
+			Steps: []*riskv1.Detection_Spec_Sequence_Step{
+				{Filter: &riskv1.EventFilter{Kinds: []riskv1.Event_Kind{riskv1.Event_AUDIT}}},
+				{Filter: &riskv1.EventFilter{Kinds: []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION}}},
+			},
+		},
+	}
+	assert.Equal(t, []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION, riskv1.Event_AUDIT}, GetKinds(spec))
 }
 
 func TestValidateSpec(t *testing.T) {
@@ -131,6 +165,22 @@ func TestValidateSpec(t *testing.T) {
 		func(spec *riskv1.Detection_Spec) {
 			spec.GetThreshold().Conditions[0].Aggregation = riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT
 			spec.GetThreshold().Conditions[0].Field = riskv1.Event_USER
+		},
+		func(spec *riskv1.Detection_Spec) {
+			spec.GetThreshold().Conditions = append(spec.GetThreshold().Conditions,
+				&riskv1.Detection_Spec_Threshold_Condition{
+					Aggregation: riskv1.Detection_Spec_Threshold_Condition_COUNT,
+					Min:         20,
+				})
+		},
+		func(spec *riskv1.Detection_Spec) {
+			spec.Suppression = &metav1.Duration{}
+		},
+		func(spec *riskv1.Detection_Spec) {
+			spec.Interval = &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 4294967295}}
+		},
+		func(spec *riskv1.Detection_Spec) {
+			spec.Suppression = &metav1.Duration{Type: &metav1.Duration_Months{Months: 4294967295}}
 		},
 	}
 
@@ -238,10 +288,23 @@ func TestValidateSequence(t *testing.T) {
 		func(spec *riskv1.Detection_Spec_Sequence) {
 			spec.MaxSpan = &metav1.Duration{Type: &metav1.Duration_Days{Days: 2}}
 		},
+		func(spec *riskv1.Detection_Spec_Sequence) {
+			spec.Steps[1].MinCount = 2
+		},
+		func(spec *riskv1.Detection_Spec_Sequence) {
+			spec.Steps[1].Filter.Kinds = []riskv1.Event_Kind{riskv1.Event_AUDIT}
+		},
 	} {
 		spec := newSpec()
+		spec.Filter = &riskv1.EventFilter{Kinds: []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION}}
 		fn(spec.GetSequence())
 		assert.NotNil(t, ValidateSpec(spec), "case %d", i)
+	}
+
+	{
+		spec := newSpec()
+		spec.GetSequence().Steps[1].MinCount = 1
+		assert.Nil(t, ValidateSpec(spec))
 	}
 }
 
@@ -259,6 +322,12 @@ func TestValidateImpossibleTravel(t *testing.T) {
 	assert.Nil(t, ValidateSpec(newSpec(&riskv1.Detection_Spec_ImpossibleTravel{MaxSpeedKmh: 900, MinDistanceKm: 100})))
 	assert.NotNil(t, ValidateSpec(newSpec(&riskv1.Detection_Spec_ImpossibleTravel{MaxSpeedKmh: 50})))
 	assert.NotNil(t, ValidateSpec(newSpec(&riskv1.Detection_Spec_ImpossibleTravel{MinDistanceKm: 30000})))
+
+	{
+		spec := newSpec(&riskv1.Detection_Spec_ImpossibleTravel{})
+		spec.Filter = &riskv1.EventFilter{Kinds: []riskv1.Event_Kind{riskv1.Event_ACCESS}}
+		assert.NotNil(t, ValidateSpec(spec))
+	}
 }
 
 func TestParseNetwork(t *testing.T) {

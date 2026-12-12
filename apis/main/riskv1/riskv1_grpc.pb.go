@@ -66,8 +66,9 @@ type MainServiceClient interface {
 	// used to create Detections.
 	ListDetectionTemplate(ctx context.Context, in *ListDetectionTemplateOptions, opts ...grpc.CallOption) (*DetectionTemplateList, error)
 	// PreviewDetection evaluates a Detection specification over a past time
-	// range exactly like the Cluster evaluates a Detection, without storing
-	// anything, and returns the Signals that it would have raised.
+	// range like the Cluster evaluates a Detection, without storing anything,
+	// and returns the Signals that it would have raised. The matches are only
+	// merged with each other, regardless of the Signals that already exist.
 	PreviewDetection(ctx context.Context, in *PreviewDetectionRequest, opts ...grpc.CallOption) (*PreviewDetectionResponse, error)
 	// GetSignal retrieves a specific Signal
 	GetSignal(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Signal, error)
@@ -225,8 +226,9 @@ type MainServiceServer interface {
 	// used to create Detections.
 	ListDetectionTemplate(context.Context, *ListDetectionTemplateOptions) (*DetectionTemplateList, error)
 	// PreviewDetection evaluates a Detection specification over a past time
-	// range exactly like the Cluster evaluates a Detection, without storing
-	// anything, and returns the Signals that it would have raised.
+	// range like the Cluster evaluates a Detection, without storing anything,
+	// and returns the Signals that it would have raised. The matches are only
+	// merged with each other, regardless of the Signals that already exist.
 	PreviewDetection(context.Context, *PreviewDetectionRequest) (*PreviewDetectionResponse, error)
 	// GetSignal retrieves a specific Signal
 	GetSignal(context.Context, *metav1.GetOptions) (*Signal, error)

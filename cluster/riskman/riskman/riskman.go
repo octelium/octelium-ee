@@ -18,6 +18,7 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
+	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
@@ -54,7 +55,8 @@ type Server struct {
 	sourceErrors map[riskv1.Event_Kind]string
 	nextAttempts map[string]time.Time
 	failures     map[string]int
-	lastScan     time.Time
+	usersSynced  bool
+	sweeps       map[riskv1.Event_Kind]*sweep
 	grpcDone     chan struct{}
 }
 
@@ -65,12 +67,13 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		db:                db,
 		lateness:          time.Minute,
 		correctionHorizon: time.Hour,
-		eventRetention:    30 * 24 * time.Hour,
+		eventRetention:    riskutils.MaxLearningPeriod + 24*time.Hour,
 		signalRetention:   90 * 24 * time.Hour,
 		tailLimit:         1000,
 		sourceErrors:      make(map[riskv1.Event_Kind]string),
 		nextAttempts:      make(map[string]time.Time),
 		failures:          make(map[string]int),
+		sweeps:            make(map[riskv1.Event_Kind]*sweep),
 	}
 }
 
@@ -122,16 +125,21 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	go s.runIngest(ctx)
-	go s.runUsers(ctx)
-	go s.runScheduler(ctx)
-	go s.runCleanup(ctx)
+	var wg sync.WaitGroup
+	for _, fn := range []func(ctx context.Context){
+		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup,
+	} {
+		wg.Go(func() {
+			fn(ctx)
+		})
+	}
 
 	healthcheck.Run(vutils.HealthCheckPortMain)
 	zap.S().Infof("RiskMan is running...")
 
 	<-ctx.Done()
 	<-s.grpcDone
+	wg.Wait()
 
 	return nil
 }
@@ -163,7 +171,11 @@ func (s *Server) initGRPC(ctx context.Context) error {
 		s: s,
 	})
 
-	go grpcSrv.Serve(lis)
+	go func() {
+		if err := grpcSrv.Serve(lis); err != nil {
+			zap.L().Error("Could not serve gRPC", zap.Error(err))
+		}
+	}()
 
 	grpcDone := make(chan struct{})
 	s.grpcDone = grpcDone

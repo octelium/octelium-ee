@@ -185,7 +185,7 @@
                 "suppression": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "Suppression merges the consecutive matches of the same group into the same Signal as long as each one starts within the suppression duration after the end of the previous one. It defaults to 1 hour."
+                    "description": "Suppression merges the consecutive matches of the same group into the same Signal as long as each one starts within the suppression duration after the end of the previous one. It defaults to 1 hour. A change of the Detection's specification starts new Signals."
                 },
                 "filter": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
@@ -292,7 +292,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Impossible Travel",
-            "description": "ImpossibleTravel raises a Signal whenever two consecutive successful AUTHENTICATION Events of a User with known geolocations imply a travel speed higher than the maximum speed. The accuracy radii of both geolocations are subtracted from the distance."
+            "description": "ImpossibleTravel raises a Signal whenever two consecutive successful AUTHENTICATION Events of a User with known geolocations imply a travel speed higher than the maximum speed. The accuracy radii of both geolocations are subtracted from the distance. Two Events that occur at the same time are matched whenever they are far enough apart."
         },
         "octelium.api.main.risk.v1.Detection.Spec.NewValue": {
             "properties": {
@@ -393,7 +393,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Sequence",
-            "description": "Sequence raises a Signal whenever, for a group, an Event matching its last Step occurs after at least the minimum count of Events matching its first Step within the maximum span, counted since the previous Event matching the last Step."
+            "description": "Sequence raises a Signal whenever, for a group, an Event matching its last Step occurs after at least the minimum count of Events matching its first Step within the maximum span. Only the Events of the first Step that occur after the previous Event of the last Step are counted."
         },
         "octelium.api.main.risk.v1.Detection.Spec.Sequence.Step": {
             "properties": {
@@ -404,7 +404,7 @@
                 },
                 "minCount": {
                     "type": "integer",
-                    "description": "MinCount is the minimum number of the Events of the Step. It defaults to 1."
+                    "description": "MinCount is the minimum number of the Events of the Step. It defaults to 1. It cannot be greater than 1 for the last Step."
                 }
             },
             "additionalProperties": false,
@@ -594,7 +594,7 @@
                         "type": "string"
                     },
                     "type": "array",
-                    "description": "Groups matches the Events of the Users that belong to one of the Groups of the given names."
+                    "description": "Groups matches the Events of the Users that belong to one of the Groups of the given names. The current Groups of the Users are used, including for past Events."
                 },
                 "userTypes": {
                     "items": {

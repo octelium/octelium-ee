@@ -136,6 +136,15 @@ func TestDetection(t *testing.T) {
 	assert.True(t, detU.Spec.IsDisabled)
 	assert.Equal(t, riskv1.Severity_CRITICAL, detU.Spec.Severity)
 
+	_, err = srv.DeleteDetection(ctx, &metav1.DeleteOptions{})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	_, err = srv.DeleteDetection(ctx, &metav1.DeleteOptions{Uid: "not-a-uid"})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	_, err = srv.DeleteDetection(ctx, &metav1.DeleteOptions{Name: "Invalid Name"})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
 	_, err = srv.DeleteDetection(ctx, &metav1.DeleteOptions{Uid: det.Metadata.Uid})
 	require.Nil(t, err)
 

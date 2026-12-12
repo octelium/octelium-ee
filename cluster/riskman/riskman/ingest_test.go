@@ -9,7 +9,9 @@
 package riskman
 
 import (
+	"database/sql"
 	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -38,6 +40,9 @@ func newTailAuthItem(seq uint64, id string, ts time.Time, session, country strin
 					Status:     enterprisev1.AuthenticationLog_Entry_SUCCESS,
 					Authentication: &corev1.Session_Status_Authentication{
 						Info: &corev1.Session_Status_Authentication_Info{
+							Downstream: &corev1.Session_Status_Authentication_Info_Downstream{
+								IpAddress: "203.0.113.7",
+							},
 							Geoip: &corev1.GeoIP{
 								Country: &corev1.GeoIP_Country{Code: country},
 							},
@@ -63,11 +68,36 @@ func newTailAccessItem(seq uint64, id string, ts time.Time, session string) *cri
 						Status:     corev1.AccessLog_Entry_Common_ALLOWED,
 						UserRef:    testRef("alice"),
 						SessionRef: testRef(session),
+						Network: &corev1.AccessLog_Entry_Common_Network{
+							Downstream: &corev1.AccessLog_Entry_Common_Network_Endpoint{
+								Ip: "203.0.113.7",
+							},
+						},
 					},
 				},
 			},
 		},
 	}
+}
+
+func (ts *testServer) getGapRanges(t *testing.T) []*gapRange {
+	t.Helper()
+
+	rows, err := ts.srv.db.Query(`SELECT from_ts, to_ts FROM coverage_gap ORDER BY detected_at, reason`)
+	require.Nil(t, err)
+	defer rows.Close()
+
+	var ret []*gapRange
+	for rows.Next() {
+		var from, to sql.NullTime
+		require.Nil(t, rows.Scan(&from, &to))
+		ret = append(ret, &gapRange{
+			from: from.Time,
+			to:   to.Time,
+		})
+	}
+
+	return ret
 }
 
 func (ts *testServer) getGaps(t *testing.T) []riskv1.GetStatusResponse_Gap_Reason {
@@ -124,7 +154,8 @@ func TestIngestSource(t *testing.T) {
 	assert.Equal(t, criskv1.ReadLogsRequest_AUTHENTICATION, lastReq.Table)
 	assert.Equal(t, uint64(0), lastReq.AfterSeq)
 	assert.Equal(t, 2, ts.countEvents(t))
-	assert.Len(t, ts.getGaps(t), 0)
+	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{riskv1.GetStatusResponse_Gap_RETENTION}, ts.getGaps(t))
+	assert.Equal(t, []*gapRange{{to: now}}, ts.getGapRanges(t))
 
 	state, err := ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
 	require.Nil(t, err)
@@ -169,11 +200,12 @@ func TestIngestSource(t *testing.T) {
 
 	_, err = ts.srv.ingestSource(ts.ctx, src, now.Add(2*time.Minute))
 	require.Nil(t, err)
-	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{riskv1.GetStatusResponse_Gap_RETENTION}, ts.getGaps(t))
+	assert.Len(t, ts.getGaps(t), 2)
+	assert.Equal(t, testBase.Add(-24*time.Hour), ts.getGapRanges(t)[1].to)
 
 	_, err = ts.srv.ingestSource(ts.ctx, src, now.Add(3*time.Minute))
 	require.Nil(t, err)
-	assert.Len(t, ts.getGaps(t), 1)
+	assert.Len(t, ts.getGaps(t), 2)
 
 	resp = &criskv1.ReadLogsResponse{
 		Epoch:   "epoch-2",
@@ -185,7 +217,8 @@ func TestIngestSource(t *testing.T) {
 	require.Nil(t, err)
 	assert.False(t, caughtUp)
 	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{
-		riskv1.GetStatusResponse_Gap_RETENTION, riskv1.GetStatusResponse_Gap_RESET,
+		riskv1.GetStatusResponse_Gap_RETENTION, riskv1.GetStatusResponse_Gap_RETENTION,
+		riskv1.GetStatusResponse_Gap_RESET,
 	}, ts.getGaps(t))
 
 	state, err = ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
@@ -288,48 +321,127 @@ func TestIngestRestoredLogStore(t *testing.T) {
 func TestIngestWatermarkBehind(t *testing.T) {
 	ts := newTestServer(t)
 	src := sources[1]
+	now := testBase.Add(time.Hour)
 
+	head := uint64(5)
 	ts.tailC.fn = func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error) {
+		if req.AfterSeq >= head {
+			return &criskv1.ReadLogsResponse{
+				Epoch:   "epoch",
+				HeadSeq: head,
+				NextSeq: req.AfterSeq,
+			}, nil
+		}
+
+		seq := req.AfterSeq + 1
+		createdAt := testBase.Add(-time.Duration(seq) * time.Minute)
+		if seq == 1 {
+			createdAt = testBase.Add(24 * time.Hour)
+		}
+
 		return &criskv1.ReadLogsResponse{
 			Epoch:   "epoch",
-			HeadSeq: 100,
-			NextSeq: req.AfterSeq + 1,
+			HeadSeq: head,
+			NextSeq: seq,
 			Items: []*criskv1.ReadLogsResponse_Item{
-				newTailAccessItem(req.AfterSeq+1, "access-1", testBase, "sess-1"),
+				newTailAccessItem(seq, fmt.Sprintf("access-%d", seq), createdAt, "sess-1"),
 			},
 		}, nil
 	}
 
-	caughtUp, err := ts.srv.ingestSource(ts.ctx, src, testBase.Add(time.Hour))
+	getWatermark := func() time.Time {
+		watermark, err := ts.srv.getWatermark(ts.ctx, ts.srv.db, []riskv1.Event_Kind{src.kind})
+		require.Nil(t, err)
+		return watermark
+	}
+
+	caughtUp, err := ts.srv.ingestSource(ts.ctx, src, now)
 	require.Nil(t, err)
 	assert.False(t, caughtUp)
+	assert.True(t, getWatermark().IsZero())
+
+	head = 8
+	for i := range 3 {
+		_, err := ts.srv.ingestSource(ts.ctx, src, now.Add(time.Duration(i+1)*time.Minute))
+		require.Nil(t, err)
+		assert.True(t, getWatermark().IsZero())
+	}
+
+	caughtUp, err = ts.srv.ingestSource(ts.ctx, src, now.Add(4*time.Minute))
+	require.Nil(t, err)
+	assert.False(t, caughtUp)
+	assert.Equal(t, now.Add(-ts.srv.lateness), getWatermark())
+
+	for i := range 3 {
+		_, err := ts.srv.ingestSource(ts.ctx, src, now.Add(time.Duration(i+5)*time.Minute))
+		require.Nil(t, err)
+	}
+	assert.Equal(t, now.Add(5*time.Minute-ts.srv.lateness), getWatermark())
 
 	state, err := ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
 	require.Nil(t, err)
-	assert.Equal(t, testBase.Add(-ts.srv.lateness), state.watermark)
+	assert.Equal(t, uint64(8), state.cursor)
+	assert.Equal(t, uint64(3), state.lateCount)
+	assert.Equal(t, testBase.Add(24*time.Hour), state.maxTs)
 
-	ts.tailC.fn = func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error) {
-		return &criskv1.ReadLogsResponse{
-			Epoch:   "epoch",
-			HeadSeq: 100,
-			NextSeq: 50,
-			Items: []*criskv1.ReadLogsResponse_Item{
-				newTailAccessItem(50, "access-2", testBase.Add(-time.Hour), "sess-1"),
-			},
-		}, nil
-	}
-
-	_, err = ts.srv.ingestSource(ts.ctx, src, testBase.Add(time.Hour))
+	caughtUp, err = ts.srv.ingestSource(ts.ctx, src, now.Add(20*time.Minute))
 	require.Nil(t, err)
+	assert.True(t, caughtUp)
+	assert.Equal(t, now.Add(20*time.Minute-ts.srv.lateness), getWatermark())
 
-	state, err = ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
-	require.Nil(t, err)
-	assert.Equal(t, testBase.Add(-ts.srv.lateness), state.watermark)
-	assert.Equal(t, uint64(1), state.lateCount)
-
-	watermark, err := ts.srv.getWatermark(ts.ctx)
+	watermark, err := ts.srv.getWatermark(ts.ctx, ts.srv.db, []riskv1.Event_Kind{src.kind, riskv1.Event_AUDIT})
 	require.Nil(t, err)
 	assert.True(t, watermark.IsZero())
+}
+
+func TestIngestRetention(t *testing.T) {
+	ts := newTestServer(t)
+	src := sources[0]
+	now := testBase.Add(time.Hour)
+
+	var resp *criskv1.ReadLogsResponse
+	ts.tailC.fn = func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error) {
+		return resp, nil
+	}
+
+	resp = &criskv1.ReadLogsResponse{
+		Epoch:   "epoch",
+		HeadSeq: 101,
+		NextSeq: 49,
+	}
+	_, err := ts.srv.ingestSource(ts.ctx, src, now)
+	require.Nil(t, err)
+	assert.Len(t, ts.getGaps(t), 0)
+
+	resp = &criskv1.ReadLogsResponse{
+		Epoch:         "epoch",
+		HeadSeq:       101,
+		NextSeq:       50,
+		MaxDeletedSeq: 100,
+		MaxDeletedAt:  pbutils.Timestamp(testBase),
+	}
+	_, err = ts.srv.ingestSource(ts.ctx, src, now)
+	require.Nil(t, err)
+
+	resp = &criskv1.ReadLogsResponse{
+		Epoch:         "epoch",
+		HeadSeq:       101,
+		NextSeq:       51,
+		MaxDeletedSeq: 100,
+		MaxDeletedAt:  pbutils.Timestamp(testBase.Add(15 * time.Minute)),
+	}
+	_, err = ts.srv.ingestSource(ts.ctx, src, now)
+	require.Nil(t, err)
+
+	assert.Equal(t, []*gapRange{{to: testBase}, {to: testBase.Add(15 * time.Minute)}}, ts.getGapRanges(t))
+
+	gaps, err := ts.srv.getGaps(ts.ctx, ts.srv.db, []riskv1.Event_Kind{src.kind}, now)
+	require.Nil(t, err)
+	assert.True(t, hasGap(gaps, testBase.Add(5*time.Minute), testBase.Add(20*time.Minute)))
+
+	_, err = ts.srv.ingestSource(ts.ctx, src, now)
+	require.Nil(t, err)
+	assert.Len(t, ts.getGaps(t), 2)
 }
 
 func TestIngestSessionLocation(t *testing.T) {
@@ -347,13 +459,17 @@ func TestIngestSessionLocation(t *testing.T) {
 				},
 			}, nil
 		case criskv1.ReadLogsRequest_ACCESS:
+			otherIP := newTailAccessItem(3, "access-3", testBase.Add(time.Second), "sess-1")
+			otherIP.GetAccessLog().Entry.Common.Network.Downstream.Ip = "198.51.100.1"
 			return &criskv1.ReadLogsResponse{
 				Epoch:   "epoch",
-				HeadSeq: 2,
-				NextSeq: 2,
+				HeadSeq: 4,
+				NextSeq: 4,
 				Items: []*criskv1.ReadLogsResponse_Item{
 					newTailAccessItem(1, "access-1", testBase.Add(time.Second), "sess-1"),
 					newTailAccessItem(2, "access-2", testBase.Add(time.Second), "sess-2"),
+					otherIP,
+					newTailAccessItem(4, "access-4", testBase.Add(-time.Second), "sess-1"),
 				},
 			}, nil
 		default:
@@ -368,10 +484,13 @@ func TestIngestSessionLocation(t *testing.T) {
 	assert.Equal(t, "FR", country)
 
 	var count int
-	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM event WHERE id = 'access-2' AND country IS NULL`).Scan(&count))
-	assert.Equal(t, 1, count)
+	require.Nil(t, ts.srv.db.QueryRow(
+		`SELECT COUNT(*) FROM event WHERE id IN ('access-2', 'access-3', 'access-4') AND country IS NULL`).Scan(&count))
+	assert.Equal(t, 3, count)
 
-	watermark, err := ts.srv.getWatermark(ts.ctx)
+	watermark, err := ts.srv.getWatermark(ts.ctx, ts.srv.db, []riskv1.Event_Kind{
+		riskv1.Event_AUTHENTICATION, riskv1.Event_ACCESS, riskv1.Event_AUDIT,
+	})
 	require.Nil(t, err)
 	assert.False(t, watermark.IsZero())
 }

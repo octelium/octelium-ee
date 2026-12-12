@@ -81,6 +81,10 @@ func (s *Server) ListDetection(ctx context.Context, req *riskv1.ListDetectionOpt
 }
 
 func (s *Server) DeleteDetection(ctx context.Context, req *metav1.DeleteOptions) (*metav1.OperationResult, error) {
+	if err := apivalidation.CheckDeleteOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
+		return nil, err
+	}
+
 	item, err := s.octeliumC.RiskC().GetDetection(ctx, apivalidation.DeleteOptionsToRGetOptions(req))
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)

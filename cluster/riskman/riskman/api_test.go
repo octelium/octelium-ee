@@ -18,6 +18,7 @@ import (
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func newTestSignals(t *testing.T) (*testServer, *riskv1.Detection, *riskv1.Detection) {
@@ -29,10 +30,7 @@ func newTestSignals(t *testing.T) (*testServer, *riskv1.Detection, *riskv1.Detec
 	ts.riskC.items = []*riskv1.Detection{failures, bruteForce}
 
 	for _, det := range ts.riskC.items {
-		require.Nil(t, ts.srv.saveDetectionState(ts.ctx, ts.srv.db, &detectionState{
-			uid:              det.Metadata.Uid,
-			evaluatedThrough: testBase,
-		}))
+		ts.activate(t, det, testBase)
 	}
 
 	for _, user := range []string{"alice", "bob"} {
@@ -45,7 +43,7 @@ func newTestSignals(t *testing.T) (*testServer, *riskv1.Detection, *riskv1.Detec
 	ts.setWatermarks(t, testBase.Add(6*time.Minute))
 
 	for _, det := range ts.riskC.items {
-		require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(6*time.Minute), time.Time{}, testBase.Add(6*time.Minute)))
+		require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(6*time.Minute)))
 	}
 
 	return ts, failures, bruteForce
@@ -109,9 +107,21 @@ func TestListSignal(t *testing.T) {
 	})
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
+	_, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
+		From: pbutils.Timestamp(testBase.Add(time.Hour)),
+		To:   pbutils.Timestamp(testBase),
+	})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	_, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
+		From: &timestamppb.Timestamp{Nanos: -1},
+	})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
 	_, err = ts.srv.db.Exec(`DELETE FROM event WHERE user_uid = 'uid-bob'`)
 	require.Nil(t, err)
-	require.Nil(t, ts.srv.runDetection(ts.ctx, failures, testBase.Add(6*time.Minute), testBase, testBase.Add(6*time.Minute)))
+	ts.insert(t, newTestAuth(testBase, "carol", riskv1.Event_SUCCESS, ""))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, failures, testBase.Add(6*time.Minute)))
 
 	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{})
 	require.Nil(t, err)
@@ -214,6 +224,7 @@ func TestGetStatus(t *testing.T) {
 	require.Len(t, resp.Detections, 2)
 	assert.Equal(t, failures.Metadata.Name, resp.Detections[0].DetectionRef.Name)
 	assert.Equal(t, testBase.Add(5*time.Minute), resp.Detections[0].EvaluatedThrough.AsTime())
+	assert.Equal(t, testBase, resp.Detections[0].ActiveFrom.AsTime())
 	assert.Equal(t, uint64(2), resp.Detections[0].ActiveSignalCount)
 	assert.Equal(t, uint64(1), resp.Detections[1].ActiveSignalCount)
 	assert.Equal(t, testBase, resp.OldestEventAt.AsTime())
@@ -267,4 +278,110 @@ func TestPreviewDetection(t *testing.T) {
 	var count int
 	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM signal`).Scan(&count))
 	assert.Equal(t, 3, count)
+}
+
+func TestPreviewDetectionBounds(t *testing.T) {
+	ts, _, _ := newTestSignals(t)
+
+	resp, err := ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+		Spec: newFailureThresholdSpec(3),
+		From: pbutils.Timestamp(testBase.Add(2 * time.Minute)),
+		To:   pbutils.Timestamp(testBase.Add(3 * time.Minute)),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, testBase, resp.From.AsTime())
+	assert.Equal(t, testBase.Add(5*time.Minute), resp.To.AsTime())
+	assert.False(t, resp.IsPartial)
+	assert.Equal(t, uint32(2), resp.TotalCount)
+
+	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+		Spec: newFailureThresholdSpec(3),
+		From: pbutils.Timestamp(testBase.Add(2 * time.Minute)),
+		To:   pbutils.Timestamp(testBase.Add(6 * time.Minute)),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, testBase.Add(10*time.Minute), resp.To.AsTime())
+	assert.True(t, resp.IsPartial)
+
+	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+		Spec: newFailureThresholdSpec(3),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, testBase.Add(5*time.Minute), resp.To.AsTime())
+	assert.False(t, resp.IsPartial)
+	assert.Equal(t, uint32(2), resp.TotalCount)
+
+	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+		Spec: newFailureThresholdSpec(3),
+		From: pbutils.Timestamp(testBase.Add(-40 * 24 * time.Hour)),
+		To:   pbutils.Timestamp(testBase.Add(-39 * 24 * time.Hour)),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.True(t, resp.IsPartial)
+	assert.Equal(t, uint32(0), resp.TotalCount)
+
+	_, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+		Spec: newFailureThresholdSpec(3),
+		From: &timestamppb.Timestamp{Seconds: -62135596801},
+	}, testBase.Add(time.Hour))
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	_, err = ts.srv.evaluate(ts.ctx, ts.srv.db, newFailureThresholdSpec(3), testBase, testBase.Add(5*time.Minute), 1)
+	assert.ErrorIs(t, err, errTooManyMatches)
+}
+
+func TestGetSignalSummaryFirstEvent(t *testing.T) {
+	ts, _, _ := newTestSignals(t)
+
+	resp, err := ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
+		From: pbutils.Timestamp(testBase.Add(time.Minute)),
+		To:   pbutils.Timestamp(testBase.Add(time.Hour)),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, uint32(0), resp.TotalCount)
+	assert.Len(t, resp.DataPoints, 0)
+
+	resp, err = ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
+		From: pbutils.Timestamp(testBase.Add(-time.Hour)),
+		To:   pbutils.Timestamp(testBase.Add(time.Minute)),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, uint32(3), resp.TotalCount)
+	require.Len(t, resp.DataPoints, 1)
+	assert.Equal(t, testBase, resp.DataPoints[0].Timestamp.AsTime())
+
+	_, err = ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
+		To: &timestamppb.Timestamp{Nanos: -1},
+	}, testBase)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+}
+
+func TestInitDB(t *testing.T) {
+	ts := newTestServer(t)
+
+	ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
+	require.Nil(t, ts.srv.initDB(ts.ctx))
+	assert.Equal(t, 1, ts.countEvents(t))
+
+	_, err := ts.srv.db.Exec(`UPDATE schema_meta SET value = '100' WHERE key = 'version'`)
+	require.Nil(t, err)
+	assert.NotNil(t, ts.srv.initDB(ts.ctx))
+
+	_, err = ts.srv.db.Exec(`DELETE FROM schema_meta`)
+	require.Nil(t, err)
+	_, err = ts.srv.db.Exec(`DROP TABLE signal`)
+	require.Nil(t, err)
+	_, err = ts.srv.db.Exec(`CREATE TABLE signal (uid VARCHAR PRIMARY KEY, first_trigger_at TIMESTAMP)`)
+	require.Nil(t, err)
+
+	require.Nil(t, ts.srv.initDB(ts.ctx))
+	assert.Equal(t, 0, ts.countEvents(t))
+
+	var count int
+	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM signal WHERE revision IS NOT NULL`).Scan(&count))
+	assert.Equal(t, 0, count)
+
+	var version string
+	require.Nil(t, ts.srv.db.QueryRow(`SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version))
+	assert.Equal(t, schemaVersion, version)
 }

@@ -10,6 +10,7 @@ package logstore
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
+	"google.golang.org/protobuf/proto"
 )
 
 func getTestLogSeqs(t *testing.T, srv *Server, table string) map[string]uint64 {
@@ -215,6 +217,56 @@ func TestReadLogs(t *testing.T) {
 	assert.Nil(t, err, "%+v", err)
 	assert.Len(t, resp.Items, 1)
 	assert.Equal(t, "alice", resp.Items[0].GetAuditLog().Entry.ResourceRef.Name)
+}
+
+func TestReadLogsByteBudget(t *testing.T) {
+	ts := newTestServer(t)
+	if ts == nil {
+		return
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+
+	var ids []string
+	for range 5 {
+		log := newAccessLog(&accessLogOptions{CreatedAt: now})
+		log.Entry.Info = &corev1.AccessLog_Entry_Info{
+			Type: &corev1.AccessLog_Entry_Info_Http{
+				Http: &corev1.AccessLog_Entry_Info_HTTP{
+					Request: &corev1.AccessLog_Entry_Info_HTTP_Request{
+						Path: "/" + strings.Repeat("x", 1<<20),
+					},
+				},
+			},
+		}
+		ids = append(ids, log.Metadata.Id)
+		insertLogJSON(t, ts.srv, "access_logs", marshalLog(t, log))
+	}
+
+	var got []string
+	var pages []int
+	afterSeq := uint64(0)
+	for range 10 {
+		resp, err := ts.srv.readLogs(ts.ctx, &criskv1.ReadLogsRequest{
+			Table:    criskv1.ReadLogsRequest_ACCESS,
+			AfterSeq: afterSeq,
+		})
+		assert.Nil(t, err, "%+v", err)
+		assert.LessOrEqual(t, proto.Size(resp), maxTailBytes+1024)
+		if len(resp.Items) == 0 {
+			break
+		}
+
+		pages = append(pages, len(resp.Items))
+		for _, item := range resp.Items {
+			got = append(got, item.GetAccessLog().Metadata.Id)
+		}
+		assert.Equal(t, resp.Items[len(resp.Items)-1].Seq, resp.NextSeq)
+		afterSeq = resp.NextSeq
+	}
+
+	assert.Equal(t, ids, got)
+	assert.Equal(t, []int{2, 2, 1}, pages)
 }
 
 func TestReadLogsRetention(t *testing.T) {

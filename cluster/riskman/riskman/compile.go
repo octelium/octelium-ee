@@ -20,10 +20,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const (
-	maxEvidence    = 20
-	travelLookback = 24 * time.Hour
-)
+const maxEvidence = 20
 
 type fieldCol struct {
 	col   string
@@ -340,7 +337,7 @@ func groupSelect(prefix string, fields []riskv1.Event_Field, aggregate bool) []s
 		fc := fieldCols[field]
 		name := fmt.Sprintf("CAST(%s AS VARCHAR)", fc.nameCol())
 		if aggregate {
-			name = fmt.Sprintf("CAST(any_value(%s) AS VARCHAR)", fc.nameCol())
+			name = fmt.Sprintf("CAST(arg_max(%s, (ts, id)) AS VARCHAR)", fc.nameCol())
 		}
 		ret = append(ret,
 			fmt.Sprintf("CAST(%s AS VARCHAR) AS %s%d", fc.col, prefix, i),
@@ -385,6 +382,15 @@ func alignDown(t time.Time, interval time.Duration) time.Time {
 	return time.UnixMicro(t.UnixMicro() / us * us).UTC()
 }
 
+func alignUp(t time.Time, interval time.Duration) time.Time {
+	ret := alignDown(t, interval)
+	if ret.Before(t) {
+		ret = ret.Add(interval)
+	}
+
+	return ret
+}
+
 func compile(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, error) {
 	switch spec.Type.(type) {
 	case *riskv1.Detection_Spec_Threshold_:
@@ -410,7 +416,24 @@ func compileThreshold(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled,
 		return nil, err
 	}
 
-	sel := []string{fmt.Sprintf("epoch_us(ts) // %d AS bucket", interval.Microseconds())}
+	bucket := fmt.Sprintf("epoch_us(ts) // %d", interval.Microseconds())
+
+	from := "event WHERE " + where
+	evidenceKey := "(ts, id)"
+	for _, cond := range threshold.Conditions {
+		if cond.Aggregation != riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT {
+			continue
+		}
+
+		partition := append([]string{bucket}, getFieldCols(threshold.GroupBy)...)
+		partition = append(partition, fieldCols[cond.Field].col)
+		from = fmt.Sprintf("(SELECT *, row_number() OVER (PARTITION BY %s ORDER BY ts, id) AS rn FROM event WHERE %s)",
+			strings.Join(partition, ", "), where)
+		evidenceKey = "(rn, ts, id)"
+		break
+	}
+
+	sel := []string{bucket + " AS bucket"}
 	sel = append(sel, groupSelect("g", threshold.GroupBy, true)...)
 
 	groupBy := []string{"bucket"}
@@ -434,10 +457,11 @@ func compileThreshold(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled,
 	}
 
 	sel = append(sel, "MIN(ts) AS first_at", "MAX(ts) AS last_at",
-		fmt.Sprintf("list_slice(list(id ORDER BY ts DESC), 1, %d) AS evidence", maxEvidence))
+		fmt.Sprintf("arg_min(id, %s, %d) AS evidence", evidenceKey, maxEvidence))
 
-	query := fmt.Sprintf("SELECT %s FROM event WHERE %s GROUP BY %s HAVING %s ORDER BY bucket",
-		strings.Join(sel, ", "), where, strings.Join(groupBy, ", "), strings.Join(having, " AND "))
+	query := fmt.Sprintf("SELECT %s FROM %s GROUP BY %s HAVING %s ORDER BY %s",
+		strings.Join(sel, ", "), from, strings.Join(groupBy, ", "), strings.Join(having, " AND "),
+		strings.Join(groupBy, ", "))
 
 	return &compiled{
 		query: query,
@@ -484,7 +508,7 @@ func refSelect(table string, aggregate bool) []string {
 	for _, col := range refCols {
 		switch {
 		case aggregate:
-			ret = append(ret, fmt.Sprintf("arg_min(%s, ts) AS %s", col, col))
+			ret = append(ret, fmt.Sprintf("arg_min_null(%s, (ts, id)) AS %s", col, col))
 		case table != "":
 			ret = append(ret, fmt.Sprintf("%s.%s", table, col))
 		default:
@@ -511,6 +535,8 @@ func scanRefs(refs *matchRefs) ([]any, func()) {
 
 func compileNewValue(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, error) {
 	nv := spec.GetNewValue()
+	interval := riskutils.GetInterval(spec)
+	learningPeriod := riskutils.GetLearningPeriod(nv)
 	b := &builder{}
 
 	notNull := append(getFieldCols(nv.GroupBy), getFieldCols(nv.Fields)...)
@@ -520,37 +546,29 @@ func compileNewValue(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, 
 		return nil, err
 	}
 
-	histWhere, err := b.where(spec, lo.Add(-riskutils.GetLearningPeriod(nv)), lo, nil, notNull)
+	histWhere, err := b.where(spec, lo.Add(-learningPeriod), hi, nil, notNull)
 	if err != nil {
 		return nil, err
 	}
 
-	var groupCols, valueCols, histSel []string
-	for i := range nv.GroupBy {
-		groupCols = append(groupCols, fmt.Sprintf("g%d", i))
-	}
-	for i := range nv.Fields {
-		valueCols = append(valueCols, fmt.Sprintf("v%d", i))
-	}
+	var daysSel, histSel []string
 	for i, field := range nv.GroupBy {
+		daysSel = append(daysSel, fmt.Sprintf("g%d", i))
 		histSel = append(histSel, fmt.Sprintf("CAST(%s AS VARCHAR) AS g%d", fieldCols[field].col, i))
 	}
 	for i, field := range nv.Fields {
 		histSel = append(histSel, fmt.Sprintf("CAST(%s AS VARCHAR) AS v%d", fieldCols[field].col, i))
 	}
+	daysSel = append(daysSel, "d")
 
-	curSel := append(groupSelect("g", nv.GroupBy, true), groupSelect("v", nv.Fields, true)...)
-	curSel = append(curSel, "arg_min(id, ts) AS id", "MIN(ts) AS first_at", "MAX(ts) AS last_at", "COUNT(*) AS cnt")
+	curSel := []string{fmt.Sprintf("epoch_us(ts) // %d AS bucket", interval.Microseconds())}
+	curSel = append(curSel, groupSelect("g", nv.GroupBy, true)...)
+	curSel = append(curSel, groupSelect("v", nv.Fields, true)...)
+	curSel = append(curSel,
+		"arg_min(id, (ts, id)) AS id", "MIN(ts) AS first_at", "MAX(ts) AS last_at", "COUNT(*) AS cnt")
 	curSel = append(curSel, refSelect("", true)...)
 
-	activeSel := "COUNT(DISTINCT CAST(ts AS DATE)) AS days"
-	active := fmt.Sprintf("SELECT %s FROM hist", activeSel)
-	if len(groupCols) > 0 {
-		active = fmt.Sprintf("SELECT %s, %s FROM hist GROUP BY %s",
-			strings.Join(groupCols, ", "), activeSel, strings.Join(groupCols, ", "))
-	}
-
-	var outSel []string
+	outSel := []string{"cur.bucket"}
 	for i := range nv.GroupBy {
 		outSel = append(outSel, fmt.Sprintf("cur.g%d", i), fmt.Sprintf("cur.gn%d", i))
 	}
@@ -560,20 +578,25 @@ func compileNewValue(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, 
 	outSel = append(outSel, "cur.id", "cur.first_at", "cur.last_at", "cur.cnt")
 	outSel = append(outSel, refSelect("cur", false)...)
 
+	bucketStart := fmt.Sprintf("make_timestamp(cur.bucket * %d)", interval.Microseconds())
+	inHistory := func(table string) string {
+		return fmt.Sprintf("%s.mx >= %s - %s AND %s.mn < %s",
+			table, bucketStart, intervalLiteral(learningPeriod), table, bucketStart)
+	}
+
 	query := fmt.Sprintf(`WITH cur AS (SELECT %s FROM event WHERE %s GROUP BY ALL),
-hist AS (SELECT %s, ts FROM event WHERE %s),
-active AS (%s),
-seen AS (SELECT DISTINCT %s FROM hist)
-SELECT %s FROM cur JOIN active ON %s
-WHERE active.days >= %d AND NOT EXISTS (SELECT 1 FROM seen WHERE %s AND %s)
-ORDER BY cur.first_at`,
+seen AS (SELECT %s, CAST(ts AS DATE) AS d, MIN(ts) AS mn, MAX(ts) AS mx FROM event WHERE %s GROUP BY ALL),
+days AS (SELECT %s, MIN(mn) AS mn, MAX(mx) AS mx FROM seen GROUP BY ALL)
+SELECT %s FROM cur
+WHERE (SELECT COUNT(*) FROM days WHERE %s AND %s) >= %d
+AND NOT EXISTS (SELECT 1 FROM seen WHERE %s AND %s AND %s)
+ORDER BY cur.first_at, cur.id`,
 		strings.Join(curSel, ", "), curWhere,
 		strings.Join(histSel, ", "), histWhere,
-		active,
-		strings.Join(append(append([]string{}, groupCols...), valueCols...), ", "),
-		strings.Join(outSel, ", "), joinCond("cur", "active", "g", len(nv.GroupBy)),
-		riskutils.GetMinActiveDays(nv),
-		joinCond("seen", "cur", "g", len(nv.GroupBy)), joinCond("seen", "cur", "v", len(nv.Fields)))
+		strings.Join(daysSel, ", "),
+		strings.Join(outSel, ", "),
+		joinCond("days", "cur", "g", len(nv.GroupBy)), inHistory("days"), riskutils.GetMinActiveDays(nv),
+		joinCond("seen", "cur", "g", len(nv.GroupBy)), joinCond("seen", "cur", "v", len(nv.Fields)), inHistory("seen"))
 
 	return &compiled{
 		query: query,
@@ -582,12 +605,15 @@ ORDER BY cur.first_at`,
 			groups := newGroupValues(nv.GroupBy)
 			values := newGroupValues(nv.Fields)
 			ret := &match{}
+			var bucket int64
 			var id string
 			var count int64
 
 			refDests, setRefs := scanRefs(&ret.refs)
 
-			dests := append(groupDests(groups), groupDests(values)...)
+			dests := []any{&bucket}
+			dests = append(dests, groupDests(groups)...)
+			dests = append(dests, groupDests(values)...)
 			dests = append(dests, &id, &ret.firstAt, &ret.lastAt, &count)
 			dests = append(dests, refDests...)
 
@@ -600,7 +626,7 @@ ORDER BY cur.first_at`,
 
 			ret.triggerAt = ret.firstAt
 			ret.groupKey = getGroupKey(groups)
-			ret.occurrence = fmt.Sprintf("%s:%s", ret.groupKey, getGroupKey(values))
+			ret.occurrence = fmt.Sprintf("%d:%s:%s", bucket, ret.groupKey, getGroupKey(values))
 			ret.labels = append(getGroupLabels(groups), getGroupLabels(values)...)
 			ret.evidence = []string{id}
 			ret.measures = []*riskv1.Signal_Spec_Measure{
@@ -643,9 +669,8 @@ func compileSequence(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, 
 	}
 
 	bSel := append(groupSelect("g", seq.GroupBy, false), refSelect("", false)...)
-	bSel = append(bSel, fmt.Sprintf(
-		"COUNT(*) OVER (PARTITION BY %s ORDER BY ts RANGE BETWEEN %s PRECEDING AND CURRENT ROW) AS cb",
-		strings.Join(partition, ", "), intervalLiteral(maxSpan)))
+	bSel = append(bSel, fmt.Sprintf("lag(ts) OVER (PARTITION BY %s ORDER BY ts, id) AS prev_ts",
+		strings.Join(partition, ", ")))
 
 	var outSel []string
 	for i := range seq.GroupBy {
@@ -655,19 +680,17 @@ func compileSequence(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, 
 
 	query := fmt.Sprintf(`WITH a AS (SELECT id, ts, %s FROM event WHERE %s),
 b AS (SELECT id, ts, %s FROM event WHERE %s)
-SELECT b.id, b.ts, %s, b.cb, COUNT(*) AS ca, MIN(a.ts) AS first_at,
-	list_slice(list(a.id ORDER BY a.ts DESC), 1, %d) AS evidence
-FROM b JOIN a ON %s AND a.ts >= b.ts - %s AND a.ts < b.ts
-WHERE b.ts >= %s AND b.cb >= %d
+SELECT b.id, b.ts, %s, COUNT(*) AS ca, MIN(a.ts) AS first_at, arg_min(a.id, (a.ts, a.id), %d) AS evidence
+FROM b JOIN a ON %s AND a.ts >= b.ts - %s AND a.ts < b.ts AND (b.prev_ts IS NULL OR a.ts > b.prev_ts)
+WHERE b.ts >= %s
 GROUP BY ALL
 HAVING COUNT(*) >= %d
-ORDER BY b.ts`,
+ORDER BY b.ts, b.id`,
 		strings.Join(aSel, ", "), aWhere,
 		strings.Join(bSel, ", "), bWhere,
 		strings.Join(outSel, ", "), maxEvidence-1,
 		joinCond("a", "b", "g", len(groupCols)), intervalLiteral(maxSpan),
-		b.p(lo), riskutils.GetStepMinCount(seq.Steps[1]),
-		riskutils.GetStepMinCount(seq.Steps[0]))
+		b.p(lo), riskutils.GetStepMinCount(seq.Steps[0]))
 
 	return &compiled{
 		query: query,
@@ -676,7 +699,7 @@ ORDER BY b.ts`,
 			groups := newGroupValues(seq.GroupBy)
 			ret := &match{}
 			var id string
-			var countA, countB int64
+			var countA int64
 			var evidence any
 
 			refDests, setRefs := scanRefs(&ret.refs)
@@ -684,7 +707,7 @@ ORDER BY b.ts`,
 			dests := []any{&id, &ret.triggerAt}
 			dests = append(dests, groupDests(groups)...)
 			dests = append(dests, refDests...)
-			dests = append(dests, &countB, &countA, &ret.firstAt, &evidence)
+			dests = append(dests, &countA, &ret.firstAt, &evidence)
 
 			if err := rows.Scan(dests...); err != nil {
 				return nil, err
@@ -703,10 +726,6 @@ ORDER BY b.ts`,
 					Name:  "first_step_count",
 					Value: float64(countA),
 				},
-				{
-					Name:  "second_step_count",
-					Value: float64(countB),
-				},
 			}
 
 			return ret, nil
@@ -716,9 +735,10 @@ ORDER BY b.ts`,
 
 func compileImpossibleTravel(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled, error) {
 	travel := spec.GetImpossibleTravel()
+	lookback := riskutils.GetTravelLookback(travel)
 	b := &builder{}
 
-	where, err := b.where(spec, lo.Add(-travelLookback), hi, &riskv1.EventFilter{
+	where, err := b.where(spec, lo.Add(-lookback), hi, &riskv1.EventFilter{
 		Kinds:    []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
 		Outcomes: []riskv1.Event_Outcome{riskv1.Event_SUCCESS},
 	}, []string{"user_uid", "lat", "lon"})
@@ -726,8 +746,8 @@ func compileImpossibleTravel(spec *riskv1.Detection_Spec, lo, hi time.Time) (*co
 		return nil, err
 	}
 
-	const distance = `12742 * asin(sqrt(pow(sin(radians(lat - p_lat) / 2), 2) +
-	cos(radians(p_lat)) * cos(radians(lat)) * pow(sin(radians(lon - p_lon) / 2), 2)))`
+	const distance = `12742 * asin(sqrt(least(1, greatest(0, pow(sin(radians(lat - p_lat) / 2), 2) +
+	cos(radians(p_lat)) * cos(radians(lat)) * pow(sin(radians(lon - p_lon) / 2), 2)))))`
 
 	query := fmt.Sprintf(`WITH e AS (
 	SELECT id, ts, %s, country, lat, lon, COALESCE(radius, 0) AS radius FROM event WHERE %s
@@ -743,9 +763,9 @@ func compileImpossibleTravel(spec *riskv1.Detection_Spec, lo, hi time.Time) (*co
 )
 SELECT id, p_id, ts, p_ts, %s, COALESCE(country, ''), COALESCE(p_country, ''), COALESCE(p_ip, ''), dist, secs
 FROM d WHERE dist >= %d AND dist * 3600 > %d * secs
-ORDER BY ts`,
+ORDER BY ts, id`,
 		strings.Join(refSelect("", false), ", "), where,
-		distance, b.p(lo), intervalLiteral(travelLookback),
+		distance, b.p(lo), intervalLiteral(lookback),
 		strings.Join(refSelect("", false), ", "),
 		riskutils.GetMinDistanceKm(travel), riskutils.GetMaxSpeedKmh(travel))
 
@@ -769,11 +789,6 @@ ORDER BY ts`,
 
 			setRefs()
 
-			speed := 0.0
-			if secs > 0 {
-				speed = dist * 3600 / secs
-			}
-
 			ret.lastAt = ret.triggerAt
 			groupKey, _ := json.Marshal([]string{ret.refs.userUID})
 			ret.groupKey = string(groupKey)
@@ -789,7 +804,12 @@ ORDER BY ts`,
 			ret.measures = []*riskv1.Signal_Spec_Measure{
 				{Name: "distance_km", Value: dist},
 				{Name: "elapsed_seconds", Value: secs},
-				{Name: "speed_kmh", Value: speed},
+			}
+			if secs > 0 {
+				ret.measures = append(ret.measures, &riskv1.Signal_Spec_Measure{
+					Name:  "speed_kmh",
+					Value: dist * 3600 / secs,
+				})
 			}
 
 			return ret, nil

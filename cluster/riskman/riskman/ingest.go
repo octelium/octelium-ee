@@ -11,10 +11,12 @@ package riskman
 import (
 	"context"
 	"database/sql"
+	"database/sql/driver"
 	"errors"
 	"strings"
 	"time"
 
+	duckdb "github.com/duckdb/duckdb-go/v2"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"go.uber.org/zap"
@@ -23,6 +25,7 @@ import (
 const (
 	ingestInterval    = 2 * time.Second
 	maxReadsPerSource = 20
+	readTimeout       = 30 * time.Second
 )
 
 type source struct {
@@ -37,17 +40,18 @@ var sources = []source{
 }
 
 type sourceState struct {
-	kind        riskv1.Event_Kind
-	exists      bool
-	epoch       string
-	cursor      uint64
-	deletedSeen uint64
-	headSeq     uint64
-	watermark   time.Time
-	maxTs       time.Time
-	lastReadAt  time.Time
-	eventCount  uint64
-	lateCount   uint64
+	kind          riskv1.Event_Kind
+	exists        bool
+	epoch         string
+	cursor        uint64
+	deletedSeen   uint64
+	deletedAtSeen time.Time
+	headSeq       uint64
+	watermark     time.Time
+	maxTs         time.Time
+	lastReadAt    time.Time
+	eventCount    uint64
+	lateCount     uint64
 }
 
 type coverageGap struct {
@@ -55,6 +59,11 @@ type coverageGap struct {
 	reason riskv1.GetStatusResponse_Gap_Reason
 	from   time.Time
 	to     time.Time
+}
+
+type sweep struct {
+	head uint64
+	at   time.Time
 }
 
 func (s *Server) runIngest(ctx context.Context) {
@@ -101,22 +110,28 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 		return false, err
 	}
 
-	resp, err := s.tailC.ReadLogs(ctx, &criskv1.ReadLogsRequest{
+	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
+	resp, err := s.tailC.ReadLogs(readCtx, &criskv1.ReadLogsRequest{
 		Table:    src.table,
 		AfterSeq: state.cursor,
 		Limit:    s.tailLimit,
 	})
+	cancel()
 	if err != nil {
 		return false, err
 	}
 
 	var gaps []*coverageGap
 
+	var deletedAt time.Time
+	if resp.MaxDeletedAt != nil {
+		deletedAt = resp.MaxDeletedAt.AsTime()
+	}
+
 	switch {
 	case !state.exists:
 		state.exists = true
 		state.epoch = resp.Epoch
-		state.deletedSeen = resp.MaxDeletedSeq
 	case state.epoch != resp.Epoch || state.cursor > max(resp.HeadSeq, resp.MaxDeletedSeq):
 		gaps = append(gaps, &coverageGap{
 			kind:   src.kind,
@@ -127,16 +142,26 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 		state.epoch = resp.Epoch
 		state.cursor = 0
 		state.deletedSeen = resp.MaxDeletedSeq
+		state.deletedAtSeen = deletedAt
+		delete(s.sweeps, src.kind)
 		return false, s.commitIngest(ctx, state, nil, gaps, time.Time{})
 	}
 
-	if resp.MaxDeletedSeq > state.cursor && resp.MaxDeletedSeq > state.deletedSeen {
+	if resp.MaxDeletedSeq > state.cursor &&
+		(resp.MaxDeletedSeq > state.deletedSeen || deletedAt.After(state.deletedAtSeen)) {
+		to := deletedAt
+		if to.IsZero() {
+			to = now
+		}
 		gaps = append(gaps, &coverageGap{
 			kind:   src.kind,
 			reason: riskv1.GetStatusResponse_Gap_RETENTION,
-			to:     resp.GetMaxDeletedAt().AsTime(),
+			to:     to,
 		})
-		state.deletedSeen = resp.MaxDeletedSeq
+		state.deletedSeen = max(state.deletedSeen, resp.MaxDeletedSeq)
+		if deletedAt.After(state.deletedAtSeen) {
+			state.deletedAtSeen = deletedAt
+		}
 	}
 
 	var records []*eventRecord
@@ -156,13 +181,16 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 
 	lateBefore := state.watermark
 
-	caughtUp := resp.NextSeq >= resp.HeadSeq
-
-	watermark := batchMaxTs.Add(-s.lateness)
-	if caughtUp {
-		watermark = now.Add(-s.lateness)
+	sw, ok := s.sweeps[src.kind]
+	if !ok {
+		sw = &sweep{
+			head: resp.HeadSeq,
+			at:   now,
+		}
 	}
-	if watermark.After(state.watermark) && (caughtUp || !batchMaxTs.IsZero()) {
+
+	swept := resp.NextSeq >= sw.head
+	if watermark := sw.at.Add(-s.lateness); swept && watermark.After(state.watermark) {
 		state.watermark = watermark
 	}
 	if batchMaxTs.After(state.maxTs) {
@@ -179,12 +207,24 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 		return false, err
 	}
 
-	return caughtUp, nil
+	if swept {
+		delete(s.sweeps, src.kind)
+	} else {
+		s.sweeps[src.kind] = sw
+	}
+
+	return resp.NextSeq >= resp.HeadSeq, nil
 }
 
 func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 	records []*eventRecord, gaps []*coverageGap, lateBefore time.Time) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	conn, err := s.db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+
+	tx, err := conn.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
@@ -199,7 +239,7 @@ func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 		return err
 	}
 
-	if err := s.insertEvents(ctx, tx, records); err != nil {
+	if err := s.insertEvents(ctx, conn, records); err != nil {
 		return err
 	}
 
@@ -287,13 +327,14 @@ func (s *Server) setSessionLocations(ctx context.Context, tx *sql.Tx, records []
 		case ev.Kind == riskv1.Event_AUTHENTICATION && ev.Outcome == riskv1.Event_SUCCESS &&
 			ev.GetSessionRef().GetUid() != "" && ev.Country != "":
 			if _, err := tx.ExecContext(ctx, `
-INSERT INTO session_location (session_uid, country, asn, updated_at) VALUES (?, ?, ?, ?)
-ON CONFLICT (session_uid) DO UPDATE SET country = excluded.country, asn = excluded.asn, updated_at = excluded.updated_at
+INSERT INTO session_location (session_uid, source_ip, country, asn, updated_at) VALUES (?, ?, ?, ?, ?)
+ON CONFLICT (session_uid) DO UPDATE SET source_ip = excluded.source_ip, country = excluded.country,
+	asn = excluded.asn, updated_at = excluded.updated_at
 WHERE excluded.updated_at >= session_location.updated_at`,
-				ev.SessionRef.Uid, ev.Country, nullInt(ev.Asn), ev.CreatedAt.AsTime()); err != nil {
+				ev.SessionRef.Uid, nullStr(ev.SourceIP), ev.Country, nullInt(ev.Asn), ev.CreatedAt.AsTime()); err != nil {
 				return err
 			}
-		case ev.Kind == riskv1.Event_ACCESS && ev.Country == "" && ev.GetSessionRef().GetUid() != "":
+		case ev.Kind == riskv1.Event_ACCESS && ev.Country == "" && ev.SourceIP != "" && ev.GetSessionRef().GetUid() != "":
 			sessionUIDs = append(sessionUIDs, ev.SessionRef.Uid)
 		}
 	}
@@ -303,7 +344,8 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 	}
 
 	rows, err := tx.QueryContext(ctx,
-		`SELECT session_uid, country, asn FROM session_location WHERE session_uid IN (`+placeholders(len(sessionUIDs))+`)`,
+		`SELECT session_uid, source_ip, country, asn, updated_at FROM session_location WHERE session_uid IN (`+
+			placeholders(len(sessionUIDs))+`)`,
 		sessionUIDs...)
 	if err != nil {
 		return err
@@ -311,19 +353,27 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 	defer rows.Close()
 
 	type location struct {
-		country string
-		asn     int64
+		sourceIP  string
+		country   string
+		asn       int64
+		updatedAt time.Time
 	}
 
 	locations := make(map[string]location)
 	for rows.Next() {
 		var uid string
-		var country sql.NullString
+		var sourceIP, country sql.NullString
 		var asn sql.NullInt64
-		if err := rows.Scan(&uid, &country, &asn); err != nil {
+		var updatedAt time.Time
+		if err := rows.Scan(&uid, &sourceIP, &country, &asn, &updatedAt); err != nil {
 			return err
 		}
-		locations[uid] = location{country: country.String, asn: asn.Int64}
+		locations[uid] = location{
+			sourceIP:  sourceIP.String,
+			country:   country.String,
+			asn:       asn.Int64,
+			updatedAt: updatedAt,
+		}
 	}
 	if err := rows.Err(); err != nil {
 		return err
@@ -334,7 +384,8 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 		if ev.Kind != riskv1.Event_ACCESS || ev.Country != "" {
 			continue
 		}
-		if loc, ok := locations[ev.GetSessionRef().GetUid()]; ok {
+		loc, ok := locations[ev.GetSessionRef().GetUid()]
+		if ok && loc.sourceIP == ev.SourceIP && !loc.updatedAt.After(ev.CreatedAt.AsTime()) {
 			ev.Country = loc.country
 			ev.Asn = loc.asn
 		}
@@ -343,47 +394,44 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 	return nil
 }
 
-func (s *Server) insertEvents(ctx context.Context, tx *sql.Tx, records []*eventRecord) error {
+func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*eventRecord) error {
 	if len(records) == 0 {
 		return nil
 	}
 
-	stmt, err := tx.PrepareContext(ctx, `
-INSERT INTO event (id, kind, ts, ingested_at, outcome, reason, mode, action, target, code,
-	user_uid, user_name, session_uid, session_name, device_uid, device_name,
-	service_uid, service_name, namespace_uid, namespace_name,
-	source_ip, ip_key, country, asn, lat, lon, radius, flags)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if err != nil {
-		return err
-	}
-	defer stmt.Close()
-
 	now := time.Now().UTC()
 
-	for _, record := range records {
-		ev := record.ev
-
-		var lat, lon, radius any
-		if c := record.coordinates; c != nil {
-			lat, lon, radius = c.Latitude, c.Longitude, c.AccuracyRadius
-		}
-
-		if _, err := stmt.ExecContext(ctx,
-			ev.Id, int32(ev.Kind), ev.CreatedAt.AsTime(), now, int32(ev.Outcome),
-			nullStr(ev.Reason), int32(ev.Mode), nullStr(ev.Action), nullStr(ev.Target), ev.Code,
-			nullStr(ev.GetUserRef().GetUid()), nullStr(ev.GetUserRef().GetName()),
-			nullStr(ev.GetSessionRef().GetUid()), nullStr(ev.GetSessionRef().GetName()),
-			nullStr(ev.GetDeviceRef().GetUid()), nullStr(ev.GetDeviceRef().GetName()),
-			nullStr(ev.GetServiceRef().GetUid()), nullStr(ev.GetServiceRef().GetName()),
-			nullStr(ev.GetNamespaceRef().GetUid()), nullStr(ev.GetNamespaceRef().GetName()),
-			nullStr(ev.SourceIP), nullStr(getIPKey(ev.SourceIP)), nullStr(ev.Country), nullInt(ev.Asn),
-			lat, lon, radius, getFlagsMask(ev.Flags)); err != nil {
+	return conn.Raw(func(driverConn any) error {
+		appender, err := duckdb.NewAppenderFromConn(driverConn.(driver.Conn), "", "event")
+		if err != nil {
 			return err
 		}
-	}
 
-	return nil
+		for _, record := range records {
+			ev := record.ev
+
+			var lat, lon, radius any
+			if c := record.coordinates; c != nil {
+				lat, lon, radius = c.Latitude, c.Longitude, c.AccuracyRadius
+			}
+
+			if err := appender.AppendRow(
+				ev.Id, uint8(ev.Kind), ev.CreatedAt.AsTime().UTC(), now, uint8(ev.Outcome),
+				nullStr(ev.Reason), uint8(ev.Mode), nullStr(ev.Action), nullStr(ev.Target), ev.Code,
+				nullStr(ev.GetUserRef().GetUid()), nullStr(ev.GetUserRef().GetName()),
+				nullStr(ev.GetSessionRef().GetUid()), nullStr(ev.GetSessionRef().GetName()),
+				nullStr(ev.GetDeviceRef().GetUid()), nullStr(ev.GetDeviceRef().GetName()),
+				nullStr(ev.GetServiceRef().GetUid()), nullStr(ev.GetServiceRef().GetName()),
+				nullStr(ev.GetNamespaceRef().GetUid()), nullStr(ev.GetNamespaceRef().GetName()),
+				nullStr(ev.SourceIP), nullStr(getIPKey(ev.SourceIP)), nullStr(ev.Country), nullInt(ev.Asn),
+				lat, lon, radius, getFlagsMask(ev.Flags)); err != nil {
+				appender.Close()
+				return err
+			}
+		}
+
+		return appender.Close()
+	})
 }
 
 type querier interface {
@@ -395,16 +443,17 @@ func (s *Server) getSourceState(ctx context.Context, q querier, kind riskv1.Even
 		kind: kind,
 	}
 
-	var watermark, maxTs, lastReadAt sql.NullTime
+	var deletedAtSeen, watermark, maxTs, lastReadAt sql.NullTime
 
 	err := q.QueryRowContext(ctx, `
-SELECT epoch, cursor_seq, deleted_seen, head_seq, watermark, max_ts, last_read_at, event_count, late_count
+SELECT epoch, cursor_seq, deleted_seen, deleted_at_seen, head_seq, watermark, max_ts, last_read_at, event_count, late_count
 FROM source_state WHERE kind = ?`, int32(kind)).Scan(
-		&ret.epoch, &ret.cursor, &ret.deletedSeen, &ret.headSeq,
+		&ret.epoch, &ret.cursor, &ret.deletedSeen, &deletedAtSeen, &ret.headSeq,
 		&watermark, &maxTs, &lastReadAt, &ret.eventCount, &ret.lateCount)
 	switch {
 	case err == nil:
 		ret.exists = true
+		ret.deletedAtSeen = deletedAtSeen.Time
 		ret.watermark = watermark.Time
 		ret.maxTs = maxTs.Time
 		ret.lastReadAt = lastReadAt.Time
@@ -419,19 +468,19 @@ FROM source_state WHERE kind = ?`, int32(kind)).Scan(
 func (s *Server) saveSourceState(ctx context.Context, tx *sql.Tx, state *sourceState) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT OR REPLACE INTO source_state
-	(kind, epoch, cursor_seq, deleted_seen, head_seq, watermark, max_ts, last_read_at, event_count, late_count)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		int32(state.kind), state.epoch, state.cursor, state.deletedSeen, state.headSeq,
+	(kind, epoch, cursor_seq, deleted_seen, deleted_at_seen, head_seq, watermark, max_ts, last_read_at, event_count, late_count)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		int32(state.kind), state.epoch, state.cursor, state.deletedSeen, nullTime(state.deletedAtSeen), state.headSeq,
 		nullTime(state.watermark), nullTime(state.maxTs), nullTime(state.lastReadAt),
 		state.eventCount, state.lateCount)
 
 	return err
 }
 
-func (s *Server) getWatermark(ctx context.Context) (time.Time, error) {
+func (s *Server) getWatermark(ctx context.Context, q querier, kinds []riskv1.Event_Kind) (time.Time, error) {
 	var ret time.Time
-	for _, src := range sources {
-		state, err := s.getSourceState(ctx, s.db, src.kind)
+	for _, kind := range kinds {
+		state, err := s.getSourceState(ctx, q, kind)
 		if err != nil {
 			return time.Time{}, err
 		}

@@ -91,6 +91,11 @@
                 "activeSignalCount": {
                     "type": "integer",
                     "description": "ActiveSignalCount is the number of the ACTIVE Signals of the Detection."
+                },
+                "activeFrom": {
+                    "type": "string",
+                    "description": "ActiveFrom is the time from which the current specification of the Detection is evaluated. The Events before it are only used as history.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
@@ -160,11 +165,11 @@
                 },
                 "pendingCount": {
                     "type": "integer",
-                    "description": "PendingCount is the number of the logs that remain to be read."
+                    "description": "PendingCount is an estimate of the number of the logs that remain to be read."
                 },
                 "eventCount": {
                     "type": "integer",
-                    "description": "EventCount is the number of the stored Events of the source."
+                    "description": "EventCount is the number of the distinct Events that have been read from the source, including the ones that have since expired."
                 },
                 "lateCount": {
                     "type": "integer",

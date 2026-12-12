@@ -150,18 +150,33 @@ func newTestLocatedAuth(ts time.Time, user, country string, lat, lon float64) *e
 func (ts *testServer) insert(t *testing.T, records ...*eventRecord) {
 	t.Helper()
 
-	tx, err := ts.srv.db.BeginTx(ts.ctx, nil)
+	conn, err := ts.srv.db.Conn(ts.ctx)
 	require.Nil(t, err)
-	require.Nil(t, ts.srv.insertEvents(ts.ctx, tx, records))
+	defer conn.Close()
+
+	tx, err := conn.BeginTx(ts.ctx, nil)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.insertEvents(ts.ctx, conn, records))
 	require.Nil(t, tx.Commit())
 }
 
 func (ts *testServer) evaluate(t *testing.T, spec *riskv1.Detection_Spec, lo, hi time.Time) []*match {
 	t.Helper()
 
-	ret, err := ts.srv.evaluate(ts.ctx, spec, lo, hi)
+	ret, err := ts.srv.evaluate(ts.ctx, ts.srv.db, spec, lo, hi, 0)
 	require.Nil(t, err, "%+v", err)
 	return ret
+}
+
+func (ts *testServer) activate(t *testing.T, det *riskv1.Detection, from time.Time) {
+	t.Helper()
+
+	require.Nil(t, ts.srv.saveDetectionState(ts.ctx, ts.srv.db, &detectionState{
+		uid:              det.Metadata.Uid,
+		revision:         getRevision(det.Spec),
+		activeFrom:       from,
+		evaluatedThrough: from,
+	}))
 }
 
 func (ts *testServer) setWatermarks(t *testing.T, watermark time.Time) {

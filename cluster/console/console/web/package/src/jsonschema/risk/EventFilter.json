@@ -106,7 +106,7 @@
                         "type": "string"
                     },
                     "type": "array",
-                    "description": "Groups matches the Events of the Users that belong to one of the Groups of the given names."
+                    "description": "Groups matches the Events of the Users that belong to one of the Groups of the given names. The current Groups of the Users are used, including for past Events."
                 },
                 "userTypes": {
                     "items": {

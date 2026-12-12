@@ -9,6 +9,7 @@
 package riskutils
 
 import (
+	"math"
 	"net/netip"
 	"regexp"
 	"slices"
@@ -46,7 +47,15 @@ const (
 	maxStepMinCount  = 10000
 	maxSpeedKmh      = 20000
 	maxDistanceKm    = 20000
+
+	maxEarthDistanceKm = 20016
 )
+
+var allKinds = []riskv1.Event_Kind{
+	riskv1.Event_ACCESS,
+	riskv1.Event_AUTHENTICATION,
+	riskv1.Event_AUDIT,
+}
 
 var rgxCountry = regexp.MustCompile(`^[A-Z]{2}$`)
 
@@ -106,6 +115,10 @@ func GetMinDistanceKm(spec *riskv1.Detection_Spec_ImpossibleTravel) int {
 	return int(spec.MinDistanceKm)
 }
 
+func GetTravelLookback(spec *riskv1.Detection_Spec_ImpossibleTravel) time.Duration {
+	return time.Duration(math.Ceil(maxEarthDistanceKm*3600/float64(GetMaxSpeedKmh(spec)))) * time.Second
+}
+
 func GetLookback(spec *riskv1.Detection_Spec) time.Duration {
 	switch spec.Type.(type) {
 	case *riskv1.Detection_Spec_Sequence_:
@@ -113,9 +126,48 @@ func GetLookback(spec *riskv1.Detection_Spec) time.Duration {
 	case *riskv1.Detection_Spec_NewValue_:
 		return GetLearningPeriod(spec.GetNewValue())
 	case *riskv1.Detection_Spec_ImpossibleTravel_:
-		return 24 * time.Hour
+		return GetTravelLookback(spec.GetImpossibleTravel())
 	default:
 		return 0
+	}
+}
+
+func intersectKinds(kinds []riskv1.Event_Kind, f *riskv1.EventFilter) []riskv1.Event_Kind {
+	if len(f.GetKinds()) == 0 {
+		return kinds
+	}
+
+	var ret []riskv1.Event_Kind
+	for _, kind := range kinds {
+		if slices.Contains(f.Kinds, kind) {
+			ret = append(ret, kind)
+		}
+	}
+
+	return ret
+}
+
+func GetKinds(spec *riskv1.Detection_Spec) []riskv1.Event_Kind {
+	kinds := intersectKinds(allKinds, spec.Filter)
+
+	switch spec.Type.(type) {
+	case *riskv1.Detection_Spec_ImpossibleTravel_:
+		return intersectKinds(kinds, &riskv1.EventFilter{
+			Kinds: []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
+		})
+	case *riskv1.Detection_Spec_Sequence_:
+		var ret []riskv1.Event_Kind
+		for _, kind := range kinds {
+			for _, step := range spec.GetSequence().Steps {
+				if slices.Contains(intersectKinds(kinds, step.GetFilter()), kind) {
+					ret = append(ret, kind)
+					break
+				}
+			}
+		}
+		return ret
+	default:
+		return kinds
 	}
 }
 
@@ -157,17 +209,54 @@ func ValidateSpec(spec *riskv1.Detection_Spec) error {
 		}
 	}
 
+	var err error
 	switch spec.Type.(type) {
 	case *riskv1.Detection_Spec_Threshold_:
-		return validateThreshold(spec.GetThreshold())
+		err = validateThreshold(spec.GetThreshold())
 	case *riskv1.Detection_Spec_NewValue_:
-		return validateNewValue(spec.GetNewValue())
+		err = validateNewValue(spec.GetNewValue())
 	case *riskv1.Detection_Spec_Sequence_:
-		return validateSequence(spec.GetSequence())
+		err = validateSequence(spec.GetSequence())
 	case *riskv1.Detection_Spec_ImpossibleTravel_:
-		return validateImpossibleTravel(spec.GetImpossibleTravel())
+		err = validateImpossibleTravel(spec.GetImpossibleTravel())
 	default:
-		return errors.Errorf("Detection type must be set")
+		err = errors.Errorf("Detection type must be set")
+	}
+	if err != nil {
+		return err
+	}
+
+	if len(GetKinds(spec)) == 0 {
+		return errors.Errorf("The Detection cannot match any Event kind")
+	}
+
+	for _, step := range spec.GetSequence().GetSteps() {
+		if len(intersectKinds(intersectKinds(allKinds, spec.Filter), step.Filter)) == 0 {
+			return errors.Errorf("A sequence step cannot match any Event kind")
+		}
+	}
+
+	return nil
+}
+
+func getDurationSeconds(d *metav1.Duration) float64 {
+	switch d.Type.(type) {
+	case *metav1.Duration_Milliseconds:
+		return float64(d.GetMilliseconds()) / 1000
+	case *metav1.Duration_Seconds:
+		return float64(d.GetSeconds())
+	case *metav1.Duration_Minutes:
+		return float64(d.GetMinutes()) * 60
+	case *metav1.Duration_Hours:
+		return float64(d.GetHours()) * 3600
+	case *metav1.Duration_Days:
+		return float64(d.GetDays()) * 86400
+	case *metav1.Duration_Weeks:
+		return float64(d.GetWeeks()) * 7 * 86400
+	case *metav1.Duration_Months:
+		return float64(d.GetMonths()) * 30 * 86400
+	default:
+		return -1
 	}
 }
 
@@ -176,11 +265,14 @@ func validateDuration(name string, d *metav1.Duration, min, max time.Duration) e
 		return nil
 	}
 
-	val := umetav1.ToDuration(d).ToGo()
-	if val <= 0 && min > 0 {
+	secs := getDurationSeconds(d)
+	if secs < 0 {
+		return errors.Errorf("%s must set a unit", name)
+	}
+	if secs <= 0 && min > 0 {
 		return errors.Errorf("Invalid %s", name)
 	}
-	if val < min || val > max {
+	if secs < min.Seconds() || secs > max.Seconds() {
 		return errors.Errorf("%s must be between %s and %s", name, min, max)
 	}
 
@@ -200,9 +292,14 @@ func validateThreshold(spec *riskv1.Detection_Spec_Threshold) error {
 		return errors.Errorf("Threshold conditions must be between 1 and %d", maxConditions)
 	}
 
-	for _, cond := range spec.Conditions {
+	for i, cond := range spec.Conditions {
 		if cond == nil {
 			return errors.Errorf("Nil condition")
+		}
+		for _, other := range spec.Conditions[:i] {
+			if other.Aggregation == cond.Aggregation && other.Field == cond.Field {
+				return errors.Errorf("Duplicate threshold condition")
+			}
 		}
 		if cond.Min == 0 || cond.Min > maxThresholdMin {
 			return errors.Errorf("Invalid condition min: %d", cond.Min)
@@ -280,6 +377,10 @@ func validateSequence(spec *riskv1.Detection_Spec_Sequence) error {
 		if step.MinCount > maxStepMinCount {
 			return errors.Errorf("Invalid step minCount: %d", step.MinCount)
 		}
+	}
+
+	if spec.Steps[1].MinCount > 1 {
+		return errors.Errorf("The last step minCount must not be greater than 1")
 	}
 
 	return validateDuration("maxSpan", spec.MaxSpan, MinInterval, MaxMaxSpan)
