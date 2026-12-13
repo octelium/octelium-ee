@@ -1,6 +1,6 @@
 module github.com/octelium/octelium-ee/cluster/e2e
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cloud.google.com/go/kms v1.26.0

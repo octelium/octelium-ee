@@ -1,6 +1,6 @@
 module github.com/octelium/octelium-ee/cluster/genesis
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/k8snetworkplumbingwg/network-attachment-definition-client v1.7.7

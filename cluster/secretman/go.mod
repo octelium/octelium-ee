@@ -1,6 +1,6 @@
 module github.com/octelium/octelium-ee/cluster/secretman
 
-go 1.27.4
+go 1.27.5
 
 require (
 	cloud.google.com/go/kms v1.26.0
