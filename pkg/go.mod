@@ -4,7 +4,7 @@ go 1.27.5
 
 require (
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/pkg v0.0.0-20261208150345-aeacef6a2315
+	github.com/octelium/octelium/pkg v0.0.0-20261213042739-04764f9b571d
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.11.1
 	google.golang.org/protobuf v1.36.12
