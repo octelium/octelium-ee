@@ -10,7 +10,7 @@ package riskman
 
 import (
 	"context"
-	"fmt"
+	"database/sql"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
@@ -48,8 +48,36 @@ func matchesRef(ref, arg *metav1.ObjectReference) bool {
 	return arg.Name != "" && ref.Name == arg.Name
 }
 
+func findEntityRisk(items []*riskv1.EntityRisk, kind, uid string) *riskv1.EntityRisk {
+	for _, item := range items {
+		if item.EntityRef.Kind == kind && item.EntityRef.Uid == uid {
+			return item
+		}
+	}
+
+	return nil
+}
+
+func (s *Server) getEntityUID(ctx context.Context, ref *metav1.ObjectReference) (string, error) {
+	if ref.Uid != "" && ref.Name == "" {
+		return ref.Uid, nil
+	}
+
+	o, err := s.resolveEntity(ctx, ref)
+	if err != nil {
+		return "", err
+	}
+
+	return o.uid, nil
+}
+
 func (s *Server) getEntityRisk(ctx context.Context, ref *metav1.ObjectReference) (*riskv1.EntityRisk, error) {
 	if err := checkEntityRef(ref); err != nil {
+		return nil, err
+	}
+
+	uid, err := s.getEntityUID(ctx, ref)
+	if err != nil {
 		return nil, err
 	}
 
@@ -58,16 +86,26 @@ func (s *Server) getEntityRisk(ctx context.Context, ref *metav1.ObjectReference)
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	for _, item := range items {
-		if matchesRef(item.EntityRef, ref) {
-			return item, nil
-		}
+	if ret := findEntityRisk(items, ref.Kind, uid); ret != nil {
+		return ret, nil
 	}
 
 	return nil, grpcutils.NotFound("The entity has no risk")
 }
 
 func (s *Server) listEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
+	if _, ok := riskv1.ListEntityRiskOptions_EntityKind_name[int32(req.EntityKind)]; !ok {
+		return nil, grpcutils.InvalidArg("Invalid entityKind: %d", req.EntityKind)
+	}
+
+	var userRef *metav1.ObjectReference
+	if req.UserRef != nil {
+		if req.UserRef.Kind != "" && req.UserRef.Kind != ucorev1.KindUser {
+			return nil, grpcutils.InvalidArg("The userRef must refer to a User")
+		}
+		userRef = &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: req.UserRef.Uid, Name: req.UserRef.Name}
+	}
+
 	items, err := s.getEntityRisks(ctx, time.Now().UTC())
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
@@ -79,7 +117,7 @@ func (s *Server) listEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskO
 		case req.EntityKind == riskv1.ListEntityRiskOptions_USER && item.EntityRef.Kind != ucorev1.KindUser,
 			req.EntityKind == riskv1.ListEntityRiskOptions_SESSION && item.EntityRef.Kind != ucorev1.KindSession,
 			item.Level < req.MinLevel,
-			req.UserRef != nil && !matchesRef(item.EntityRef, req.UserRef) && !matchesRef(item.UserRef, req.UserRef):
+			userRef != nil && !matchesRef(item.EntityRef, userRef) && !matchesRef(item.UserRef, userRef):
 			continue
 		}
 		filtered = append(filtered, item)
@@ -117,32 +155,59 @@ func getPage(common *metav1.CommonListOptions) (uint32, uint32) {
 }
 
 func (s *Server) resolveEntity(ctx context.Context, ref *metav1.ObjectReference) (*riskOverride, error) {
-	opts := &rmetav1.GetOptions{Uid: ref.Uid, Name: ref.Name}
+	opts := &rmetav1.GetOptions{Uid: ref.Uid}
+	if ref.Uid == "" {
+		opts.Name = ref.Name
+	}
 
+	var ret *riskOverride
 	if ref.Kind == ucorev1.KindUser {
 		usr, err := s.octeliumC.CoreC().GetUser(ctx, opts)
 		if err != nil {
-			return nil, err
+			return nil, getEntityErr(ref, err)
 		}
-		return &riskOverride{
+		ret = &riskOverride{
 			kind: ucorev1.KindUser,
 			uid:  usr.Metadata.Uid,
 			name: usr.Metadata.Name,
-		}, nil
+		}
+	} else {
+		sess, err := s.octeliumC.CoreC().GetSession(ctx, opts)
+		if err != nil {
+			return nil, getEntityErr(ref, err)
+		}
+		ret = &riskOverride{
+			kind:     ucorev1.KindSession,
+			uid:      sess.Metadata.Uid,
+			name:     sess.Metadata.Name,
+			userUID:  sess.Status.GetUserRef().GetUid(),
+			userName: sess.Status.GetUserRef().GetName(),
+		}
 	}
 
-	sess, err := s.octeliumC.CoreC().GetSession(ctx, opts)
+	if ref.Name != "" && ref.Name != ret.name {
+		return nil, grpcutils.InvalidArg("The uid and the name of the %s do not match", ref.Kind)
+	}
+
+	return ret, nil
+}
+
+func getEntityErr(ref *metav1.ObjectReference, err error) error {
+	if grpcerr.IsNotFound(err) {
+		return grpcutils.NotFound("The %s does not exist", ref.Kind)
+	}
+
+	return grpcutils.InternalWithErr(err)
+}
+
+func (s *Server) getEntityRiskAfterWrite(ctx context.Context,
+	detections map[string]*riskDetection, kind, uid string, now time.Time) (*riskv1.EntityRisk, error) {
+	snap, err := s.getRiskSnapshot(ctx, detections, now)
 	if err != nil {
-		return nil, err
+		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	return &riskOverride{
-		kind:     ucorev1.KindSession,
-		uid:      sess.Metadata.Uid,
-		name:     sess.Metadata.Name,
-		userUID:  sess.Status.GetUserRef().GetUid(),
-		userName: sess.Status.GetUserRef().GetName(),
-	}, nil
+	return findEntityRisk(snap.risks, kind, uid), nil
 }
 
 func (s *Server) setEntityRisk(ctx context.Context, req *riskv1.SetEntityRiskRequest, now time.Time) (*riskv1.EntityRisk, error) {
@@ -155,9 +220,11 @@ func (s *Server) setEntityRisk(ctx context.Context, req *riskv1.SetEntityRiskReq
 
 	o, err := s.resolveEntity(ctx, req.EntityRef)
 	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			return nil, grpcutils.NotFound("The %s does not exist", req.EntityRef.Kind)
-		}
+		return nil, err
+	}
+
+	detections, err := s.getRiskDetections(ctx)
+	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
@@ -171,7 +238,15 @@ ON CONFLICT (kind, uid) DO UPDATE SET level = excluded.level, reason = excluded.
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	return s.getEntityRisk(ctx, getRef(o.kind, o.uid, o.name))
+	ret, err := s.getEntityRiskAfterWrite(ctx, detections, o.kind, o.uid, now)
+	if err != nil {
+		return nil, err
+	}
+	if ret == nil {
+		return nil, grpcutils.Internal("Could not find the entity risk")
+	}
+
+	return ret, nil
 }
 
 func (s *Server) clearEntityRisk(ctx context.Context, req *riskv1.ClearEntityRiskRequest) (*riskv1.EntityRisk, error) {
@@ -179,24 +254,27 @@ func (s *Server) clearEntityRisk(ctx context.Context, req *riskv1.ClearEntityRis
 		return nil, err
 	}
 
-	b := &builder{}
-	cond, err := refCond(b, "uid", "name", req.EntityRef)
+	uid, err := s.getEntityUID(ctx, req.EntityRef)
 	if err != nil {
 		return nil, err
 	}
 
-	if _, err := s.db.ExecContext(ctx,
-		fmt.Sprintf(`DELETE FROM risk_override WHERE kind = %s AND %s`, b.p(req.EntityRef.Kind), cond),
-		b.args...); err != nil {
+	detections, err := s.getRiskDetections(ctx)
+	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	ret, err := s.getEntityRisk(ctx, req.EntityRef)
+	if _, err := s.db.ExecContext(ctx,
+		`DELETE FROM risk_override WHERE kind = ? AND uid = ?`, req.EntityRef.Kind, uid); err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	ret, err := s.getEntityRiskAfterWrite(ctx, detections, req.EntityRef.Kind, uid, time.Now().UTC())
 	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			return &riskv1.EntityRisk{EntityRef: req.EntityRef}, nil
-		}
 		return nil, err
+	}
+	if ret == nil {
+		return &riskv1.EntityRisk{EntityRef: req.EntityRef}, nil
 	}
 
 	return ret, nil
@@ -206,8 +284,8 @@ func (s *Server) dismissSignal(ctx context.Context, req *riskv1.DismissSignalReq
 	if req.SignalRef == nil {
 		return nil, grpcutils.InvalidArg("The signalRef must be set")
 	}
-	if len(req.Reason) > riskutils.MaxReason {
-		return nil, grpcutils.InvalidArg("The reason must not exceed %d characters", riskutils.MaxReason)
+	if err := riskutils.ValidateReason(req.Reason, false); err != nil {
+		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
 	b := &builder{}
@@ -216,15 +294,46 @@ func (s *Server) dismissSignal(ctx context.Context, req *riskv1.DismissSignalReq
 		return nil, err
 	}
 
-	res, err := s.db.ExecContext(ctx, fmt.Sprintf(
-		`UPDATE signal SET dismissed_at = COALESCE(dismissed_at, %s), dismiss_reason = %s WHERE %s`,
-		b.p(now), b.p(req.Reason), cond), b.args...)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return nil, grpcutils.NotFound("Signal not found")
+	type dismissTarget struct {
+		uid           string
+		name          string
+		dismissedAt   sql.NullTime
+		dismissReason sql.NullString
 	}
 
-	return s.getSignal(ctx, &metav1.GetOptions{Uid: req.SignalRef.Uid, Name: req.SignalRef.Name})
+	var items []*dismissTarget
+	if err := queryRows(ctx, s.db, `SELECT uid, name, dismissed_at, dismiss_reason FROM signal WHERE `+cond,
+		b.args, func(row rowScanner) error {
+			item := &dismissTarget{}
+			if err := row.Scan(&item.uid, &item.name, &item.dismissedAt, &item.dismissReason); err != nil {
+				return err
+			}
+			items = append(items, item)
+			return nil
+		}); err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	switch {
+	case len(items) == 0:
+		return nil, grpcutils.NotFound("Signal not found")
+	case len(items) > 1:
+		return nil, grpcutils.InvalidArg("More than one Signal has this name. Use its uid instead")
+	case req.SignalRef.Name != "" && req.SignalRef.Name != items[0].name:
+		return nil, grpcutils.InvalidArg("The uid and the name of the Signal do not match")
+	}
+
+	item := items[0]
+	switch {
+	case !item.dismissedAt.Valid:
+		if _, err := s.db.ExecContext(ctx,
+			`UPDATE signal SET dismissed_at = ?, dismiss_reason = ? WHERE uid = ?`,
+			now, req.Reason, item.uid); err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+	case item.dismissReason.String != req.Reason:
+		return nil, grpcutils.InvalidArg("The Signal is already dismissed with a different reason")
+	}
+
+	return s.getSignal(ctx, &metav1.GetOptions{Uid: item.uid})
 }

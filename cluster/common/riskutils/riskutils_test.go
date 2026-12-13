@@ -364,3 +364,32 @@ func TestTemplates(t *testing.T) {
 	assert.True(t, pbutils.IsEqual(templates[0], GetTemplates()[0]))
 	assert.NotEqual(t, riskv1.Severity_LOW, GetTemplates()[0].Spec.Severity)
 }
+
+func TestValidateRiskTarget(t *testing.T) {
+	spec := newThresholdSpec()
+	spec.RiskTarget = riskv1.Detection_Spec_USER
+	assert.Nil(t, ValidateSpec(spec))
+
+	spec.RiskTarget = riskv1.Detection_Spec_SESSION
+	assert.NotNil(t, ValidateSpec(spec))
+
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SESSION}
+	assert.Nil(t, ValidateSpec(spec))
+
+	spec.RiskTarget = riskv1.Detection_Spec_USER
+	assert.Nil(t, ValidateSpec(spec))
+
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SOURCE_IP}
+	assert.NotNil(t, ValidateSpec(spec))
+
+	travel := &riskv1.Detection_Spec{
+		Severity: riskv1.Severity_HIGH,
+		Type: &riskv1.Detection_Spec_ImpossibleTravel_{
+			ImpossibleTravel: &riskv1.Detection_Spec_ImpossibleTravel{},
+		},
+		RiskTarget: riskv1.Detection_Spec_USER,
+	}
+	assert.Nil(t, ValidateSpec(travel))
+	travel.RiskTarget = riskv1.Detection_Spec_SESSION
+	assert.NotNil(t, ValidateSpec(travel))
+}

@@ -10,6 +10,7 @@ package risk
 
 import (
 	"context"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -22,7 +23,18 @@ import (
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/grpcerr"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
+
+func checkResourceVersion(req, cur *metav1.Metadata) error {
+	if req.ResourceVersion != "" && req.ResourceVersion != cur.ResourceVersion {
+		return status.Error(codes.FailedPrecondition,
+			"The resource has changed. Get its latest version and try again")
+	}
+
+	return nil
+}
 
 func (s *Server) CreateResponsePolicy(ctx context.Context, req *riskv1.ResponsePolicy) (*riskv1.ResponsePolicy, error) {
 	if err := apivalidation.ValidateCommon(req, &apivalidation.ValidateCommonOpts{
@@ -125,6 +137,10 @@ func (s *Server) UpdateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 		return nil, err
 	}
 
+	if err := checkResourceVersion(req.Metadata, item.Metadata); err != nil {
+		return nil, err
+	}
+
 	apisrvcommon.MetadataUpdate(item.Metadata, req.Metadata)
 	item.Spec = req.Spec
 
@@ -219,17 +235,31 @@ func (s *Server) setActionState(ctx context.Context, ref *metav1.ObjectReference
 	if ref == nil || (ref.Uid == "" && ref.Name == "") {
 		return nil, grpcutils.InvalidArg("Either the uid or the name of the Action must be set")
 	}
-	if len(reason) > riskutils.MaxReason {
-		return nil, grpcutils.InvalidArg("The reason must not exceed %d characters", riskutils.MaxReason)
+	if err := riskutils.ValidateReason(reason, false); err != nil {
+		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	item, err := s.octeliumC.RiskC().GetAction(ctx, &rmetav1.GetOptions{Uid: ref.Uid, Name: ref.Name})
+	opts := &rmetav1.GetOptions{Uid: ref.Uid}
+	if ref.Uid == "" {
+		opts.Name = ref.Name
+	}
+
+	item, err := s.octeliumC.RiskC().GetAction(ctx, opts)
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
 	}
 
+	if ref.Name != "" && ref.Name != item.Metadata.Name {
+		return nil, grpcutils.InvalidArg("The uid and the name of the Action do not match")
+	}
+
 	if item.Status.State != from {
 		return nil, grpcutils.InvalidArg("The Action must be in the %s state", from)
+	}
+
+	if from == riskv1.Action_Status_PENDING_APPROVAL && to == riskv1.Action_Status_APPROVED &&
+		(item.Status.ApprovalExpiresAt == nil || !time.Now().Before(item.Status.ApprovalExpiresAt.AsTime())) {
+		return nil, status.Error(codes.FailedPrecondition, "The approval of the Action has expired")
 	}
 
 	item.Status.State = to
@@ -332,6 +362,10 @@ func (s *Server) UpdateClusterConfig(ctx context.Context, req *riskv1.ClusterCon
 		return nil, err
 	}
 
+	if req.Metadata.Name != "default" {
+		return nil, grpcutils.InvalidArg("The ClusterConfig name must be default")
+	}
+
 	if err := riskutils.ValidateClusterConfigSpec(req.Spec); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
@@ -339,6 +373,10 @@ func (s *Server) UpdateClusterConfig(ctx context.Context, req *riskv1.ClusterCon
 	cc, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
+	}
+
+	if err := checkResourceVersion(req.Metadata, cc.Metadata); err != nil {
+		return nil, err
 	}
 
 	apisrvcommon.MetadataUpdate(cc.Metadata, req.Metadata)

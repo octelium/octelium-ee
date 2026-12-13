@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
@@ -28,6 +29,7 @@ import (
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 const actionSweepInterval = time.Minute
@@ -46,6 +48,7 @@ func errFailed(format string, args ...any) error {
 
 type ActionController struct {
 	octeliumC octeliumc.ClientInterface
+	mu        sync.Mutex
 }
 
 func NewActionController(octeliumC octeliumc.ClientInterface) *ActionController {
@@ -85,14 +88,25 @@ func (c *ActionController) RunSweep(ctx context.Context) {
 }
 
 func (c *ActionController) sweep(ctx context.Context, now time.Time) error {
-	itemList, err := c.octeliumC.RiskC().ListAction(ctx, &rmetav1.ListOptions{})
-	if err != nil {
-		return err
-	}
+	for _, state := range []riskv1.Action_Status_State{
+		riskv1.Action_Status_PENDING_APPROVAL,
+		riskv1.Action_Status_APPROVED,
+		riskv1.Action_Status_APPLIED,
+		riskv1.Action_Status_REVERTING,
+	} {
+		itemList, err := c.octeliumC.RiskC().ListAction(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.state", state.String()),
+			},
+		})
+		if err != nil {
+			return err
+		}
 
-	for _, itm := range itemList.Items {
-		if err := c.Reconcile(ctx, itm, now); err != nil {
-			zap.L().Warn("Could not reconcile risk Action", zap.String("name", itm.Metadata.Name), zap.Error(err))
+		for _, itm := range itemList.Items {
+			if err := c.Reconcile(ctx, itm, now); err != nil {
+				zap.L().Warn("Could not reconcile risk Action", zap.String("name", itm.Metadata.Name), zap.Error(err))
+			}
 		}
 	}
 
@@ -103,8 +117,34 @@ func isExpired(arg interface{ AsTime() time.Time }, now time.Time) bool {
 	return arg != nil && !now.Before(arg.AsTime())
 }
 
+func isActionable(itm *riskv1.Action, now time.Time) bool {
+	switch itm.Status.GetState() {
+	case riskv1.Action_Status_PENDING_APPROVAL:
+		return isExpired(itm.Status.ApprovalExpiresAt, now)
+	case riskv1.Action_Status_APPLIED:
+		return isExpired(itm.Status.ExpiresAt, now)
+	case riskv1.Action_Status_APPROVED, riskv1.Action_Status_REVERTING:
+		return true
+	default:
+		return false
+	}
+}
+
 func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.Action, now time.Time) error {
-	itm = pbutils.Clone(itm).(*riskv1.Action)
+	if !isActionable(itm, now) {
+		return nil
+	}
+
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	itm, err := c.octeliumC.RiskC().GetAction(ctx, &rmetav1.GetOptions{Uid: itm.Metadata.Uid})
+	if err != nil {
+		if grpcerr.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
 	status := itm.Status
 
 	switch status.State {
@@ -140,7 +180,7 @@ func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.Action, no
 		return nil
 	}
 
-	_, err := c.octeliumC.RiskC().UpdateAction(ctx, itm)
+	_, err = c.octeliumC.RiskC().UpdateAction(ctx, itm)
 	return err
 }
 
@@ -167,35 +207,50 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.Action, now ti
 		return err
 	}
 
-	if status.ResponsePolicyRef != nil {
-		isProtected, err := c.isProtected(ctx, usr)
-		if err != nil {
-			return err
-		}
-		if isProtected {
-			return errFailed("The User is protected")
-		}
+	isProtected, err := c.isProtected(ctx, usr)
+	if err != nil {
+		return err
+	}
+	if isProtected {
+		return errFailed("The User is protected")
 	}
 
 	switch itm.Spec.Type.(type) {
 	case *riskv1.Action_Spec_RestrictAccess_:
-		expiresAt := now.Add(riskutils.GetRestrictDuration(itm.Spec.GetRestrictAccess()))
-		pt, err := c.buildPolicyTrigger(ctx, itm, expiresAt)
+		pt, err := c.buildPolicyTrigger(ctx, itm, now.Add(riskutils.GetRestrictDuration(itm.Spec.GetRestrictAccess())))
 		if err != nil {
 			return err
 		}
 
-		if _, err := c.octeliumC.CoreC().CreatePolicyTrigger(ctx, pt); err != nil && !grpcerr.AlreadyExists(err) {
+		appliedAt := now
+		created, err := c.octeliumC.CoreC().CreatePolicyTrigger(ctx, pt)
+		switch {
+		case err == nil:
+		case grpcerr.AlreadyExists(err):
+			created, err = c.octeliumC.CoreC().GetPolicyTrigger(ctx, &rmetav1.GetOptions{Name: pt.Metadata.Name})
+			if err != nil {
+				return err
+			}
+			if created.Metadata.CreatedAt != nil {
+				appliedAt = created.Metadata.CreatedAt.AsTime()
+			}
+		default:
 			return err
 		}
 
+		expiresAt := getPolicyTriggerExpiry(created)
+		if expiresAt == nil {
+			return errFailed("The PolicyTrigger has no expiry")
+		}
+
 		status.State = riskv1.Action_Status_APPLIED
-		status.AppliedAt = pbutils.Timestamp(now)
-		status.ExpiresAt = pbutils.Timestamp(expiresAt)
+		status.AppliedAt = pbutils.Timestamp(appliedAt)
+		status.ExpiresAt = expiresAt
 		status.PolicyTriggerRef = &metav1.ObjectReference{
 			ApiVersion: ucorev1.APIVersion,
 			Kind:       ucorev1.KindPolicyTrigger,
-			Name:       pt.Metadata.Name,
+			Uid:        created.Metadata.Uid,
+			Name:       created.Metadata.Name,
 		}
 	case *riskv1.Action_Spec_RevokeSession_:
 		if _, err := c.octeliumC.CoreC().DeleteSession(ctx, &rmetav1.DeleteOptions{
@@ -252,6 +307,16 @@ func (c *ActionController) requireReauthentication(ctx context.Context,
 	sess.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATION_REQUIRED
 	_, err = c.octeliumC.CoreC().UpdateSession(ctx, sess)
 	return err
+}
+
+func getPolicyTriggerExpiry(pt *corev1.PolicyTrigger) *timestamppb.Timestamp {
+	for _, cond := range pt.Status.GetPreCondition().GetAll().GetOf() {
+		if notAfter := cond.GetNotAfter(); notAfter != nil {
+			return notAfter
+		}
+	}
+
+	return nil
 }
 
 func getPolicyTriggerName(itm *riskv1.Action) string {

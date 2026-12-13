@@ -94,6 +94,18 @@ func (s *Server) syncCases(ctx context.Context) error {
 		}
 	}
 
+	if len(cases) > 0 {
+		args := make([]any, 0, len(cases))
+		for _, c := range cases {
+			args = append(args, c.Metadata.Uid)
+		}
+		if _, err := s.db.ExecContext(ctx, `
+UPDATE signal SET case_dismissed = NULL, case_resolved = NULL
+WHERE (case_dismissed OR case_resolved) AND case_uid IN (`+placeholders(len(args))+`)`, args...); err != nil {
+			return err
+		}
+	}
+
 	type pendingSubject struct {
 		refs matchRefs
 		uids []any
@@ -219,11 +231,16 @@ func (s *Server) getCase(ctx context.Context, ref *metav1.ObjectReference, reaso
 	if ref == nil || (ref.Uid == "" && ref.Name == "") {
 		return nil, grpcutils.InvalidArg("Either the uid or the name of the Case must be set")
 	}
-	if len(reason) > riskutils.MaxReason {
-		return nil, grpcutils.InvalidArg("The reason must not exceed %d characters", riskutils.MaxReason)
+	if err := riskutils.ValidateReason(reason, false); err != nil {
+		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	ret, err := s.octeliumC.RiskC().GetCase(ctx, &rmetav1.GetOptions{Uid: ref.Uid, Name: ref.Name})
+	opts := &rmetav1.GetOptions{Uid: ref.Uid}
+	if ref.Uid == "" {
+		opts.Name = ref.Name
+	}
+
+	ret, err := s.octeliumC.RiskC().GetCase(ctx, opts)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
 			return nil, grpcutils.NotFound("Case not found")
@@ -231,24 +248,43 @@ func (s *Server) getCase(ctx context.Context, ref *metav1.ObjectReference, reaso
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
+	if ref.Name != "" && ref.Name != ret.Metadata.Name {
+		return nil, grpcutils.InvalidArg("The uid and the name of the Case do not match")
+	}
+
 	return ret, nil
 }
 
-func (s *Server) updateCase(ctx context.Context, c *riskv1.Case, isDismissed bool) (*riskv1.Case, error) {
+func setCaseProjection(ctx context.Context, e execer, c *riskv1.Case) error {
+	isResolved := c.Status.State == riskv1.Case_Status_RESOLVED
+	isDismissed := isResolved && (c.Status.Disposition == riskv1.Case_Status_FALSE_POSITIVE ||
+		c.Status.Disposition == riskv1.Case_Status_BENIGN_POSITIVE)
+
+	_, err := e.ExecContext(ctx, `UPDATE signal SET case_dismissed = ?, case_resolved = ? WHERE case_uid = ?`,
+		isDismissed, isResolved, c.Metadata.Uid)
+
+	return err
+}
+
+func (s *Server) updateCase(ctx context.Context, c *riskv1.Case) (*riskv1.Case, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 	defer tx.Rollback()
 
-	if _, err := tx.ExecContext(ctx,
-		`UPDATE signal SET case_dismissed = ? WHERE case_uid = ?`, isDismissed, c.Metadata.Uid); err != nil {
+	if err := setCaseProjection(ctx, tx, c); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
 	ret, err := s.octeliumC.RiskC().UpdateCase(ctx, c)
 	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
+		cur, gErr := s.octeliumC.RiskC().GetCase(ctx, &rmetav1.GetOptions{Uid: c.Metadata.Uid})
+		if gErr != nil || cur.Status.State != c.Status.State || cur.Status.Disposition != c.Status.Disposition ||
+			cur.Status.Reason != c.Status.Reason {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+		ret = cur
 	}
 
 	if err := tx.Commit(); err != nil {
@@ -274,7 +310,7 @@ func (s *Server) acknowledgeCase(ctx context.Context, req *riskv1.AcknowledgeCas
 	c.Status.State = riskv1.Case_Status_ACKNOWLEDGED
 	c.Status.Reason = req.Reason
 
-	return s.updateCase(ctx, c, false)
+	return s.updateCase(ctx, c)
 }
 
 func (s *Server) resolveCase(ctx context.Context, req *riskv1.ResolveCaseRequest, now time.Time) (*riskv1.Case, error) {
@@ -292,7 +328,13 @@ func (s *Server) resolveCase(ctx context.Context, req *riskv1.ResolveCaseRequest
 	}
 
 	if c.Status.State == riskv1.Case_Status_RESOLVED {
-		return nil, grpcutils.InvalidArg("The Case is already resolved")
+		if c.Status.Disposition != req.Disposition {
+			return nil, grpcutils.InvalidArg("The Case is already resolved")
+		}
+		if err := setCaseProjection(ctx, s.db, c); err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+		return c, nil
 	}
 
 	c.Status.State = riskv1.Case_Status_RESOLVED
@@ -300,8 +342,7 @@ func (s *Server) resolveCase(ctx context.Context, req *riskv1.ResolveCaseRequest
 	c.Status.Reason = req.Reason
 	c.Status.ResolvedAt = pbutils.Timestamp(now)
 
-	return s.updateCase(ctx, c, req.Disposition == riskv1.Case_Status_FALSE_POSITIVE ||
-		req.Disposition == riskv1.Case_Status_BENIGN_POSITIVE)
+	return s.updateCase(ctx, c)
 }
 
 func (s *Server) reopenCase(ctx context.Context, req *riskv1.ReopenCaseRequest) (*riskv1.Case, error) {
@@ -317,10 +358,22 @@ func (s *Server) reopenCase(ctx context.Context, req *riskv1.ReopenCaseRequest) 
 		return nil, grpcutils.InvalidArg("Only RESOLVED Cases can be reopened")
 	}
 
+	openCases, err := s.listOpenCases(ctx)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	subject := getCaseSubject(c.Status.GetUserRef().GetUid(), c.Status.SourceIP)
+	for _, item := range openCases {
+		if getCaseSubject(item.Status.GetUserRef().GetUid(), item.Status.SourceIP) == subject {
+			return nil, grpcutils.InvalidArg("The Case %s is already open for the same subject", item.Metadata.Name)
+		}
+	}
+
 	c.Status.State = riskv1.Case_Status_OPEN
 	c.Status.Disposition = riskv1.Case_Status_DISPOSITION_UNSET
 	c.Status.Reason = req.Reason
 	c.Status.ResolvedAt = nil
 
-	return s.updateCase(ctx, c, false)
+	return s.updateCase(ctx, c)
 }

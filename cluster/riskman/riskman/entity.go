@@ -34,6 +34,7 @@ type riskSignal struct {
 	name          string
 	detectionUID  string
 	detectionName string
+	revision      string
 	severity      riskv1.Severity
 	refs          matchRefs
 	lastAt        time.Time
@@ -103,7 +104,10 @@ func computeEntityRisks(signals []*riskSignal, overrides []*riskOverride,
 		if ret := cmp.Compare(b.severity, a.severity); ret != 0 {
 			return ret
 		}
-		return b.lastAt.Compare(a.lastAt)
+		if ret := b.lastAt.Compare(a.lastAt); ret != 0 {
+			return ret
+		}
+		return cmp.Compare(a.uid, b.uid)
 	})
 
 	for _, sig := range signals {
@@ -170,18 +174,32 @@ func computeEntityRisks(signals []*riskSignal, overrides []*riskOverride,
 	return ret
 }
 
-func (s *Server) getRiskTargets(ctx context.Context) (map[string]riskv1.Detection_Spec_RiskTarget, error) {
+type riskDetection struct {
+	name       string
+	revision   string
+	target     riskv1.Detection_Spec_RiskTarget
+	hasUser    bool
+	hasSession bool
+}
+
+func (s *Server) getRiskDetections(ctx context.Context) (map[string]*riskDetection, error) {
 	detList, err := s.octeliumC.RiskC().ListDetection(ctx, &rmetav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 
-	ret := make(map[string]riskv1.Detection_Spec_RiskTarget)
+	ret := make(map[string]*riskDetection)
 	for _, det := range detList.Items {
-		if det.Spec.IsDisabled || det.Spec.RiskTarget == riskv1.Detection_Spec_RISK_TARGET_UNSET {
+		if det.Spec == nil || det.Spec.IsDisabled {
 			continue
 		}
-		ret[det.Metadata.Uid] = det.Spec.RiskTarget
+		ret[det.Metadata.Uid] = &riskDetection{
+			name:       det.Metadata.Name,
+			revision:   getRevision(det.Spec),
+			target:     det.Spec.RiskTarget,
+			hasUser:    riskutils.HasUserSubject(det.Spec),
+			hasSession: riskutils.HasSessionSubject(det.Spec),
+		}
 	}
 
 	return ret, nil
@@ -193,7 +211,7 @@ var eligibleSignalCond = fmt.Sprintf(`state = %d AND coverage = %d AND dismissed
 func (s *Server) getRiskSignals(ctx context.Context, q queryer, now time.Time) ([]*riskSignal, error) {
 	var ret []*riskSignal
 	if err := queryRows(ctx, q, `
-SELECT uid, name, detection_uid, detection_name, severity,
+SELECT uid, name, detection_uid, detection_name, revision, severity,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
 	last_at, created_at, updated_at
 FROM signal WHERE `+eligibleSignalCond+` AND last_at >= $1`, []any{now.Add(-maxSignalLifetime)},
@@ -201,7 +219,7 @@ FROM signal WHERE `+eligibleSignalCond+` AND last_at >= $1`, []any{now.Add(-maxS
 			sig := &riskSignal{}
 			var severity int32
 			refDests, setRefs := scanRefs(&sig.refs)
-			dests := []any{&sig.uid, &sig.name, &sig.detectionUID, &sig.detectionName, &severity}
+			dests := []any{&sig.uid, &sig.name, &sig.detectionUID, &sig.detectionName, &sig.revision, &severity}
 			dests = append(dests, refDests...)
 			dests = append(dests, &sig.lastAt, &sig.createdAt, &sig.updatedAt)
 			if err := row.Scan(dests...); err != nil {
@@ -240,12 +258,28 @@ FROM risk_override WHERE expires_at > $1`, []any{now}, func(row rowScanner) erro
 	return ret, nil
 }
 
+type riskSnapshot struct {
+	detections map[string]*riskDetection
+	signals    []*riskSignal
+	risks      []*riskv1.EntityRisk
+}
+
 func (s *Server) getEntityRisks(ctx context.Context, now time.Time) ([]*riskv1.EntityRisk, error) {
-	targets, err := s.getRiskTargets(ctx)
+	detections, err := s.getRiskDetections(ctx)
 	if err != nil {
 		return nil, err
 	}
 
+	snap, err := s.getRiskSnapshot(ctx, detections, now)
+	if err != nil {
+		return nil, err
+	}
+
+	return snap.risks, nil
+}
+
+func (s *Server) getRiskSnapshot(ctx context.Context,
+	detections map[string]*riskDetection, now time.Time) (*riskSnapshot, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, err
@@ -262,5 +296,22 @@ func (s *Server) getEntityRisks(ctx context.Context, now time.Time) ([]*riskv1.E
 		return nil, err
 	}
 
-	return computeEntityRisks(signals, overrides, targets, now), nil
+	ret := &riskSnapshot{
+		detections: detections,
+	}
+
+	targets := make(map[string]riskv1.Detection_Spec_RiskTarget)
+	for uid, det := range detections {
+		targets[uid] = det.target
+	}
+
+	for _, sig := range signals {
+		if det, ok := detections[sig.detectionUID]; ok && det.revision == sig.revision {
+			ret.signals = append(ret.signals, sig)
+		}
+	}
+
+	ret.risks = computeEntityRisks(ret.signals, overrides, targets, now)
+
+	return ret, nil
 }

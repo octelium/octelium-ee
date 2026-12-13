@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -429,7 +430,7 @@ func compileThreshold(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled,
 		partition = append(partition, fieldCols[cond.Field].col)
 		from = fmt.Sprintf("(SELECT *, row_number() OVER (PARTITION BY %s ORDER BY ts, id) AS rn FROM event WHERE %s)",
 			strings.Join(partition, ", "), where)
-		evidenceKey = "(rn, ts, id)"
+		evidenceKey = fmt.Sprintf("(%s IS NULL, rn, ts, id)", fieldCols[cond.Field].col)
 		break
 	}
 
@@ -459,6 +460,12 @@ func compileThreshold(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled,
 	sel = append(sel, "MIN(ts) AS first_at", "MAX(ts) AS last_at",
 		fmt.Sprintf("arg_min(id, %s, %d) AS evidence", evidenceKey, maxEvidence))
 
+	hasOwner := slices.Contains(threshold.GroupBy, riskv1.Event_SESSION) &&
+		!slices.Contains(threshold.GroupBy, riskv1.Event_USER)
+	if hasOwner {
+		sel = append(sel, "arg_min_null(user_uid, (ts, id)) AS owner_uid", "arg_min_null(user_name, (ts, id)) AS owner_name")
+	}
+
 	query := fmt.Sprintf("SELECT %s FROM %s GROUP BY %s HAVING %s ORDER BY %s",
 		strings.Join(sel, ", "), from, strings.Join(groupBy, ", "), strings.Join(having, " AND "),
 		strings.Join(groupBy, ", "))
@@ -480,10 +487,16 @@ func compileThreshold(spec *riskv1.Detection_Spec, lo, hi time.Time) (*compiled,
 			}
 			dests = append(dests, &ret.firstAt, &ret.lastAt, &evidence)
 
+			var ownerUID, ownerName sql.NullString
+			if hasOwner {
+				dests = append(dests, &ownerUID, &ownerName)
+			}
+
 			if err := rows.Scan(dests...); err != nil {
 				return nil, err
 			}
 
+			ret.refs.userUID, ret.refs.userName = ownerUID.String, ownerName.String
 			ret.triggerAt = time.UnixMicro(bucket * interval.Microseconds()).UTC()
 			ret.groupKey = getGroupKey(vals)
 			ret.occurrence = fmt.Sprintf("%d:%s", bucket, ret.groupKey)

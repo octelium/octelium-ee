@@ -11,21 +11,30 @@ package riskman
 import (
 	"context"
 	"database/sql"
+	"errors"
+	"fmt"
+	"math/rand"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/rgx"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 )
 
 func newRiskSignal(detectionUID string, severity riskv1.Severity, lastAt time.Time, refs matchRefs) *riskSignal {
@@ -39,16 +48,6 @@ func newRiskSignal(detectionUID string, severity riskv1.Severity, lastAt time.Ti
 		createdAt:    lastAt,
 		updatedAt:    lastAt,
 	}
-}
-
-func findEntityRisk(items []*riskv1.EntityRisk, kind, uid string) *riskv1.EntityRisk {
-	for _, item := range items {
-		if item.EntityRef.Kind == kind && item.EntityRef.Uid == uid {
-			return item
-		}
-	}
-
-	return nil
 }
 
 func TestComputeEntityRisks(t *testing.T) {
@@ -189,6 +188,9 @@ func (ts *riskTestServer) createDetection(t *testing.T, target riskv1.Detection_
 
 	spec := newFailureThresholdSpec(3)
 	spec.RiskTarget = target
+	if target == riskv1.Detection_Spec_SESSION {
+		spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_USER, riskv1.Event_SESSION}
+	}
 
 	ret, err := ts.srv.octeliumC.RiskC().CreateDetection(ts.ctx, &riskv1.Detection{
 		Metadata: &metav1.Metadata{
@@ -263,7 +265,7 @@ func (ts *riskTestServer) insertSignal(t *testing.T, arg *testSignal) string {
 
 	uid := uuid.New().String()
 	args := []any{uid, "sig-" + utilrand.GetRandomStringLowercase(8), arg.det.Metadata.Uid, arg.det.Metadata.Name,
-		int32(arg.severity), int32(arg.det.Spec.Category)}
+		getRevision(arg.det.Spec), int32(arg.severity), int32(arg.det.Spec.Category)}
 	args = append(args, refs.values()...)
 	args = append(args, arg.lastAt.Add(-time.Minute), arg.lastAt,
 		int32(riskv1.Signal_Status_ACTIVE), int32(riskv1.Signal_Status_COMPLETE), arg.lastAt, arg.lastAt)
@@ -272,7 +274,7 @@ func (ts *riskTestServer) insertSignal(t *testing.T, arg *testSignal) string {
 INSERT INTO signal (uid, name, detection_uid, detection_name, revision, group_key, severity, category,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
 	first_at, last_at, match_count, state, coverage, created_at, updated_at)
-VALUES (?, ?, ?, ?, 'rev', '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, args...)
+VALUES (?, ?, ?, ?, ?, '', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`, args...)
 	require.Nil(t, err, "%+v", err)
 
 	return uid
@@ -482,6 +484,20 @@ func TestCases(t *testing.T) {
 	})
 	require.Nil(t, ts.srv.syncCases(ctx))
 	assert.Len(t, ts.listCases(t), 3)
+
+	_, err = ts.srv.reopenCase(ctx, &riskv1.ReopenCaseRequest{CaseRef: caseRef})
+	assert.NotNil(t, err)
+
+	for _, item := range ts.listCases(t) {
+		if item.Status.UserRef != nil && item.Status.State == riskv1.Case_Status_OPEN {
+			_, err = ts.srv.resolveCase(ctx, &riskv1.ResolveCaseRequest{
+				CaseRef:     &metav1.ObjectReference{Uid: item.Metadata.Uid},
+				Disposition: riskv1.Case_Status_TRUE_POSITIVE,
+			}, now)
+			require.Nil(t, err)
+		}
+	}
+	assert.Equal(t, 3, countRisk())
 
 	c, err = ts.srv.reopenCase(ctx, &riskv1.ReopenCaseRequest{CaseRef: caseRef})
 	require.Nil(t, err)
@@ -733,4 +749,624 @@ func TestGetRevisionRiskTarget(t *testing.T) {
 
 func grpcerrIsNotFound(err error) bool {
 	return err != nil && grpcerr.IsNotFound(err)
+}
+
+func TestEpisodeRetryAfterPolicyEdit(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	usr := ts.createUser(t)
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode:    riskv1.ResponsePolicy_Spec_AUTOMATIC,
+		Trigger: newRiskLevelTrigger(riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER, riskv1.Severity_MEDIUM),
+		Actions: []*riskv1.Action_Spec{newRestrictSpec()},
+	})
+
+	now := time.Now().UTC()
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now,
+	})
+
+	detections, err := ts.srv.getRiskDetections(ctx)
+	require.Nil(t, err)
+	snap, err := ts.srv.getRiskSnapshot(ctx, detections, now)
+	require.Nil(t, err)
+	entities := getPolicyEntities(policy, snap, now)
+	require.Len(t, entities, 1)
+	require.Nil(t, ts.srv.startEpisodes(ctx, policy, entities, now))
+
+	policy.Spec.Mode = riskv1.ResponsePolicy_Spec_REPORT_ONLY
+	policy.Spec.ExcludedUsers = []string{usr.Metadata.Name}
+	policy.Spec.Actions[0].Reason = "edited"
+	policy, err = ts.srv.octeliumC.RiskC().UpdateResponsePolicy(ctx, policy)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(time.Minute)))
+	assert.Len(t, ts.listActions(t, policy), 0)
+
+	policy.Spec.ExcludedUsers = nil
+	policy, err = ts.srv.octeliumC.RiskC().UpdateResponsePolicy(ctx, policy)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(2*time.Minute)))
+
+	actions := ts.listActions(t, policy)
+	require.Len(t, actions, 1)
+	assert.Equal(t, riskv1.Action_Status_SIMULATED, actions[0].Status.State)
+	assert.Equal(t, "edited", actions[0].Spec.Reason)
+}
+
+func TestResponseScope(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	usr := ts.createUser(t, "contractors")
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode:    riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: newRiskLevelTrigger(riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER, riskv1.Severity_MEDIUM),
+		Groups:  []string{"contractors"},
+		Actions: []*riskv1.Action_Spec{newRestrictSpec()},
+	})
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now,
+	})
+
+	setGroups := func(groups ...string) {
+		usr.Spec.Groups = groups
+		var err error
+		usr, err = ts.srv.octeliumC.CoreC().UpdateUser(ctx, usr)
+		require.Nil(t, err)
+	}
+
+	setGroups()
+	ts.srv.mu.Lock()
+	ts.srv.usersSynced = false
+	ts.srv.mu.Unlock()
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	assert.Len(t, ts.listActions(t, policy), 0)
+
+	require.Nil(t, ts.srv.syncUsers(ctx))
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	assert.Len(t, ts.listActions(t, policy), 0)
+
+	setGroups("contractors")
+	require.Nil(t, ts.srv.syncUsers(ctx))
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(time.Second)))
+	assert.Len(t, ts.listActions(t, policy), 1)
+
+	setGroups()
+	require.Nil(t, ts.srv.syncUsers(ctx))
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(2*time.Second)))
+	active, err := ts.srv.getActiveEpisodes(ctx)
+	require.Nil(t, err)
+	assert.Len(t, active, 0)
+
+	setGroups("contractors")
+	require.Nil(t, ts.srv.syncUsers(ctx))
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(3*time.Second)))
+	assert.Len(t, ts.listActions(t, policy), 2)
+}
+
+func TestSignalTrigger(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	usr := ts.createUser(t)
+	sess := ts.createSession(t, usr)
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode: riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
+			Type: &riskv1.ResponsePolicy_Spec_Trigger_Signal_{
+				Signal: &riskv1.ResponsePolicy_Spec_Trigger_Signal{
+					Detections:  []string{det.Metadata.Name},
+					MinSeverity: riskv1.Severity_HIGH,
+				},
+			},
+		},
+		Actions: []*riskv1.Action_Spec{newRestrictSpec()},
+	})
+
+	now := time.Now().UTC()
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, sess: sess, severity: riskv1.Severity_HIGH, lastAt: now,
+	})
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+
+	actions := ts.listActions(t, policy)
+	require.Len(t, actions, 1)
+	assert.Equal(t, usr.Metadata.Name, actions[0].Spec.User)
+	assert.Equal(t, "", actions[0].Spec.Session)
+	assert.Nil(t, actions[0].Status.SessionRef)
+
+	var err error
+	for i, isDisabled := range []bool{true, false} {
+		policy.Spec.IsDisabled = isDisabled
+		policy, err = ts.srv.octeliumC.RiskC().UpdateResponsePolicy(ctx, policy)
+		require.Nil(t, err)
+		require.Nil(t, ts.srv.syncResponses(ctx, now.Add(time.Duration(i+1)*time.Second)))
+	}
+	assert.Len(t, ts.listActions(t, policy), 1)
+
+	det.Spec.IsDisabled = true
+	_, err = ts.srv.octeliumC.RiskC().UpdateDetection(ctx, det)
+	require.Nil(t, err)
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now.Add(3 * time.Second),
+	})
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(3*time.Second)))
+	assert.Len(t, ts.listActions(t, policy), 1)
+}
+
+func TestResponseRateLimitAutomatic(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode:              riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger:           newRiskLevelTrigger(riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER, riskv1.Severity_HIGH),
+		Actions:           []*riskv1.Action_Spec{newRestrictSpec()},
+		MaxActionsPerHour: 1,
+	})
+
+	insertUsers := func() {
+		for range 2 {
+			ts.insertSignal(t, &testSignal{
+				det: det, severity: riskv1.Severity_HIGH, usr: ts.createUser(t), lastAt: now,
+			})
+		}
+		require.Nil(t, ts.srv.syncUsers(ctx))
+	}
+
+	insertUsers()
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	require.Len(t, ts.listActions(t, policy), 2)
+
+	policy.Spec.Mode = riskv1.ResponsePolicy_Spec_AUTOMATIC
+	policy, err := ts.srv.octeliumC.RiskC().UpdateResponsePolicy(ctx, policy)
+	require.Nil(t, err)
+
+	insertUsers()
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(time.Second)))
+
+	var states []riskv1.Action_Status_State
+	for _, action := range ts.listActions(t, policy) {
+		if action.Status.State != riskv1.Action_Status_SIMULATED {
+			states = append(states, action.Status.State)
+		}
+	}
+	assert.ElementsMatch(t, []riskv1.Action_Status_State{
+		riskv1.Action_Status_APPROVED, riskv1.Action_Status_PENDING_APPROVAL,
+	}, states)
+}
+
+func TestGetActionPrefix(t *testing.T) {
+	for _, name := range []string{
+		"a", strings.Repeat("a", 29), strings.Repeat("a", 28) + "-b", strings.Repeat("a", 30), strings.Repeat("a", 40),
+	} {
+		prefix := getActionPrefix(name)
+		for idx := range 8 {
+			assert.True(t, rgx.NameMain.MatchString(fmt.Sprintf("%s-%d", prefix, idx)), prefix)
+		}
+	}
+}
+
+func TestRiskCurrentRevision(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	usr := ts.createUser(t)
+
+	oldUID := ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, severity: riskv1.Severity_CRITICAL, lastAt: now,
+	})
+	_, err := ts.srv.db.ExecContext(ctx, `UPDATE signal SET revision = 'old' WHERE uid = ?`, oldUID)
+	require.Nil(t, err)
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, severity: riskv1.Severity_MEDIUM, lastAt: now,
+	})
+
+	items, err := ts.srv.getEntityRisks(ctx, now)
+	require.Nil(t, err)
+	require.Len(t, items, 1)
+	assert.Equal(t, riskv1.Severity_MEDIUM, items[0].Level)
+
+	det.Spec.IsDisabled = true
+	_, err = ts.srv.octeliumC.RiskC().UpdateDetection(ctx, det)
+	require.Nil(t, err)
+	items, err = ts.srv.getEntityRisks(ctx, now)
+	require.Nil(t, err)
+	assert.Len(t, items, 0)
+}
+
+type lostReplyOcteliumC struct {
+	octeliumc.ClientInterface
+	riskC *lostReplyRiskC
+}
+
+func (c *lostReplyOcteliumC) RiskC() rriskv1.ResourceServiceClient {
+	return c.riskC
+}
+
+type lostReplyRiskC struct {
+	rriskv1.ResourceServiceClient
+	isLost bool
+}
+
+func (c *lostReplyRiskC) UpdateCase(ctx context.Context,
+	in *riskv1.Case, opts ...grpc.CallOption) (*riskv1.Case, error) {
+	ret, err := c.ResourceServiceClient.UpdateCase(ctx, in, opts...)
+	if err == nil && c.isLost {
+		return nil, errors.New("lost reply")
+	}
+	return ret, err
+}
+
+func TestCaseLostReply(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	riskC := &lostReplyRiskC{ResourceServiceClient: ts.srv.octeliumC.RiskC()}
+	ts.srv.octeliumC = &lostReplyOcteliumC{ClientInterface: ts.srv.octeliumC, riskC: riskC}
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	usr := ts.createUser(t)
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now,
+	})
+	require.Nil(t, ts.srv.syncCases(ctx))
+	cases := ts.listCases(t)
+	require.Len(t, cases, 1)
+	caseRef := &metav1.ObjectReference{Uid: cases[0].Metadata.Uid}
+
+	countRisk := func() int {
+		items, err := ts.srv.getEntityRisks(ctx, now)
+		require.Nil(t, err)
+		return len(items)
+	}
+	require.Equal(t, 1, countRisk())
+
+	riskC.isLost = true
+	c, err := ts.srv.resolveCase(ctx, &riskv1.ResolveCaseRequest{
+		CaseRef:     caseRef,
+		Disposition: riskv1.Case_Status_FALSE_POSITIVE,
+	}, now)
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.Case_Status_RESOLVED, c.Status.State)
+	assert.Equal(t, 0, countRisk())
+	riskC.isLost = false
+
+	_, err = ts.srv.db.ExecContext(ctx, `UPDATE signal SET case_dismissed = NULL`)
+	require.Nil(t, err)
+	assert.Equal(t, 1, countRisk())
+
+	_, err = ts.srv.resolveCase(ctx, &riskv1.ResolveCaseRequest{
+		CaseRef:     caseRef,
+		Disposition: riskv1.Case_Status_FALSE_POSITIVE,
+	}, now)
+	require.Nil(t, err)
+	assert.Equal(t, 0, countRisk())
+
+	_, err = ts.srv.resolveCase(ctx, &riskv1.ResolveCaseRequest{
+		CaseRef:     caseRef,
+		Disposition: riskv1.Case_Status_TRUE_POSITIVE,
+	}, now)
+	assert.NotNil(t, err)
+
+	_, err = ts.srv.reopenCase(ctx, &riskv1.ReopenCaseRequest{CaseRef: caseRef})
+	require.Nil(t, err)
+	assert.Equal(t, 1, countRisk())
+
+	_, err = ts.srv.db.ExecContext(ctx, `UPDATE signal SET case_dismissed = true, case_resolved = true`)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.syncCases(ctx))
+	assert.Equal(t, 1, countRisk())
+
+	_, err = ts.srv.getCase(ctx, &metav1.ObjectReference{Uid: caseRef.Uid, Name: "other"}, "")
+	assert.NotNil(t, err)
+}
+
+func TestEntityRefs(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	alice := ts.createUser(t)
+	bob := ts.createUser(t)
+	ts.insertSignal(t, &testSignal{
+		det: det, usr: alice, severity: riskv1.Severity_HIGH, lastAt: now,
+	})
+
+	mixed := &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: alice.Metadata.Uid, Name: bob.Metadata.Name}
+	_, err := ts.srv.setEntityRisk(ctx, &riskv1.SetEntityRiskRequest{
+		EntityRef: mixed, Level: riskv1.Severity_LOW, Reason: "x",
+	}, now)
+	assert.NotNil(t, err)
+	_, err = ts.srv.getEntityRisk(ctx, mixed)
+	assert.NotNil(t, err)
+	_, err = ts.srv.clearEntityRisk(ctx, &riskv1.ClearEntityRiskRequest{EntityRef: mixed})
+	assert.NotNil(t, err)
+
+	byName := &metav1.ObjectReference{Kind: ucorev1.KindUser, Name: alice.Metadata.Name}
+	item, err := ts.srv.getEntityRisk(ctx, byName)
+	require.Nil(t, err)
+	assert.Equal(t, alice.Metadata.Uid, item.EntityRef.Uid)
+
+	_, err = ts.srv.db.ExecContext(ctx, `
+INSERT INTO risk_override (kind, uid, name, level, reason, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		ucorev1.KindUser, uuid.New().String(), alice.Metadata.Name, int32(riskv1.Severity_CRITICAL), "old",
+		now, now.Add(time.Hour))
+	require.Nil(t, err)
+
+	_, err = ts.srv.setEntityRisk(ctx, &riskv1.SetEntityRiskRequest{
+		EntityRef: byName, Level: riskv1.Severity_LOW, Reason: "x",
+	}, now)
+	require.Nil(t, err)
+	_, err = ts.srv.clearEntityRisk(ctx, &riskv1.ClearEntityRiskRequest{EntityRef: byName})
+	require.Nil(t, err)
+
+	var count int
+	require.Nil(t, ts.srv.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM risk_override WHERE name = ?`, alice.Metadata.Name).Scan(&count))
+	assert.Equal(t, 1, count)
+
+	_, err = ts.srv.listEntityRisk(ctx, &riskv1.ListEntityRiskOptions{EntityKind: 100})
+	assert.NotNil(t, err)
+	_, err = ts.srv.listEntityRisk(ctx, &riskv1.ListEntityRiskOptions{
+		UserRef: &metav1.ObjectReference{Kind: ucorev1.KindSession, Name: alice.Metadata.Name},
+	})
+	assert.NotNil(t, err)
+}
+
+func TestDismissSignalReplay(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	usr := ts.createUser(t)
+	uid1 := ts.insertSignal(t, &testSignal{det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now})
+	uid2 := ts.insertSignal(t, &testSignal{det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now})
+	_, err := ts.srv.db.ExecContext(ctx, `UPDATE signal SET name = 'dup' WHERE uid IN (?, ?)`, uid1, uid2)
+	require.Nil(t, err)
+
+	_, err = ts.srv.dismissSignal(ctx, &riskv1.DismissSignalRequest{
+		SignalRef: &metav1.ObjectReference{Name: "dup"},
+	}, now)
+	assert.NotNil(t, err)
+	assert.Len(t, ts.getSignalUIDs(t, usr), 2)
+
+	sig, err := ts.srv.dismissSignal(ctx, &riskv1.DismissSignalRequest{
+		SignalRef: &metav1.ObjectReference{Uid: uid1},
+		Reason:    "expected",
+	}, now)
+	require.Nil(t, err)
+
+	replay, err := ts.srv.dismissSignal(ctx, &riskv1.DismissSignalRequest{
+		SignalRef: &metav1.ObjectReference{Uid: uid1},
+		Reason:    "expected",
+	}, now.Add(time.Minute))
+	require.Nil(t, err)
+	assert.Equal(t, sig.Status.Dismissal.CreatedAt.AsTime(), replay.Status.Dismissal.CreatedAt.AsTime())
+
+	_, err = ts.srv.dismissSignal(ctx, &riskv1.DismissSignalRequest{
+		SignalRef: &metav1.ObjectReference{Uid: uid1},
+		Reason:    "other",
+	}, now)
+	assert.NotNil(t, err)
+
+	_, err = ts.srv.dismissSignal(ctx, &riskv1.DismissSignalRequest{
+		SignalRef: &metav1.ObjectReference{Uid: uid2, Name: "other"},
+	}, now)
+	assert.NotNil(t, err)
+
+	signals, err := ts.srv.getRiskSignals(ctx, ts.srv.db, now)
+	require.Nil(t, err)
+	require.Len(t, signals, 1)
+	assert.Equal(t, uid2, signals[0].uid)
+}
+
+type failCreateRiskC struct {
+	rriskv1.ResourceServiceClient
+	user string
+}
+
+func (c *failCreateRiskC) CreateAction(ctx context.Context,
+	in *riskv1.Action, opts ...grpc.CallOption) (*riskv1.Action, error) {
+	if in.Spec.User == c.user {
+		return nil, errors.New("create failed")
+	}
+	return c.ResourceServiceClient.CreateAction(ctx, in, opts...)
+}
+
+type failCreateOcteliumC struct {
+	octeliumc.ClientInterface
+	riskC *failCreateRiskC
+}
+
+func (c *failCreateOcteliumC) RiskC() rriskv1.ResourceServiceClient {
+	return c.riskC
+}
+
+func TestCreateActionsContinue(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	det := ts.createDetection(t, riskv1.Detection_Spec_USER)
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode:    riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: newRiskLevelTrigger(riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER, riskv1.Severity_HIGH),
+		Actions: []*riskv1.Action_Spec{newRestrictSpec()},
+	})
+
+	failing, other := ts.createUser(t), ts.createUser(t)
+	for _, usr := range []*corev1.User{failing, other} {
+		ts.insertSignal(t, &testSignal{det: det, severity: riskv1.Severity_HIGH, usr: usr, lastAt: now})
+	}
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	octeliumC := ts.srv.octeliumC
+	ts.srv.octeliumC = &failCreateOcteliumC{
+		ClientInterface: octeliumC,
+		riskC:           &failCreateRiskC{ResourceServiceClient: octeliumC.RiskC(), user: failing.Metadata.Name},
+	}
+
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	actions := ts.listActions(t, policy)
+	require.Len(t, actions, 1)
+	assert.Equal(t, other.Metadata.Name, actions[0].Spec.User)
+
+	ts.srv.octeliumC = octeliumC
+	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(time.Second)))
+	assert.Len(t, ts.listActions(t, policy), 2)
+}
+
+func TestEntitySignalOrder(t *testing.T) {
+	now := testBase
+	targets := map[string]riskv1.Detection_Spec_RiskTarget{
+		"det-user": riskv1.Detection_Spec_USER,
+	}
+	alice := matchRefs{userUID: "alice", userName: "alice"}
+
+	var signals []*riskSignal
+	for range maxEntitySignalRefs + 1 {
+		signals = append(signals, newRiskSignal("det-user", riskv1.Severity_HIGH, now.Add(-time.Hour), alice))
+	}
+
+	var uids []string
+	for _, sig := range signals {
+		uids = append(uids, sig.uid)
+	}
+	slices.Sort(uids)
+
+	for range 5 {
+		rand.Shuffle(len(signals), func(i, j int) {
+			signals[i], signals[j] = signals[j], signals[i]
+		})
+
+		items := computeEntityRisks(signals, nil, targets, now)
+		require.Len(t, items, 1)
+
+		var refs []string
+		for _, ref := range items[0].SignalRefs {
+			refs = append(refs, ref.Uid)
+		}
+		assert.Equal(t, uids[:maxEntitySignalRefs], refs)
+	}
+}
+
+type failListRiskC struct {
+	rriskv1.ResourceServiceClient
+}
+
+func (c *failListRiskC) ListDetection(ctx context.Context,
+	in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionList, error) {
+	return nil, errors.New("list failed")
+}
+
+type failListOcteliumC struct {
+	octeliumc.ClientInterface
+	riskC *failListRiskC
+}
+
+func (c *failListOcteliumC) RiskC() rriskv1.ResourceServiceClient {
+	return c.riskC
+}
+
+func TestSetEntityRiskReadFailure(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	now := time.Now().UTC()
+
+	usr := ts.createUser(t)
+	usrRef := &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid}
+
+	octeliumC := ts.srv.octeliumC
+	ts.srv.octeliumC = &failListOcteliumC{
+		ClientInterface: octeliumC,
+		riskC:           &failListRiskC{ResourceServiceClient: octeliumC.RiskC()},
+	}
+
+	countOverrides := func() int {
+		var ret int
+		require.Nil(t, ts.srv.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM risk_override`).Scan(&ret))
+		return ret
+	}
+
+	_, err := ts.srv.setEntityRisk(ctx, &riskv1.SetEntityRiskRequest{
+		EntityRef: usrRef, Level: riskv1.Severity_HIGH, Reason: "x",
+	}, now)
+	assert.NotNil(t, err)
+	assert.Equal(t, 0, countOverrides())
+
+	ts.srv.octeliumC = octeliumC
+	_, err = ts.srv.setEntityRisk(ctx, &riskv1.SetEntityRiskRequest{
+		EntityRef: usrRef, Level: riskv1.Severity_HIGH, Reason: "x",
+	}, now)
+	require.Nil(t, err)
+	assert.Equal(t, 1, countOverrides())
+
+	ts.srv.octeliumC = &failListOcteliumC{
+		ClientInterface: octeliumC,
+		riskC:           &failListRiskC{ResourceServiceClient: octeliumC.RiskC()},
+	}
+	_, err = ts.srv.clearEntityRisk(ctx, &riskv1.ClearEntityRiskRequest{EntityRef: usrRef})
+	assert.NotNil(t, err)
+	assert.Equal(t, 1, countOverrides())
+}
+
+func TestSignalTriggerNoUser(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+
+	spec := newFailureThresholdSpec(3)
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SOURCE_IP}
+	det, err := ts.srv.octeliumC.RiskC().CreateDetection(ctx, &riskv1.Detection{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec:   spec,
+		Status: &riskv1.Detection_Status{},
+	})
+	require.Nil(t, err)
+
+	usr := ts.createUser(t)
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode: riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
+			Type: &riskv1.ResponsePolicy_Spec_Trigger_Signal_{
+				Signal: &riskv1.ResponsePolicy_Spec_Trigger_Signal{
+					Detections:  []string{det.Metadata.Name},
+					MinSeverity: riskv1.Severity_HIGH,
+				},
+			},
+		},
+		Actions: []*riskv1.Action_Spec{newRestrictSpec()},
+	})
+
+	now := time.Now().UTC()
+	ts.insertSignal(t, &testSignal{det: det, usr: usr, severity: riskv1.Severity_HIGH, lastAt: now})
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	assert.Len(t, ts.listActions(t, policy), 0)
+
+	var count int
+	require.Nil(t, ts.srv.db.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM response_episode WHERE policy_uid = ?`, policy.Metadata.Uid).Scan(&count))
+	assert.Equal(t, 0, count)
 }

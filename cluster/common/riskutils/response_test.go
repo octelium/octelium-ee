@@ -9,6 +9,7 @@
 package riskutils
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -165,4 +166,50 @@ func TestValidateActionSpec(t *testing.T) {
 
 	assert.Equal(t, DefaultRestrictDuration, GetRestrictDuration(nil))
 	assert.Equal(t, DefaultMaxActionsPerHour, GetMaxActionsPerHour(&riskv1.ResponsePolicy_Spec{}))
+}
+
+func TestValidateReason(t *testing.T) {
+	assert.Nil(t, ValidateReason("", false))
+	assert.NotNil(t, ValidateReason("", true))
+	assert.NotNil(t, ValidateReason(" \t\n", true))
+	assert.Nil(t, ValidateReason(strings.Repeat("é", MaxReason), true))
+	assert.NotNil(t, ValidateReason(strings.Repeat("é", MaxReason+1), false))
+
+	assert.NotNil(t, ValidateSetEntityRisk(&riskv1.SetEntityRiskRequest{
+		Level:  riskv1.Severity_HIGH,
+		Reason: "  ",
+	}))
+}
+
+func TestValidateResponsePolicySessionActions(t *testing.T) {
+	spec := &riskv1.ResponsePolicy_Spec{
+		Mode: riskv1.ResponsePolicy_Spec_AUTOMATIC,
+		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
+			Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
+				RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
+					EntityKind: riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER,
+					MinLevel:   riskv1.Severity_HIGH,
+				},
+			},
+		},
+		Actions: []*riskv1.Action_Spec{
+			{
+				Type: &riskv1.Action_Spec_RevokeSession_{
+					RevokeSession: &riskv1.Action_Spec_RevokeSession{},
+				},
+			},
+		},
+	}
+	assert.NotNil(t, ValidateResponsePolicySpec(spec))
+
+	spec.Actions = append(spec.Actions, &riskv1.Action_Spec{
+		Type: &riskv1.Action_Spec_RestrictAccess_{
+			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
+		},
+	})
+	assert.Nil(t, ValidateResponsePolicySpec(spec))
+
+	spec.Actions = spec.Actions[:1]
+	spec.Trigger.GetRiskLevel().EntityKind = riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_SESSION
+	assert.Nil(t, ValidateResponsePolicySpec(spec))
 }

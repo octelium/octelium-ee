@@ -92,15 +92,15 @@ func (p *Publisher) Run(ctx context.Context) {
 	}()
 }
 
-func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRisk, error) {
+func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRisk, bool, error) {
 	cc, err := p.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	ret := make(map[string]*riskv1.EntityRisk)
 	if !cc.Spec.GetPublication().GetIsEnabled() {
-		return ret, nil
+		return ret, false, nil
 	}
 
 	for page := uint32(0); ; page++ {
@@ -111,7 +111,7 @@ func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRi
 			},
 		})
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 
 		for _, itm := range itemList.Items {
@@ -119,7 +119,7 @@ func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRi
 		}
 
 		if !itemList.ListResponseMeta.GetHasMore() {
-			return ret, nil
+			return ret, true, nil
 		}
 	}
 }
@@ -129,7 +129,7 @@ func getKey(ref *metav1.ObjectReference) string {
 }
 
 func (p *Publisher) publish(ctx context.Context, now time.Time) error {
-	desired, err := p.getDesired(ctx)
+	desired, isEnabled, err := p.getDesired(ctx)
 	if err != nil {
 		return err
 	}
@@ -142,6 +142,17 @@ func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 		}
 		if writes >= maxPublishesPerTick {
 			return nil
+		}
+
+		if isEnabled {
+			_, err := p.c.GetEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: ref})
+			switch {
+			case err == nil:
+				continue
+			case !grpcerr.IsNotFound(err):
+				zap.L().Warn("Could not get entity risk", zap.String("key", key), zap.Error(err))
+				continue
+			}
 		}
 
 		isWritten, err := p.setRisk(ctx, ref, nil, now)

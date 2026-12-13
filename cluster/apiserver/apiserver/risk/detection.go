@@ -124,6 +124,10 @@ func (s *Server) UpdateDetection(ctx context.Context, req *riskv1.Detection) (*r
 		return nil, err
 	}
 
+	if err := checkResourceVersion(req.Metadata, item.Metadata); err != nil {
+		return nil, err
+	}
+
 	apisrvcommon.MetadataUpdate(item.Metadata, req.Metadata)
 	item.Spec = req.Spec
 

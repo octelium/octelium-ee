@@ -9,7 +9,10 @@
 package riskutils
 
 import (
+	"slices"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/riskv1"
@@ -106,8 +109,8 @@ func ValidateActionSpec(spec *riskv1.Action_Spec, isPolicy bool) error {
 		}
 	}
 
-	if len(spec.Reason) > MaxReason {
-		return errors.Errorf("The reason must not exceed %d characters", MaxReason)
+	if err := ValidateReason(spec.Reason, false); err != nil {
+		return err
 	}
 
 	switch spec.Type.(type) {
@@ -190,11 +193,38 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		}
 	}
 
+	if spec.Trigger.GetRiskLevel().GetEntityKind() == riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER &&
+		!slices.ContainsFunc(spec.Actions, func(action *riskv1.Action_Spec) bool {
+			return !IsSessionAction(action)
+		}) {
+		return errors.Errorf("A USER risk level trigger requires at least one Action that applies to a User")
+	}
+
 	if spec.MaxActionsPerHour > maxActionsPerHour {
 		return errors.Errorf("maxActionsPerHour must not exceed %d", maxActionsPerHour)
 	}
 
 	return nil
+}
+
+func IsSessionAction(spec *riskv1.Action_Spec) bool {
+	switch spec.Type.(type) {
+	case *riskv1.Action_Spec_RevokeSession_, *riskv1.Action_Spec_RequireReauthentication_:
+		return true
+	default:
+		return false
+	}
+}
+
+func ValidateReason(reason string, isRequired bool) error {
+	switch {
+	case isRequired && strings.TrimSpace(reason) == "":
+		return errors.Errorf("The reason must be set")
+	case utf8.RuneCountInString(reason) > MaxReason:
+		return errors.Errorf("The reason must not exceed %d characters", MaxReason)
+	default:
+		return nil
+	}
 }
 
 func GetOverrideDuration(req *riskv1.SetEntityRiskRequest) time.Duration {
@@ -205,8 +235,8 @@ func ValidateSetEntityRisk(req *riskv1.SetEntityRiskRequest) error {
 	if err := validateLevel("level", req.Level); err != nil {
 		return err
 	}
-	if req.Reason == "" || len(req.Reason) > MaxReason {
-		return errors.Errorf("The reason must be set and must not exceed %d characters", MaxReason)
+	if err := ValidateReason(req.Reason, true); err != nil {
+		return err
 	}
 
 	return validateDuration("duration", req.Duration, time.Minute, MaxOverrideDuration)

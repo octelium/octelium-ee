@@ -9,6 +9,7 @@
 package riskman
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -384,4 +386,49 @@ func TestInitDB(t *testing.T) {
 	var version string
 	require.Nil(t, ts.srv.db.QueryRow(`SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version))
 	assert.Equal(t, schemaVersion, version)
+}
+
+func TestPreviewDetectionUsers(t *testing.T) {
+	ts := newTestServer(t)
+
+	spec := newFailureThresholdSpec(1)
+	spec.Filter.Groups = []string{"admins"}
+
+	_, err := ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{Spec: spec}, testBase)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+	_, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{Spec: spec}, testBase)
+	assert.Nil(t, err)
+}
+
+func TestLimitSignalBytes(t *testing.T) {
+	var items []*riskv1.Signal
+	for range 10 {
+		items = append(items, &riskv1.Signal{
+			Spec: &riskv1.Signal_Spec{
+				SourceIP: strings.Repeat("a", 1000),
+			},
+		})
+	}
+
+	size := proto.Size(items[0])
+	assert.Len(t, limitSignalBytes(items, 3*size), 3)
+	assert.Len(t, limitSignalBytes(items, 3*size-1), 2)
+	assert.Len(t, limitSignalBytes(items, 100*size), 10)
+	assert.Len(t, limitSignalBytes(nil, size), 0)
+}
+
+func TestGetStatusActivation(t *testing.T) {
+	ts := newTestServer(t)
+	det := newTestDetection("failures", newFailureThresholdSpec(3))
+	ts.riskC.items = []*riskv1.Detection{det}
+	ts.activate(t, det, testBase)
+
+	resp, err := ts.srv.getStatus(ts.ctx)
+	require.Nil(t, err)
+	require.Len(t, resp.Detections, 1)
+	assert.Equal(t, testBase, resp.Detections[0].ActiveFrom.AsTime())
+	assert.Nil(t, resp.Detections[0].EvaluatedThrough)
+	assert.Nil(t, resp.Detections[0].LastRunAt)
 }

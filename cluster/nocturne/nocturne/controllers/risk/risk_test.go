@@ -27,6 +27,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type tstEnv struct {
@@ -306,7 +308,9 @@ func TestActionProtectionAndApproval(t *testing.T) {
 		State:   riskv1.Action_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
-	assert.Equal(t, riskv1.Action_Status_APPLIED, e.reconcile(t, ctl, manual, now).Status.State)
+	manual = e.reconcile(t, ctl, manual, now)
+	assert.Equal(t, riskv1.Action_Status_FAILED, manual.Status.State)
+	assert.Equal(t, "The User is protected", manual.Status.Message)
 
 	pending := e.createAction(t, spec, &riskv1.Action_Status{
 		State:             riskv1.Action_Status_PENDING_APPROVAL,
@@ -324,6 +328,18 @@ func TestActionProtectionAndApproval(t *testing.T) {
 type fakeMainC struct {
 	riskv1.MainServiceClient
 	items []*riskv1.EntityRisk
+	extra []*riskv1.EntityRisk
+}
+
+func (c *fakeMainC) GetEntityRisk(ctx context.Context,
+	req *riskv1.GetEntityRiskRequest, opts ...grpc.CallOption) (*riskv1.EntityRisk, error) {
+	for _, itm := range append(c.items, c.extra...) {
+		if itm.EntityRef.Kind == req.EntityRef.Kind && itm.EntityRef.Uid == req.EntityRef.Uid {
+			return itm, nil
+		}
+	}
+
+	return nil, status.Error(codes.NotFound, "not found")
 }
 
 func (c *fakeMainC) ListEntityRisk(ctx context.Context,
@@ -436,4 +452,132 @@ func TestNeedsRiskUpdate(t *testing.T) {
 	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(5*time.Minute)), now))
 	assert.False(t, needsRiskUpdate(getRisk(corev1.RiskState_HIGH, now.Add(4*time.Minute)),
 		getRisk(corev1.RiskState_HIGH, now.Add(5*time.Minute)), now))
+}
+
+func newRestrictAction(e *tstEnv, t *testing.T, usr *corev1.User) *riskv1.Action {
+	return e.createAction(t, &riskv1.Action_Spec{
+		Type: &riskv1.Action_Spec_RestrictAccess_{
+			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
+		},
+	}, &riskv1.Action_Status{
+		State:   riskv1.Action_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+}
+
+func TestActionStaleSnapshot(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	original := newRestrictAction(e, t, usr)
+
+	action := e.reconcile(t, ctl, original, now)
+	require.Equal(t, riskv1.Action_Status_APPLIED, action.Status.State)
+
+	action.Status.State = riskv1.Action_Status_REVERTING
+	_, err := e.octeliumC.RiskC().UpdateAction(e.ctx, action)
+	require.Nil(t, err)
+	require.Equal(t, riskv1.Action_Status_REVERTED, e.reconcile(t, ctl, action, now).Status.State)
+
+	require.Nil(t, ctl.Reconcile(e.ctx, original, now))
+	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(original)})
+	assert.True(t, grpcerr.IsNotFound(err))
+
+	action, err = e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: original.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.Action_Status_REVERTED, action.Status.State)
+
+	require.Nil(t, ctl.Reconcile(e.ctx, &riskv1.Action{
+		Metadata: &metav1.Metadata{Uid: "5f9b2c57-3a46-4f43-9a37-4a3a8f6c1c11"},
+		Status:   &riskv1.Action_Status{State: riskv1.Action_Status_APPROVED},
+	}, now))
+}
+
+func TestActionRetryExistingTrigger(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	action := newRestrictAction(e, t, usr)
+
+	pt, err := ctl.buildPolicyTrigger(e.ctx, action, now.Add(time.Hour))
+	require.Nil(t, err)
+	pt, err = e.octeliumC.CoreC().CreatePolicyTrigger(e.ctx, pt)
+	require.Nil(t, err)
+
+	action = e.reconcile(t, ctl, action, now.Add(5*time.Minute))
+	require.Equal(t, riskv1.Action_Status_APPLIED, action.Status.State)
+	assert.Equal(t, now.Add(time.Hour).UnixMicro(), action.Status.ExpiresAt.AsTime().UnixMicro())
+	assert.Equal(t, pt.Metadata.Uid, action.Status.PolicyTriggerRef.Uid)
+	assert.Equal(t, pt.Metadata.CreatedAt.AsTime(), action.Status.AppliedAt.AsTime())
+}
+
+func TestActionSweep(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	pending := e.createAction(t, &riskv1.Action_Spec{
+		Type: &riskv1.Action_Spec_RestrictAccess_{
+			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
+		},
+	}, &riskv1.Action_Status{
+		State:             riskv1.Action_Status_PENDING_APPROVAL,
+		UserRef:           umetav1.GetObjectReference(usr),
+		ApprovalExpiresAt: pbutils.Timestamp(now),
+	})
+	approved := newRestrictAction(e, t, usr)
+
+	require.Nil(t, ctl.sweep(e.ctx, now))
+
+	pending, err := e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: pending.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.Action_Status_EXPIRED, pending.Status.State)
+
+	approved, err = e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: approved.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.Action_Status_APPLIED, approved.Status.State)
+}
+
+func TestPublisherRecheck(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	item := &riskv1.EntityRisk{
+		EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
+		Level:     riskv1.Severity_HIGH,
+		ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+	}
+	fakeC := &fakeMainC{items: []*riskv1.EntityRisk{item}}
+	p := newPublisher(e.octeliumC, fakeC)
+
+	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
+	require.Nil(t, err)
+	cc.Spec.Publication = &riskv1.ClusterConfig_Spec_Publication{IsEnabled: true}
+	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
+	require.Nil(t, err)
+
+	getRisk := func() *corev1.RiskState {
+		usrG, err := e.octeliumC.CoreC().GetUser(e.ctx, &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
+		require.Nil(t, err)
+		return usrG.Status.Risk
+	}
+
+	require.Nil(t, p.publish(e.ctx, now))
+	require.NotNil(t, getRisk())
+
+	fakeC.items, fakeC.extra = nil, []*riskv1.EntityRisk{item}
+	require.Nil(t, p.publish(e.ctx, now.Add(time.Second)))
+	assert.NotNil(t, getRisk())
+	assert.Len(t, p.published, 1)
+
+	fakeC.extra = nil
+	require.Nil(t, p.publish(e.ctx, now.Add(2*time.Second)))
+	assert.Nil(t, getRisk())
+	assert.Len(t, p.published, 0)
 }

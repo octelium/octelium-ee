@@ -189,7 +189,7 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 		}
 	}
 
-	swept := resp.NextSeq >= sw.head
+	swept := resp.NextSeq >= sw.head || (resp.HeadSeq < sw.head && resp.NextSeq >= resp.HeadSeq)
 	if watermark := sw.at.Add(-s.lateness); swept && watermark.After(state.watermark) {
 		state.watermark = watermark
 	}

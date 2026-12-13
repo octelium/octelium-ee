@@ -227,8 +227,9 @@ func (s *Server) getRewind(ctx context.Context, kinds []riskv1.Event_Kind,
 	}
 
 	b := &builder{}
-	query := fmt.Sprintf(`SELECT MIN(ts) FILTER (WHERE ts >= %s), MAX(ingested_at) FROM event
-WHERE ingested_at > %s AND %s`, b.p(floor.UTC()), b.p(scannedThrough.UTC()), b.in("kind", enumArgs(kinds)))
+	query := fmt.Sprintf(`SELECT MIN(ts) FILTER (WHERE ts >= %s OR ts >= ingested_at - %s), MAX(ingested_at) FROM event
+WHERE ingested_at > %s AND %s`, b.p(floor.UTC()), intervalLiteral(s.correctionHorizon), b.p(scannedThrough.UTC()),
+		b.in("kind", enumArgs(kinds)))
 
 	var rewindFrom, maxIngestedAt sql.NullTime
 	if err := s.db.QueryRowContext(ctx, query, b.args...).Scan(&rewindFrom, &maxIngestedAt); err != nil {
@@ -243,10 +244,6 @@ func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection, now ti
 		return err
 	}
 
-	if usesUsers(det.Spec) && !s.isUsersSynced() {
-		return nil
-	}
-
 	interval := riskutils.GetInterval(det.Spec)
 	kinds := riskutils.GetKinds(det.Spec)
 	revision := getRevision(det.Spec)
@@ -258,6 +255,10 @@ func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection, now ti
 
 	if state == nil || state.revision != revision || state.evaluatedThrough.IsZero() {
 		return s.activateDetection(ctx, det.Metadata.Uid, revision, state, interval, now)
+	}
+
+	if usesUsers(det.Spec) && !s.isUsersSynced() {
+		return nil
 	}
 
 	watermark, err := s.getWatermark(ctx, s.db, kinds)

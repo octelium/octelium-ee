@@ -171,6 +171,30 @@ func GetKinds(spec *riskv1.Detection_Spec) []riskv1.Event_Kind {
 	}
 }
 
+func GetGroupBy(spec *riskv1.Detection_Spec) []riskv1.Event_Field {
+	switch spec.Type.(type) {
+	case *riskv1.Detection_Spec_Threshold_:
+		return spec.GetThreshold().GroupBy
+	case *riskv1.Detection_Spec_NewValue_:
+		return spec.GetNewValue().GroupBy
+	case *riskv1.Detection_Spec_Sequence_:
+		return spec.GetSequence().GroupBy
+	case *riskv1.Detection_Spec_ImpossibleTravel_:
+		return []riskv1.Event_Field{riskv1.Event_USER}
+	default:
+		return nil
+	}
+}
+
+func HasUserSubject(spec *riskv1.Detection_Spec) bool {
+	groupBy := GetGroupBy(spec)
+	return slices.Contains(groupBy, riskv1.Event_USER) || slices.Contains(groupBy, riskv1.Event_SESSION)
+}
+
+func HasSessionSubject(spec *riskv1.Detection_Spec) bool {
+	return slices.Contains(GetGroupBy(spec), riskv1.Event_SESSION)
+}
+
 func ValidateSpec(spec *riskv1.Detection_Spec) error {
 	if spec == nil {
 		return errors.Errorf("Nil spec")
@@ -231,6 +255,13 @@ func ValidateSpec(spec *riskv1.Detection_Spec) error {
 
 	if len(GetKinds(spec)) == 0 {
 		return errors.Errorf("The Detection cannot match any Event kind")
+	}
+
+	switch {
+	case spec.RiskTarget == riskv1.Detection_Spec_USER && !HasUserSubject(spec):
+		return errors.Errorf("A USER riskTarget requires grouping by USER or SESSION")
+	case spec.RiskTarget == riskv1.Detection_Spec_SESSION && !HasSessionSubject(spec):
+		return errors.Errorf("A SESSION riskTarget requires grouping by SESSION")
 	}
 
 	for _, step := range spec.GetSequence().GetSteps() {

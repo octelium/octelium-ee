@@ -494,3 +494,38 @@ func TestIngestSessionLocation(t *testing.T) {
 	require.Nil(t, err)
 	assert.False(t, watermark.IsZero())
 }
+
+func TestIngestShrinkingHead(t *testing.T) {
+	ts := newTestServer(t)
+	src := sources[0]
+	now := testBase.Add(time.Hour)
+
+	var resp *criskv1.ReadLogsResponse
+	ts.tailC.fn = func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error) {
+		return resp, nil
+	}
+
+	resp = &criskv1.ReadLogsResponse{
+		Epoch:   "epoch",
+		HeadSeq: 12,
+		NextSeq: 11,
+	}
+	caughtUp, err := ts.srv.ingestSource(ts.ctx, src, now)
+	require.Nil(t, err)
+	assert.False(t, caughtUp)
+
+	resp = &criskv1.ReadLogsResponse{
+		Epoch:         "epoch",
+		NextSeq:       11,
+		MaxDeletedSeq: 12,
+		MaxDeletedAt:  pbutils.Timestamp(testBase),
+	}
+	caughtUp, err = ts.srv.ingestSource(ts.ctx, src, now.Add(time.Minute))
+	require.Nil(t, err)
+	assert.True(t, caughtUp)
+
+	state, err := ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
+	require.Nil(t, err)
+	assert.Equal(t, now.Add(-ts.srv.lateness), state.watermark)
+	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{riskv1.GetStatusResponse_Gap_RETENTION}, ts.getGaps(t))
+}

@@ -129,6 +129,7 @@ var schemaQueries = []string{
 	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_uid VARCHAR`,
 	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_name VARCHAR`,
 	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_dismissed BOOLEAN`,
+	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_resolved BOOLEAN`,
 	`CREATE TABLE IF NOT EXISTS risk_override (
 	kind VARCHAR NOT NULL,
 	uid VARCHAR NOT NULL,
@@ -151,6 +152,7 @@ var schemaQueries = []string{
 	ended_at TIMESTAMP,
 	is_done BOOLEAN NOT NULL
 )`,
+	`ALTER TABLE response_episode ADD COLUMN IF NOT EXISTS policy_revision VARCHAR`,
 }
 
 var schemaTables = []string{

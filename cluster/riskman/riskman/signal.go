@@ -285,9 +285,10 @@ WHERE detection_uid = $1 AND revision = $2 AND trigger_at >= $3 AND trigger_at <
 	var ranges []*signalRange
 	if err := queryRows(ctx, tx, `
 SELECT uid, group_key, first_at, last_at FROM signal
-WHERE detection_uid = $1 AND revision = $2 AND state = $3 AND last_at >= $4`,
+WHERE detection_uid = $1 AND revision = $2 AND state = $3 AND last_at >= $4 AND last_at >= $5
+	AND dismissed_at IS NULL AND case_dismissed IS NOT TRUE AND case_resolved IS NOT TRUE`,
 		[]any{uid, revision, int32(riskv1.Signal_Status_ACTIVE),
-			lo.Add(-suppression - riskutils.GetLookback(det.Spec))},
+			lo.Add(-suppression - riskutils.GetLookback(det.Spec)), state.activeFrom},
 		func(row rowScanner) error {
 			r := &signalRange{}
 			if err := row.Scan(&r.uid, &r.groupKey, &r.firstAt, &r.lastAt); err != nil {

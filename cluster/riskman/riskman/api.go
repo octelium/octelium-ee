@@ -27,6 +27,9 @@ import (
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -36,6 +39,7 @@ const (
 	maxPreviewRange     = 7 * 24 * time.Hour
 	maxPreviewItems     = 100
 	maxPreviewMatches   = 100000
+	maxPreviewBytes     = 3 << 20
 	maxTopItems         = 10
 	maxStatusGaps       = 20
 )
@@ -662,7 +666,7 @@ FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatus
 			if !state.activeFrom.IsZero() {
 				item.ActiveFrom = pbutils.Timestamp(state.activeFrom)
 			}
-			if !state.evaluatedThrough.IsZero() {
+			if state.evaluatedThrough.After(state.activeFrom) {
 				item.EvaluatedThrough = pbutils.Timestamp(state.evaluatedThrough)
 			}
 			if !state.lastRunAt.IsZero() {
@@ -691,6 +695,10 @@ func (s *Server) previewDetection(ctx context.Context,
 	req *riskv1.PreviewDetectionRequest, now time.Time) (*riskv1.PreviewDetectionResponse, error) {
 	if err := riskutils.ValidateSpec(req.Spec); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
+	}
+
+	if usesUsers(req.Spec) && !s.isUsersSynced() {
+		return nil, status.Error(codes.FailedPrecondition, "The Users are not synchronized yet")
 	}
 
 	interval := riskutils.GetInterval(req.Spec)
@@ -797,7 +805,19 @@ func (s *Server) previewDetection(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	ret.Items = items
+	ret.Items = limitSignalBytes(items, maxPreviewBytes)
 
 	return ret, nil
+}
+
+func limitSignalBytes(items []*riskv1.Signal, maxBytes int) []*riskv1.Signal {
+	size := 0
+	for i, item := range items {
+		size += proto.Size(item)
+		if size > maxBytes {
+			return items[:i]
+		}
+	}
+
+	return items
 }

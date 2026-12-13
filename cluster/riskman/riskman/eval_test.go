@@ -613,7 +613,15 @@ func TestRunDetectionUsers(t *testing.T) {
 	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase))
 	state, err := ts.srv.getDetectionState(ts.ctx, ts.srv.db, det.Metadata.Uid)
 	require.Nil(t, err)
-	assert.Nil(t, state)
+	require.NotNil(t, state)
+	activeFrom := state.activeFrom
+
+	ts.setWatermarks(t, testBase.Add(time.Hour))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(time.Hour)))
+	state, err = ts.srv.getDetectionState(ts.ctx, ts.srv.db, det.Metadata.Uid)
+	require.Nil(t, err)
+	assert.Equal(t, activeFrom, state.activeFrom)
+	assert.Equal(t, activeFrom, state.evaluatedThrough)
 
 	require.Nil(t, ts.srv.runDetection(ts.ctx, newTestDetection("plain", newFailureThresholdSpec(1)), testBase))
 	state, err = ts.srv.getDetectionState(ts.ctx, ts.srv.db, "uid-plain")
@@ -621,10 +629,11 @@ func TestRunDetectionUsers(t *testing.T) {
 	assert.NotNil(t, state)
 
 	require.Nil(t, ts.srv.syncUsers(ts.ctx))
-	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(time.Hour)))
 	state, err = ts.srv.getDetectionState(ts.ctx, ts.srv.db, det.Metadata.Uid)
 	require.Nil(t, err)
-	assert.NotNil(t, state)
+	assert.Equal(t, activeFrom, state.activeFrom)
+	assert.True(t, state.evaluatedThrough.After(activeFrom))
 }
 
 func TestCleanup(t *testing.T) {
@@ -702,4 +711,89 @@ func TestSyncUsers(t *testing.T) {
 	require.Nil(t, ts.srv.syncUsers(ts.ctx))
 	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM dim_user`).Scan(&count))
 	assert.Equal(t, 1, count)
+}
+
+func TestRunDetectionIngestedCorrection(t *testing.T) {
+	ts := newTestServer(t)
+	det := newTestDetection("failures", newFailureThresholdSpec(3))
+	now := time.Now().UTC()
+
+	ts.activate(t, det, alignDown(now.Add(-2*time.Hour), 5*time.Minute))
+	ts.setWatermarks(t, now)
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, now))
+
+	bucket := alignDown(now.Add(-55*time.Minute), 5*time.Minute)
+	for i := range 3 {
+		ts.insert(t, newTestAuth(bucket.Add(time.Duration(i)*time.Second), "alice", riskv1.Event_FAILURE, ""))
+	}
+
+	later := now.Add(6 * time.Minute)
+	ts.setWatermarks(t, later)
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, later))
+	assert.Len(t, ts.getSignals(t, det.Metadata.Uid), 1)
+}
+
+func TestRunDetectionSealedSignal(t *testing.T) {
+	ts := newTestServer(t)
+	det := newTestDetection("failures", newFailureThresholdSpec(3))
+	uid := det.Metadata.Uid
+	ts.activate(t, det, testBase)
+
+	run := func(from time.Duration) {
+		for i := range 3 {
+			ts.insert(t, newTestAuth(testBase.Add(from+time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+		}
+		now := testBase.Add(from + 5*time.Minute)
+		ts.setWatermarks(t, now)
+		require.Nil(t, ts.srv.runDetection(ts.ctx, det, now))
+	}
+
+	run(0)
+	signals := ts.getSignals(t, uid)
+	require.Len(t, signals, 1)
+
+	_, err := ts.srv.dismissSignal(ts.ctx, &riskv1.DismissSignalRequest{
+		SignalRef: &metav1.ObjectReference{Uid: signals[0].uid},
+	}, testBase.Add(5*time.Minute))
+	require.Nil(t, err)
+
+	run(5 * time.Minute)
+	signals = ts.getSignals(t, uid)
+	require.Len(t, signals, 2)
+
+	_, err = ts.srv.db.Exec(`UPDATE signal SET case_uid = 'case', case_resolved = true WHERE uid = ?`, signals[1].uid)
+	require.Nil(t, err)
+
+	run(10 * time.Minute)
+	require.Len(t, ts.getSignals(t, uid), 3)
+
+	ts.insert(t, newTestAuth(testBase.Add(4*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(15*time.Minute)))
+	signals = ts.getSignals(t, uid)
+	require.Len(t, signals, 3)
+	assert.Equal(t, 3, ts.countMatches(t, uid))
+}
+
+func TestRunDetectionReactivation(t *testing.T) {
+	ts := newTestServer(t)
+	det := newTestDetection("failures", newFailureThresholdSpec(3))
+	uid := det.Metadata.Uid
+	ts.activate(t, det, testBase)
+
+	for i := range 3 {
+		ts.insert(t, newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.setWatermarks(t, testBase.Add(5*time.Minute))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(5*time.Minute)))
+	require.Len(t, ts.getSignals(t, uid), 1)
+
+	require.Nil(t, ts.srv.cleanupDetectionStates(ts.ctx, map[string]bool{}))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(10*time.Minute)))
+
+	for i := range 3 {
+		ts.insert(t, newTestAuth(testBase.Add(10*time.Minute+time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.setWatermarks(t, testBase.Add(15*time.Minute))
+	require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(15*time.Minute)))
+	assert.Len(t, ts.getSignals(t, uid), 2)
 }

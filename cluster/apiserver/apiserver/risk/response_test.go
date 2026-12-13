@@ -11,17 +11,20 @@ package risk
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func (c *fakeMainC) ResolveCase(ctx context.Context,
@@ -216,6 +219,7 @@ func TestAction(t *testing.T) {
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
 	restrict.Status.State = riskv1.Action_Status_PENDING_APPROVAL
+	restrict.Status.ApprovalExpiresAt = pbutils.Timestamp(time.Now().Add(time.Hour))
 	_, err = tst.C.OcteliumC.RiskC().UpdateAction(ctx, restrict)
 	require.Nil(t, err)
 
@@ -281,4 +285,111 @@ func TestRiskClusterConfig(t *testing.T) {
 	_, err = srv.SetEntityRisk(ctx, &riskv1.SetEntityRiskRequest{EntityRef: &metav1.ObjectReference{Name: "alice"}})
 	require.Nil(t, err)
 	assert.Equal(t, []string{"ResolveCase", "SetEntityRisk"}, fakeC.calls)
+}
+
+func TestActionApprovalDeadline(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	srv := &Server{
+		octeliumC: tst.C.OcteliumC,
+	}
+
+	create := func(approvalExpiresAt *timestamppb.Timestamp) *riskv1.Action {
+		ret, err := tst.C.OcteliumC.RiskC().CreateAction(ctx, &riskv1.Action{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: &riskv1.Action_Spec{
+				User: "alice",
+				Type: &riskv1.Action_Spec_RestrictAccess_{
+					RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
+				},
+			},
+			Status: &riskv1.Action_Status{
+				State:             riskv1.Action_Status_PENDING_APPROVAL,
+				ApprovalExpiresAt: approvalExpiresAt,
+			},
+		})
+		require.Nil(t, err)
+		return ret
+	}
+
+	for _, item := range []*riskv1.Action{
+		create(pbutils.Timestamp(time.Now().Add(-time.Minute))),
+		create(nil),
+	} {
+		_, err = srv.ApproveAction(ctx, &riskv1.ApproveActionRequest{
+			ActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid},
+		})
+		assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	}
+
+	item := create(pbutils.Timestamp(time.Now().Add(time.Minute)))
+	_, err = srv.ApproveAction(ctx, &riskv1.ApproveActionRequest{
+		ActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid, Name: "other"},
+	})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	action, err := srv.ApproveAction(ctx, &riskv1.ApproveActionRequest{
+		ActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid, Name: item.Metadata.Name},
+	})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.Action_Status_APPROVED, action.Status.State)
+}
+
+func TestUpdateResourceVersion(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	srv := &Server{
+		octeliumC: tst.C.OcteliumC,
+	}
+
+	cc, err := srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
+	require.Nil(t, err)
+
+	cc.Spec.ProtectedGroups = []string{"break-glass"}
+	ccU, err := srv.UpdateClusterConfig(ctx, pbutils.Clone(cc).(*riskv1.ClusterConfig))
+	require.Nil(t, err)
+
+	cc.Spec.ProtectedGroups = nil
+	_, err = srv.UpdateClusterConfig(ctx, cc)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	ccU.Metadata.Name = "unrelated"
+	_, err = srv.UpdateClusterConfig(ctx, ccU)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	ccU.Metadata.Name = "default"
+	ccU.Metadata.ResourceVersion = ""
+	_, err = srv.UpdateClusterConfig(ctx, ccU)
+	require.Nil(t, err)
+
+	policy, err := srv.CreateResponsePolicy(ctx, &riskv1.ResponsePolicy{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: newTestResponsePolicySpec(),
+	})
+	require.Nil(t, err)
+
+	policyU := pbutils.Clone(policy).(*riskv1.ResponsePolicy)
+	policyU.Spec.Mode = riskv1.ResponsePolicy_Spec_AUTOMATIC
+	_, err = srv.UpdateResponsePolicy(ctx, policyU)
+	require.Nil(t, err)
+
+	policy.Spec.IsDisabled = true
+	_, err = srv.UpdateResponsePolicy(ctx, policy)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
 }

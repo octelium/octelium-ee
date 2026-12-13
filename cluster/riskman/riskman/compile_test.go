@@ -565,3 +565,62 @@ func TestDistinctCountEvidence(t *testing.T) {
 	assert.Equal(t, first, matches[0].evidence[:3])
 	assert.Equal(t, float64(3), getMeasure(matches[0], "distinct_service"))
 }
+
+func TestThresholdSessionOwner(t *testing.T) {
+	ts := newTestServer(t)
+
+	for i := range 3 {
+		record := newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, "")
+		record.ev.SessionRef = testRef("sess-1")
+		ts.insert(t, record)
+	}
+
+	spec := newFailureThresholdSpec(3)
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SESSION}
+
+	matches := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
+	require.Len(t, matches, 1)
+	assert.Equal(t, "uid-sess-1", matches[0].refs.sessionUID)
+	assert.Equal(t, "uid-alice", matches[0].refs.userUID)
+	assert.Equal(t, "alice", matches[0].refs.userName)
+
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SOURCE_IP}
+	ts.insert(t, newTestAuth(testBase, "bob", riskv1.Event_FAILURE, "198.51.100.1"))
+	for _, m := range ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute)) {
+		assert.Equal(t, "", m.refs.userUID)
+	}
+}
+
+func TestDistinctCountNullEvidence(t *testing.T) {
+	ts := newTestServer(t)
+
+	ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
+	ips := make(map[string]string)
+	for i := range 20 {
+		record := newTestAuth(testBase.Add(time.Duration(i+1)*time.Second), "alice", riskv1.Event_FAILURE,
+			fmt.Sprintf("198.51.100.%d", i+1))
+		ips[record.ev.Id] = record.ev.SourceIP
+		ts.insert(t, record)
+	}
+
+	spec := newFailureThresholdSpec(1)
+	spec.GetThreshold().Conditions = []*riskv1.Detection_Spec_Threshold_Condition{
+		{
+			Aggregation: riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT,
+			Field:       riskv1.Event_SOURCE_IP,
+			Min:         20,
+		},
+	}
+
+	matches := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
+	require.Len(t, matches, 1)
+	assert.Equal(t, float64(20), getMeasure(matches[0], "distinct_sourceIP"))
+	require.Len(t, matches[0].evidence, maxEvidence)
+
+	seen := make(map[string]bool)
+	for _, id := range matches[0].evidence {
+		require.Contains(t, ips, id)
+		seen[ips[id]] = true
+	}
+	assert.Len(t, seen, 20)
+}
