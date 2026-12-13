@@ -522,6 +522,36 @@
             "title": "Rule",
             "description": "Rule is a single access control rule of the Policy"
         },
+        "octelium.api.main.core.v1.RiskState": {
+            "properties": {
+                "level": {
+                    "enum": [
+                        "LEVEL_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Level",
+                    "description": "Level is a risk level"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "description": "UpdatedAt is the last time the RiskState was set.",
+                    "format": "date-time"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time after which the RiskState is ignored as if it were not set.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Risk State",
+            "description": "RiskState is the risk level of a User or a Session as assessed by the Cluster. It is only used, for example by the Policies, until it expires."
+        },
         "octelium.api.main.core.v1.Scope": {
             "properties": {
                 "service": {
@@ -902,6 +932,11 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.DeviceProof",
                     "additionalProperties": false,
                     "description": "DeviceProof is how the Session proved that it runs on its Device, if it did. A Session that only presented the Device's identifiers has none."
+                },
+                "risk": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.RiskState",
+                    "additionalProperties": false,
+                    "description": "Risk is the current risk of the Session, if any."
                 }
             },
             "additionalProperties": false,

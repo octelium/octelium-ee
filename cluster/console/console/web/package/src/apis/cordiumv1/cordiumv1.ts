@@ -5946,8 +5946,9 @@ export interface ClusterConfig_Spec_Workspace_Storage_StorageClass {
  */
 export interface ClusterConfig_Spec_Workspace_Storage_StorageClass_Rule {
     /**
-     * Condition is evaluated against the Workspace that is being
-     * provisioned (i.e. `workspace`).
+     * Condition is evaluated against the request context which
+     * contains the Workspace that is being provisioned (i.e.
+     * `ctx.workspace`).
      *
      * @generated from protobuf field: octelium.api.main.cordium.v1.Condition condition = 1
      */

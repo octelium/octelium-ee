@@ -762,6 +762,16 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion",
                     "additionalProperties": false,
                     "description": "IdentityAssertion sends a short-lived JWT that is signed by the Cluster and that asserts the identity of the request's User to the upstream"
+                },
+                "failover": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover",
+                    "additionalProperties": false,
+                    "description": "Failover sets the failover of the requests to other Configs of the Service when the upstream of this Config is unavailable or fails"
+                },
+                "healthCheck": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck",
+                    "additionalProperties": false,
+                    "description": "HealthCheck sets the active health checking of the upstream endpoints of this Config"
                 }
             },
             "additionalProperties": false,
@@ -1255,6 +1265,47 @@
             "title": "CORS",
             "description": "CORS sets the Cross-Origin Resource Sharing options which are needed to access the Service from a browser-based application that is served at a different origin"
         },
+        "octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover": {
+            "properties": {
+                "configs": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Configs is the ordered list of the names of the Configs that are tried one after another when the current Config fails. Use \"default\" for the default Config. Only the Failover of the Config initially chosen for a request is used, while the Failover of the Configs listed here is ignored for that request."
+                },
+                "statusCodes": {
+                    "items": {
+                        "type": "integer"
+                    },
+                    "type": "array",
+                    "description": "StatusCodes is the list of the upstream response status codes that trigger a failover. If not set, the Service uses the 502, 503 and 504 status codes in the HTTP, WEB and GRPC modes, and the 408, 429, 500, 502, 503, 504 and 529 status codes in the LLM mode. Connection errors, timeouts and unavailable upstreams always trigger a failover."
+                },
+                "responseHeaderTimeout": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "ResponseHeaderTimeout sets the maximum duration to wait for the response headers of the upstream, including connecting to it. It does not limit reading the response body. A request whose upstream times out fails over to the next Config, if any, or is responded with a 504 status code otherwise. Not set by default."
+                },
+                "nonIdempotentReplayMode": {
+                    "enum": [
+                        "DEFAULT",
+                        "ENABLED",
+                        "DISABLED"
+                    ],
+                    "type": "string",
+                    "title": "Non Idempotent Replay Mode",
+                    "description": "NonIdempotentReplayMode sets whether a non-idempotent request (e.g. POST and PATCH) can fail over after it was sent to the upstream. Such a request can always fail over when it could not be sent to the upstream at all (e.g. when no upstream is available or when the connection to the upstream fails)."
+                },
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled disables the failover"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Failover",
+            "description": "Failover sets the failover of the requests to other Configs of the Service. A request fails over to the next Config when the upstream of the current Config is unavailable, or when it fails before any response is returned to the downstream. A request never fails over once the response is returned to the downstream, nor when it is denied or responded by the Service itself (e.g. by a Plugin). Note that unlike most of the other fields, Failover is not inherited from the parent Config."
+        },
         "octelium.api.main.core.v1.Service.Spec.Config.HTTP.Header": {
             "properties": {
                 "addRequestHeaders": {
@@ -1436,6 +1487,86 @@
             ],
             "title": "Key Value",
             "description": "KeyValue is a header that is added to the request or the response"
+        },
+        "octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck": {
+            "properties": {
+                "http": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP",
+                    "additionalProperties": false,
+                    "description": "HTTP sets an HTTP health check"
+                },
+                "interval": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Interval is the duration between two consecutive checks of an endpoint. It is set to 10 seconds by default."
+                },
+                "timeout": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Timeout is the maximum duration of a single check. It must be shorter than the Interval. By default, it is set to 5 seconds or to half of the Interval, whichever is shorter."
+                },
+                "successThreshold": {
+                    "type": "integer",
+                    "description": "SuccessThreshold is the number of consecutive successful checks needed for an unhealthy endpoint to become healthy. It is set to 1 by default."
+                },
+                "failureThreshold": {
+                    "type": "integer",
+                    "description": "FailureThreshold is the number of consecutive failed checks needed for a healthy endpoint to become unhealthy. It is set to 3 by default. Note that the first check of an endpoint decides its state on its own."
+                },
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled disables the health check, including a health check inherited from the parent Config"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "http"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "http"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Health Check",
+            "description": "HealthCheck sets the active health checking of the upstream endpoints of the Config. Every Vigil replica periodically checks the endpoints on its own and stops sending requests to the endpoints that it considers unhealthy. A Config whose endpoints are all unhealthy is unavailable: its requests fail over to the next Config if a Failover is set, or are responded with a 503 status code otherwise. Only the endpoints that are set by a URL are checked, while the endpoints served by a User (i.e. via the `user` field) are not checked and are always considered healthy. A HealthCheck that is set in a named Config replaces the HealthCheck inherited from the parent Config as a whole."
+        },
+        "octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP": {
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "Path is the absolute path of the request, including an optional query (e.g. \"/health\" or \"/ready?full=1\"). The path of the upstream URL, if any, is not prepended to it."
+                },
+                "expectedStatusCodes": {
+                    "items": {
+                        "type": "integer"
+                    },
+                    "type": "array",
+                    "description": "ExpectedStatusCodes is the list of the response status codes that are considered healthy. If not set, every 2xx and 3xx status code is considered healthy."
+                },
+                "includeAuth": {
+                    "type": "boolean",
+                    "description": "IncludeAuth injects the upstream credentials of the Config (i.e. its `auth` field) into the request. It is not enabled by default."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "HTTP",
+            "description": "HTTP checks an endpoint by sending an HTTP GET request to it over the same protocol, TLS configuration and host as the requests proxied to the upstream. Every check uses a new connection and redirects are never followed."
         },
         "octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion": {
             "properties": {
@@ -2744,6 +2875,16 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.LLM.Translation",
                     "additionalProperties": false,
                     "description": "Translation converts the requests and the responses between the protocol that the Service serves to its downstreams and the protocol that its upstream speaks. If not set, which is the default, the two are the same protocol and nothing is translated. This field has to be set in the \"default\" or global Configuration (as opposed to named dynamic Configs) in order to actually work."
+                },
+                "failover": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover",
+                    "additionalProperties": false,
+                    "description": "Failover sets the failover of the requests to other Configs of the Service when the upstream of this Config is unavailable or fails (e.g. with a 429 status code). Every Config listed in the Failover must serve the same protocol to the downstreams as this Config."
+                },
+                "healthCheck": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck",
+                    "additionalProperties": false,
+                    "description": "HealthCheck sets the active health checking of the upstream endpoints of this Config"
                 }
             },
             "additionalProperties": false,

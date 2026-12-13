@@ -32,10 +32,10 @@ import { MessageType } from "@protobuf-ts/runtime";
 import { LogMetadata } from "../metav1/metav1";
 import { CommonListOptions } from "../metav1/metav1";
 import { DualStackNetwork } from "../metav1/metav1";
-import { Timestamp } from "../google/protobuf/timestamp";
 import { DualStackIP } from "../metav1/metav1";
 import { ObjectReference } from "../metav1/metav1";
 import { Duration } from "../metav1/metav1";
+import { Timestamp } from "../google/protobuf/timestamp";
 import { ListResponseMeta } from "../metav1/metav1";
 import { Struct } from "../google/protobuf/struct";
 import { Metadata } from "../metav1/metav1";
@@ -180,6 +180,70 @@ export interface InlinePolicy {
      * @generated from protobuf field: octelium.api.main.core.v1.Policy.Spec spec = 2
      */
     spec?: Policy_Spec;
+}
+/**
+ * RiskState is the risk level of a User or a Session as assessed by the
+ * Cluster. It is only used, for example by the Policies, until it expires.
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.RiskState
+ */
+export interface RiskState {
+    /**
+     * Level is the risk level.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 1
+     */
+    level: RiskState_Level;
+    /**
+     * UpdatedAt is the last time the RiskState was set.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp updatedAt = 2
+     */
+    updatedAt?: Timestamp;
+    /**
+     * ExpiresAt is the time after which the RiskState is ignored as if it were
+     * not set.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 3
+     */
+    expiresAt?: Timestamp;
+}
+/**
+ * Level is a risk level
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.RiskState.Level
+ */
+export enum RiskState_Level {
+    /**
+     * LEVEL_UNSET is the default unset value
+     *
+     * @generated from protobuf enum value: LEVEL_UNSET = 0;
+     */
+    LEVEL_UNSET = 0,
+    /**
+     * LOW is a low risk level
+     *
+     * @generated from protobuf enum value: LOW = 1;
+     */
+    LOW = 1,
+    /**
+     * MEDIUM is a medium risk level
+     *
+     * @generated from protobuf enum value: MEDIUM = 2;
+     */
+    MEDIUM = 2,
+    /**
+     * HIGH is a high risk level
+     *
+     * @generated from protobuf enum value: HIGH = 3;
+     */
+    HIGH = 3,
+    /**
+     * CRITICAL is a critical risk level
+     *
+     * @generated from protobuf enum value: CRITICAL = 4;
+     */
+    CRITICAL = 4
 }
 /**
  * User is an identity within the Cluster. A User is either a HUMAN who
@@ -500,6 +564,12 @@ export interface User_Status {
      * @generated from protobuf field: bool isLocked = 3
      */
     isLocked: boolean;
+    /**
+     * Risk is the current risk of the User, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState risk = 4
+     */
+    risk?: RiskState;
 }
 /**
  * UserList is the list of Users returned by the ListUser method.
@@ -927,6 +997,20 @@ export interface Service_Spec_Config_HTTP {
      * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion identityAssertion = 13
      */
     identityAssertion?: Service_Spec_Config_HTTP_IdentityAssertion;
+    /**
+     * Failover sets the failover of the requests to other Configs of the
+     * Service when the upstream of this Config is unavailable or fails
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover failover = 14
+     */
+    failover?: Service_Spec_Config_HTTP_Failover;
+    /**
+     * HealthCheck sets the active health checking of the upstream
+     * endpoints of this Config
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck healthCheck = 15
+     */
+    healthCheck?: Service_Spec_Config_HTTP_HealthCheck;
 }
 /**
  * CORS sets the Cross-Origin Resource Sharing options which are needed
@@ -1721,6 +1805,206 @@ export interface Service_Spec_Config_HTTP_Retry {
      * @generated from protobuf field: bool retryOnServerErrors = 7
      */
     retryOnServerErrors: boolean;
+}
+/**
+ * Failover sets the failover of the requests to other Configs of the
+ * Service. A request fails over to the next Config when the upstream
+ * of the current Config is unavailable, or when it fails before any
+ * response is returned to the downstream. A request never fails over
+ * once the response is returned to the downstream, nor when it is
+ * denied or responded by the Service itself (e.g. by a Plugin). Note
+ * that unlike most of the other fields, Failover is not inherited from
+ * the parent Config.
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover
+ */
+export interface Service_Spec_Config_HTTP_Failover {
+    /**
+     * Configs is the ordered list of the names of the Configs that are
+     * tried one after another when the current Config fails. Use
+     * "default" for the default Config. Only the Failover of the Config
+     * initially chosen for a request is used, while the Failover of the
+     * Configs listed here is ignored for that request.
+     *
+     * @generated from protobuf field: repeated string configs = 1
+     */
+    configs: string[];
+    /**
+     * StatusCodes is the list of the upstream response status codes that
+     * trigger a failover. If not set, the Service uses the 502, 503 and
+     * 504 status codes in the HTTP, WEB and GRPC modes, and the 408,
+     * 429, 500, 502, 503, 504 and 529 status codes in the LLM mode.
+     * Connection errors, timeouts and unavailable upstreams always
+     * trigger a failover.
+     *
+     * @generated from protobuf field: repeated int32 statusCodes = 2
+     */
+    statusCodes: number[];
+    /**
+     * ResponseHeaderTimeout sets the maximum duration to wait for the
+     * response headers of the upstream, including connecting to it. It
+     * does not limit reading the response body. A request whose upstream
+     * times out fails over to the next Config, if any, or is responded
+     * with a 504 status code otherwise. Not set by default.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration responseHeaderTimeout = 3
+     */
+    responseHeaderTimeout?: Duration;
+    /**
+     * NonIdempotentReplayMode sets whether a non-idempotent request
+     * can fail over after it was sent to the upstream. It is set to
+     * DEFAULT by default.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover.NonIdempotentReplayMode nonIdempotentReplayMode = 4
+     */
+    nonIdempotentReplayMode: Service_Spec_Config_HTTP_Failover_NonIdempotentReplayMode;
+    /**
+     * IsDisabled disables the failover
+     *
+     * @generated from protobuf field: bool isDisabled = 5
+     */
+    isDisabled: boolean;
+}
+/**
+ * NonIdempotentReplayMode sets whether a non-idempotent request
+ * (e.g. POST and PATCH) can fail over after it was sent to the
+ * upstream. Such a request can always fail over when it could
+ * not be sent to the upstream at all (e.g. when no upstream is
+ * available or when the connection to the upstream fails).
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover.NonIdempotentReplayMode
+ */
+export enum Service_Spec_Config_HTTP_Failover_NonIdempotentReplayMode {
+    /**
+     * DEFAULT lets the Service decide according to its mode. In the
+     * LLM mode, the inference requests whose operation is known
+     * (e.g. GENERATE and EMBED) fail over while the other
+     * non-idempotent requests (e.g. RAW_INFERENCE) do not. In the
+     * other modes, the non-idempotent requests do not fail over.
+     *
+     * @generated from protobuf enum value: DEFAULT = 0;
+     */
+    DEFAULT = 0,
+    /**
+     * ENABLED allows every non-idempotent request to fail over. Only
+     * use it if the upstreams tolerate duplicate requests.
+     *
+     * @generated from protobuf enum value: ENABLED = 1;
+     */
+    ENABLED = 1,
+    /**
+     * DISABLED never fails over a non-idempotent request once it was
+     * sent to the upstream, including the LLM inference requests.
+     *
+     * @generated from protobuf enum value: DISABLED = 2;
+     */
+    DISABLED = 2
+}
+/**
+ * HealthCheck sets the active health checking of the upstream
+ * endpoints of the Config. Every Vigil replica periodically checks
+ * the endpoints on its own and stops sending requests to the
+ * endpoints that it considers unhealthy. A Config whose endpoints are
+ * all unhealthy is unavailable: its requests fail over to the next
+ * Config if a Failover is set, or are responded with a 503 status
+ * code otherwise. Only the endpoints that are set by a URL are
+ * checked, while the endpoints served by a User (i.e. via the `user`
+ * field) are not checked and are always considered healthy. A
+ * HealthCheck that is set in a named Config replaces the HealthCheck
+ * inherited from the parent Config as a whole.
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck
+ */
+export interface Service_Spec_Config_HTTP_HealthCheck {
+    /**
+     * Type sets the type of the health check
+     *
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "http";
+        /**
+         * HTTP sets an HTTP health check
+         *
+         * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP http = 1
+         */
+        http: Service_Spec_Config_HTTP_HealthCheck_HTTP;
+    } | {
+        oneofKind: undefined;
+    };
+    /**
+     * Interval is the duration between two consecutive checks of an
+     * endpoint. It is set to 10 seconds by default.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration interval = 3
+     */
+    interval?: Duration;
+    /**
+     * Timeout is the maximum duration of a single check. It must be
+     * shorter than the Interval. By default, it is set to 5 seconds or
+     * to half of the Interval, whichever is shorter.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration timeout = 4
+     */
+    timeout?: Duration;
+    /**
+     * SuccessThreshold is the number of consecutive successful checks
+     * needed for an unhealthy endpoint to become healthy. It is set to
+     * 1 by default.
+     *
+     * @generated from protobuf field: uint32 successThreshold = 5
+     */
+    successThreshold: number;
+    /**
+     * FailureThreshold is the number of consecutive failed checks
+     * needed for a healthy endpoint to become unhealthy. It is set to 3
+     * by default. Note that the first check of an endpoint decides its
+     * state on its own.
+     *
+     * @generated from protobuf field: uint32 failureThreshold = 6
+     */
+    failureThreshold: number;
+    /**
+     * IsDisabled disables the health check, including a health check
+     * inherited from the parent Config
+     *
+     * @generated from protobuf field: bool isDisabled = 7
+     */
+    isDisabled: boolean;
+}
+/**
+ * HTTP checks an endpoint by sending an HTTP GET request to it over
+ * the same protocol, TLS configuration and host as the requests
+ * proxied to the upstream. Every check uses a new connection and
+ * redirects are never followed.
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP
+ */
+export interface Service_Spec_Config_HTTP_HealthCheck_HTTP {
+    /**
+     * Path is the absolute path of the request, including an optional
+     * query (e.g. "/health" or "/ready?full=1"). The path of the
+     * upstream URL, if any, is not prepended to it.
+     *
+     * @generated from protobuf field: string path = 1
+     */
+    path: string;
+    /**
+     * ExpectedStatusCodes is the list of the response status codes
+     * that are considered healthy. If not set, every 2xx and 3xx
+     * status code is considered healthy.
+     *
+     * @generated from protobuf field: repeated int32 expectedStatusCodes = 2
+     */
+    expectedStatusCodes: number[];
+    /**
+     * IncludeAuth injects the upstream credentials of the Config
+     * (i.e. its `auth` field) into the request. It is not enabled by
+     * default.
+     *
+     * @generated from protobuf field: bool includeAuth = 3
+     */
+    includeAuth: boolean;
 }
 /**
  * Plugin provides a more advanced and dynamic way to manipulate the
@@ -3425,6 +3709,22 @@ export interface Service_Spec_Config_LLM {
      * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.LLM.Translation translation = 14
      */
     translation?: Service_Spec_Config_LLM_Translation;
+    /**
+     * Failover sets the failover of the requests to other Configs of the
+     * Service when the upstream of this Config is unavailable or fails
+     * (e.g. with a 429 status code). Every Config listed in the Failover
+     * must serve the same protocol to the downstreams as this Config.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover failover = 15
+     */
+    failover?: Service_Spec_Config_HTTP_Failover;
+    /**
+     * HealthCheck sets the active health checking of the upstream
+     * endpoints of this Config
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck healthCheck = 16
+     */
+    healthCheck?: Service_Spec_Config_HTTP_HealthCheck;
 }
 /**
  * Model overwrites the model name requested by the downstream
@@ -8488,6 +8788,12 @@ export interface Session_Status {
      * @generated from protobuf field: octelium.api.main.core.v1.Session.Status.DeviceProof deviceProof = 19
      */
     deviceProof?: Session_Status_DeviceProof;
+    /**
+     * Risk is the current risk of the Session, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState risk = 20
+     */
+    risk?: RiskState;
 }
 /**
  * Connection is the information of the currently connected client of a
@@ -14660,6 +14966,13 @@ export interface AccessLog_Entry_Common {
      * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Common.Network network = 17
      */
     network?: AccessLog_Entry_Common_Network;
+    /**
+     * Upstream is the upstream information of the request. It is currently
+     * only set for the HTTP-based requests whose Config has a Failover.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream upstream = 18
+     */
+    upstream?: AccessLog_Entry_Common_Upstream;
 }
 /**
  * @generated from protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Network
@@ -14694,6 +15007,92 @@ export interface AccessLog_Entry_Common_Network_Endpoint {
      * @generated from protobuf field: uint32 port = 2
      */
     port: number;
+}
+/**
+ * Upstream is the upstream information of the request
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream
+ */
+export interface AccessLog_Entry_Common_Upstream {
+    /**
+     * ConfigName is the name of the Config that served the request. It is
+     * empty for the Configs that are generated by eval or OPA rules, and
+     * when no Config was available to serve the request.
+     *
+     * @generated from protobuf field: string configName = 1
+     */
+    configName: string;
+    /**
+     * FailedAttempts is the list of the attempts that failed over to the
+     * next Config
+     *
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt failedAttempts = 2
+     */
+    failedAttempts: AccessLog_Entry_Common_Upstream_Attempt[];
+}
+/**
+ * Attempt is a failed attempt to serve the request by a Config
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt
+ */
+export interface AccessLog_Entry_Common_Upstream_Attempt {
+    /**
+     * ConfigName is the name of the Config of the attempt
+     *
+     * @generated from protobuf field: string configName = 1
+     */
+    configName: string;
+    /**
+     * Result is why the attempt failed
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt.Result result = 2
+     */
+    result: AccessLog_Entry_Common_Upstream_Attempt_Result;
+    /**
+     * StatusCode is the upstream response status code, if any
+     *
+     * @generated from protobuf field: int32 statusCode = 3
+     */
+    statusCode: number;
+}
+/**
+ * Result is why the attempt failed
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt.Result
+ */
+export enum AccessLog_Entry_Common_Upstream_Attempt_Result {
+    /**
+     * RESULT_UNSET is not used
+     *
+     * @generated from protobuf enum value: RESULT_UNSET = 0;
+     */
+    RESULT_UNSET = 0,
+    /**
+     * UNAVAILABLE means that no upstream of the Config was available
+     *
+     * @generated from protobuf enum value: UNAVAILABLE = 1;
+     */
+    UNAVAILABLE = 1,
+    /**
+     * STATUS_CODE means that the upstream responded with a status
+     * code that triggers a failover
+     *
+     * @generated from protobuf enum value: STATUS_CODE = 2;
+     */
+    STATUS_CODE = 2,
+    /**
+     * CONNECTION_ERROR means that connecting to the upstream or
+     * reading its response failed
+     *
+     * @generated from protobuf enum value: CONNECTION_ERROR = 3;
+     */
+    CONNECTION_ERROR = 3,
+    /**
+     * TIMEOUT means that the upstream did not respond in time
+     *
+     * @generated from protobuf enum value: TIMEOUT = 4;
+     */
+    TIMEOUT = 4
 }
 /**
  * Reason is why the request was allowed or denied
@@ -20522,6 +20921,67 @@ class InlinePolicy$Type extends MessageType<InlinePolicy> {
  */
 export const InlinePolicy = new InlinePolicy$Type();
 // @generated message type with reflection information, may provide speed optimized methods
+class RiskState$Type extends MessageType<RiskState> {
+    constructor() {
+        super("octelium.api.main.core.v1.RiskState", [
+            { no: 1, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
+            { no: 2, name: "updatedAt", kind: "message", T: () => Timestamp },
+            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<RiskState>): RiskState {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.level = 0;
+        if (value !== undefined)
+            reflectionMergePartial<RiskState>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: RiskState): RiskState {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.RiskState.Level level */ 1:
+                    message.level = reader.int32();
+                    break;
+                case /* google.protobuf.Timestamp updatedAt */ 2:
+                    message.updatedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.updatedAt);
+                    break;
+                case /* google.protobuf.Timestamp expiresAt */ 3:
+                    message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: RiskState, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.RiskState.Level level = 1; */
+        if (message.level !== 0)
+            writer.tag(1, WireType.Varint).int32(message.level);
+        /* google.protobuf.Timestamp updatedAt = 2; */
+        if (message.updatedAt)
+            Timestamp.internalBinaryWrite(message.updatedAt, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp expiresAt = 3; */
+        if (message.expiresAt)
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.RiskState
+ */
+export const RiskState = new RiskState$Type();
+// @generated message type with reflection information, may provide speed optimized methods
 class User$Type extends MessageType<User> {
     constructor() {
         super("octelium.api.main.core.v1.User", [
@@ -21052,7 +21512,8 @@ class User_Status$Type extends MessageType<User_Status> {
         super("octelium.api.main.core.v1.User.Status", [
             { no: 1, name: "ext", kind: "map", K: 9 /*ScalarType.STRING*/, V: { kind: "message", T: () => Struct } },
             { no: 2, name: "identityProviderRef", kind: "message", T: () => ObjectReference },
-            { no: 3, name: "isLocked", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 3, name: "isLocked", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 4, name: "risk", kind: "message", T: () => RiskState }
         ]);
     }
     create(value?: PartialMessage<User_Status>): User_Status {
@@ -21076,6 +21537,9 @@ class User_Status$Type extends MessageType<User_Status> {
                     break;
                 case /* bool isLocked */ 3:
                     message.isLocked = reader.bool();
+                    break;
+                case /* octelium.api.main.core.v1.RiskState risk */ 4:
+                    message.risk = RiskState.internalBinaryRead(reader, reader.uint32(), options, message.risk);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -21118,6 +21582,9 @@ class User_Status$Type extends MessageType<User_Status> {
         /* bool isLocked = 3; */
         if (message.isLocked !== false)
             writer.tag(3, WireType.Varint).bool(message.isLocked);
+        /* octelium.api.main.core.v1.RiskState risk = 4; */
+        if (message.risk)
+            RiskState.internalBinaryWrite(message.risk, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -21650,7 +22117,9 @@ class Service_Spec_Config_HTTP$Type extends MessageType<Service_Spec_Config_HTTP
             { no: 10, name: "plugins", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Service_Spec_Config_HTTP_Plugin },
             { no: 11, name: "visibility", kind: "message", T: () => Service_Spec_Config_HTTP_Visibility },
             { no: 12, name: "retry", kind: "message", T: () => Service_Spec_Config_HTTP_Retry },
-            { no: 13, name: "identityAssertion", kind: "message", T: () => Service_Spec_Config_HTTP_IdentityAssertion }
+            { no: 13, name: "identityAssertion", kind: "message", T: () => Service_Spec_Config_HTTP_IdentityAssertion },
+            { no: 14, name: "failover", kind: "message", T: () => Service_Spec_Config_HTTP_Failover },
+            { no: 15, name: "healthCheck", kind: "message", T: () => Service_Spec_Config_HTTP_HealthCheck }
         ]);
     }
     create(value?: PartialMessage<Service_Spec_Config_HTTP>): Service_Spec_Config_HTTP {
@@ -21707,6 +22176,12 @@ class Service_Spec_Config_HTTP$Type extends MessageType<Service_Spec_Config_HTTP
                 case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion identityAssertion */ 13:
                     message.identityAssertion = Service_Spec_Config_HTTP_IdentityAssertion.internalBinaryRead(reader, reader.uint32(), options, message.identityAssertion);
                     break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover failover */ 14:
+                    message.failover = Service_Spec_Config_HTTP_Failover.internalBinaryRead(reader, reader.uint32(), options, message.failover);
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck healthCheck */ 15:
+                    message.healthCheck = Service_Spec_Config_HTTP_HealthCheck.internalBinaryRead(reader, reader.uint32(), options, message.healthCheck);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -21758,6 +22233,12 @@ class Service_Spec_Config_HTTP$Type extends MessageType<Service_Spec_Config_HTTP
         /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.IdentityAssertion identityAssertion = 13; */
         if (message.identityAssertion)
             Service_Spec_Config_HTTP_IdentityAssertion.internalBinaryWrite(message.identityAssertion, writer.tag(13, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover failover = 14; */
+        if (message.failover)
+            Service_Spec_Config_HTTP_Failover.internalBinaryWrite(message.failover, writer.tag(14, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck healthCheck = 15; */
+        if (message.healthCheck)
+            Service_Spec_Config_HTTP_HealthCheck.internalBinaryWrite(message.healthCheck, writer.tag(15, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -23134,6 +23615,251 @@ class Service_Spec_Config_HTTP_Retry$Type extends MessageType<Service_Spec_Confi
  * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.Retry
  */
 export const Service_Spec_Config_HTTP_Retry = new Service_Spec_Config_HTTP_Retry$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Spec_Config_HTTP_Failover$Type extends MessageType<Service_Spec_Config_HTTP_Failover> {
+    constructor() {
+        super("octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover", [
+            { no: 1, name: "configs", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "statusCodes", kind: "scalar", repeat: 1 /*RepeatType.PACKED*/, T: 5 /*ScalarType.INT32*/ },
+            { no: 3, name: "responseHeaderTimeout", kind: "message", T: () => Duration },
+            { no: 4, name: "nonIdempotentReplayMode", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover.NonIdempotentReplayMode", Service_Spec_Config_HTTP_Failover_NonIdempotentReplayMode] },
+            { no: 5, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Spec_Config_HTTP_Failover>): Service_Spec_Config_HTTP_Failover {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.configs = [];
+        message.statusCodes = [];
+        message.nonIdempotentReplayMode = 0;
+        message.isDisabled = false;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Spec_Config_HTTP_Failover>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Spec_Config_HTTP_Failover): Service_Spec_Config_HTTP_Failover {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated string configs */ 1:
+                    message.configs.push(reader.string());
+                    break;
+                case /* repeated int32 statusCodes */ 2:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.statusCodes.push(reader.int32());
+                    else
+                        message.statusCodes.push(reader.int32());
+                    break;
+                case /* octelium.api.main.meta.v1.Duration responseHeaderTimeout */ 3:
+                    message.responseHeaderTimeout = Duration.internalBinaryRead(reader, reader.uint32(), options, message.responseHeaderTimeout);
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover.NonIdempotentReplayMode nonIdempotentReplayMode */ 4:
+                    message.nonIdempotentReplayMode = reader.int32();
+                    break;
+                case /* bool isDisabled */ 5:
+                    message.isDisabled = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Spec_Config_HTTP_Failover, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated string configs = 1; */
+        for (let i = 0; i < message.configs.length; i++)
+            writer.tag(1, WireType.LengthDelimited).string(message.configs[i]);
+        /* repeated int32 statusCodes = 2; */
+        if (message.statusCodes.length) {
+            writer.tag(2, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.statusCodes.length; i++)
+                writer.int32(message.statusCodes[i]);
+            writer.join();
+        }
+        /* octelium.api.main.meta.v1.Duration responseHeaderTimeout = 3; */
+        if (message.responseHeaderTimeout)
+            Duration.internalBinaryWrite(message.responseHeaderTimeout, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover.NonIdempotentReplayMode nonIdempotentReplayMode = 4; */
+        if (message.nonIdempotentReplayMode !== 0)
+            writer.tag(4, WireType.Varint).int32(message.nonIdempotentReplayMode);
+        /* bool isDisabled = 5; */
+        if (message.isDisabled !== false)
+            writer.tag(5, WireType.Varint).bool(message.isDisabled);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover
+ */
+export const Service_Spec_Config_HTTP_Failover = new Service_Spec_Config_HTTP_Failover$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Spec_Config_HTTP_HealthCheck$Type extends MessageType<Service_Spec_Config_HTTP_HealthCheck> {
+    constructor() {
+        super("octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck", [
+            { no: 1, name: "http", kind: "message", oneof: "type", T: () => Service_Spec_Config_HTTP_HealthCheck_HTTP },
+            { no: 3, name: "interval", kind: "message", T: () => Duration },
+            { no: 4, name: "timeout", kind: "message", T: () => Duration },
+            { no: 5, name: "successThreshold", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 6, name: "failureThreshold", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 7, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Spec_Config_HTTP_HealthCheck>): Service_Spec_Config_HTTP_HealthCheck {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        message.successThreshold = 0;
+        message.failureThreshold = 0;
+        message.isDisabled = false;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Spec_Config_HTTP_HealthCheck>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Spec_Config_HTTP_HealthCheck): Service_Spec_Config_HTTP_HealthCheck {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP http */ 1:
+                    message.type = {
+                        oneofKind: "http",
+                        http: Service_Spec_Config_HTTP_HealthCheck_HTTP.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).http)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.Duration interval */ 3:
+                    message.interval = Duration.internalBinaryRead(reader, reader.uint32(), options, message.interval);
+                    break;
+                case /* octelium.api.main.meta.v1.Duration timeout */ 4:
+                    message.timeout = Duration.internalBinaryRead(reader, reader.uint32(), options, message.timeout);
+                    break;
+                case /* uint32 successThreshold */ 5:
+                    message.successThreshold = reader.uint32();
+                    break;
+                case /* uint32 failureThreshold */ 6:
+                    message.failureThreshold = reader.uint32();
+                    break;
+                case /* bool isDisabled */ 7:
+                    message.isDisabled = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Spec_Config_HTTP_HealthCheck, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP http = 1; */
+        if (message.type.oneofKind === "http")
+            Service_Spec_Config_HTTP_HealthCheck_HTTP.internalBinaryWrite(message.type.http, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.Duration interval = 3; */
+        if (message.interval)
+            Duration.internalBinaryWrite(message.interval, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.Duration timeout = 4; */
+        if (message.timeout)
+            Duration.internalBinaryWrite(message.timeout, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 successThreshold = 5; */
+        if (message.successThreshold !== 0)
+            writer.tag(5, WireType.Varint).uint32(message.successThreshold);
+        /* uint32 failureThreshold = 6; */
+        if (message.failureThreshold !== 0)
+            writer.tag(6, WireType.Varint).uint32(message.failureThreshold);
+        /* bool isDisabled = 7; */
+        if (message.isDisabled !== false)
+            writer.tag(7, WireType.Varint).bool(message.isDisabled);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck
+ */
+export const Service_Spec_Config_HTTP_HealthCheck = new Service_Spec_Config_HTTP_HealthCheck$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Spec_Config_HTTP_HealthCheck_HTTP$Type extends MessageType<Service_Spec_Config_HTTP_HealthCheck_HTTP> {
+    constructor() {
+        super("octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP", [
+            { no: 1, name: "path", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "expectedStatusCodes", kind: "scalar", repeat: 1 /*RepeatType.PACKED*/, T: 5 /*ScalarType.INT32*/ },
+            { no: 3, name: "includeAuth", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Spec_Config_HTTP_HealthCheck_HTTP>): Service_Spec_Config_HTTP_HealthCheck_HTTP {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.path = "";
+        message.expectedStatusCodes = [];
+        message.includeAuth = false;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Spec_Config_HTTP_HealthCheck_HTTP>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Spec_Config_HTTP_HealthCheck_HTTP): Service_Spec_Config_HTTP_HealthCheck_HTTP {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string path */ 1:
+                    message.path = reader.string();
+                    break;
+                case /* repeated int32 expectedStatusCodes */ 2:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.expectedStatusCodes.push(reader.int32());
+                    else
+                        message.expectedStatusCodes.push(reader.int32());
+                    break;
+                case /* bool includeAuth */ 3:
+                    message.includeAuth = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Spec_Config_HTTP_HealthCheck_HTTP, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string path = 1; */
+        if (message.path !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.path);
+        /* repeated int32 expectedStatusCodes = 2; */
+        if (message.expectedStatusCodes.length) {
+            writer.tag(2, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.expectedStatusCodes.length; i++)
+                writer.int32(message.expectedStatusCodes[i]);
+            writer.join();
+        }
+        /* bool includeAuth = 3; */
+        if (message.includeAuth !== false)
+            writer.tag(3, WireType.Varint).bool(message.includeAuth);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck.HTTP
+ */
+export const Service_Spec_Config_HTTP_HealthCheck_HTTP = new Service_Spec_Config_HTTP_HealthCheck_HTTP$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Service_Spec_Config_HTTP_Plugin$Type extends MessageType<Service_Spec_Config_HTTP_Plugin> {
     constructor() {
@@ -25218,7 +25944,9 @@ class Service_Spec_Config_LLM$Type extends MessageType<Service_Spec_Config_LLM> 
             { no: 11, name: "cors", kind: "message", T: () => Service_Spec_Config_HTTP_CORS },
             { no: 12, name: "reasoning", kind: "message", T: () => Service_Spec_Config_LLM_Reasoning },
             { no: 13, name: "embedding", kind: "message", T: () => Service_Spec_Config_LLM_Embedding },
-            { no: 14, name: "translation", kind: "message", T: () => Service_Spec_Config_LLM_Translation }
+            { no: 14, name: "translation", kind: "message", T: () => Service_Spec_Config_LLM_Translation },
+            { no: 15, name: "failover", kind: "message", T: () => Service_Spec_Config_HTTP_Failover },
+            { no: 16, name: "healthCheck", kind: "message", T: () => Service_Spec_Config_HTTP_HealthCheck }
         ]);
     }
     create(value?: PartialMessage<Service_Spec_Config_LLM>): Service_Spec_Config_LLM {
@@ -25278,6 +26006,12 @@ class Service_Spec_Config_LLM$Type extends MessageType<Service_Spec_Config_LLM> 
                 case /* octelium.api.main.core.v1.Service.Spec.Config.LLM.Translation translation */ 14:
                     message.translation = Service_Spec_Config_LLM_Translation.internalBinaryRead(reader, reader.uint32(), options, message.translation);
                     break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover failover */ 15:
+                    message.failover = Service_Spec_Config_HTTP_Failover.internalBinaryRead(reader, reader.uint32(), options, message.failover);
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck healthCheck */ 16:
+                    message.healthCheck = Service_Spec_Config_HTTP_HealthCheck.internalBinaryRead(reader, reader.uint32(), options, message.healthCheck);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -25332,6 +26066,12 @@ class Service_Spec_Config_LLM$Type extends MessageType<Service_Spec_Config_LLM> 
         /* octelium.api.main.core.v1.Service.Spec.Config.LLM.Translation translation = 14; */
         if (message.translation)
             Service_Spec_Config_LLM_Translation.internalBinaryWrite(message.translation, writer.tag(14, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.Failover failover = 15; */
+        if (message.failover)
+            Service_Spec_Config_HTTP_Failover.internalBinaryWrite(message.failover, writer.tag(15, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Config.HTTP.HealthCheck healthCheck = 16; */
+        if (message.healthCheck)
+            Service_Spec_Config_HTTP_HealthCheck.internalBinaryWrite(message.healthCheck, writer.tag(16, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -31777,7 +32517,8 @@ class Session_Status$Type extends MessageType<Session_Status> {
             { no: 16, name: "isLocked", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 17, name: "authenticatorAction", kind: "enum", T: () => ["octelium.api.main.core.v1.Session.Status.AuthenticatorAction", Session_Status_AuthenticatorAction] },
             { no: 18, name: "requiredAuthenticatorRef", kind: "message", T: () => ObjectReference },
-            { no: 19, name: "deviceProof", kind: "message", T: () => Session_Status_DeviceProof }
+            { no: 19, name: "deviceProof", kind: "message", T: () => Session_Status_DeviceProof },
+            { no: 20, name: "risk", kind: "message", T: () => RiskState }
         ]);
     }
     create(value?: PartialMessage<Session_Status>): Session_Status {
@@ -31858,6 +32599,9 @@ class Session_Status$Type extends MessageType<Session_Status> {
                     break;
                 case /* octelium.api.main.core.v1.Session.Status.DeviceProof deviceProof */ 19:
                     message.deviceProof = Session_Status_DeviceProof.internalBinaryRead(reader, reader.uint32(), options, message.deviceProof);
+                    break;
+                case /* octelium.api.main.core.v1.RiskState risk */ 20:
+                    message.risk = RiskState.internalBinaryRead(reader, reader.uint32(), options, message.risk);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -31948,6 +32692,9 @@ class Session_Status$Type extends MessageType<Session_Status> {
         /* octelium.api.main.core.v1.Session.Status.DeviceProof deviceProof = 19; */
         if (message.deviceProof)
             Session_Status_DeviceProof.internalBinaryWrite(message.deviceProof, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.RiskState risk = 20; */
+        if (message.risk)
+            RiskState.internalBinaryWrite(message.risk, writer.tag(20, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -40436,7 +41183,8 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
             { no: 14, name: "sequence", kind: "scalar", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 15, name: "isPublic", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 16, name: "isAnonymous", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 17, name: "network", kind: "message", T: () => AccessLog_Entry_Common_Network }
+            { no: 17, name: "network", kind: "message", T: () => AccessLog_Entry_Common_Network },
+            { no: 18, name: "upstream", kind: "message", T: () => AccessLog_Entry_Common_Upstream }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Common>): AccessLog_Entry_Common {
@@ -40508,6 +41256,9 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
                 case /* octelium.api.main.core.v1.AccessLog.Entry.Common.Network network */ 17:
                     message.network = AccessLog_Entry_Common_Network.internalBinaryRead(reader, reader.uint32(), options, message.network);
                     break;
+                case /* octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream upstream */ 18:
+                    message.upstream = AccessLog_Entry_Common_Upstream.internalBinaryRead(reader, reader.uint32(), options, message.upstream);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -40571,6 +41322,9 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
         /* octelium.api.main.core.v1.AccessLog.Entry.Common.Network network = 17; */
         if (message.network)
             AccessLog_Entry_Common_Network.internalBinaryWrite(message.network, writer.tag(17, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream upstream = 18; */
+        if (message.upstream)
+            AccessLog_Entry_Common_Upstream.internalBinaryWrite(message.upstream, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -40704,6 +41458,124 @@ class AccessLog_Entry_Common_Network_Endpoint$Type extends MessageType<AccessLog
  * @generated MessageType for protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Network.Endpoint
  */
 export const AccessLog_Entry_Common_Network_Endpoint = new AccessLog_Entry_Common_Network_Endpoint$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class AccessLog_Entry_Common_Upstream$Type extends MessageType<AccessLog_Entry_Common_Upstream> {
+    constructor() {
+        super("octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream", [
+            { no: 1, name: "configName", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "failedAttempts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => AccessLog_Entry_Common_Upstream_Attempt }
+        ]);
+    }
+    create(value?: PartialMessage<AccessLog_Entry_Common_Upstream>): AccessLog_Entry_Common_Upstream {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.configName = "";
+        message.failedAttempts = [];
+        if (value !== undefined)
+            reflectionMergePartial<AccessLog_Entry_Common_Upstream>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: AccessLog_Entry_Common_Upstream): AccessLog_Entry_Common_Upstream {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string configName */ 1:
+                    message.configName = reader.string();
+                    break;
+                case /* repeated octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt failedAttempts */ 2:
+                    message.failedAttempts.push(AccessLog_Entry_Common_Upstream_Attempt.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: AccessLog_Entry_Common_Upstream, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string configName = 1; */
+        if (message.configName !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.configName);
+        /* repeated octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt failedAttempts = 2; */
+        for (let i = 0; i < message.failedAttempts.length; i++)
+            AccessLog_Entry_Common_Upstream_Attempt.internalBinaryWrite(message.failedAttempts[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream
+ */
+export const AccessLog_Entry_Common_Upstream = new AccessLog_Entry_Common_Upstream$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class AccessLog_Entry_Common_Upstream_Attempt$Type extends MessageType<AccessLog_Entry_Common_Upstream_Attempt> {
+    constructor() {
+        super("octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt", [
+            { no: 1, name: "configName", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "result", kind: "enum", T: () => ["octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt.Result", AccessLog_Entry_Common_Upstream_Attempt_Result] },
+            { no: 3, name: "statusCode", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<AccessLog_Entry_Common_Upstream_Attempt>): AccessLog_Entry_Common_Upstream_Attempt {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.configName = "";
+        message.result = 0;
+        message.statusCode = 0;
+        if (value !== undefined)
+            reflectionMergePartial<AccessLog_Entry_Common_Upstream_Attempt>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: AccessLog_Entry_Common_Upstream_Attempt): AccessLog_Entry_Common_Upstream_Attempt {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string configName */ 1:
+                    message.configName = reader.string();
+                    break;
+                case /* octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt.Result result */ 2:
+                    message.result = reader.int32();
+                    break;
+                case /* int32 statusCode */ 3:
+                    message.statusCode = reader.int32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: AccessLog_Entry_Common_Upstream_Attempt, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string configName = 1; */
+        if (message.configName !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.configName);
+        /* octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt.Result result = 2; */
+        if (message.result !== 0)
+            writer.tag(2, WireType.Varint).int32(message.result);
+        /* int32 statusCode = 3; */
+        if (message.statusCode !== 0)
+            writer.tag(3, WireType.Varint).int32(message.statusCode);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt
+ */
+export const AccessLog_Entry_Common_Upstream_Attempt = new AccessLog_Entry_Common_Upstream_Attempt$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class AccessLog_Entry_Common_Reason$Type extends MessageType<AccessLog_Entry_Common_Reason> {
     constructor() {
