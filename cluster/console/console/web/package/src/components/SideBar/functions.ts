@@ -11,6 +11,7 @@ import {
   Plug,
   Settings2,
   Shield,
+  ShieldAlert,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -74,6 +75,20 @@ export const functionGroups: FunctionGroup[] = [
     ],
   },
   {
+    id: "risk",
+    label: "Threat detection",
+    icon: ShieldAlert,
+    items: [
+      item("/risk/detections"),
+      item("/risk/templates"),
+      item("/risk/signals"),
+      item("/risk/cases"),
+      item("/risk/entities"),
+      item("/risk/responsepolicies"),
+      item("/risk/actions", "Response actions"),
+    ],
+  },
+  {
     id: "network",
     label: "Network",
     icon: Globe,
@@ -123,6 +138,7 @@ export const functionGroups: FunctionGroup[] = [
       item("/enterprise/clusterconfig", "Enterprise configuration"),
       item("/access/clusterconfig", "Access configuration"),
       item("/cordium/clusterconfig", "Cordium configuration"),
+      item("/risk/clusterconfig", "Risk configuration"),
       item("/core/secrets", "Core secrets"),
       item("/enterprise/secrets", "Enterprise secrets"),
       item("/access/secrets", "Access secrets"),

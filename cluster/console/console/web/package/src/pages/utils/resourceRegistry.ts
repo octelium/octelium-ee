@@ -11,6 +11,7 @@ import { resourceList as resourceListAccess } from "../access/router";
 import { resourceList as resourceListCordium } from "../cordium/router";
 import { resourceList as resourceListCore } from "../core/router";
 import { resourceList as resourceListEnterprise } from "../enterprise/router";
+import { resourceList as resourceListRisk } from "../risk/router";
 
 export type ResourceComponentKey = `${API}/${ResourceName}`;
 
@@ -33,6 +34,7 @@ export const getResourceListByAPI = (): Record<
       enterprise: resourceListEnterprise,
       access: resourceListAccess,
       cordium: resourceListCordium,
+      risk: resourceListRisk,
     };
   }
   return byAPICache;
@@ -46,6 +48,7 @@ export const getAllResourceComponents = (): ResourceComponentInfo[] => {
       ...byAPI.enterprise,
       ...byAPI.access,
       ...byAPI.cordium,
+      ...byAPI.risk,
     ];
   }
   return listCache;

@@ -192,7 +192,7 @@ export const FilterChips = ({
       </span>
       {chips.map((chip) => (
         <span
-          key={chip.key}
+          key={`${chip.key}=${chip.value}`}
           className="inline-flex items-center gap-1 rounded border border-slate-200 bg-slate-50 py-px pl-1.5 pr-1 text-[10px] font-medium leading-4 text-slate-600"
         >
           <span className="font-semibold text-slate-500">{chip.label}:</span>

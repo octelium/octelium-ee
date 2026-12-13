@@ -4,9 +4,10 @@ export type ResourceName =
   | ResourceCoreName
   | ResourceEnterpriseName
   | ResourceAccessName
-  | ResourceCordiumName;
+  | ResourceCordiumName
+  | ResourceRiskName;
 
-export type API = "core" | "enterprise" | "access" | "cordium";
+export type API = "core" | "enterprise" | "access" | "cordium" | "risk";
 
 export type ResourceCoreName =
   | "Service"
@@ -55,6 +56,14 @@ export type ResourceCordiumName =
   | "Secret"
   | "UserSecret"
   | "Region";
+
+export type ResourceRiskName =
+  | "ClusterConfig"
+  | "Detection"
+  | "Signal"
+  | "Case"
+  | "ResponsePolicy"
+  | "Action";
 
 const coreResourcePathMap = new Map<string, ResourceCoreName>([
   ["services", "Service"],
@@ -107,6 +116,15 @@ const cordiumResourcePathMap = new Map<string, ResourceCordiumName>([
   ["regions", "Region"],
 ]);
 
+const riskResourcePathMap = new Map<string, ResourceRiskName>([
+  ["clusterconfig", "ClusterConfig"],
+  ["detections", "Detection"],
+  ["signals", "Signal"],
+  ["cases", "Case"],
+  ["responsepolicies", "ResponsePolicy"],
+  ["actions", "Action"],
+]);
+
 const coreKindToPathMap = new Map<ResourceCoreName, string>(
   [...coreResourcePathMap].map(([path, kind]) => [kind, path]),
 );
@@ -123,6 +141,10 @@ const cordiumKindToPathMap = new Map<ResourceCordiumName, string>(
   [...cordiumResourcePathMap].map(([path, kind]) => [kind, path]),
 );
 
+const riskKindToPathMap = new Map<ResourceRiskName, string>(
+  [...riskResourcePathMap].map(([path, kind]) => [kind, path]),
+);
+
 export const getAPIFromAPIVersion = (arg: string): API | undefined => {
   if (!arg) return undefined;
   switch (arg.split("/").at(0)) {
@@ -134,6 +156,8 @@ export const getAPIFromAPIVersion = (arg: string): API | undefined => {
       return "access";
     case "cordium":
       return "cordium";
+    case "risk":
+      return "risk";
     default:
       return undefined;
   }
@@ -151,6 +175,8 @@ export const getResourcePathFromAPIKind = (arg: APIKind): string => {
       return accessKindToPathMap.get(arg.kind as ResourceAccessName) ?? "";
     case "cordium":
       return cordiumKindToPathMap.get(arg.kind as ResourceCordiumName) ?? "";
+    case "risk":
+      return riskKindToPathMap.get(arg.kind as ResourceRiskName) ?? "";
     default:
       return "";
   }
@@ -170,6 +196,7 @@ export const getAPIKindFromPath = (path: string): APIKind | undefined => {
     .with("enterprise", () => "enterprise" as const)
     .with("access", () => "access" as const)
     .with("cordium", () => "cordium" as const)
+    .with("risk", () => "risk" as const)
     .otherwise(() => undefined);
 
   if (!api) return undefined;
@@ -179,6 +206,7 @@ export const getAPIKindFromPath = (path: string): APIKind | undefined => {
     .with("enterprise", () => enterpriseResourcePathMap.get(args[2]))
     .with("access", () => accessResourcePathMap.get(args[2]))
     .with("cordium", () => cordiumResourcePathMap.get(args[2]))
+    .with("risk", () => riskResourcePathMap.get(args[2]))
     .otherwise(() => undefined) as ResourceName | undefined;
 
   if (!kind) return undefined;

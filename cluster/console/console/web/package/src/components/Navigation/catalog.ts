@@ -4,6 +4,7 @@ import {
   BookKey,
   Boxes,
   BrainCircuit,
+  BriefcaseBusiness,
   Building2,
   CalendarClock,
   ChartNoAxesCombined,
@@ -36,13 +37,16 @@ import {
   LockOpen,
   PanelTop,
   Plug,
+  Radar,
   Scroll,
   Settings,
   Settings2,
   Shield,
+  ShieldAlert,
   ShieldCheck,
   ShieldEllipsis,
   ShieldUser,
+  Siren,
   Sparkles,
   SquareTerminal,
   Telescope,
@@ -50,8 +54,11 @@ import {
   Timer,
   User,
   UserCheck,
+  UserRoundX,
   Users,
   UsersRound,
+  Workflow,
+  Zap,
   type LucideIcon,
 } from "lucide-react";
 import { getAPIKindFromPath, type API } from "@/utils/pb/paths";
@@ -237,6 +244,57 @@ export const itemsAccess: NavItem[] = [
   },
 ];
 
+export const itemsRisk: NavItem[] = [
+  {
+    title: "Detections",
+    url: "/risk/detections",
+    icon: Radar,
+    keywords: ["rules", "threat detection", "alerts"],
+  },
+  {
+    title: "Detection Templates",
+    url: "/risk/templates",
+    icon: LayoutTemplate,
+    keywords: ["built-in detections", "brute force", "impossible travel"],
+  },
+  {
+    title: "Signals",
+    url: "/risk/signals",
+    icon: Siren,
+    keywords: ["alerts", "findings", "evidence"],
+  },
+  {
+    title: "Cases",
+    url: "/risk/cases",
+    icon: BriefcaseBusiness,
+    keywords: ["incidents", "triage", "investigation"],
+  },
+  {
+    title: "Risky Entities",
+    url: "/risk/entities",
+    icon: UserRoundX,
+    keywords: ["risky users", "risky sessions", "risk level", "override"],
+  },
+  {
+    title: "Response Policies",
+    url: "/risk/responsepolicies",
+    icon: Workflow,
+    keywords: ["automated response", "playbooks"],
+  },
+  {
+    title: "Actions",
+    url: "/risk/actions",
+    icon: Zap,
+    keywords: ["restrict access", "revoke session", "approvals"],
+  },
+  {
+    title: "ClusterConfig",
+    url: "/risk/clusterconfig",
+    icon: Settings2,
+    keywords: ["risk configuration", "protected users", "publication"],
+  },
+];
+
 export const itemsCordium: NavItem[] = [
   {
     title: "Workspaces",
@@ -353,6 +411,26 @@ export const navSections: NavSection[] = [
       },
     ],
     keywords: ["just-in-time"],
+  },
+  {
+    label: "Risk",
+    prefix: "/risk",
+    defaultPath: "/risk",
+    icon: ShieldAlert,
+    items: itemsRisk,
+    views: [
+      {
+        title: "High and critical Signals",
+        url: "/risk/signals?severities[]=HIGH&severities[]=CRITICAL",
+        icon: Siren,
+      },
+      {
+        title: "High-risk Users",
+        url: "/risk/entities?entityKind=USER&minLevel=HIGH",
+        icon: UserRoundX,
+      },
+    ],
+    keywords: ["detection", "threats", "security", "response"],
   },
   {
     label: "Cordium",

@@ -32,6 +32,11 @@ const loadEnterpriseRoutes: RouteLoader = () =>
     getChildren(createRouter()),
   );
 
+const loadRiskRoutes: RouteLoader = () =>
+  import("./risk/router").then(({ default: createRouter }) =>
+    getChildren(createRouter()),
+  );
+
 const loadVisibilityRoutes: RouteLoader = () =>
   import("./visibility/router").then(({ default: createRouter }) =>
     getChildren(createRouter()),
@@ -105,6 +110,7 @@ export default (): RouteObject => {
         element: <LazyRouteGroup load={loadVisibilityRoutes} />,
       },
       { path: "access/*", element: <LazyRouteGroup load={loadAccessRoutes} /> },
+      { path: "risk/*", element: <LazyRouteGroup load={loadRiskRoutes} /> },
       {
         path: "cordium/*",
         element: <LazyRouteGroup load={loadCordiumRoutes} />,

@@ -1,0 +1,20 @@
+import { ResourceComponentInfo } from "@/pages/utils/types";
+import { lazyNamed, lazyResourceInfo, lazySpec } from "@/pages/utils/lazy";
+
+const resourceComponentInfo: ResourceComponentInfo = {
+  API: "risk",
+  Kind: "ResponsePolicy",
+  List: {
+    labelComponent: lazyNamed(() => import("./List"), "LabelComponent"),
+  },
+  Item: {
+    Edit: lazySpec(() => import("./Edit")),
+    hasMain: true,
+  },
+
+  infoItemsGetter: lazyResourceInfo(() => import("./Main")),
+
+  cloneable: true,
+};
+
+export default resourceComponentInfo;

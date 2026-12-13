@@ -1,5 +1,8 @@
 import { ListConfigOptions } from "@/apis/corev1/corev1";
-import { CommonListOptions_OrderBy_Type as CoreOrderByType } from "@/apis/metav1/metav1";
+import {
+  CommonListOptions as CoreCommonListOptions,
+  CommonListOptions_OrderBy_Type as CoreOrderByType,
+} from "@/apis/metav1/metav1";
 import {
   CommonListOptions,
   CommonListOptions_OrderBy_Type,
@@ -12,6 +15,7 @@ import {
   ResourceList,
 } from "@/utils/pb";
 import { listAllConfigs } from "@/utils/pb/config";
+import { listAllRisk } from "@/utils/pb/risk";
 
 export const SELECT_PAGE_SIZE = 100;
 
@@ -27,6 +31,19 @@ export const listResourcesForSelect = async (
       query,
       { abort: signal },
     );
+  }
+
+  if (api === "risk") {
+    return (await listAllRisk(
+      kind,
+      {
+        common: CoreCommonListOptions.create({
+          orderBy: { type: CoreOrderByType.NAME },
+        }),
+      },
+      query,
+      { abort: signal },
+    )) as Resource[];
   }
 
   const requestType = getListOptionsPB(api as API, kind);

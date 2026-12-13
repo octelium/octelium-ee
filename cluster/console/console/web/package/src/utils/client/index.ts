@@ -7,6 +7,7 @@ import * as AuthGRPC from "../../apis/authv1/authv1.client";
 import * as CordiumC from "../../apis/cordiumv1/cordiumv1.client";
 import * as CoreC from "../../apis/corev1/corev1.client";
 import * as EnterpriseC from "../../apis/enterprisev1/enterprisev1.client";
+import * as RiskC from "../../apis/riskv1/riskv1.client";
 import * as UserC from "../../apis/userv1/userv1.client";
 import * as VisibilityCoreC from "../../apis/visibilityv1/core/vcorev1.client";
 import * as VisibilityAccessC from "../../apis/visibilityv1/access/vaccessv1.client";
@@ -58,6 +59,13 @@ let accessClient: AccessC.MainServiceClient | undefined;
 export const getClientAccess = (): AccessC.MainServiceClient => {
   accessClient ??= new AccessC.MainServiceClient(getTransport());
   return accessClient;
+};
+
+let riskClient: RiskC.MainServiceClient | undefined;
+
+export const getClientRisk = (): RiskC.MainServiceClient => {
+  riskClient ??= new RiskC.MainServiceClient(getTransport());
+  return riskClient;
 };
 
 let userClient: UserC.MainServiceClient | undefined;

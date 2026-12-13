@@ -1,12 +1,14 @@
 import * as Yaml from "js-yaml";
 import { loadYAML } from "./yaml";
 import { listConfigs } from "./config";
+import { listRisk } from "./risk";
 
 import * as AccessP from "../../apis/accessv1/accessv1";
 import * as CordiumP from "../../apis/cordiumv1/cordiumv1";
 import * as CoreP from "../../apis/corev1/corev1";
 import * as EnterpriseP from "../../apis/enterprisev1/enterprisev1";
 import * as MetaPB from "../../apis/metav1/metav1";
+import * as RiskP from "../../apis/riskv1/riskv1";
 import * as VisibilityCoreP from "../../apis/visibilityv1/core/vcorev1";
 import * as VisibilityAccessP from "../../apis/visibilityv1/access/vaccessv1";
 import * as VisibilityCordiumP from "../../apis/visibilityv1/cordium/vcordiumv1";
@@ -23,6 +25,7 @@ import {
   type ResourceCoreName,
   type ResourceEnterpriseName,
   type ResourceName,
+  type ResourceRiskName,
 } from "./paths";
 
 export * from "./paths";
@@ -34,6 +37,7 @@ import {
   getClientCordiumManagement,
   getClientCore,
   getClientEnterprise,
+  getClientRisk,
   getClientVisibilityCore,
   getClientVisibilityAccess,
   getClientVisibilityCordium,
@@ -44,12 +48,14 @@ export type Resource =
   | ResourceCore
   | ResourceEnterprise
   | ResourceAccess
-  | ResourceCordium;
+  | ResourceCordium
+  | ResourceRisk;
 export type ResourceList =
   | ResourceCoreList
   | ResourceEnterpriseList
   | ResourceAccessList
-  | ResourceCordiumList;
+  | ResourceCordiumList
+  | ResourceRiskList;
 
 
 export type ResourceCore =
@@ -100,6 +106,14 @@ export type ResourceCordium =
   | CordiumP.UserSecret
   | CordiumP.Region;
 
+export type ResourceRisk =
+  | RiskP.ClusterConfig
+  | RiskP.Detection
+  | RiskP.Signal
+  | RiskP.Case
+  | RiskP.ResponsePolicy
+  | RiskP.Action;
+
 export type ResourceCoreList =
   | CoreP.ServiceList
   | CoreP.NamespaceList
@@ -143,6 +157,13 @@ export type ResourceCordiumList =
   | CordiumP.UserSecretList
   | CordiumP.RegionList;
 
+export type ResourceRiskList =
+  | RiskP.DetectionList
+  | RiskP.SignalList
+  | RiskP.CaseList
+  | RiskP.ResponsePolicyList
+  | RiskP.ActionList;
+
 export const getAPI = (arg: Resource): API | undefined =>
   getAPIFromAPIVersion(arg.apiVersion);
 
@@ -177,6 +198,8 @@ export const cloneResource = (arg: Resource): Resource => {
       return CordiumP[arg.kind as ResourceCordiumName].clone(
         arg as any,
       ) as Resource;
+    case "risk":
+      return RiskP[arg.kind as ResourceRiskName].clone(arg as any) as Resource;
     default:
       return CoreP[arg.kind as ResourceCoreName].clone(arg as any) as Resource;
   }
@@ -212,6 +235,12 @@ export const resourceToJSON = (arg: Resource): string => {
         return safeJSONStringify(
           JSON.parse(
             CordiumP[arg.kind as ResourceCordiumName].toJsonString(arg as any),
+          ),
+        );
+      case "risk":
+        return safeJSONStringify(
+          JSON.parse(
+            RiskP[arg.kind as ResourceRiskName].toJsonString(arg as any),
           ),
         );
       default:
@@ -259,6 +288,8 @@ export const resourceFingerprint = (arg: Resource): string => {
         return CordiumP[arg.kind as ResourceCordiumName].toJsonString(
           arg as any,
         );
+      case "risk":
+        return RiskP[arg.kind as ResourceRiskName].toJsonString(arg as any);
       default:
         return "";
     }
@@ -314,6 +345,8 @@ export const resourceFromJSON = (arg: string): Resource | undefined => {
         return AccessP[kind as ResourceAccessName].fromJsonString(arg);
       case "cordium":
         return CordiumP[kind as ResourceCordiumName].fromJsonString(arg);
+      case "risk":
+        return RiskP[kind as ResourceRiskName].fromJsonString(arg);
       default:
         return undefined;
     }
@@ -421,6 +454,7 @@ export const getPBFromAPI = (api: API) =>
     .with("enterprise", () => EnterpriseP)
     .with("access", () => AccessP)
     .with("cordium", () => CordiumP)
+    .with("risk", () => RiskP)
     .otherwise(() => undefined);
 
 export const getPBResourceListFromAPI = (api: API) =>
@@ -437,6 +471,7 @@ export const getClient = (api: API) =>
     .with("enterprise", () => getClientEnterprise())
     .with("access", () => getClientAccess())
     .with("cordium", () => getClientCordium())
+    .with("risk", () => getClientRisk())
     .otherwise(() => undefined);
 
 export const getResourceClient = (arg: Resource) => {
@@ -476,9 +511,11 @@ type AnyMessageType = Record<string, (...args: any[]) => any>;
 export const getListOptionsPB = (api: API, kind: string): AnyMessageType =>
   api === "core" && kind === "Config"
     ? CoreP.ListConfigOptions as unknown as AnyMessageType
-    : (getClientResourceListP(api) as unknown as Record<string, AnyMessageType>)[
-        `List${kind}Options`
-      ];
+    : (
+        (api === "risk"
+          ? RiskP
+          : getClientResourceListP(api)) as unknown as Record<string, AnyMessageType>
+      )[`List${kind}Options`];
 
 export const listResourcesPB = (
   api: API,
@@ -488,7 +525,9 @@ export const listResourcesPB = (
 ) =>
   api === "core" && kind === "Config"
     ? listConfigs(req as CoreP.ListConfigOptions, options)
-    : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
+    : api === "risk"
+      ? listRisk(kind, req as RiskP.ListDetectionOptions, options)
+      : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
 
 const getResourceFromListPB = async (
   api: API,
@@ -517,9 +556,11 @@ const getResourceFromListPB = async (
 export const getResourcePB = (api: API, kind: string, arg: unknown) =>
   api === "cordium" && kind === "ClusterConfig"
     ? getClientCordiumManagement().getClusterConfig({})
-    : api === "cordium"
-      ? getResourceFromListPB(api, kind, arg as { name?: string })
-      : (getClient(api) as unknown as AnyClient)[`get${kind}`](arg);
+    : api === "risk" && kind === "ClusterConfig"
+      ? getClientRisk().getClusterConfig({})
+      : api === "cordium"
+        ? getResourceFromListPB(api, kind, arg as { name?: string })
+        : (getClient(api) as unknown as AnyClient)[`get${kind}`](arg);
 
 export const createResourcePB = (api: API, kind: string, arg: unknown) =>
   (getClient(api) as unknown as AnyClient)[`create${kind}`](arg);
