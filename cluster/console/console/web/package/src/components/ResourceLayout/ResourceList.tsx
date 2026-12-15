@@ -14,6 +14,7 @@ import {
   hasAuthenticationLog,
   hasSSHSessionLog,
   invalidateResourceList,
+  isClientListQuery,
   Resource,
   ResourceList,
   ResourceName,
@@ -789,8 +790,7 @@ const buildListReq = (pathname: string, search: string) => {
   if (!apiKind) return { apiKind: undefined, req: undefined };
 
   const optionsPB = getListOptionsPB(apiKind.api, apiKind.kind);
-  const isConfig = apiKind.api === "core" && apiKind.kind === "Config";
-  const isClientQuery = isConfig || apiKind.api === "risk";
+  const isClientQuery = isClientListQuery(apiKind.api, apiKind.kind);
   const req = optionsPB["create"]({ common: CommonListOptions.create({}) });
   const searchParams = new URLSearchParams(search);
   let requestWarning: string | undefined;
@@ -922,8 +922,7 @@ const ResourceListContent = (props: { info: ResourceComponentInfo }) => {
     queryKey: [
       listKey,
       apiKind && req
-        ? (apiKind.api === "core" && apiKind.kind === "Config") ||
-          apiKind.api === "risk"
+        ? isClientListQuery(apiKind.api, apiKind.kind)
           ? JSON.stringify(req)
           : getListOptionsPB(apiKind.api, apiKind.kind)["toJsonString"](req)
         : "",

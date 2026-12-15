@@ -20,7 +20,8 @@ export type CELContext =
   | "spaceOwnership"
   | "workspaceStorageClass"
   | "volumeSnapshotClass"
-  | "volumeStorageClass";
+  | "volumeStorageClass"
+  | "notification";
 
 export type CELExample = { title: string; expr: string };
 
@@ -71,6 +72,92 @@ const inputSchema = (
     ...sources.map((source) => source.definitions),
   ),
 });
+
+const objectRef = (description: string): JSONSchema7 => ({
+  $ref: "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+  description,
+});
+
+const notificationEvent: JSONSchema7 = {
+  type: "object",
+  description: "Event is the CloudEvent that is matched by the filter.",
+  properties: {
+    specversion: {
+      type: "string",
+      description: "Specversion is the CloudEvents version (i.e. 1.0).",
+    },
+    id: { type: "string", description: "ID is the event ID." },
+    source: {
+      type: "string",
+      description: "Source is the URL of the Cluster.",
+    },
+    type: {
+      type: "string",
+      description:
+        "Type is the event type (e.g. com.octelium.core.v1.Service.updated).",
+    },
+    subject: {
+      type: "string",
+      description:
+        "Subject is the resource of the event (e.g. core/v1/Service/my-api.default).",
+    },
+    time: {
+      type: "string",
+      description: "Time is the RFC 3339 time of the change.",
+    },
+    datacontenttype: {
+      type: "string",
+      description: "Datacontenttype is the content type of the data.",
+    },
+    data: {
+      type: "object",
+      description: "Data is the data of the resource event.",
+      properties: {
+        resourceRef: objectRef(
+          "ResourceRef is a reference to the resource. Its resourceVersion is the resourceVersion of the change.",
+        ),
+        previousResourceVersion: {
+          type: "string",
+          description:
+            "PreviousResourceVersion is the resourceVersion of the resource before the change.",
+        },
+        actor: {
+          type: "object",
+          description:
+            "Actor is the identity that made the change. It is unset if the change was made by the Cluster itself.",
+          properties: {
+            sessionRef: objectRef("SessionRef is a reference to the Session."),
+            userRef: objectRef(
+              "UserRef is a reference to the User of the Session, if known.",
+            ),
+            operation: {
+              type: "string",
+              description: "Operation is the API method that made the change.",
+            },
+          },
+        },
+        changedPaths: {
+          type: "array",
+          items: { type: "string" },
+          description:
+            "ChangedPaths is the list of the changed field paths of an update.",
+        },
+        object: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "Object is the resource object after the change. For deletions, it is the last state of the resource.",
+        },
+        previousObject: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "PreviousObject is the resource object before an update.",
+        },
+      },
+    },
+  },
+};
 
 const requestSchema = (attrs: boolean): JSONSchema7 => ({
   type: "object",
@@ -436,6 +523,36 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       {
         title: "Large Volumes",
         expr: "ctx.volume.spec.size.megabytes >= 102400",
+      },
+    ],
+  },
+  notification: {
+    schema: inputSchema(
+      "Ctx is the input of the Notification filter condition.",
+      { event: notificationEvent },
+      [],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "Service updates",
+        expr: 'ctx.event.type == "com.octelium.core.v1.Service.updated"',
+      },
+      {
+        title: "Changed upstream",
+        expr: 'ctx.event.data.changedPaths.exists(p, p.startsWith("spec.config.upstream"))',
+      },
+      {
+        title: "Made by a User",
+        expr: 'has(ctx.event.data.actor.userRef) && ctx.event.data.actor.userRef.name == "alice"',
+      },
+      {
+        title: "Resource label",
+        expr: 'ctx.event.data.object.metadata.labels["env"] == "production"',
+      },
+      {
+        title: "Production Services",
+        expr: 'ctx.event.subject.endsWith(".production")',
       },
     ],
   },

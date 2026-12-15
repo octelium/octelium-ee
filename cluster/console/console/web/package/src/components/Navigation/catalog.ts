@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   BadgeCheck,
+  BellRing,
   BookKey,
   Boxes,
   BrainCircuit,
@@ -187,6 +188,12 @@ export const itemsEnterprise: NavItem[] = [
       "1password",
       "kolide",
     ],
+  },
+  {
+    title: "Notifications",
+    url: "/enterprise/notifications",
+    icon: BellRing,
+    keywords: ["webhooks", "events", "cloudevents", "alerts", "subscriptions"],
   },
   { title: "Secrets", url: "/enterprise/secrets", icon: KeyRound },
   {

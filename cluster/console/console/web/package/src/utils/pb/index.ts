@@ -1,6 +1,7 @@
 import * as Yaml from "js-yaml";
 import { loadYAML } from "./yaml";
 import { listConfigs } from "./config";
+import { listNotifications } from "./notification";
 import { listRisk } from "./risk";
 
 import * as AccessP from "../../apis/accessv1/accessv1";
@@ -84,7 +85,8 @@ export type ResourceEnterprise =
   | EnterpriseP.DNSProvider
   | EnterpriseP.SecretStore
   | EnterpriseP.DirectoryProvider
-  | EnterpriseP.DeviceManager;
+  | EnterpriseP.DeviceManager
+  | EnterpriseP.Notification;
 
 export type ResourceAccess =
   | AccessP.ClusterConfig
@@ -137,7 +139,8 @@ export type ResourceEnterpriseList =
   | EnterpriseP.DNSProviderList
   | EnterpriseP.SecretStoreList
   | EnterpriseP.DirectoryProviderList
-  | EnterpriseP.DeviceManagerList;
+  | EnterpriseP.DeviceManagerList
+  | EnterpriseP.NotificationList;
 
 export type ResourceAccessList =
   | AccessP.CatalogList
@@ -508,14 +511,21 @@ export const getClientResourceListP = (api: API) =>
 type AnyClient = Record<string, (...args: any[]) => any>;
 type AnyMessageType = Record<string, (...args: any[]) => any>;
 
+export const isClientListQuery = (api: API, kind: string) =>
+  (api === "core" && kind === "Config") ||
+  (api === "enterprise" && kind === "Notification") ||
+  api === "risk";
+
 export const getListOptionsPB = (api: API, kind: string): AnyMessageType =>
   api === "core" && kind === "Config"
     ? CoreP.ListConfigOptions as unknown as AnyMessageType
-    : (
-        (api === "risk"
-          ? RiskP
-          : getClientResourceListP(api)) as unknown as Record<string, AnyMessageType>
-      )[`List${kind}Options`];
+    : api === "enterprise" && kind === "Notification"
+      ? EnterpriseP.ListNotificationOptions as unknown as AnyMessageType
+      : (
+          (api === "risk"
+            ? RiskP
+            : getClientResourceListP(api)) as unknown as Record<string, AnyMessageType>
+        )[`List${kind}Options`];
 
 export const listResourcesPB = (
   api: API,
@@ -527,7 +537,9 @@ export const listResourcesPB = (
     ? listConfigs(req as CoreP.ListConfigOptions, options)
     : api === "risk"
       ? listRisk(kind, req as RiskP.ListDetectionOptions, options)
-      : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
+      : api === "enterprise" && kind === "Notification"
+        ? listNotifications(req as EnterpriseP.ListNotificationOptions, options)
+        : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
 
 const getResourceFromListPB = async (
   api: API,

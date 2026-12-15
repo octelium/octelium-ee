@@ -18,6 +18,7 @@ const variables = {
   workspaceStorageClass: ["workspace"],
   volumeSnapshotClass: ["template", "workspace"],
   volumeStorageClass: ["volume"],
+  notification: ["event"],
 };
 
 describe("CEL contexts", () => {

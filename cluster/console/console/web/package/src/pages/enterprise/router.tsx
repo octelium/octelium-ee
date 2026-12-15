@@ -13,6 +13,7 @@ import collectorExporterRouter from "./CollectorExporter/router";
 import deviceManagerRouter from "./DeviceManager/router";
 import directoryProviderRouter from "./DirectoryProvider/router";
 import dnsProviderRouter from "./DNSProvider/router";
+import notificationRouter from "./Notification/router";
 import secretRouter from "./Secret/router";
 import secretStoreRouter from "./SecretStore/router";
 
@@ -48,6 +49,7 @@ export const resourceList = [
   directoryProviderRouter,
   secretStoreRouter,
   deviceManagerRouter,
+  notificationRouter,
 ];
 
 export default (): RouteObject => {

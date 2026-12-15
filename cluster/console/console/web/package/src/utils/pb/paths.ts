@@ -35,7 +35,8 @@ export type ResourceEnterpriseName =
   | "DNSProvider"
   | "SecretStore"
   | "DirectoryProvider"
-  | "DeviceManager";
+  | "DeviceManager"
+  | "Notification";
 
 export type ResourceAccessName =
   | "ClusterConfig"
@@ -93,6 +94,7 @@ const enterpriseResourcePathMap = new Map<string, ResourceEnterpriseName>([
   ["directoryproviders", "DirectoryProvider"],
   ["secretstores", "SecretStore"],
   ["devicemanagers", "DeviceManager"],
+  ["notifications", "Notification"],
 ]);
 
 const accessResourcePathMap = new Map<string, ResourceAccessName>([

@@ -125,6 +125,7 @@ export const functionGroups: FunctionGroup[] = [
     icon: Plug,
     items: [
       item("/access/integrations"),
+      item("/enterprise/notifications"),
       item("/enterprise/collectorexporters"),
       item("/enterprise/secretstores"),
     ],
