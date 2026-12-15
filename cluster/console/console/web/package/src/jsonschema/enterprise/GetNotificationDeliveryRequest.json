@@ -1,0 +1,18 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/GetNotificationDeliveryRequest",
+    "definitions": {
+        "GetNotificationDeliveryRequest": {
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "ID is the delivery ID."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Get Notification Delivery Request",
+            "description": "GetNotificationDeliveryRequest is the request of the GetNotificationDelivery method."
+        }
+    }
+}

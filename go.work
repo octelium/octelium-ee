@@ -15,6 +15,7 @@ use (
 	./cluster/metricstore
 	./cluster/mockapiserver
 	./cluster/nocturne
+	./cluster/notificationman
 	./cluster/policyportal
 	./cluster/publicserver
 	./cluster/riskman

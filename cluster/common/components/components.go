@@ -31,6 +31,7 @@ const PolicyPortal components.ComponentType = "policyportal"
 const AccessPortal components.ComponentType = "accessportal"
 const AccessMCP components.ComponentType = "accessmcp"
 const RiskMan components.ComponentType = "riskman"
+const NotificationMan components.ComponentType = "notificationman"
 
 const ClusterMan = "clusterman"
 const Console = "console"

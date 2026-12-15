@@ -1,0 +1,73 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/GetNotificationSummaryResponse",
+    "definitions": {
+        "GetNotificationSummaryResponse": {
+            "properties": {
+                "totalPending": {
+                    "type": "integer",
+                    "description": "TotalPending is the number of the PENDING deliveries."
+                },
+                "totalSucceeded": {
+                    "type": "integer",
+                    "description": "TotalSucceeded is the number of the SUCCEEDED deliveries."
+                },
+                "totalFailed": {
+                    "type": "integer",
+                    "description": "TotalFailed is the number of the FAILED deliveries."
+                },
+                "totalCancelled": {
+                    "type": "integer",
+                    "description": "TotalCancelled is the number of the CANCELLED deliveries."
+                },
+                "totalDropped": {
+                    "type": "integer",
+                    "description": "TotalDropped is the number of the events that were not queued (e.g. while the Notification was SUSPENDED)."
+                },
+                "filterErrors": {
+                    "type": "integer",
+                    "description": "FilterErrors is the number of the events whose filter evaluation failed."
+                },
+                "lastSuccessAt": {
+                    "type": "string",
+                    "description": "LastSuccessAt is the time of the last successful attempt.",
+                    "format": "date-time"
+                },
+                "lastFailureAt": {
+                    "type": "string",
+                    "description": "LastFailureAt is the time of the last failed attempt.",
+                    "format": "date-time"
+                },
+                "lastError": {
+                    "type": "string",
+                    "description": "LastError is the error of the last failed attempt."
+                },
+                "verification": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification",
+                    "additionalProperties": false,
+                    "description": "Verification is what a receiver needs to verify the requests."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Get Notification Summary Response",
+            "description": "GetNotificationSummaryResponse is the response of the GetNotificationSummary method. The counters cover the retained deliveries."
+        },
+        "octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification": {
+            "properties": {
+                "endpointID": {
+                    "type": "string",
+                    "description": "EndpointID is the endpoint ID of the `v2a` signatures."
+                },
+                "jwksURL": {
+                    "type": "string",
+                    "description": "JWKSURL is the URL of the JWKS that contains the public signing keys."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Verification",
+            "description": "Verification is what a receiver needs to verify the requests"
+        }
+    }
+}

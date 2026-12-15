@@ -86,6 +86,12 @@ const (
 	ResourceService_ListDeviceManager_FullMethodName            = "/octelium.api.rsc.enterprise.v1.ResourceService/ListDeviceManager"
 	ResourceService_DeleteDeviceManager_FullMethodName          = "/octelium.api.rsc.enterprise.v1.ResourceService/DeleteDeviceManager"
 	ResourceService_WatchDeviceManager_FullMethodName           = "/octelium.api.rsc.enterprise.v1.ResourceService/WatchDeviceManager"
+	ResourceService_CreateNotification_FullMethodName           = "/octelium.api.rsc.enterprise.v1.ResourceService/CreateNotification"
+	ResourceService_UpdateNotification_FullMethodName           = "/octelium.api.rsc.enterprise.v1.ResourceService/UpdateNotification"
+	ResourceService_GetNotification_FullMethodName              = "/octelium.api.rsc.enterprise.v1.ResourceService/GetNotification"
+	ResourceService_ListNotification_FullMethodName             = "/octelium.api.rsc.enterprise.v1.ResourceService/ListNotification"
+	ResourceService_DeleteNotification_FullMethodName           = "/octelium.api.rsc.enterprise.v1.ResourceService/DeleteNotification"
+	ResourceService_WatchNotification_FullMethodName            = "/octelium.api.rsc.enterprise.v1.ResourceService/WatchNotification"
 	ResourceService_CreateSecretStore_FullMethodName            = "/octelium.api.rsc.enterprise.v1.ResourceService/CreateSecretStore"
 	ResourceService_UpdateSecretStore_FullMethodName            = "/octelium.api.rsc.enterprise.v1.ResourceService/UpdateSecretStore"
 	ResourceService_GetSecretStore_FullMethodName               = "/octelium.api.rsc.enterprise.v1.ResourceService/GetSecretStore"
@@ -155,6 +161,12 @@ type ResourceServiceClient interface {
 	ListDeviceManager(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*enterprisev1.DeviceManagerList, error)
 	DeleteDeviceManager(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
 	WatchDeviceManager(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
+	CreateNotification(ctx context.Context, in *enterprisev1.Notification, opts ...grpc.CallOption) (*enterprisev1.Notification, error)
+	UpdateNotification(ctx context.Context, in *enterprisev1.Notification, opts ...grpc.CallOption) (*enterprisev1.Notification, error)
+	GetNotification(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.Notification, error)
+	ListNotification(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*enterprisev1.NotificationList, error)
+	DeleteNotification(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
+	WatchNotification(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
 	CreateSecretStore(ctx context.Context, in *enterprisev1.SecretStore, opts ...grpc.CallOption) (*enterprisev1.SecretStore, error)
 	UpdateSecretStore(ctx context.Context, in *enterprisev1.SecretStore, opts ...grpc.CallOption) (*enterprisev1.SecretStore, error)
 	GetSecretStore(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.SecretStore, error)
@@ -831,6 +843,75 @@ func (c *resourceServiceClient) WatchDeviceManager(ctx context.Context, in *rmet
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ResourceService_WatchDeviceManagerClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
 
+func (c *resourceServiceClient) CreateNotification(ctx context.Context, in *enterprisev1.Notification, opts ...grpc.CallOption) (*enterprisev1.Notification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(enterprisev1.Notification)
+	err := c.cc.Invoke(ctx, ResourceService_CreateNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *resourceServiceClient) UpdateNotification(ctx context.Context, in *enterprisev1.Notification, opts ...grpc.CallOption) (*enterprisev1.Notification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(enterprisev1.Notification)
+	err := c.cc.Invoke(ctx, ResourceService_UpdateNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *resourceServiceClient) GetNotification(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.Notification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(enterprisev1.Notification)
+	err := c.cc.Invoke(ctx, ResourceService_GetNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *resourceServiceClient) ListNotification(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*enterprisev1.NotificationList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(enterprisev1.NotificationList)
+	err := c.cc.Invoke(ctx, ResourceService_ListNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *resourceServiceClient) DeleteNotification(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(rmetav1.OperationResult)
+	err := c.cc.Invoke(ctx, ResourceService_DeleteNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *resourceServiceClient) WatchNotification(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[10], ResourceService_WatchNotification_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ResourceService_WatchNotificationClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
+
 func (c *resourceServiceClient) CreateSecretStore(ctx context.Context, in *enterprisev1.SecretStore, opts ...grpc.CallOption) (*enterprisev1.SecretStore, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(enterprisev1.SecretStore)
@@ -883,7 +964,7 @@ func (c *resourceServiceClient) DeleteSecretStore(ctx context.Context, in *rmeta
 
 func (c *resourceServiceClient) WatchSecretStore(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[10], ResourceService_WatchSecretStore_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[11], ResourceService_WatchSecretStore_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -961,6 +1042,12 @@ type ResourceServiceServer interface {
 	ListDeviceManager(context.Context, *rmetav1.ListOptions) (*enterprisev1.DeviceManagerList, error)
 	DeleteDeviceManager(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
 	WatchDeviceManager(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
+	CreateNotification(context.Context, *enterprisev1.Notification) (*enterprisev1.Notification, error)
+	UpdateNotification(context.Context, *enterprisev1.Notification) (*enterprisev1.Notification, error)
+	GetNotification(context.Context, *rmetav1.GetOptions) (*enterprisev1.Notification, error)
+	ListNotification(context.Context, *rmetav1.ListOptions) (*enterprisev1.NotificationList, error)
+	DeleteNotification(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
+	WatchNotification(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
 	CreateSecretStore(context.Context, *enterprisev1.SecretStore) (*enterprisev1.SecretStore, error)
 	UpdateSecretStore(context.Context, *enterprisev1.SecretStore) (*enterprisev1.SecretStore, error)
 	GetSecretStore(context.Context, *rmetav1.GetOptions) (*enterprisev1.SecretStore, error)
@@ -1147,6 +1234,24 @@ func (UnimplementedResourceServiceServer) DeleteDeviceManager(context.Context, *
 }
 func (UnimplementedResourceServiceServer) WatchDeviceManager(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
 	return status.Errorf(codes.Unimplemented, "method WatchDeviceManager not implemented")
+}
+func (UnimplementedResourceServiceServer) CreateNotification(context.Context, *enterprisev1.Notification) (*enterprisev1.Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateNotification not implemented")
+}
+func (UnimplementedResourceServiceServer) UpdateNotification(context.Context, *enterprisev1.Notification) (*enterprisev1.Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateNotification not implemented")
+}
+func (UnimplementedResourceServiceServer) GetNotification(context.Context, *rmetav1.GetOptions) (*enterprisev1.Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetNotification not implemented")
+}
+func (UnimplementedResourceServiceServer) ListNotification(context.Context, *rmetav1.ListOptions) (*enterprisev1.NotificationList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListNotification not implemented")
+}
+func (UnimplementedResourceServiceServer) DeleteNotification(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteNotification not implemented")
+}
+func (UnimplementedResourceServiceServer) WatchNotification(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method WatchNotification not implemented")
 }
 func (UnimplementedResourceServiceServer) CreateSecretStore(context.Context, *enterprisev1.SecretStore) (*enterprisev1.SecretStore, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateSecretStore not implemented")
@@ -2143,6 +2248,107 @@ func _ResourceService_WatchDeviceManager_Handler(srv interface{}, stream grpc.Se
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ResourceService_WatchDeviceManagerServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
 
+func _ResourceService_CreateNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(enterprisev1.Notification)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceServiceServer).CreateNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceService_CreateNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceServiceServer).CreateNotification(ctx, req.(*enterprisev1.Notification))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ResourceService_UpdateNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(enterprisev1.Notification)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceServiceServer).UpdateNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceService_UpdateNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceServiceServer).UpdateNotification(ctx, req.(*enterprisev1.Notification))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ResourceService_GetNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(rmetav1.GetOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceServiceServer).GetNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceService_GetNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceServiceServer).GetNotification(ctx, req.(*rmetav1.GetOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ResourceService_ListNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(rmetav1.ListOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceServiceServer).ListNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceService_ListNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceServiceServer).ListNotification(ctx, req.(*rmetav1.ListOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ResourceService_DeleteNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(rmetav1.DeleteOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(ResourceServiceServer).DeleteNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: ResourceService_DeleteNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(ResourceServiceServer).DeleteNotification(ctx, req.(*rmetav1.DeleteOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _ResourceService_WatchNotification_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(rmetav1.WatchOptions)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(ResourceServiceServer).WatchNotification(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type ResourceService_WatchNotificationServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
+
 func _ResourceService_CreateSecretStore_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(enterprisev1.SecretStore)
 	if err := dec(in); err != nil {
@@ -2440,6 +2646,26 @@ var ResourceService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ResourceService_DeleteDeviceManager_Handler,
 		},
 		{
+			MethodName: "CreateNotification",
+			Handler:    _ResourceService_CreateNotification_Handler,
+		},
+		{
+			MethodName: "UpdateNotification",
+			Handler:    _ResourceService_UpdateNotification_Handler,
+		},
+		{
+			MethodName: "GetNotification",
+			Handler:    _ResourceService_GetNotification_Handler,
+		},
+		{
+			MethodName: "ListNotification",
+			Handler:    _ResourceService_ListNotification_Handler,
+		},
+		{
+			MethodName: "DeleteNotification",
+			Handler:    _ResourceService_DeleteNotification_Handler,
+		},
+		{
 			MethodName: "CreateSecretStore",
 			Handler:    _ResourceService_CreateSecretStore_Handler,
 		},
@@ -2509,6 +2735,11 @@ var ResourceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "WatchDeviceManager",
 			Handler:       _ResourceService_WatchDeviceManager_Handler,
+			ServerStreams: true,
+		},
+		{
+			StreamName:    "WatchNotification",
+			Handler:       _ResourceService_WatchNotification_Handler,
 			ServerStreams: true,
 		},
 		{

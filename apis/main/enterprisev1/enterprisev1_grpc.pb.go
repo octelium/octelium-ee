@@ -71,6 +71,19 @@ const (
 	MainService_UpdateDeviceManager_FullMethodName                 = "/octelium.api.main.enterprise.v1.MainService/UpdateDeviceManager"
 	MainService_DeleteDeviceManager_FullMethodName                 = "/octelium.api.main.enterprise.v1.MainService/DeleteDeviceManager"
 	MainService_ResetDeviceBinding_FullMethodName                  = "/octelium.api.main.enterprise.v1.MainService/ResetDeviceBinding"
+	MainService_CreateNotification_FullMethodName                  = "/octelium.api.main.enterprise.v1.MainService/CreateNotification"
+	MainService_GetNotification_FullMethodName                     = "/octelium.api.main.enterprise.v1.MainService/GetNotification"
+	MainService_ListNotification_FullMethodName                    = "/octelium.api.main.enterprise.v1.MainService/ListNotification"
+	MainService_UpdateNotification_FullMethodName                  = "/octelium.api.main.enterprise.v1.MainService/UpdateNotification"
+	MainService_DeleteNotification_FullMethodName                  = "/octelium.api.main.enterprise.v1.MainService/DeleteNotification"
+	MainService_TestNotification_FullMethodName                    = "/octelium.api.main.enterprise.v1.MainService/TestNotification"
+	MainService_ResumeNotification_FullMethodName                  = "/octelium.api.main.enterprise.v1.MainService/ResumeNotification"
+	MainService_ListNotificationDelivery_FullMethodName            = "/octelium.api.main.enterprise.v1.MainService/ListNotificationDelivery"
+	MainService_GetNotificationDelivery_FullMethodName             = "/octelium.api.main.enterprise.v1.MainService/GetNotificationDelivery"
+	MainService_RedeliverNotificationDelivery_FullMethodName       = "/octelium.api.main.enterprise.v1.MainService/RedeliverNotificationDelivery"
+	MainService_GetNotificationSummary_FullMethodName              = "/octelium.api.main.enterprise.v1.MainService/GetNotificationSummary"
+	MainService_ListNotificationEventType_FullMethodName           = "/octelium.api.main.enterprise.v1.MainService/ListNotificationEventType"
+	MainService_ListNotificationSigningKey_FullMethodName          = "/octelium.api.main.enterprise.v1.MainService/ListNotificationSigningKey"
 	MainService_GetCoreCondition_FullMethodName                    = "/octelium.api.main.enterprise.v1.MainService/GetCoreCondition"
 )
 
@@ -176,6 +189,36 @@ type MainServiceClient interface {
 	// after a sensor is reinstalled with a new agent ID, or to free an entry
 	// that another Device resolves to.
 	ResetDeviceBinding(ctx context.Context, in *ResetDeviceBindingRequest, opts ...grpc.CallOption) (*metav1.OperationResult, error)
+	// CreateNotification creates a Notification
+	CreateNotification(ctx context.Context, in *Notification, opts ...grpc.CallOption) (*Notification, error)
+	// GetNotification retrieves a specific Notification
+	GetNotification(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Notification, error)
+	// ListNotification lists Notifications
+	ListNotification(ctx context.Context, in *ListNotificationOptions, opts ...grpc.CallOption) (*NotificationList, error)
+	// UpdateNotification updates a Notification
+	UpdateNotification(ctx context.Context, in *Notification, opts ...grpc.CallOption) (*Notification, error)
+	// DeleteNotification deletes a Notification
+	DeleteNotification(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error)
+	// TestNotification sends a test event to the destination of a Notification
+	// and returns the delivery after its first attempt
+	TestNotification(ctx context.Context, in *TestNotificationRequest, opts ...grpc.CallOption) (*NotificationDelivery, error)
+	// ResumeNotification resumes the deliveries of a SUSPENDED Notification
+	ResumeNotification(ctx context.Context, in *ResumeNotificationRequest, opts ...grpc.CallOption) (*metav1.OperationResult, error)
+	// ListNotificationDelivery lists the deliveries of a Notification from the
+	// newest to the oldest
+	ListNotificationDelivery(ctx context.Context, in *ListNotificationDeliveryOptions, opts ...grpc.CallOption) (*NotificationDeliveryList, error)
+	// GetNotificationDelivery retrieves a delivery with its payload and attempts
+	GetNotificationDelivery(ctx context.Context, in *GetNotificationDeliveryRequest, opts ...grpc.CallOption) (*NotificationDelivery, error)
+	// RedeliverNotificationDelivery sends a delivery again
+	RedeliverNotificationDelivery(ctx context.Context, in *RedeliverNotificationDeliveryRequest, opts ...grpc.CallOption) (*NotificationDelivery, error)
+	// GetNotificationSummary retrieves the runtime summary of a Notification
+	GetNotificationSummary(ctx context.Context, in *GetNotificationSummaryRequest, opts ...grpc.CallOption) (*GetNotificationSummaryResponse, error)
+	// ListNotificationEventType lists the types of the events that can be sent
+	// by Notifications
+	ListNotificationEventType(ctx context.Context, in *ListNotificationEventTypeRequest, opts ...grpc.CallOption) (*NotificationEventTypeList, error)
+	// ListNotificationSigningKey lists the public keys that are used to sign
+	// the requests of Notifications
+	ListNotificationSigningKey(ctx context.Context, in *ListNotificationSigningKeyRequest, opts ...grpc.CallOption) (*NotificationSigningKeyList, error)
 	// GetCoreCondition compiles a structured enterprise Condition into its
 	// equivalent core Condition (i.e. a CEL expression) without applying it to
 	// any resource. It is mainly useful to preview and validate a Condition
@@ -611,6 +654,136 @@ func (c *mainServiceClient) ResetDeviceBinding(ctx context.Context, in *ResetDev
 	return out, nil
 }
 
+func (c *mainServiceClient) CreateNotification(ctx context.Context, in *Notification, opts ...grpc.CallOption) (*Notification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Notification)
+	err := c.cc.Invoke(ctx, MainService_CreateNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) GetNotification(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Notification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Notification)
+	err := c.cc.Invoke(ctx, MainService_GetNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListNotification(ctx context.Context, in *ListNotificationOptions, opts ...grpc.CallOption) (*NotificationList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationList)
+	err := c.cc.Invoke(ctx, MainService_ListNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) UpdateNotification(ctx context.Context, in *Notification, opts ...grpc.CallOption) (*Notification, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Notification)
+	err := c.cc.Invoke(ctx, MainService_UpdateNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) DeleteNotification(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(metav1.OperationResult)
+	err := c.cc.Invoke(ctx, MainService_DeleteNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) TestNotification(ctx context.Context, in *TestNotificationRequest, opts ...grpc.CallOption) (*NotificationDelivery, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationDelivery)
+	err := c.cc.Invoke(ctx, MainService_TestNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ResumeNotification(ctx context.Context, in *ResumeNotificationRequest, opts ...grpc.CallOption) (*metav1.OperationResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(metav1.OperationResult)
+	err := c.cc.Invoke(ctx, MainService_ResumeNotification_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListNotificationDelivery(ctx context.Context, in *ListNotificationDeliveryOptions, opts ...grpc.CallOption) (*NotificationDeliveryList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationDeliveryList)
+	err := c.cc.Invoke(ctx, MainService_ListNotificationDelivery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) GetNotificationDelivery(ctx context.Context, in *GetNotificationDeliveryRequest, opts ...grpc.CallOption) (*NotificationDelivery, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationDelivery)
+	err := c.cc.Invoke(ctx, MainService_GetNotificationDelivery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) RedeliverNotificationDelivery(ctx context.Context, in *RedeliverNotificationDeliveryRequest, opts ...grpc.CallOption) (*NotificationDelivery, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationDelivery)
+	err := c.cc.Invoke(ctx, MainService_RedeliverNotificationDelivery_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) GetNotificationSummary(ctx context.Context, in *GetNotificationSummaryRequest, opts ...grpc.CallOption) (*GetNotificationSummaryResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetNotificationSummaryResponse)
+	err := c.cc.Invoke(ctx, MainService_GetNotificationSummary_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListNotificationEventType(ctx context.Context, in *ListNotificationEventTypeRequest, opts ...grpc.CallOption) (*NotificationEventTypeList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationEventTypeList)
+	err := c.cc.Invoke(ctx, MainService_ListNotificationEventType_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListNotificationSigningKey(ctx context.Context, in *ListNotificationSigningKeyRequest, opts ...grpc.CallOption) (*NotificationSigningKeyList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(NotificationSigningKeyList)
+	err := c.cc.Invoke(ctx, MainService_ListNotificationSigningKey_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *mainServiceClient) GetCoreCondition(ctx context.Context, in *Condition, opts ...grpc.CallOption) (*corev1.Condition, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(corev1.Condition)
@@ -723,6 +896,36 @@ type MainServiceServer interface {
 	// after a sensor is reinstalled with a new agent ID, or to free an entry
 	// that another Device resolves to.
 	ResetDeviceBinding(context.Context, *ResetDeviceBindingRequest) (*metav1.OperationResult, error)
+	// CreateNotification creates a Notification
+	CreateNotification(context.Context, *Notification) (*Notification, error)
+	// GetNotification retrieves a specific Notification
+	GetNotification(context.Context, *metav1.GetOptions) (*Notification, error)
+	// ListNotification lists Notifications
+	ListNotification(context.Context, *ListNotificationOptions) (*NotificationList, error)
+	// UpdateNotification updates a Notification
+	UpdateNotification(context.Context, *Notification) (*Notification, error)
+	// DeleteNotification deletes a Notification
+	DeleteNotification(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error)
+	// TestNotification sends a test event to the destination of a Notification
+	// and returns the delivery after its first attempt
+	TestNotification(context.Context, *TestNotificationRequest) (*NotificationDelivery, error)
+	// ResumeNotification resumes the deliveries of a SUSPENDED Notification
+	ResumeNotification(context.Context, *ResumeNotificationRequest) (*metav1.OperationResult, error)
+	// ListNotificationDelivery lists the deliveries of a Notification from the
+	// newest to the oldest
+	ListNotificationDelivery(context.Context, *ListNotificationDeliveryOptions) (*NotificationDeliveryList, error)
+	// GetNotificationDelivery retrieves a delivery with its payload and attempts
+	GetNotificationDelivery(context.Context, *GetNotificationDeliveryRequest) (*NotificationDelivery, error)
+	// RedeliverNotificationDelivery sends a delivery again
+	RedeliverNotificationDelivery(context.Context, *RedeliverNotificationDeliveryRequest) (*NotificationDelivery, error)
+	// GetNotificationSummary retrieves the runtime summary of a Notification
+	GetNotificationSummary(context.Context, *GetNotificationSummaryRequest) (*GetNotificationSummaryResponse, error)
+	// ListNotificationEventType lists the types of the events that can be sent
+	// by Notifications
+	ListNotificationEventType(context.Context, *ListNotificationEventTypeRequest) (*NotificationEventTypeList, error)
+	// ListNotificationSigningKey lists the public keys that are used to sign
+	// the requests of Notifications
+	ListNotificationSigningKey(context.Context, *ListNotificationSigningKeyRequest) (*NotificationSigningKeyList, error)
 	// GetCoreCondition compiles a structured enterprise Condition into its
 	// equivalent core Condition (i.e. a CEL expression) without applying it to
 	// any resource. It is mainly useful to preview and validate a Condition
@@ -863,6 +1066,45 @@ func (UnimplementedMainServiceServer) DeleteDeviceManager(context.Context, *meta
 }
 func (UnimplementedMainServiceServer) ResetDeviceBinding(context.Context, *ResetDeviceBindingRequest) (*metav1.OperationResult, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ResetDeviceBinding not implemented")
+}
+func (UnimplementedMainServiceServer) CreateNotification(context.Context, *Notification) (*Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateNotification not implemented")
+}
+func (UnimplementedMainServiceServer) GetNotification(context.Context, *metav1.GetOptions) (*Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetNotification not implemented")
+}
+func (UnimplementedMainServiceServer) ListNotification(context.Context, *ListNotificationOptions) (*NotificationList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListNotification not implemented")
+}
+func (UnimplementedMainServiceServer) UpdateNotification(context.Context, *Notification) (*Notification, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateNotification not implemented")
+}
+func (UnimplementedMainServiceServer) DeleteNotification(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteNotification not implemented")
+}
+func (UnimplementedMainServiceServer) TestNotification(context.Context, *TestNotificationRequest) (*NotificationDelivery, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TestNotification not implemented")
+}
+func (UnimplementedMainServiceServer) ResumeNotification(context.Context, *ResumeNotificationRequest) (*metav1.OperationResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ResumeNotification not implemented")
+}
+func (UnimplementedMainServiceServer) ListNotificationDelivery(context.Context, *ListNotificationDeliveryOptions) (*NotificationDeliveryList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListNotificationDelivery not implemented")
+}
+func (UnimplementedMainServiceServer) GetNotificationDelivery(context.Context, *GetNotificationDeliveryRequest) (*NotificationDelivery, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetNotificationDelivery not implemented")
+}
+func (UnimplementedMainServiceServer) RedeliverNotificationDelivery(context.Context, *RedeliverNotificationDeliveryRequest) (*NotificationDelivery, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RedeliverNotificationDelivery not implemented")
+}
+func (UnimplementedMainServiceServer) GetNotificationSummary(context.Context, *GetNotificationSummaryRequest) (*GetNotificationSummaryResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetNotificationSummary not implemented")
+}
+func (UnimplementedMainServiceServer) ListNotificationEventType(context.Context, *ListNotificationEventTypeRequest) (*NotificationEventTypeList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListNotificationEventType not implemented")
+}
+func (UnimplementedMainServiceServer) ListNotificationSigningKey(context.Context, *ListNotificationSigningKeyRequest) (*NotificationSigningKeyList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListNotificationSigningKey not implemented")
 }
 func (UnimplementedMainServiceServer) GetCoreCondition(context.Context, *Condition) (*corev1.Condition, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetCoreCondition not implemented")
@@ -1644,6 +1886,240 @@ func _MainService_ResetDeviceBinding_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MainService_CreateNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Notification)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).CreateNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_CreateNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).CreateNotification(ctx, req.(*Notification))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_GetNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(metav1.GetOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).GetNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_GetNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).GetNotification(ctx, req.(*metav1.GetOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListNotificationOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListNotification(ctx, req.(*ListNotificationOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_UpdateNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(Notification)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).UpdateNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_UpdateNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).UpdateNotification(ctx, req.(*Notification))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_DeleteNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(metav1.DeleteOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).DeleteNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_DeleteNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).DeleteNotification(ctx, req.(*metav1.DeleteOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_TestNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TestNotificationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).TestNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_TestNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).TestNotification(ctx, req.(*TestNotificationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ResumeNotification_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResumeNotificationRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ResumeNotification(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ResumeNotification_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ResumeNotification(ctx, req.(*ResumeNotificationRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListNotificationDelivery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListNotificationDeliveryOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListNotificationDelivery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListNotificationDelivery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListNotificationDelivery(ctx, req.(*ListNotificationDeliveryOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_GetNotificationDelivery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetNotificationDeliveryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).GetNotificationDelivery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_GetNotificationDelivery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).GetNotificationDelivery(ctx, req.(*GetNotificationDeliveryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_RedeliverNotificationDelivery_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RedeliverNotificationDeliveryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).RedeliverNotificationDelivery(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_RedeliverNotificationDelivery_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).RedeliverNotificationDelivery(ctx, req.(*RedeliverNotificationDeliveryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_GetNotificationSummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetNotificationSummaryRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).GetNotificationSummary(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_GetNotificationSummary_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).GetNotificationSummary(ctx, req.(*GetNotificationSummaryRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListNotificationEventType_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListNotificationEventTypeRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListNotificationEventType(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListNotificationEventType_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListNotificationEventType(ctx, req.(*ListNotificationEventTypeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListNotificationSigningKey_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListNotificationSigningKeyRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListNotificationSigningKey(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListNotificationSigningKey_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListNotificationSigningKey(ctx, req.(*ListNotificationSigningKeyRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _MainService_GetCoreCondition_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(Condition)
 	if err := dec(in); err != nil {
@@ -1836,6 +2312,58 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResetDeviceBinding",
 			Handler:    _MainService_ResetDeviceBinding_Handler,
+		},
+		{
+			MethodName: "CreateNotification",
+			Handler:    _MainService_CreateNotification_Handler,
+		},
+		{
+			MethodName: "GetNotification",
+			Handler:    _MainService_GetNotification_Handler,
+		},
+		{
+			MethodName: "ListNotification",
+			Handler:    _MainService_ListNotification_Handler,
+		},
+		{
+			MethodName: "UpdateNotification",
+			Handler:    _MainService_UpdateNotification_Handler,
+		},
+		{
+			MethodName: "DeleteNotification",
+			Handler:    _MainService_DeleteNotification_Handler,
+		},
+		{
+			MethodName: "TestNotification",
+			Handler:    _MainService_TestNotification_Handler,
+		},
+		{
+			MethodName: "ResumeNotification",
+			Handler:    _MainService_ResumeNotification_Handler,
+		},
+		{
+			MethodName: "ListNotificationDelivery",
+			Handler:    _MainService_ListNotificationDelivery_Handler,
+		},
+		{
+			MethodName: "GetNotificationDelivery",
+			Handler:    _MainService_GetNotificationDelivery_Handler,
+		},
+		{
+			MethodName: "RedeliverNotificationDelivery",
+			Handler:    _MainService_RedeliverNotificationDelivery_Handler,
+		},
+		{
+			MethodName: "GetNotificationSummary",
+			Handler:    _MainService_GetNotificationSummary_Handler,
+		},
+		{
+			MethodName: "ListNotificationEventType",
+			Handler:    _MainService_ListNotificationEventType_Handler,
+		},
+		{
+			MethodName: "ListNotificationSigningKey",
+			Handler:    _MainService_ListNotificationSigningKey_Handler,
 		},
 		{
 			MethodName: "GetCoreCondition",

@@ -3364,6 +3364,12 @@ export interface ClusterConfig_Spec {
      * @generated from protobuf field: octelium.api.main.enterprise.v1.ClusterConfig.Spec.Agent agent = 5
      */
     agent?: ClusterConfig_Spec_Agent;
+    /**
+     * Notification sets the Notification-related configuration.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification notification = 6
+     */
+    notification?: ClusterConfig_Spec_Notification;
 }
 /**
  * Collector sets the OpenTelemetry Collector specific options
@@ -3602,6 +3608,27 @@ export interface ClusterConfig_Spec_Agent_LLM {
      * @generated from protobuf field: string model = 2
      */
     model: string;
+}
+/**
+ * Notification sets the Cluster-wide options of Notifications
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification
+ */
+export interface ClusterConfig_Spec_Notification {
+    /**
+     * IsDisabled stops delivering the events of all the Notifications.
+     *
+     * @generated from protobuf field: bool isDisabled = 1
+     */
+    isDisabled: boolean;
+    /**
+     * AllowedPrivateNetworks is a list of CIDRs (e.g. `10.0.0.0/8`) of
+     * private networks that Notifications are allowed to send requests to.
+     * By default, only public IP addresses are allowed.
+     *
+     * @generated from protobuf field: repeated string allowedPrivateNetworks = 2
+     */
+    allowedPrivateNetworks: string[];
 }
 /**
  * Status is the current status of the ClusterConfig
@@ -7541,6 +7568,1602 @@ export interface ResetDeviceBindingRequest {
      * @generated from protobuf field: string bindingUID = 2
      */
     bindingUID: string;
+}
+/**
+ * Notification sends the Cluster events that match its filter (e.g. resource
+ * changes) to a destination (e.g. an HTTP webhook)
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification
+ */
+export interface Notification {
+    /**
+     * APIVersion is the API version (i.e. "enterprise/v1")
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `Notification`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Metadata is the object's metadata.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Metadata metadata = 3
+     */
+    metadata?: Metadata;
+    /**
+     * Spec is the Notification specification.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec spec = 4
+     */
+    spec?: Notification_Spec;
+    /**
+     * Status is the current status of the Notification.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Status status = 5
+     */
+    status?: Notification_Status;
+}
+/**
+ * Spec is the Notification specification
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec
+ */
+export interface Notification_Spec {
+    /**
+     * IsDisabled stops sending the events of the Notification.
+     *
+     * @generated from protobuf field: bool isDisabled = 1
+     */
+    isDisabled: boolean;
+    /**
+     * Filter selects the events that are sent by the Notification. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter filter = 2
+     */
+    filter?: Notification_Spec_Filter;
+    /**
+     * Delivery sets the delivery options.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Delivery delivery = 3
+     */
+    delivery?: Notification_Spec_Delivery;
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "webhook";
+        /**
+         * Webhook sends the events to an HTTP endpoint.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook webhook = 10
+         */
+        webhook: Notification_Spec_Webhook;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * SecretRef is a reference to a Secret whose value is used as a
+ * credential
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.SecretRef
+ */
+export interface Notification_Spec_SecretRef {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "fromSecret";
+        /**
+         * FromSecret sets the name of the Secret
+         *
+         * @generated from protobuf field: string fromSecret = 1
+         */
+        fromSecret: string;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Filter selects the events that are sent by the Notification
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter
+ */
+export interface Notification_Spec_Filter {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "matchAny";
+        /**
+         * MatchAny matches all the events.
+         *
+         * @generated from protobuf field: bool matchAny = 1
+         */
+        matchAny: boolean;
+    } | {
+        oneofKind: "all";
+        /**
+         * All matches if all of its Filters match.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.All all = 2
+         */
+        all: Notification_Spec_Filter_All;
+    } | {
+        oneofKind: "any";
+        /**
+         * Any matches if at least one of its Filters matches.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any any = 3
+         */
+        any: Notification_Spec_Filter_Any;
+    } | {
+        oneofKind: "not";
+        /**
+         * Not matches if its Filter does not match.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter not = 4
+         */
+        not: Notification_Spec_Filter;
+    } | {
+        oneofKind: "eventType";
+        /**
+         * EventType matches the events by their types.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType eventType = 5
+         */
+        eventType: Notification_Spec_Filter_EventType;
+    } | {
+        oneofKind: "resource";
+        /**
+         * Resource matches the events of resources.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource resource = 6
+         */
+        resource: Notification_Spec_Filter_Resource;
+    } | {
+        oneofKind: "actor";
+        /**
+         * Actor matches the events by the identity that caused them.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor actor = 7
+         */
+        actor: Notification_Spec_Filter_Actor;
+    } | {
+        oneofKind: "changed";
+        /**
+         * Changed matches the update events by their changed fields.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed changed = 8
+         */
+        changed: Notification_Spec_Filter_Changed;
+    } | {
+        oneofKind: "condition";
+        /**
+         * Condition matches the events using a CEL expression whose input is
+         * the event (i.e. `ctx.event`).
+         *
+         * @generated from protobuf field: octelium.api.main.core.v1.Condition condition = 9
+         */
+        condition: Condition$;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * All matches if all of its Filters match
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.All
+ */
+export interface Notification_Spec_Filter_All {
+    /**
+     * Of is the list of Filters.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter of = 1
+     */
+    of: Notification_Spec_Filter[];
+}
+/**
+ * Any matches if at least one of its Filters matches
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any
+ */
+export interface Notification_Spec_Filter_Any {
+    /**
+     * Of is the list of Filters.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter of = 1
+     */
+    of: Notification_Spec_Filter[];
+}
+/**
+ * EventType matches the events by their types
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType
+ */
+export interface Notification_Spec_Filter_EventType {
+    /**
+     * Types is a list of event types (e.g.
+     * `com.octelium.core.v1.Service.updated`). Any segment of a type can
+     * be `*` to match any value of that segment (e.g.
+     * `com.octelium.*.*.*.deleted`).
+     *
+     * @generated from protobuf field: repeated string types = 1
+     */
+    types: string[];
+}
+/**
+ * Resource matches the events of resources
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource
+ */
+export interface Notification_Spec_Filter_Resource {
+    /**
+     * APIVersion is the API version of the resource (e.g. `core/v1`).
+     * Required.
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the kind of the resource (e.g. `Service`). Required.
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Name is the name of the resource.
+     *
+     * @generated from protobuf field: string name = 3
+     */
+    name: string;
+    /**
+     * UID is the UID of the resource.
+     *
+     * @generated from protobuf field: string uid = 4
+     */
+    uid: string;
+    /**
+     * Namespace is the Namespace of the resource. It is only valid for
+     * the `core/v1` Service kind.
+     *
+     * @generated from protobuf field: string namespace = 5
+     */
+    namespace: string;
+    /**
+     * Labels matches the resources that have all of these labels. The
+     * labels of an updated resource match if either its new or previous
+     * object has them.
+     *
+     * @generated from protobuf field: map<string, string> labels = 6
+     */
+    labels: {
+        [key: string]: string;
+    };
+    /**
+     * Operations restricts the matched events to the events of these
+     * operations. All the operations are matched if unset.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource.Operation operations = 7
+     */
+    operations: Notification_Spec_Filter_Resource_Operation[];
+}
+/**
+ * Operation is a resource change operation
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource.Operation
+ */
+export enum Notification_Spec_Filter_Resource_Operation {
+    /**
+     * OPERATION_UNSET is the default unset value which is not valid.
+     *
+     * @generated from protobuf enum value: OPERATION_UNSET = 0;
+     */
+    OPERATION_UNSET = 0,
+    /**
+     * CREATE matches the `created` events.
+     *
+     * @generated from protobuf enum value: CREATE = 1;
+     */
+    CREATE = 1,
+    /**
+     * UPDATE matches the `updated` events.
+     *
+     * @generated from protobuf enum value: UPDATE = 2;
+     */
+    UPDATE = 2,
+    /**
+     * DELETE matches the `deleted` events.
+     *
+     * @generated from protobuf enum value: DELETE = 3;
+     */
+    DELETE = 3
+}
+/**
+ * Actor matches the events by the identity that caused them
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor
+ */
+export interface Notification_Spec_Filter_Actor {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "userRef";
+        /**
+         * UserRef matches the changes made by a User.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 1
+         */
+        userRef: ObjectReference;
+    } | {
+        oneofKind: "groupRef";
+        /**
+         * GroupRef matches the changes made by the members of a Group.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference groupRef = 2
+         */
+        groupRef: ObjectReference;
+    } | {
+        oneofKind: "sessionRef";
+        /**
+         * SessionRef matches the changes made by a Session.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 3
+         */
+        sessionRef: ObjectReference;
+    } | {
+        oneofKind: "cluster";
+        /**
+         * Cluster matches the changes made by the Cluster itself.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster cluster = 4
+         */
+        cluster: Notification_Spec_Filter_Actor_Cluster;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Cluster matches the changes that are made by the Cluster itself
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster
+ */
+export interface Notification_Spec_Filter_Actor_Cluster {
+}
+/**
+ * Changed matches the update events that changed at least one of the
+ * paths
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed
+ */
+export interface Notification_Spec_Filter_Changed {
+    /**
+     * Paths is a list of field paths (e.g. `spec.config.upstream`).
+     *
+     * @generated from protobuf field: repeated string paths = 1
+     */
+    paths: string[];
+}
+/**
+ * Delivery sets the delivery options
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Delivery
+ */
+export interface Notification_Spec_Delivery {
+    /**
+     * Timeout is the timeout of a request. The default is 15 seconds.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration timeout = 1
+     */
+    timeout?: Duration;
+    /**
+     * Retry sets the retry options.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry retry = 2
+     */
+    retry?: Notification_Spec_Delivery_Retry;
+    /**
+     * MaxConcurrentRequests is the maximum number of concurrent requests.
+     * The default is 4.
+     *
+     * @generated from protobuf field: uint32 maxConcurrentRequests = 3
+     */
+    maxConcurrentRequests: number;
+}
+/**
+ * Retry sets the retry options
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry
+ */
+export interface Notification_Spec_Delivery_Retry {
+    /**
+     * MaxAttempts is the maximum number of attempts of a delivery. The
+     * default is 10 attempts over about 3 days.
+     *
+     * @generated from protobuf field: uint32 maxAttempts = 1
+     */
+    maxAttempts: number;
+}
+/**
+ * Webhook sends the events as CloudEvents over HTTP requests that are
+ * signed according to the Standard Webhooks specification
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook
+ */
+export interface Notification_Spec_Webhook {
+    /**
+     * URL is the URL of the HTTP endpoint (e.g. `https://example.com/hook`).
+     * Required.
+     *
+     * @generated from protobuf field: string url = 1
+     */
+    url: string;
+    /**
+     * Auth sets the credentials of the requests.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth auth = 2
+     */
+    auth?: Notification_Spec_Webhook_Auth;
+    /**
+     * Signature sets additional signatures of the requests.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature signature = 3
+     */
+    signature?: Notification_Spec_Webhook_Signature;
+    /**
+     * Payload sets the content of the events.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload payload = 5
+     */
+    payload?: Notification_Spec_Webhook_Payload;
+    /**
+     * Headers is a list of static request headers.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header headers = 6
+     */
+    headers: Notification_Spec_Webhook_Header[];
+    /**
+     * TLS sets the TLS options of the requests.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS tls = 7
+     */
+    tls?: Notification_Spec_Webhook_TLS;
+}
+/**
+ * Auth sets the credentials of the requests
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth
+ */
+export interface Notification_Spec_Webhook_Auth {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "bearer";
+        /**
+         * Bearer sets the bearer token authentication options.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer bearer = 1
+         */
+        bearer: Notification_Spec_Webhook_Auth_Bearer;
+    } | {
+        oneofKind: "basic";
+        /**
+         * Basic sets the HTTP basic authentication options.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic basic = 2
+         */
+        basic: Notification_Spec_Webhook_Auth_Basic;
+    } | {
+        oneofKind: "custom";
+        /**
+         * Custom sets the custom request header authentication options.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom custom = 3
+         */
+        custom: Notification_Spec_Webhook_Auth_Custom;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Bearer is the bearer token that is set in the `Authorization`
+ * request header
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer
+ */
+export interface Notification_Spec_Webhook_Auth_Bearer {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "fromSecret";
+        /**
+         * FromSecret sets the name of the Secret whose value contains the
+         * bearer token
+         *
+         * @generated from protobuf field: string fromSecret = 1
+         */
+        fromSecret: string;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Basic is the HTTP basic authentication credentials
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic
+ */
+export interface Notification_Spec_Webhook_Auth_Basic {
+    /**
+     * Username is the username value of HTTP basic authentication
+     *
+     * @generated from protobuf field: string username = 1
+     */
+    username: string;
+    /**
+     * Password is the password value of HTTP basic authentication
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password password = 2
+     */
+    password?: Notification_Spec_Webhook_Auth_Basic_Password;
+}
+/**
+ * Password is the password value of HTTP basic authentication
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password
+ */
+export interface Notification_Spec_Webhook_Auth_Basic_Password {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "fromSecret";
+        /**
+         * FromSecret sets the name of the Secret whose value contains
+         * the Password
+         *
+         * @generated from protobuf field: string fromSecret = 1
+         */
+        fromSecret: string;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Custom is a credential that is set in a custom request header
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom
+ */
+export interface Notification_Spec_Webhook_Auth_Custom {
+    /**
+     * Header is the name of the header (e.g. "X-Custom-Auth")
+     *
+     * @generated from protobuf field: string header = 1
+     */
+    header: string;
+    /**
+     * Value is the value of the header
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value value = 2
+     */
+    value?: Notification_Spec_Webhook_Auth_Custom_Value;
+}
+/**
+ * Value is the value of the custom request header
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value
+ */
+export interface Notification_Spec_Webhook_Auth_Custom_Value {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "fromSecret";
+        /**
+         * FromSecret sets the name of the Secret whose value contains
+         * the header's Value
+         *
+         * @generated from protobuf field: string fromSecret = 1
+         */
+        fromSecret: string;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Signature sets additional signatures of the requests. Note that the
+ * requests are always signed with the Cluster's Ed25519 signing keys
+ * (i.e. the `v2a` signature)
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature
+ */
+export interface Notification_Spec_Webhook_Signature {
+    /**
+     * HMAC adds the symmetric `v1` signature.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC hmac = 1
+     */
+    hmac?: Notification_Spec_Webhook_Signature_HMAC;
+}
+/**
+ * HMAC adds the symmetric `v1` signature
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC
+ */
+export interface Notification_Spec_Webhook_Signature_HMAC {
+    /**
+     * Secret is the Secret whose value is the HMAC secret (i.e.
+     * `whsec_` followed by the base64 encoding of 24 to 64 random
+     * bytes). Required.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.SecretRef secret = 1
+     */
+    secret?: Notification_Spec_SecretRef;
+    /**
+     * PreviousSecret is an additional HMAC secret that is used to sign
+     * the requests while the Secret is being rotated.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.SecretRef previousSecret = 2
+     */
+    previousSecret?: Notification_Spec_SecretRef;
+}
+/**
+ * Payload sets the content of the events
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload
+ */
+export interface Notification_Spec_Webhook_Payload {
+    /**
+     * Mode is the payload mode.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode = 1
+     */
+    mode: Notification_Spec_Webhook_Payload_Mode;
+}
+/**
+ * Mode is the payload mode
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode
+ */
+export enum Notification_Spec_Webhook_Payload_Mode {
+    /**
+     * MODE_UNSET is the default value which behaves like FULL.
+     *
+     * @generated from protobuf enum value: MODE_UNSET = 0;
+     */
+    MODE_UNSET = 0,
+    /**
+     * FULL includes the resource objects in the events.
+     *
+     * @generated from protobuf enum value: FULL = 1;
+     */
+    FULL = 1,
+    /**
+     * THIN omits the resource objects from the events.
+     *
+     * @generated from protobuf enum value: THIN = 2;
+     */
+    THIN = 2
+}
+/**
+ * Header is a static request header
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header
+ */
+export interface Notification_Spec_Webhook_Header {
+    /**
+     * Key is the header name.
+     *
+     * @generated from protobuf field: string key = 1
+     */
+    key: string;
+    /**
+     * Value is the header value.
+     *
+     * @generated from protobuf field: string value = 2
+     */
+    value: string;
+}
+/**
+ * TLS sets the TLS options of the requests
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS
+ */
+export interface Notification_Spec_Webhook_TLS {
+    /**
+     * CAPEM is the PEM-encoded CA certificate chain that is used to verify
+     * the server's certificate instead of the system CAs.
+     *
+     * @generated from protobuf field: string caPEM = 1
+     */
+    caPEM: string;
+}
+/**
+ * Status is the current status of the Notification
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Status
+ */
+export interface Notification_Status {
+    /**
+     * Type is the destination type.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Status.Type type = 1
+     */
+    type: Notification_Status_Type;
+    /**
+     * State is the delivery state.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Status.State state = 2
+     */
+    state: Notification_Status_State;
+    /**
+     * EndpointID is the endpoint ID that is used in the `v2a` signatures of
+     * the requests. It never changes.
+     *
+     * @generated from protobuf field: string endpointID = 3
+     */
+    endpointID: string;
+    /**
+     * Message describes the State.
+     *
+     * @generated from protobuf field: string message = 4
+     */
+    message: string;
+    /**
+     * StateUpdatedAt is the time of the last State change.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp stateUpdatedAt = 5
+     */
+    stateUpdatedAt?: Timestamp;
+}
+/**
+ * Type is the destination type
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.Notification.Status.Type
+ */
+export enum Notification_Status_Type {
+    /**
+     * TYPE_UNKNOWN is the default unknown value.
+     *
+     * @generated from protobuf enum value: TYPE_UNKNOWN = 0;
+     */
+    TYPE_UNKNOWN = 0,
+    /**
+     * WEBHOOK is the Webhook destination type.
+     *
+     * @generated from protobuf enum value: WEBHOOK = 1;
+     */
+    WEBHOOK = 1
+}
+/**
+ * State is the delivery state
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.Notification.Status.State
+ */
+export enum Notification_Status_State {
+    /**
+     * STATE_UNKNOWN is the default unknown value.
+     *
+     * @generated from protobuf enum value: STATE_UNKNOWN = 0;
+     */
+    STATE_UNKNOWN = 0,
+    /**
+     * ACTIVE means that the events are delivered normally.
+     *
+     * @generated from protobuf enum value: ACTIVE = 1;
+     */
+    ACTIVE = 1,
+    /**
+     * FAILING means that the last attempts failed. The Notification
+     * returns to ACTIVE upon the first successful attempt.
+     *
+     * @generated from protobuf enum value: FAILING = 2;
+     */
+    FAILING = 2,
+    /**
+     * SUSPENDED means that the deliveries are stopped since the destination
+     * returned `410 Gone` or kept failing for 3 days. It is resumed via the
+     * ResumeNotification method.
+     *
+     * @generated from protobuf enum value: SUSPENDED = 3;
+     */
+    SUSPENDED = 3,
+    /**
+     * DISABLED means that the Notification is disabled.
+     *
+     * @generated from protobuf enum value: DISABLED = 4;
+     */
+    DISABLED = 4,
+    /**
+     * ERROR means that the Notification cannot deliver its events due to a
+     * configuration error (e.g. a missing Secret).
+     *
+     * @generated from protobuf enum value: ERROR = 5;
+     */
+    ERROR = 5
+}
+/**
+ * NotificationList is the list of Notifications returned by the
+ * ListNotification method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationList
+ */
+export interface NotificationList {
+    /**
+     * APIVersion is the API version (i.e. "enterprise/v1")
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `NotificationList`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Items is the list of Notifications.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.Notification items = 3
+     */
+    items: Notification[];
+    /**
+     * ListResponseMeta is common information about the list.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
+     */
+    listResponseMeta?: ListResponseMeta;
+}
+/**
+ * ListNotificationOptions is the list options of the ListNotification method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.ListNotificationOptions
+ */
+export interface ListNotificationOptions {
+    /**
+     * Common is the common list options.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
+     */
+    common?: CommonListOptions;
+}
+/**
+ * NotificationDelivery is a request that is sent by a Notification together
+ * with its attempts
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationDelivery
+ */
+export interface NotificationDelivery {
+    /**
+     * ID is the delivery ID (i.e. the `webhook-id` request header).
+     *
+     * @generated from protobuf field: string id = 1
+     */
+    id: string;
+    /**
+     * NotificationRef is a reference to the Notification.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 2
+     */
+    notificationRef?: ObjectReference;
+    /**
+     * State is the state of the delivery.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.NotificationDelivery.State state = 3
+     */
+    state: NotificationDelivery_State;
+    /**
+     * IsTest is true for the deliveries of the TestNotification method.
+     *
+     * @generated from protobuf field: bool isTest = 4
+     */
+    isTest: boolean;
+    /**
+     * Events is the list of the events of the delivery.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.NotificationDelivery.Event events = 5
+     */
+    events: NotificationDelivery_Event[];
+    /**
+     * CreatedAt is the creation time of the delivery.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 6
+     */
+    createdAt?: Timestamp;
+    /**
+     * NextAttemptAt is the time of the next attempt of a PENDING delivery.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp nextAttemptAt = 7
+     */
+    nextAttemptAt?: Timestamp;
+    /**
+     * AttemptCount is the number of the attempts.
+     *
+     * @generated from protobuf field: uint32 attemptCount = 8
+     */
+    attemptCount: number;
+    /**
+     * Attempts is the list of the attempts. It is only set by the
+     * GetNotificationDelivery method.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.NotificationDelivery.Attempt attempts = 9
+     */
+    attempts: NotificationDelivery_Attempt[];
+    /**
+     * Payload is the exact request body. It is only set by the
+     * GetNotificationDelivery method.
+     *
+     * @generated from protobuf field: string payload = 10
+     */
+    payload: string;
+    /**
+     * LastAttempt is the last attempt, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.NotificationDelivery.Attempt lastAttempt = 11
+     */
+    lastAttempt?: NotificationDelivery_Attempt;
+}
+/**
+ * Event is an event of the delivery
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationDelivery.Event
+ */
+export interface NotificationDelivery_Event {
+    /**
+     * ID is the event ID.
+     *
+     * @generated from protobuf field: string id = 1
+     */
+    id: string;
+    /**
+     * Type is the event type.
+     *
+     * @generated from protobuf field: string type = 2
+     */
+    type: string;
+    /**
+     * Subject is the event subject.
+     *
+     * @generated from protobuf field: string subject = 3
+     */
+    subject: string;
+    /**
+     * Time is the event time.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp time = 4
+     */
+    time?: Timestamp;
+}
+/**
+ * Attempt is an attempt of the delivery
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationDelivery.Attempt
+ */
+export interface NotificationDelivery_Attempt {
+    /**
+     * Attempt is the attempt number starting from 1.
+     *
+     * @generated from protobuf field: uint32 attempt = 1
+     */
+    attempt: number;
+    /**
+     * StartedAt is the time of the start of the attempt.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp startedAt = 2
+     */
+    startedAt?: Timestamp;
+    /**
+     * Duration is the duration of the attempt.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration duration = 3
+     */
+    duration?: Duration;
+    /**
+     * StatusCode is the HTTP status code of the response, if any.
+     *
+     * @generated from protobuf field: uint32 statusCode = 4
+     */
+    statusCode: number;
+    /**
+     * Error describes the failure of the attempt, if any.
+     *
+     * @generated from protobuf field: string error = 5
+     */
+    error: string;
+    /**
+     * ResponseBody is the start of the response body (up to 4 KiB).
+     *
+     * @generated from protobuf field: string responseBody = 6
+     */
+    responseBody: string;
+}
+/**
+ * State is the state of the delivery
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.NotificationDelivery.State
+ */
+export enum NotificationDelivery_State {
+    /**
+     * STATE_UNKNOWN is the default unknown value.
+     *
+     * @generated from protobuf enum value: STATE_UNKNOWN = 0;
+     */
+    STATE_UNKNOWN = 0,
+    /**
+     * PENDING means that the delivery waits for its next attempt.
+     *
+     * @generated from protobuf enum value: PENDING = 1;
+     */
+    PENDING = 1,
+    /**
+     * SUCCEEDED means that the destination accepted the delivery.
+     *
+     * @generated from protobuf enum value: SUCCEEDED = 2;
+     */
+    SUCCEEDED = 2,
+    /**
+     * FAILED means that all the attempts failed.
+     *
+     * @generated from protobuf enum value: FAILED = 3;
+     */
+    FAILED = 3,
+    /**
+     * CANCELLED means that the delivery was cancelled before it succeeded.
+     *
+     * @generated from protobuf enum value: CANCELLED = 4;
+     */
+    CANCELLED = 4
+}
+/**
+ * TestNotificationRequest is the request of the TestNotification method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.TestNotificationRequest
+ */
+export interface TestNotificationRequest {
+    /**
+     * NotificationRef is a reference to the Notification. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 1
+     */
+    notificationRef?: ObjectReference;
+}
+/**
+ * ResumeNotificationRequest is the request of the ResumeNotification method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.ResumeNotificationRequest
+ */
+export interface ResumeNotificationRequest {
+    /**
+     * NotificationRef is a reference to the Notification. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 1
+     */
+    notificationRef?: ObjectReference;
+}
+/**
+ * ListNotificationDeliveryOptions is the list options of the
+ * ListNotificationDelivery method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.ListNotificationDeliveryOptions
+ */
+export interface ListNotificationDeliveryOptions {
+    /**
+     * NotificationRef is a reference to the Notification. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 1
+     */
+    notificationRef?: ObjectReference;
+    /**
+     * States filters the deliveries by their states. All the states are listed
+     * if unset.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.NotificationDelivery.State states = 2
+     */
+    states: NotificationDelivery_State[];
+    /**
+     * Cursor is the `nextCursor` of the previous page.
+     *
+     * @generated from protobuf field: string cursor = 3
+     */
+    cursor: string;
+}
+/**
+ * NotificationDeliveryList is the response of the ListNotificationDelivery
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationDeliveryList
+ */
+export interface NotificationDeliveryList {
+    /**
+     * Items is the list of the deliveries.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.NotificationDelivery items = 1
+     */
+    items: NotificationDelivery[];
+    /**
+     * NextCursor is set when more deliveries are available.
+     *
+     * @generated from protobuf field: string nextCursor = 2
+     */
+    nextCursor: string;
+}
+/**
+ * GetNotificationDeliveryRequest is the request of the GetNotificationDelivery
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.GetNotificationDeliveryRequest
+ */
+export interface GetNotificationDeliveryRequest {
+    /**
+     * ID is the delivery ID.
+     *
+     * @generated from protobuf field: string id = 1
+     */
+    id: string;
+}
+/**
+ * RedeliverNotificationDeliveryRequest is the request of the
+ * RedeliverNotificationDelivery method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.RedeliverNotificationDeliveryRequest
+ */
+export interface RedeliverNotificationDeliveryRequest {
+    /**
+     * ID is the delivery ID.
+     *
+     * @generated from protobuf field: string id = 1
+     */
+    id: string;
+}
+/**
+ * GetNotificationSummaryRequest is the request of the GetNotificationSummary
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.GetNotificationSummaryRequest
+ */
+export interface GetNotificationSummaryRequest {
+    /**
+     * NotificationRef is a reference to the Notification. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 1
+     */
+    notificationRef?: ObjectReference;
+}
+/**
+ * GetNotificationSummaryResponse is the response of the
+ * GetNotificationSummary method. The counters cover the retained deliveries.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.GetNotificationSummaryResponse
+ */
+export interface GetNotificationSummaryResponse {
+    /**
+     * TotalPending is the number of the PENDING deliveries.
+     *
+     * @generated from protobuf field: uint64 totalPending = 1
+     */
+    totalPending: number;
+    /**
+     * TotalSucceeded is the number of the SUCCEEDED deliveries.
+     *
+     * @generated from protobuf field: uint64 totalSucceeded = 2
+     */
+    totalSucceeded: number;
+    /**
+     * TotalFailed is the number of the FAILED deliveries.
+     *
+     * @generated from protobuf field: uint64 totalFailed = 3
+     */
+    totalFailed: number;
+    /**
+     * TotalCancelled is the number of the CANCELLED deliveries.
+     *
+     * @generated from protobuf field: uint64 totalCancelled = 4
+     */
+    totalCancelled: number;
+    /**
+     * TotalDropped is the number of the events that were not queued (e.g.
+     * while the Notification was SUSPENDED).
+     *
+     * @generated from protobuf field: uint64 totalDropped = 5
+     */
+    totalDropped: number;
+    /**
+     * FilterErrors is the number of the events whose filter evaluation failed.
+     *
+     * @generated from protobuf field: uint64 filterErrors = 6
+     */
+    filterErrors: number;
+    /**
+     * LastSuccessAt is the time of the last successful attempt.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp lastSuccessAt = 7
+     */
+    lastSuccessAt?: Timestamp;
+    /**
+     * LastFailureAt is the time of the last failed attempt.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp lastFailureAt = 8
+     */
+    lastFailureAt?: Timestamp;
+    /**
+     * LastError is the error of the last failed attempt.
+     *
+     * @generated from protobuf field: string lastError = 9
+     */
+    lastError: string;
+    /**
+     * Verification is what a receiver needs to verify the requests.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification verification = 10
+     */
+    verification?: GetNotificationSummaryResponse_Verification;
+}
+/**
+ * Verification is what a receiver needs to verify the requests
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification
+ */
+export interface GetNotificationSummaryResponse_Verification {
+    /**
+     * EndpointID is the endpoint ID of the `v2a` signatures.
+     *
+     * @generated from protobuf field: string endpointID = 1
+     */
+    endpointID: string;
+    /**
+     * JWKSURL is the URL of the JWKS that contains the public signing keys.
+     *
+     * @generated from protobuf field: string jwksURL = 2
+     */
+    jwksURL: string;
+}
+/**
+ * ListNotificationEventTypeRequest is the request of the
+ * ListNotificationEventType method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.ListNotificationEventTypeRequest
+ */
+export interface ListNotificationEventTypeRequest {
+}
+/**
+ * NotificationEventType is an event type that can be sent by Notifications
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEventType
+ */
+export interface NotificationEventType {
+    /**
+     * Type is the event type (e.g. `com.octelium.core.v1.Service.updated`).
+     *
+     * @generated from protobuf field: string type = 1
+     */
+    type: string;
+    /**
+     * APIVersion is the API version of the event's resource (e.g. `core/v1`).
+     *
+     * @generated from protobuf field: string apiVersion = 2
+     */
+    apiVersion: string;
+    /**
+     * Kind is the kind of the event's resource (e.g. `Service`).
+     *
+     * @generated from protobuf field: string kind = 3
+     */
+    kind: string;
+    /**
+     * Action is the action of the event (e.g. `updated`).
+     *
+     * @generated from protobuf field: string action = 4
+     */
+    action: string;
+}
+/**
+ * NotificationEventTypeList is the response of the ListNotificationEventType
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEventTypeList
+ */
+export interface NotificationEventTypeList {
+    /**
+     * Items is the list of the event types.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.NotificationEventType items = 1
+     */
+    items: NotificationEventType[];
+}
+/**
+ * ListNotificationSigningKeyRequest is the request of the
+ * ListNotificationSigningKey method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.ListNotificationSigningKeyRequest
+ */
+export interface ListNotificationSigningKeyRequest {
+}
+/**
+ * NotificationSigningKey is a public key that is used to sign the requests of
+ * Notifications
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationSigningKey
+ */
+export interface NotificationSigningKey {
+    /**
+     * KID is the key ID (i.e. the RFC 7638 JWK thumbprint).
+     *
+     * @generated from protobuf field: string kid = 1
+     */
+    kid: string;
+    /**
+     * State is the state of the key.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.NotificationSigningKey.State state = 2
+     */
+    state: NotificationSigningKey_State;
+    /**
+     * PublicKey is the public key in the Standard Webhooks format (i.e.
+     * `whpk_` followed by the base64 encoding of the Ed25519 public key).
+     *
+     * @generated from protobuf field: string publicKey = 3
+     */
+    publicKey: string;
+    /**
+     * CreatedAt is the creation time of the key.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 4
+     */
+    createdAt?: Timestamp;
+    /**
+     * PrimaryAt is the time at which the key starts signing the requests.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp primaryAt = 5
+     */
+    primaryAt?: Timestamp;
+    /**
+     * RetireAt is the time at which the key stops signing the requests, if
+     * known.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp retireAt = 6
+     */
+    retireAt?: Timestamp;
+}
+/**
+ * State is the state of the key
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.NotificationSigningKey.State
+ */
+export enum NotificationSigningKey_State {
+    /**
+     * STATE_UNKNOWN is the default unknown value.
+     *
+     * @generated from protobuf enum value: STATE_UNKNOWN = 0;
+     */
+    STATE_UNKNOWN = 0,
+    /**
+     * NEXT means that the key is published but not used yet.
+     *
+     * @generated from protobuf enum value: NEXT = 1;
+     */
+    NEXT = 1,
+    /**
+     * PRIMARY means that the key signs the requests.
+     *
+     * @generated from protobuf enum value: PRIMARY = 2;
+     */
+    PRIMARY = 2,
+    /**
+     * PREVIOUS means that the key still signs the requests alongside the
+     * PRIMARY key until it is retired.
+     *
+     * @generated from protobuf enum value: PREVIOUS = 3;
+     */
+    PREVIOUS = 3
+}
+/**
+ * NotificationSigningKeyList is the response of the
+ * ListNotificationSigningKey method.
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationSigningKeyList
+ */
+export interface NotificationSigningKeyList {
+    /**
+     * Items is the list of the keys.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.enterprise.v1.NotificationSigningKey items = 1
+     */
+    items: NotificationSigningKey[];
+    /**
+     * JWKSURL is the URL of the JWKS that contains the keys.
+     *
+     * @generated from protobuf field: string jwksURL = 2
+     */
+    jwksURL: string;
+}
+/**
+ * NotificationEvent contains the `data` messages of the events that are sent
+ * by Notifications
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEvent
+ */
+export interface NotificationEvent {
+}
+/**
+ * Actor is the identity that caused a resource change
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEvent.Actor
+ */
+export interface NotificationEvent_Actor {
+    /**
+     * SessionRef is a reference to the Session.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 1
+     */
+    sessionRef?: ObjectReference;
+    /**
+     * UserRef is a reference to the User of the Session, if known.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 2
+     */
+    userRef?: ObjectReference;
+    /**
+     * Operation is the API method that made the change.
+     *
+     * @generated from protobuf field: string operation = 3
+     */
+    operation: string;
+}
+/**
+ * ResourceData is the data of the resource events (e.g.
+ * `com.octelium.core.v1.Service.updated`)
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEvent.ResourceData
+ */
+export interface NotificationEvent_ResourceData {
+    /**
+     * ResourceRef is a reference to the resource. Its resourceVersion is the
+     * resourceVersion of the change.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference resourceRef = 1
+     */
+    resourceRef?: ObjectReference;
+    /**
+     * PreviousResourceVersion is the resourceVersion of the resource before
+     * the change.
+     *
+     * @generated from protobuf field: string previousResourceVersion = 2
+     */
+    previousResourceVersion: string;
+    /**
+     * Actor is the identity that made the change. It is unset if the change
+     * was made by the Cluster itself.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.NotificationEvent.Actor actor = 3
+     */
+    actor?: NotificationEvent_Actor;
+    /**
+     * ChangedPaths is the list of the changed field paths of an update.
+     *
+     * @generated from protobuf field: repeated string changedPaths = 4
+     */
+    changedPaths: string[];
+    /**
+     * Object is the resource object after the change. For deletions, it is
+     * the last state of the resource.
+     *
+     * @generated from protobuf field: google.protobuf.Struct object = 5
+     */
+    object?: Struct;
+    /**
+     * PreviousObject is the resource object before an update.
+     *
+     * @generated from protobuf field: google.protobuf.Struct previousObject = 6
+     */
+    previousObject?: Struct;
+    /**
+     * IsTruncated is true if objects were removed to fit the event size limit.
+     *
+     * @generated from protobuf field: bool isTruncated = 8
+     */
+    isTruncated: boolean;
+}
+/**
+ * TestData is the data of the test events
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEvent.TestData
+ */
+export interface NotificationEvent_TestData {
+    /**
+     * NotificationRef is a reference to the Notification.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 1
+     */
+    notificationRef?: ObjectReference;
+}
+/**
+ * EventsDroppedData is the data of the events_dropped events
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData
+ */
+export interface NotificationEvent_EventsDroppedData {
+    /**
+     * NotificationRef is a reference to the Notification.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference notificationRef = 1
+     */
+    notificationRef?: ObjectReference;
+    /**
+     * Reason is the reason of dropping the events.
+     *
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData.Reason reason = 2
+     */
+    reason: NotificationEvent_EventsDroppedData_Reason;
+    /**
+     * SourceRef is a reference to the API version and kind of the dropped
+     * events, if known.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sourceRef = 3
+     */
+    sourceRef?: ObjectReference;
+    /**
+     * Count is the number of the dropped events. It is 0 if unknown.
+     *
+     * @generated from protobuf field: uint64 count = 4
+     */
+    count: number;
+    /**
+     * FirstAt is the time of the first dropped event, if known.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp firstAt = 5
+     */
+    firstAt?: Timestamp;
+    /**
+     * LastAt is the time of the last dropped event, if known.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp lastAt = 6
+     */
+    lastAt?: Timestamp;
+}
+/**
+ * Reason is the reason of dropping the events
+ *
+ * @generated from protobuf enum octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData.Reason
+ */
+export enum NotificationEvent_EventsDroppedData_Reason {
+    /**
+     * REASON_UNSET is the default unset value.
+     *
+     * @generated from protobuf enum value: REASON_UNSET = 0;
+     */
+    REASON_UNSET = 0,
+    /**
+     * SOURCE_TRIMMED means that the events of the source expired before
+     * they were read.
+     *
+     * @generated from protobuf enum value: SOURCE_TRIMMED = 1;
+     */
+    SOURCE_TRIMMED = 1,
+    /**
+     * SOURCE_INTERRUPTED means that the events of the source that occurred
+     * while it was not watched could not be read.
+     *
+     * @generated from protobuf enum value: SOURCE_INTERRUPTED = 2;
+     */
+    SOURCE_INTERRUPTED = 2,
+    /**
+     * QUEUE_FULL means that the queue of the Notification was full.
+     *
+     * @generated from protobuf enum value: QUEUE_FULL = 3;
+     */
+    QUEUE_FULL = 3,
+    /**
+     * SUSPENDED means that the Notification was SUSPENDED.
+     *
+     * @generated from protobuf enum value: SUSPENDED = 4;
+     */
+    SUSPENDED = 4
 }
 /**
  * UserExtInfo is the enterprise-specific extension data of a User. It is stored
@@ -18604,7 +20227,8 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
             { no: 2, name: "scaler", kind: "message", T: () => ClusterConfig_Spec_Scaler },
             { no: 3, name: "certificate", kind: "message", T: () => ClusterConfig_Spec_Certificate },
             { no: 4, name: "deviceManagers", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 5, name: "agent", kind: "message", T: () => ClusterConfig_Spec_Agent }
+            { no: 5, name: "agent", kind: "message", T: () => ClusterConfig_Spec_Agent },
+            { no: 6, name: "notification", kind: "message", T: () => ClusterConfig_Spec_Notification }
         ]);
     }
     create(value?: PartialMessage<ClusterConfig_Spec>): ClusterConfig_Spec {
@@ -18634,6 +20258,9 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
                 case /* octelium.api.main.enterprise.v1.ClusterConfig.Spec.Agent agent */ 5:
                     message.agent = ClusterConfig_Spec_Agent.internalBinaryRead(reader, reader.uint32(), options, message.agent);
                     break;
+                case /* octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification notification */ 6:
+                    message.notification = ClusterConfig_Spec_Notification.internalBinaryRead(reader, reader.uint32(), options, message.notification);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -18661,6 +20288,9 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
         /* octelium.api.main.enterprise.v1.ClusterConfig.Spec.Agent agent = 5; */
         if (message.agent)
             ClusterConfig_Spec_Agent.internalBinaryWrite(message.agent, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification notification = 6; */
+        if (message.notification)
+            ClusterConfig_Spec_Notification.internalBinaryWrite(message.notification, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -19183,6 +20813,61 @@ class ClusterConfig_Spec_Agent_LLM$Type extends MessageType<ClusterConfig_Spec_A
  * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ClusterConfig.Spec.Agent.LLM
  */
 export const ClusterConfig_Spec_Agent_LLM = new ClusterConfig_Spec_Agent_LLM$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ClusterConfig_Spec_Notification$Type extends MessageType<ClusterConfig_Spec_Notification> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification", [
+            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "allowedPrivateNetworks", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<ClusterConfig_Spec_Notification>): ClusterConfig_Spec_Notification {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.isDisabled = false;
+        message.allowedPrivateNetworks = [];
+        if (value !== undefined)
+            reflectionMergePartial<ClusterConfig_Spec_Notification>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClusterConfig_Spec_Notification): ClusterConfig_Spec_Notification {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* bool isDisabled */ 1:
+                    message.isDisabled = reader.bool();
+                    break;
+                case /* repeated string allowedPrivateNetworks */ 2:
+                    message.allowedPrivateNetworks.push(reader.string());
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ClusterConfig_Spec_Notification, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool isDisabled = 1; */
+        if (message.isDisabled !== false)
+            writer.tag(1, WireType.Varint).bool(message.isDisabled);
+        /* repeated string allowedPrivateNetworks = 2; */
+        for (let i = 0; i < message.allowedPrivateNetworks.length; i++)
+            writer.tag(2, WireType.LengthDelimited).string(message.allowedPrivateNetworks[i]);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification
+ */
+export const ClusterConfig_Spec_Notification = new ClusterConfig_Spec_Notification$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ClusterConfig_Status$Type extends MessageType<ClusterConfig_Status> {
     constructor() {
@@ -26196,6 +27881,3178 @@ class ResetDeviceBindingRequest$Type extends MessageType<ResetDeviceBindingReque
  * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ResetDeviceBindingRequest
  */
 export const ResetDeviceBindingRequest = new ResetDeviceBindingRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification$Type extends MessageType<Notification> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "metadata", kind: "message", T: () => Metadata },
+            { no: 4, name: "spec", kind: "message", T: () => Notification_Spec },
+            { no: 5, name: "status", kind: "message", T: () => Notification_Status }
+        ]);
+    }
+    create(value?: PartialMessage<Notification>): Notification {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        if (value !== undefined)
+            reflectionMergePartial<Notification>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification): Notification {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
+                    message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec spec */ 4:
+                    message.spec = Notification_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Status status */ 5:
+                    message.status = Notification_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* octelium.api.main.meta.v1.Metadata metadata = 3; */
+        if (message.metadata)
+            Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec spec = 4; */
+        if (message.spec)
+            Notification_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Status status = 5; */
+        if (message.status)
+            Notification_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification
+ */
+export const Notification = new Notification$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec$Type extends MessageType<Notification_Spec> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec", [
+            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "filter", kind: "message", T: () => Notification_Spec_Filter },
+            { no: 3, name: "delivery", kind: "message", T: () => Notification_Spec_Delivery },
+            { no: 10, name: "webhook", kind: "message", oneof: "type", T: () => Notification_Spec_Webhook }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec>): Notification_Spec {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.isDisabled = false;
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec): Notification_Spec {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* bool isDisabled */ 1:
+                    message.isDisabled = reader.bool();
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter filter */ 2:
+                    message.filter = Notification_Spec_Filter.internalBinaryRead(reader, reader.uint32(), options, message.filter);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Delivery delivery */ 3:
+                    message.delivery = Notification_Spec_Delivery.internalBinaryRead(reader, reader.uint32(), options, message.delivery);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook webhook */ 10:
+                    message.type = {
+                        oneofKind: "webhook",
+                        webhook: Notification_Spec_Webhook.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).webhook)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool isDisabled = 1; */
+        if (message.isDisabled !== false)
+            writer.tag(1, WireType.Varint).bool(message.isDisabled);
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter filter = 2; */
+        if (message.filter)
+            Notification_Spec_Filter.internalBinaryWrite(message.filter, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Delivery delivery = 3; */
+        if (message.delivery)
+            Notification_Spec_Delivery.internalBinaryWrite(message.delivery, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook webhook = 10; */
+        if (message.type.oneofKind === "webhook")
+            Notification_Spec_Webhook.internalBinaryWrite(message.type.webhook, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec
+ */
+export const Notification_Spec = new Notification_Spec$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_SecretRef$Type extends MessageType<Notification_Spec_SecretRef> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.SecretRef", [
+            { no: 1, name: "fromSecret", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_SecretRef>): Notification_Spec_SecretRef {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_SecretRef>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_SecretRef): Notification_Spec_SecretRef {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string fromSecret */ 1:
+                    message.type = {
+                        oneofKind: "fromSecret",
+                        fromSecret: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_SecretRef, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string fromSecret = 1; */
+        if (message.type.oneofKind === "fromSecret")
+            writer.tag(1, WireType.LengthDelimited).string(message.type.fromSecret);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.SecretRef
+ */
+export const Notification_Spec_SecretRef = new Notification_Spec_SecretRef$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter$Type extends MessageType<Notification_Spec_Filter> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter", [
+            { no: 1, name: "matchAny", kind: "scalar", oneof: "type", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "all", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_All },
+            { no: 3, name: "any", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_Any },
+            { no: 4, name: "not", kind: "message", oneof: "type", T: () => Notification_Spec_Filter },
+            { no: 5, name: "eventType", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_EventType },
+            { no: 6, name: "resource", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_Resource },
+            { no: 7, name: "actor", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_Actor },
+            { no: 8, name: "changed", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_Changed },
+            { no: 9, name: "condition", kind: "message", oneof: "type", T: () => Condition$ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter>): Notification_Spec_Filter {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter): Notification_Spec_Filter {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* bool matchAny */ 1:
+                    message.type = {
+                        oneofKind: "matchAny",
+                        matchAny: reader.bool()
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.All all */ 2:
+                    message.type = {
+                        oneofKind: "all",
+                        all: Notification_Spec_Filter_All.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).all)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any any */ 3:
+                    message.type = {
+                        oneofKind: "any",
+                        any: Notification_Spec_Filter_Any.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).any)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter not */ 4:
+                    message.type = {
+                        oneofKind: "not",
+                        not: Notification_Spec_Filter.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).not)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType eventType */ 5:
+                    message.type = {
+                        oneofKind: "eventType",
+                        eventType: Notification_Spec_Filter_EventType.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).eventType)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource resource */ 6:
+                    message.type = {
+                        oneofKind: "resource",
+                        resource: Notification_Spec_Filter_Resource.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).resource)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor actor */ 7:
+                    message.type = {
+                        oneofKind: "actor",
+                        actor: Notification_Spec_Filter_Actor.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).actor)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed changed */ 8:
+                    message.type = {
+                        oneofKind: "changed",
+                        changed: Notification_Spec_Filter_Changed.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).changed)
+                    };
+                    break;
+                case /* octelium.api.main.core.v1.Condition condition */ 9:
+                    message.type = {
+                        oneofKind: "condition",
+                        condition: Condition$.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).condition)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool matchAny = 1; */
+        if (message.type.oneofKind === "matchAny")
+            writer.tag(1, WireType.Varint).bool(message.type.matchAny);
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.All all = 2; */
+        if (message.type.oneofKind === "all")
+            Notification_Spec_Filter_All.internalBinaryWrite(message.type.all, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any any = 3; */
+        if (message.type.oneofKind === "any")
+            Notification_Spec_Filter_Any.internalBinaryWrite(message.type.any, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter not = 4; */
+        if (message.type.oneofKind === "not")
+            Notification_Spec_Filter.internalBinaryWrite(message.type.not, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType eventType = 5; */
+        if (message.type.oneofKind === "eventType")
+            Notification_Spec_Filter_EventType.internalBinaryWrite(message.type.eventType, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource resource = 6; */
+        if (message.type.oneofKind === "resource")
+            Notification_Spec_Filter_Resource.internalBinaryWrite(message.type.resource, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor actor = 7; */
+        if (message.type.oneofKind === "actor")
+            Notification_Spec_Filter_Actor.internalBinaryWrite(message.type.actor, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed changed = 8; */
+        if (message.type.oneofKind === "changed")
+            Notification_Spec_Filter_Changed.internalBinaryWrite(message.type.changed, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Condition condition = 9; */
+        if (message.type.oneofKind === "condition")
+            Condition$.internalBinaryWrite(message.type.condition, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter
+ */
+export const Notification_Spec_Filter = new Notification_Spec_Filter$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_All$Type extends MessageType<Notification_Spec_Filter_All> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.All", [
+            { no: 1, name: "of", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Notification_Spec_Filter }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_All>): Notification_Spec_Filter_All {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.of = [];
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_All>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_All): Notification_Spec_Filter_All {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter of */ 1:
+                    message.of.push(Notification_Spec_Filter.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_All, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter of = 1; */
+        for (let i = 0; i < message.of.length; i++)
+            Notification_Spec_Filter.internalBinaryWrite(message.of[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.All
+ */
+export const Notification_Spec_Filter_All = new Notification_Spec_Filter_All$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_Any$Type extends MessageType<Notification_Spec_Filter_Any> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any", [
+            { no: 1, name: "of", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Notification_Spec_Filter }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_Any>): Notification_Spec_Filter_Any {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.of = [];
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_Any>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_Any): Notification_Spec_Filter_Any {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter of */ 1:
+                    message.of.push(Notification_Spec_Filter.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_Any, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter of = 1; */
+        for (let i = 0; i < message.of.length; i++)
+            Notification_Spec_Filter.internalBinaryWrite(message.of[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any
+ */
+export const Notification_Spec_Filter_Any = new Notification_Spec_Filter_Any$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_EventType$Type extends MessageType<Notification_Spec_Filter_EventType> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType", [
+            { no: 1, name: "types", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_EventType>): Notification_Spec_Filter_EventType {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.types = [];
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_EventType>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_EventType): Notification_Spec_Filter_EventType {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated string types */ 1:
+                    message.types.push(reader.string());
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_EventType, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated string types = 1; */
+        for (let i = 0; i < message.types.length; i++)
+            writer.tag(1, WireType.LengthDelimited).string(message.types[i]);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType
+ */
+export const Notification_Spec_Filter_EventType = new Notification_Spec_Filter_EventType$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_Resource$Type extends MessageType<Notification_Spec_Filter_Resource> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "uid", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "namespace", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 6, name: "labels", kind: "map", K: 9 /*ScalarType.STRING*/, V: { kind: "scalar", T: 9 /*ScalarType.STRING*/ } },
+            { no: 7, name: "operations", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource.Operation", Notification_Spec_Filter_Resource_Operation] }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_Resource>): Notification_Spec_Filter_Resource {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.name = "";
+        message.uid = "";
+        message.namespace = "";
+        message.labels = {};
+        message.operations = [];
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_Resource>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_Resource): Notification_Spec_Filter_Resource {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* string name */ 3:
+                    message.name = reader.string();
+                    break;
+                case /* string uid */ 4:
+                    message.uid = reader.string();
+                    break;
+                case /* string namespace */ 5:
+                    message.namespace = reader.string();
+                    break;
+                case /* map<string, string> labels */ 6:
+                    this.binaryReadMap6(message.labels, reader, options);
+                    break;
+                case /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource.Operation operations */ 7:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.operations.push(reader.int32());
+                    else
+                        message.operations.push(reader.int32());
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    private binaryReadMap6(map: Notification_Spec_Filter_Resource["labels"], reader: IBinaryReader, options: BinaryReadOptions): void {
+        let len = reader.uint32(), end = reader.pos + len, key: keyof Notification_Spec_Filter_Resource["labels"] | undefined, val: Notification_Spec_Filter_Resource["labels"][any] | undefined;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case 1:
+                    key = reader.string();
+                    break;
+                case 2:
+                    val = reader.string();
+                    break;
+                default: throw new globalThis.Error("unknown map entry field for octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource.labels");
+            }
+        }
+        map[key ?? ""] = val ?? "";
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_Resource, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* string name = 3; */
+        if (message.name !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.name);
+        /* string uid = 4; */
+        if (message.uid !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.uid);
+        /* string namespace = 5; */
+        if (message.namespace !== "")
+            writer.tag(5, WireType.LengthDelimited).string(message.namespace);
+        /* map<string, string> labels = 6; */
+        for (let k of globalThis.Object.keys(message.labels))
+            writer.tag(6, WireType.LengthDelimited).fork().tag(1, WireType.LengthDelimited).string(k).tag(2, WireType.LengthDelimited).string(message.labels[k]).join();
+        /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource.Operation operations = 7; */
+        if (message.operations.length) {
+            writer.tag(7, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.operations.length; i++)
+                writer.int32(message.operations[i]);
+            writer.join();
+        }
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource
+ */
+export const Notification_Spec_Filter_Resource = new Notification_Spec_Filter_Resource$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_Actor$Type extends MessageType<Notification_Spec_Filter_Actor> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor", [
+            { no: 1, name: "userRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 2, name: "groupRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 3, name: "sessionRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 4, name: "cluster", kind: "message", oneof: "type", T: () => Notification_Spec_Filter_Actor_Cluster }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_Actor>): Notification_Spec_Filter_Actor {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_Actor>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_Actor): Notification_Spec_Filter_Actor {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 1:
+                    message.type = {
+                        oneofKind: "userRef",
+                        userRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).userRef)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference groupRef */ 2:
+                    message.type = {
+                        oneofKind: "groupRef",
+                        groupRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).groupRef)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 3:
+                    message.type = {
+                        oneofKind: "sessionRef",
+                        sessionRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).sessionRef)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster cluster */ 4:
+                    message.type = {
+                        oneofKind: "cluster",
+                        cluster: Notification_Spec_Filter_Actor_Cluster.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).cluster)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_Actor, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 1; */
+        if (message.type.oneofKind === "userRef")
+            ObjectReference.internalBinaryWrite(message.type.userRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference groupRef = 2; */
+        if (message.type.oneofKind === "groupRef")
+            ObjectReference.internalBinaryWrite(message.type.groupRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 3; */
+        if (message.type.oneofKind === "sessionRef")
+            ObjectReference.internalBinaryWrite(message.type.sessionRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster cluster = 4; */
+        if (message.type.oneofKind === "cluster")
+            Notification_Spec_Filter_Actor_Cluster.internalBinaryWrite(message.type.cluster, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor
+ */
+export const Notification_Spec_Filter_Actor = new Notification_Spec_Filter_Actor$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_Actor_Cluster$Type extends MessageType<Notification_Spec_Filter_Actor_Cluster> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster", []);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_Actor_Cluster>): Notification_Spec_Filter_Actor_Cluster {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_Actor_Cluster>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_Actor_Cluster): Notification_Spec_Filter_Actor_Cluster {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_Actor_Cluster, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster
+ */
+export const Notification_Spec_Filter_Actor_Cluster = new Notification_Spec_Filter_Actor_Cluster$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Filter_Changed$Type extends MessageType<Notification_Spec_Filter_Changed> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed", [
+            { no: 1, name: "paths", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Filter_Changed>): Notification_Spec_Filter_Changed {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.paths = [];
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Filter_Changed>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Filter_Changed): Notification_Spec_Filter_Changed {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated string paths */ 1:
+                    message.paths.push(reader.string());
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Filter_Changed, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated string paths = 1; */
+        for (let i = 0; i < message.paths.length; i++)
+            writer.tag(1, WireType.LengthDelimited).string(message.paths[i]);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed
+ */
+export const Notification_Spec_Filter_Changed = new Notification_Spec_Filter_Changed$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Delivery$Type extends MessageType<Notification_Spec_Delivery> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Delivery", [
+            { no: 1, name: "timeout", kind: "message", T: () => Duration },
+            { no: 2, name: "retry", kind: "message", T: () => Notification_Spec_Delivery_Retry },
+            { no: 3, name: "maxConcurrentRequests", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Delivery>): Notification_Spec_Delivery {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.maxConcurrentRequests = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Delivery>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Delivery): Notification_Spec_Delivery {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.Duration timeout */ 1:
+                    message.timeout = Duration.internalBinaryRead(reader, reader.uint32(), options, message.timeout);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry retry */ 2:
+                    message.retry = Notification_Spec_Delivery_Retry.internalBinaryRead(reader, reader.uint32(), options, message.retry);
+                    break;
+                case /* uint32 maxConcurrentRequests */ 3:
+                    message.maxConcurrentRequests = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Delivery, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.Duration timeout = 1; */
+        if (message.timeout)
+            Duration.internalBinaryWrite(message.timeout, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry retry = 2; */
+        if (message.retry)
+            Notification_Spec_Delivery_Retry.internalBinaryWrite(message.retry, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 maxConcurrentRequests = 3; */
+        if (message.maxConcurrentRequests !== 0)
+            writer.tag(3, WireType.Varint).uint32(message.maxConcurrentRequests);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Delivery
+ */
+export const Notification_Spec_Delivery = new Notification_Spec_Delivery$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Delivery_Retry$Type extends MessageType<Notification_Spec_Delivery_Retry> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry", [
+            { no: 1, name: "maxAttempts", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Delivery_Retry>): Notification_Spec_Delivery_Retry {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.maxAttempts = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Delivery_Retry>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Delivery_Retry): Notification_Spec_Delivery_Retry {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 maxAttempts */ 1:
+                    message.maxAttempts = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Delivery_Retry, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 maxAttempts = 1; */
+        if (message.maxAttempts !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.maxAttempts);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry
+ */
+export const Notification_Spec_Delivery_Retry = new Notification_Spec_Delivery_Retry$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook$Type extends MessageType<Notification_Spec_Webhook> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook", [
+            { no: 1, name: "url", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "auth", kind: "message", T: () => Notification_Spec_Webhook_Auth },
+            { no: 3, name: "signature", kind: "message", T: () => Notification_Spec_Webhook_Signature },
+            { no: 5, name: "payload", kind: "message", T: () => Notification_Spec_Webhook_Payload },
+            { no: 6, name: "headers", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Notification_Spec_Webhook_Header },
+            { no: 7, name: "tls", kind: "message", T: () => Notification_Spec_Webhook_TLS }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook>): Notification_Spec_Webhook {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.url = "";
+        message.headers = [];
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook): Notification_Spec_Webhook {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string url */ 1:
+                    message.url = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth auth */ 2:
+                    message.auth = Notification_Spec_Webhook_Auth.internalBinaryRead(reader, reader.uint32(), options, message.auth);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature signature */ 3:
+                    message.signature = Notification_Spec_Webhook_Signature.internalBinaryRead(reader, reader.uint32(), options, message.signature);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload payload */ 5:
+                    message.payload = Notification_Spec_Webhook_Payload.internalBinaryRead(reader, reader.uint32(), options, message.payload);
+                    break;
+                case /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header headers */ 6:
+                    message.headers.push(Notification_Spec_Webhook_Header.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS tls */ 7:
+                    message.tls = Notification_Spec_Webhook_TLS.internalBinaryRead(reader, reader.uint32(), options, message.tls);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string url = 1; */
+        if (message.url !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.url);
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth auth = 2; */
+        if (message.auth)
+            Notification_Spec_Webhook_Auth.internalBinaryWrite(message.auth, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature signature = 3; */
+        if (message.signature)
+            Notification_Spec_Webhook_Signature.internalBinaryWrite(message.signature, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload payload = 5; */
+        if (message.payload)
+            Notification_Spec_Webhook_Payload.internalBinaryWrite(message.payload, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header headers = 6; */
+        for (let i = 0; i < message.headers.length; i++)
+            Notification_Spec_Webhook_Header.internalBinaryWrite(message.headers[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS tls = 7; */
+        if (message.tls)
+            Notification_Spec_Webhook_TLS.internalBinaryWrite(message.tls, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook
+ */
+export const Notification_Spec_Webhook = new Notification_Spec_Webhook$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Auth$Type extends MessageType<Notification_Spec_Webhook_Auth> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth", [
+            { no: 1, name: "bearer", kind: "message", oneof: "type", T: () => Notification_Spec_Webhook_Auth_Bearer },
+            { no: 2, name: "basic", kind: "message", oneof: "type", T: () => Notification_Spec_Webhook_Auth_Basic },
+            { no: 3, name: "custom", kind: "message", oneof: "type", T: () => Notification_Spec_Webhook_Auth_Custom }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Auth>): Notification_Spec_Webhook_Auth {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Auth>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Auth): Notification_Spec_Webhook_Auth {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer bearer */ 1:
+                    message.type = {
+                        oneofKind: "bearer",
+                        bearer: Notification_Spec_Webhook_Auth_Bearer.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).bearer)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic basic */ 2:
+                    message.type = {
+                        oneofKind: "basic",
+                        basic: Notification_Spec_Webhook_Auth_Basic.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).basic)
+                    };
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom custom */ 3:
+                    message.type = {
+                        oneofKind: "custom",
+                        custom: Notification_Spec_Webhook_Auth_Custom.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).custom)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Auth, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer bearer = 1; */
+        if (message.type.oneofKind === "bearer")
+            Notification_Spec_Webhook_Auth_Bearer.internalBinaryWrite(message.type.bearer, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic basic = 2; */
+        if (message.type.oneofKind === "basic")
+            Notification_Spec_Webhook_Auth_Basic.internalBinaryWrite(message.type.basic, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom custom = 3; */
+        if (message.type.oneofKind === "custom")
+            Notification_Spec_Webhook_Auth_Custom.internalBinaryWrite(message.type.custom, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth
+ */
+export const Notification_Spec_Webhook_Auth = new Notification_Spec_Webhook_Auth$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Auth_Bearer$Type extends MessageType<Notification_Spec_Webhook_Auth_Bearer> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer", [
+            { no: 1, name: "fromSecret", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Auth_Bearer>): Notification_Spec_Webhook_Auth_Bearer {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Auth_Bearer>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Auth_Bearer): Notification_Spec_Webhook_Auth_Bearer {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string fromSecret */ 1:
+                    message.type = {
+                        oneofKind: "fromSecret",
+                        fromSecret: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Auth_Bearer, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string fromSecret = 1; */
+        if (message.type.oneofKind === "fromSecret")
+            writer.tag(1, WireType.LengthDelimited).string(message.type.fromSecret);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer
+ */
+export const Notification_Spec_Webhook_Auth_Bearer = new Notification_Spec_Webhook_Auth_Bearer$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Auth_Basic$Type extends MessageType<Notification_Spec_Webhook_Auth_Basic> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic", [
+            { no: 1, name: "username", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "password", kind: "message", T: () => Notification_Spec_Webhook_Auth_Basic_Password }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Auth_Basic>): Notification_Spec_Webhook_Auth_Basic {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.username = "";
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Auth_Basic>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Auth_Basic): Notification_Spec_Webhook_Auth_Basic {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string username */ 1:
+                    message.username = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password password */ 2:
+                    message.password = Notification_Spec_Webhook_Auth_Basic_Password.internalBinaryRead(reader, reader.uint32(), options, message.password);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Auth_Basic, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string username = 1; */
+        if (message.username !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.username);
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password password = 2; */
+        if (message.password)
+            Notification_Spec_Webhook_Auth_Basic_Password.internalBinaryWrite(message.password, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic
+ */
+export const Notification_Spec_Webhook_Auth_Basic = new Notification_Spec_Webhook_Auth_Basic$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Auth_Basic_Password$Type extends MessageType<Notification_Spec_Webhook_Auth_Basic_Password> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password", [
+            { no: 1, name: "fromSecret", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Auth_Basic_Password>): Notification_Spec_Webhook_Auth_Basic_Password {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Auth_Basic_Password>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Auth_Basic_Password): Notification_Spec_Webhook_Auth_Basic_Password {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string fromSecret */ 1:
+                    message.type = {
+                        oneofKind: "fromSecret",
+                        fromSecret: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Auth_Basic_Password, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string fromSecret = 1; */
+        if (message.type.oneofKind === "fromSecret")
+            writer.tag(1, WireType.LengthDelimited).string(message.type.fromSecret);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password
+ */
+export const Notification_Spec_Webhook_Auth_Basic_Password = new Notification_Spec_Webhook_Auth_Basic_Password$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Auth_Custom$Type extends MessageType<Notification_Spec_Webhook_Auth_Custom> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom", [
+            { no: 1, name: "header", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "value", kind: "message", T: () => Notification_Spec_Webhook_Auth_Custom_Value }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Auth_Custom>): Notification_Spec_Webhook_Auth_Custom {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.header = "";
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Auth_Custom>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Auth_Custom): Notification_Spec_Webhook_Auth_Custom {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string header */ 1:
+                    message.header = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value value */ 2:
+                    message.value = Notification_Spec_Webhook_Auth_Custom_Value.internalBinaryRead(reader, reader.uint32(), options, message.value);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Auth_Custom, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string header = 1; */
+        if (message.header !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.header);
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value value = 2; */
+        if (message.value)
+            Notification_Spec_Webhook_Auth_Custom_Value.internalBinaryWrite(message.value, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom
+ */
+export const Notification_Spec_Webhook_Auth_Custom = new Notification_Spec_Webhook_Auth_Custom$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Auth_Custom_Value$Type extends MessageType<Notification_Spec_Webhook_Auth_Custom_Value> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value", [
+            { no: 1, name: "fromSecret", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Auth_Custom_Value>): Notification_Spec_Webhook_Auth_Custom_Value {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Auth_Custom_Value>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Auth_Custom_Value): Notification_Spec_Webhook_Auth_Custom_Value {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string fromSecret */ 1:
+                    message.type = {
+                        oneofKind: "fromSecret",
+                        fromSecret: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Auth_Custom_Value, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string fromSecret = 1; */
+        if (message.type.oneofKind === "fromSecret")
+            writer.tag(1, WireType.LengthDelimited).string(message.type.fromSecret);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value
+ */
+export const Notification_Spec_Webhook_Auth_Custom_Value = new Notification_Spec_Webhook_Auth_Custom_Value$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Signature$Type extends MessageType<Notification_Spec_Webhook_Signature> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature", [
+            { no: 1, name: "hmac", kind: "message", T: () => Notification_Spec_Webhook_Signature_HMAC }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Signature>): Notification_Spec_Webhook_Signature {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Signature>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Signature): Notification_Spec_Webhook_Signature {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC hmac */ 1:
+                    message.hmac = Notification_Spec_Webhook_Signature_HMAC.internalBinaryRead(reader, reader.uint32(), options, message.hmac);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Signature, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC hmac = 1; */
+        if (message.hmac)
+            Notification_Spec_Webhook_Signature_HMAC.internalBinaryWrite(message.hmac, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature
+ */
+export const Notification_Spec_Webhook_Signature = new Notification_Spec_Webhook_Signature$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Signature_HMAC$Type extends MessageType<Notification_Spec_Webhook_Signature_HMAC> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC", [
+            { no: 1, name: "secret", kind: "message", T: () => Notification_Spec_SecretRef },
+            { no: 2, name: "previousSecret", kind: "message", T: () => Notification_Spec_SecretRef }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Signature_HMAC>): Notification_Spec_Webhook_Signature_HMAC {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Signature_HMAC>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Signature_HMAC): Notification_Spec_Webhook_Signature_HMAC {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.SecretRef secret */ 1:
+                    message.secret = Notification_Spec_SecretRef.internalBinaryRead(reader, reader.uint32(), options, message.secret);
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.SecretRef previousSecret */ 2:
+                    message.previousSecret = Notification_Spec_SecretRef.internalBinaryRead(reader, reader.uint32(), options, message.previousSecret);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Signature_HMAC, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.enterprise.v1.Notification.Spec.SecretRef secret = 1; */
+        if (message.secret)
+            Notification_Spec_SecretRef.internalBinaryWrite(message.secret, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.Notification.Spec.SecretRef previousSecret = 2; */
+        if (message.previousSecret)
+            Notification_Spec_SecretRef.internalBinaryWrite(message.previousSecret, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC
+ */
+export const Notification_Spec_Webhook_Signature_HMAC = new Notification_Spec_Webhook_Signature_HMAC$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Payload$Type extends MessageType<Notification_Spec_Webhook_Payload> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload", [
+            { no: 1, name: "mode", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode", Notification_Spec_Webhook_Payload_Mode] }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Payload>): Notification_Spec_Webhook_Payload {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.mode = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Payload>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Payload): Notification_Spec_Webhook_Payload {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode */ 1:
+                    message.mode = reader.int32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Payload, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode = 1; */
+        if (message.mode !== 0)
+            writer.tag(1, WireType.Varint).int32(message.mode);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload
+ */
+export const Notification_Spec_Webhook_Payload = new Notification_Spec_Webhook_Payload$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Header$Type extends MessageType<Notification_Spec_Webhook_Header> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header", [
+            { no: 1, name: "key", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "value", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Header>): Notification_Spec_Webhook_Header {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.key = "";
+        message.value = "";
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Header>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Header): Notification_Spec_Webhook_Header {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string key */ 1:
+                    message.key = reader.string();
+                    break;
+                case /* string value */ 2:
+                    message.value = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Header, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string key = 1; */
+        if (message.key !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.key);
+        /* string value = 2; */
+        if (message.value !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.value);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header
+ */
+export const Notification_Spec_Webhook_Header = new Notification_Spec_Webhook_Header$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_TLS$Type extends MessageType<Notification_Spec_Webhook_TLS> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS", [
+            { no: 1, name: "caPEM", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_TLS>): Notification_Spec_Webhook_TLS {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.caPEM = "";
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_TLS>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_TLS): Notification_Spec_Webhook_TLS {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string caPEM */ 1:
+                    message.caPEM = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_TLS, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string caPEM = 1; */
+        if (message.caPEM !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.caPEM);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS
+ */
+export const Notification_Spec_Webhook_TLS = new Notification_Spec_Webhook_TLS$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Status$Type extends MessageType<Notification_Status> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Status", [
+            { no: 1, name: "type", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.Notification.Status.Type", Notification_Status_Type] },
+            { no: 2, name: "state", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.Notification.Status.State", Notification_Status_State] },
+            { no: 3, name: "endpointID", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "message", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "stateUpdatedAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Status>): Notification_Status {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = 0;
+        message.state = 0;
+        message.endpointID = "";
+        message.message = "";
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Status>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Status): Notification_Status {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.enterprise.v1.Notification.Status.Type type */ 1:
+                    message.type = reader.int32();
+                    break;
+                case /* octelium.api.main.enterprise.v1.Notification.Status.State state */ 2:
+                    message.state = reader.int32();
+                    break;
+                case /* string endpointID */ 3:
+                    message.endpointID = reader.string();
+                    break;
+                case /* string message */ 4:
+                    message.message = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp stateUpdatedAt */ 5:
+                    message.stateUpdatedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.stateUpdatedAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.enterprise.v1.Notification.Status.Type type = 1; */
+        if (message.type !== 0)
+            writer.tag(1, WireType.Varint).int32(message.type);
+        /* octelium.api.main.enterprise.v1.Notification.Status.State state = 2; */
+        if (message.state !== 0)
+            writer.tag(2, WireType.Varint).int32(message.state);
+        /* string endpointID = 3; */
+        if (message.endpointID !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.endpointID);
+        /* string message = 4; */
+        if (message.message !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.message);
+        /* google.protobuf.Timestamp stateUpdatedAt = 5; */
+        if (message.stateUpdatedAt)
+            Timestamp.internalBinaryWrite(message.stateUpdatedAt, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Status
+ */
+export const Notification_Status = new Notification_Status$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationList$Type extends MessageType<NotificationList> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationList", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Notification },
+            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationList>): NotificationList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<NotificationList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationList): NotificationList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* repeated octelium.api.main.enterprise.v1.Notification items */ 3:
+                    message.items.push(Notification.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
+                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* repeated octelium.api.main.enterprise.v1.Notification items = 3; */
+        for (let i = 0; i < message.items.length; i++)
+            Notification.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
+        if (message.listResponseMeta)
+            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationList
+ */
+export const NotificationList = new NotificationList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListNotificationOptions$Type extends MessageType<ListNotificationOptions> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.ListNotificationOptions", [
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
+        ]);
+    }
+    create(value?: PartialMessage<ListNotificationOptions>): ListNotificationOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ListNotificationOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListNotificationOptions): ListNotificationOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
+                    message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListNotificationOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
+        if (message.common)
+            CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ListNotificationOptions
+ */
+export const ListNotificationOptions = new ListNotificationOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationDelivery$Type extends MessageType<NotificationDelivery> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationDelivery", [
+            { no: 1, name: "id", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "notificationRef", kind: "message", T: () => ObjectReference },
+            { no: 3, name: "state", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.NotificationDelivery.State", NotificationDelivery_State] },
+            { no: 4, name: "isTest", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 5, name: "events", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => NotificationDelivery_Event },
+            { no: 6, name: "createdAt", kind: "message", T: () => Timestamp },
+            { no: 7, name: "nextAttemptAt", kind: "message", T: () => Timestamp },
+            { no: 8, name: "attemptCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 9, name: "attempts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => NotificationDelivery_Attempt },
+            { no: 10, name: "payload", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 11, name: "lastAttempt", kind: "message", T: () => NotificationDelivery_Attempt }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationDelivery>): NotificationDelivery {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.id = "";
+        message.state = 0;
+        message.isTest = false;
+        message.events = [];
+        message.attemptCount = 0;
+        message.attempts = [];
+        message.payload = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationDelivery>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationDelivery): NotificationDelivery {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string id */ 1:
+                    message.id = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 2:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                case /* octelium.api.main.enterprise.v1.NotificationDelivery.State state */ 3:
+                    message.state = reader.int32();
+                    break;
+                case /* bool isTest */ 4:
+                    message.isTest = reader.bool();
+                    break;
+                case /* repeated octelium.api.main.enterprise.v1.NotificationDelivery.Event events */ 5:
+                    message.events.push(NotificationDelivery_Event.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* google.protobuf.Timestamp createdAt */ 6:
+                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                case /* google.protobuf.Timestamp nextAttemptAt */ 7:
+                    message.nextAttemptAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.nextAttemptAt);
+                    break;
+                case /* uint32 attemptCount */ 8:
+                    message.attemptCount = reader.uint32();
+                    break;
+                case /* repeated octelium.api.main.enterprise.v1.NotificationDelivery.Attempt attempts */ 9:
+                    message.attempts.push(NotificationDelivery_Attempt.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* string payload */ 10:
+                    message.payload = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.NotificationDelivery.Attempt lastAttempt */ 11:
+                    message.lastAttempt = NotificationDelivery_Attempt.internalBinaryRead(reader, reader.uint32(), options, message.lastAttempt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationDelivery, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string id = 1; */
+        if (message.id !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.id);
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 2; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.NotificationDelivery.State state = 3; */
+        if (message.state !== 0)
+            writer.tag(3, WireType.Varint).int32(message.state);
+        /* bool isTest = 4; */
+        if (message.isTest !== false)
+            writer.tag(4, WireType.Varint).bool(message.isTest);
+        /* repeated octelium.api.main.enterprise.v1.NotificationDelivery.Event events = 5; */
+        for (let i = 0; i < message.events.length; i++)
+            NotificationDelivery_Event.internalBinaryWrite(message.events[i], writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp createdAt = 6; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp nextAttemptAt = 7; */
+        if (message.nextAttemptAt)
+            Timestamp.internalBinaryWrite(message.nextAttemptAt, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 attemptCount = 8; */
+        if (message.attemptCount !== 0)
+            writer.tag(8, WireType.Varint).uint32(message.attemptCount);
+        /* repeated octelium.api.main.enterprise.v1.NotificationDelivery.Attempt attempts = 9; */
+        for (let i = 0; i < message.attempts.length; i++)
+            NotificationDelivery_Attempt.internalBinaryWrite(message.attempts[i], writer.tag(9, WireType.LengthDelimited).fork(), options).join();
+        /* string payload = 10; */
+        if (message.payload !== "")
+            writer.tag(10, WireType.LengthDelimited).string(message.payload);
+        /* octelium.api.main.enterprise.v1.NotificationDelivery.Attempt lastAttempt = 11; */
+        if (message.lastAttempt)
+            NotificationDelivery_Attempt.internalBinaryWrite(message.lastAttempt, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationDelivery
+ */
+export const NotificationDelivery = new NotificationDelivery$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationDelivery_Event$Type extends MessageType<NotificationDelivery_Event> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationDelivery.Event", [
+            { no: 1, name: "id", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "type", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "subject", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "time", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationDelivery_Event>): NotificationDelivery_Event {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.id = "";
+        message.type = "";
+        message.subject = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationDelivery_Event>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationDelivery_Event): NotificationDelivery_Event {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string id */ 1:
+                    message.id = reader.string();
+                    break;
+                case /* string type */ 2:
+                    message.type = reader.string();
+                    break;
+                case /* string subject */ 3:
+                    message.subject = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp time */ 4:
+                    message.time = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.time);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationDelivery_Event, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string id = 1; */
+        if (message.id !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.id);
+        /* string type = 2; */
+        if (message.type !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.type);
+        /* string subject = 3; */
+        if (message.subject !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.subject);
+        /* google.protobuf.Timestamp time = 4; */
+        if (message.time)
+            Timestamp.internalBinaryWrite(message.time, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationDelivery.Event
+ */
+export const NotificationDelivery_Event = new NotificationDelivery_Event$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationDelivery_Attempt$Type extends MessageType<NotificationDelivery_Attempt> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationDelivery.Attempt", [
+            { no: 1, name: "attempt", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 2, name: "startedAt", kind: "message", T: () => Timestamp },
+            { no: 3, name: "duration", kind: "message", T: () => Duration },
+            { no: 4, name: "statusCode", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 5, name: "error", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 6, name: "responseBody", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationDelivery_Attempt>): NotificationDelivery_Attempt {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.attempt = 0;
+        message.statusCode = 0;
+        message.error = "";
+        message.responseBody = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationDelivery_Attempt>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationDelivery_Attempt): NotificationDelivery_Attempt {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 attempt */ 1:
+                    message.attempt = reader.uint32();
+                    break;
+                case /* google.protobuf.Timestamp startedAt */ 2:
+                    message.startedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.startedAt);
+                    break;
+                case /* octelium.api.main.meta.v1.Duration duration */ 3:
+                    message.duration = Duration.internalBinaryRead(reader, reader.uint32(), options, message.duration);
+                    break;
+                case /* uint32 statusCode */ 4:
+                    message.statusCode = reader.uint32();
+                    break;
+                case /* string error */ 5:
+                    message.error = reader.string();
+                    break;
+                case /* string responseBody */ 6:
+                    message.responseBody = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationDelivery_Attempt, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 attempt = 1; */
+        if (message.attempt !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.attempt);
+        /* google.protobuf.Timestamp startedAt = 2; */
+        if (message.startedAt)
+            Timestamp.internalBinaryWrite(message.startedAt, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.Duration duration = 3; */
+        if (message.duration)
+            Duration.internalBinaryWrite(message.duration, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 statusCode = 4; */
+        if (message.statusCode !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.statusCode);
+        /* string error = 5; */
+        if (message.error !== "")
+            writer.tag(5, WireType.LengthDelimited).string(message.error);
+        /* string responseBody = 6; */
+        if (message.responseBody !== "")
+            writer.tag(6, WireType.LengthDelimited).string(message.responseBody);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationDelivery.Attempt
+ */
+export const NotificationDelivery_Attempt = new NotificationDelivery_Attempt$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class TestNotificationRequest$Type extends MessageType<TestNotificationRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.TestNotificationRequest", [
+            { no: 1, name: "notificationRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<TestNotificationRequest>): TestNotificationRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<TestNotificationRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: TestNotificationRequest): TestNotificationRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 1:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: TestNotificationRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 1; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.TestNotificationRequest
+ */
+export const TestNotificationRequest = new TestNotificationRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ResumeNotificationRequest$Type extends MessageType<ResumeNotificationRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.ResumeNotificationRequest", [
+            { no: 1, name: "notificationRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<ResumeNotificationRequest>): ResumeNotificationRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ResumeNotificationRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResumeNotificationRequest): ResumeNotificationRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 1:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ResumeNotificationRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 1; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ResumeNotificationRequest
+ */
+export const ResumeNotificationRequest = new ResumeNotificationRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListNotificationDeliveryOptions$Type extends MessageType<ListNotificationDeliveryOptions> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.ListNotificationDeliveryOptions", [
+            { no: 1, name: "notificationRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "states", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.enterprise.v1.NotificationDelivery.State", NotificationDelivery_State] },
+            { no: 3, name: "cursor", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<ListNotificationDeliveryOptions>): ListNotificationDeliveryOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.states = [];
+        message.cursor = "";
+        if (value !== undefined)
+            reflectionMergePartial<ListNotificationDeliveryOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListNotificationDeliveryOptions): ListNotificationDeliveryOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 1:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                case /* repeated octelium.api.main.enterprise.v1.NotificationDelivery.State states */ 2:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.states.push(reader.int32());
+                    else
+                        message.states.push(reader.int32());
+                    break;
+                case /* string cursor */ 3:
+                    message.cursor = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListNotificationDeliveryOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 1; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.enterprise.v1.NotificationDelivery.State states = 2; */
+        if (message.states.length) {
+            writer.tag(2, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.states.length; i++)
+                writer.int32(message.states[i]);
+            writer.join();
+        }
+        /* string cursor = 3; */
+        if (message.cursor !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.cursor);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ListNotificationDeliveryOptions
+ */
+export const ListNotificationDeliveryOptions = new ListNotificationDeliveryOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationDeliveryList$Type extends MessageType<NotificationDeliveryList> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationDeliveryList", [
+            { no: 1, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => NotificationDelivery },
+            { no: 2, name: "nextCursor", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationDeliveryList>): NotificationDeliveryList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.items = [];
+        message.nextCursor = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationDeliveryList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationDeliveryList): NotificationDeliveryList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.enterprise.v1.NotificationDelivery items */ 1:
+                    message.items.push(NotificationDelivery.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* string nextCursor */ 2:
+                    message.nextCursor = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationDeliveryList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.enterprise.v1.NotificationDelivery items = 1; */
+        for (let i = 0; i < message.items.length; i++)
+            NotificationDelivery.internalBinaryWrite(message.items[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string nextCursor = 2; */
+        if (message.nextCursor !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.nextCursor);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationDeliveryList
+ */
+export const NotificationDeliveryList = new NotificationDeliveryList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetNotificationDeliveryRequest$Type extends MessageType<GetNotificationDeliveryRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.GetNotificationDeliveryRequest", [
+            { no: 1, name: "id", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<GetNotificationDeliveryRequest>): GetNotificationDeliveryRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.id = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetNotificationDeliveryRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetNotificationDeliveryRequest): GetNotificationDeliveryRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string id */ 1:
+                    message.id = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetNotificationDeliveryRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string id = 1; */
+        if (message.id !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.id);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.GetNotificationDeliveryRequest
+ */
+export const GetNotificationDeliveryRequest = new GetNotificationDeliveryRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class RedeliverNotificationDeliveryRequest$Type extends MessageType<RedeliverNotificationDeliveryRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.RedeliverNotificationDeliveryRequest", [
+            { no: 1, name: "id", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<RedeliverNotificationDeliveryRequest>): RedeliverNotificationDeliveryRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.id = "";
+        if (value !== undefined)
+            reflectionMergePartial<RedeliverNotificationDeliveryRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: RedeliverNotificationDeliveryRequest): RedeliverNotificationDeliveryRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string id */ 1:
+                    message.id = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: RedeliverNotificationDeliveryRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string id = 1; */
+        if (message.id !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.id);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.RedeliverNotificationDeliveryRequest
+ */
+export const RedeliverNotificationDeliveryRequest = new RedeliverNotificationDeliveryRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetNotificationSummaryRequest$Type extends MessageType<GetNotificationSummaryRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.GetNotificationSummaryRequest", [
+            { no: 1, name: "notificationRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<GetNotificationSummaryRequest>): GetNotificationSummaryRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<GetNotificationSummaryRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetNotificationSummaryRequest): GetNotificationSummaryRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 1:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetNotificationSummaryRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 1; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.GetNotificationSummaryRequest
+ */
+export const GetNotificationSummaryRequest = new GetNotificationSummaryRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetNotificationSummaryResponse$Type extends MessageType<GetNotificationSummaryResponse> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.GetNotificationSummaryResponse", [
+            { no: 1, name: "totalPending", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 2, name: "totalSucceeded", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 3, name: "totalFailed", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 4, name: "totalCancelled", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 5, name: "totalDropped", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 6, name: "filterErrors", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 7, name: "lastSuccessAt", kind: "message", T: () => Timestamp },
+            { no: 8, name: "lastFailureAt", kind: "message", T: () => Timestamp },
+            { no: 9, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 10, name: "verification", kind: "message", T: () => GetNotificationSummaryResponse_Verification }
+        ]);
+    }
+    create(value?: PartialMessage<GetNotificationSummaryResponse>): GetNotificationSummaryResponse {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.totalPending = 0;
+        message.totalSucceeded = 0;
+        message.totalFailed = 0;
+        message.totalCancelled = 0;
+        message.totalDropped = 0;
+        message.filterErrors = 0;
+        message.lastError = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetNotificationSummaryResponse>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetNotificationSummaryResponse): GetNotificationSummaryResponse {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint64 totalPending */ 1:
+                    message.totalPending = reader.uint64().toNumber();
+                    break;
+                case /* uint64 totalSucceeded */ 2:
+                    message.totalSucceeded = reader.uint64().toNumber();
+                    break;
+                case /* uint64 totalFailed */ 3:
+                    message.totalFailed = reader.uint64().toNumber();
+                    break;
+                case /* uint64 totalCancelled */ 4:
+                    message.totalCancelled = reader.uint64().toNumber();
+                    break;
+                case /* uint64 totalDropped */ 5:
+                    message.totalDropped = reader.uint64().toNumber();
+                    break;
+                case /* uint64 filterErrors */ 6:
+                    message.filterErrors = reader.uint64().toNumber();
+                    break;
+                case /* google.protobuf.Timestamp lastSuccessAt */ 7:
+                    message.lastSuccessAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastSuccessAt);
+                    break;
+                case /* google.protobuf.Timestamp lastFailureAt */ 8:
+                    message.lastFailureAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastFailureAt);
+                    break;
+                case /* string lastError */ 9:
+                    message.lastError = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification verification */ 10:
+                    message.verification = GetNotificationSummaryResponse_Verification.internalBinaryRead(reader, reader.uint32(), options, message.verification);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetNotificationSummaryResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint64 totalPending = 1; */
+        if (message.totalPending !== 0)
+            writer.tag(1, WireType.Varint).uint64(message.totalPending);
+        /* uint64 totalSucceeded = 2; */
+        if (message.totalSucceeded !== 0)
+            writer.tag(2, WireType.Varint).uint64(message.totalSucceeded);
+        /* uint64 totalFailed = 3; */
+        if (message.totalFailed !== 0)
+            writer.tag(3, WireType.Varint).uint64(message.totalFailed);
+        /* uint64 totalCancelled = 4; */
+        if (message.totalCancelled !== 0)
+            writer.tag(4, WireType.Varint).uint64(message.totalCancelled);
+        /* uint64 totalDropped = 5; */
+        if (message.totalDropped !== 0)
+            writer.tag(5, WireType.Varint).uint64(message.totalDropped);
+        /* uint64 filterErrors = 6; */
+        if (message.filterErrors !== 0)
+            writer.tag(6, WireType.Varint).uint64(message.filterErrors);
+        /* google.protobuf.Timestamp lastSuccessAt = 7; */
+        if (message.lastSuccessAt)
+            Timestamp.internalBinaryWrite(message.lastSuccessAt, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp lastFailureAt = 8; */
+        if (message.lastFailureAt)
+            Timestamp.internalBinaryWrite(message.lastFailureAt, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
+        /* string lastError = 9; */
+        if (message.lastError !== "")
+            writer.tag(9, WireType.LengthDelimited).string(message.lastError);
+        /* octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification verification = 10; */
+        if (message.verification)
+            GetNotificationSummaryResponse_Verification.internalBinaryWrite(message.verification, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.GetNotificationSummaryResponse
+ */
+export const GetNotificationSummaryResponse = new GetNotificationSummaryResponse$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetNotificationSummaryResponse_Verification$Type extends MessageType<GetNotificationSummaryResponse_Verification> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification", [
+            { no: 1, name: "endpointID", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "jwksURL", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<GetNotificationSummaryResponse_Verification>): GetNotificationSummaryResponse_Verification {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.endpointID = "";
+        message.jwksURL = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetNotificationSummaryResponse_Verification>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetNotificationSummaryResponse_Verification): GetNotificationSummaryResponse_Verification {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string endpointID */ 1:
+                    message.endpointID = reader.string();
+                    break;
+                case /* string jwksURL */ 2:
+                    message.jwksURL = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetNotificationSummaryResponse_Verification, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string endpointID = 1; */
+        if (message.endpointID !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.endpointID);
+        /* string jwksURL = 2; */
+        if (message.jwksURL !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.jwksURL);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.GetNotificationSummaryResponse.Verification
+ */
+export const GetNotificationSummaryResponse_Verification = new GetNotificationSummaryResponse_Verification$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListNotificationEventTypeRequest$Type extends MessageType<ListNotificationEventTypeRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.ListNotificationEventTypeRequest", []);
+    }
+    create(value?: PartialMessage<ListNotificationEventTypeRequest>): ListNotificationEventTypeRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ListNotificationEventTypeRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListNotificationEventTypeRequest): ListNotificationEventTypeRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListNotificationEventTypeRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ListNotificationEventTypeRequest
+ */
+export const ListNotificationEventTypeRequest = new ListNotificationEventTypeRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEventType$Type extends MessageType<NotificationEventType> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEventType", [
+            { no: 1, name: "type", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "action", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationEventType>): NotificationEventType {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = "";
+        message.apiVersion = "";
+        message.kind = "";
+        message.action = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEventType>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEventType): NotificationEventType {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string type */ 1:
+                    message.type = reader.string();
+                    break;
+                case /* string apiVersion */ 2:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 3:
+                    message.kind = reader.string();
+                    break;
+                case /* string action */ 4:
+                    message.action = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEventType, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string type = 1; */
+        if (message.type !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.type);
+        /* string apiVersion = 2; */
+        if (message.apiVersion !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 3; */
+        if (message.kind !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.kind);
+        /* string action = 4; */
+        if (message.action !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.action);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEventType
+ */
+export const NotificationEventType = new NotificationEventType$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEventTypeList$Type extends MessageType<NotificationEventTypeList> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEventTypeList", [
+            { no: 1, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => NotificationEventType }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationEventTypeList>): NotificationEventTypeList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEventTypeList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEventTypeList): NotificationEventTypeList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.enterprise.v1.NotificationEventType items */ 1:
+                    message.items.push(NotificationEventType.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEventTypeList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.enterprise.v1.NotificationEventType items = 1; */
+        for (let i = 0; i < message.items.length; i++)
+            NotificationEventType.internalBinaryWrite(message.items[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEventTypeList
+ */
+export const NotificationEventTypeList = new NotificationEventTypeList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListNotificationSigningKeyRequest$Type extends MessageType<ListNotificationSigningKeyRequest> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.ListNotificationSigningKeyRequest", []);
+    }
+    create(value?: PartialMessage<ListNotificationSigningKeyRequest>): ListNotificationSigningKeyRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ListNotificationSigningKeyRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListNotificationSigningKeyRequest): ListNotificationSigningKeyRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListNotificationSigningKeyRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.ListNotificationSigningKeyRequest
+ */
+export const ListNotificationSigningKeyRequest = new ListNotificationSigningKeyRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationSigningKey$Type extends MessageType<NotificationSigningKey> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationSigningKey", [
+            { no: 1, name: "kid", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "state", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.NotificationSigningKey.State", NotificationSigningKey_State] },
+            { no: 3, name: "publicKey", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "createdAt", kind: "message", T: () => Timestamp },
+            { no: 5, name: "primaryAt", kind: "message", T: () => Timestamp },
+            { no: 6, name: "retireAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationSigningKey>): NotificationSigningKey {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.kid = "";
+        message.state = 0;
+        message.publicKey = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationSigningKey>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationSigningKey): NotificationSigningKey {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string kid */ 1:
+                    message.kid = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.NotificationSigningKey.State state */ 2:
+                    message.state = reader.int32();
+                    break;
+                case /* string publicKey */ 3:
+                    message.publicKey = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp createdAt */ 4:
+                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                case /* google.protobuf.Timestamp primaryAt */ 5:
+                    message.primaryAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.primaryAt);
+                    break;
+                case /* google.protobuf.Timestamp retireAt */ 6:
+                    message.retireAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.retireAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationSigningKey, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string kid = 1; */
+        if (message.kid !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.kid);
+        /* octelium.api.main.enterprise.v1.NotificationSigningKey.State state = 2; */
+        if (message.state !== 0)
+            writer.tag(2, WireType.Varint).int32(message.state);
+        /* string publicKey = 3; */
+        if (message.publicKey !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.publicKey);
+        /* google.protobuf.Timestamp createdAt = 4; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp primaryAt = 5; */
+        if (message.primaryAt)
+            Timestamp.internalBinaryWrite(message.primaryAt, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp retireAt = 6; */
+        if (message.retireAt)
+            Timestamp.internalBinaryWrite(message.retireAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationSigningKey
+ */
+export const NotificationSigningKey = new NotificationSigningKey$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationSigningKeyList$Type extends MessageType<NotificationSigningKeyList> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationSigningKeyList", [
+            { no: 1, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => NotificationSigningKey },
+            { no: 2, name: "jwksURL", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationSigningKeyList>): NotificationSigningKeyList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.items = [];
+        message.jwksURL = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationSigningKeyList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationSigningKeyList): NotificationSigningKeyList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.enterprise.v1.NotificationSigningKey items */ 1:
+                    message.items.push(NotificationSigningKey.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* string jwksURL */ 2:
+                    message.jwksURL = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationSigningKeyList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.enterprise.v1.NotificationSigningKey items = 1; */
+        for (let i = 0; i < message.items.length; i++)
+            NotificationSigningKey.internalBinaryWrite(message.items[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string jwksURL = 2; */
+        if (message.jwksURL !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.jwksURL);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationSigningKeyList
+ */
+export const NotificationSigningKeyList = new NotificationSigningKeyList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEvent$Type extends MessageType<NotificationEvent> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEvent", []);
+    }
+    create(value?: PartialMessage<NotificationEvent>): NotificationEvent {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEvent>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEvent): NotificationEvent {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEvent, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEvent
+ */
+export const NotificationEvent = new NotificationEvent$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEvent_Actor$Type extends MessageType<NotificationEvent_Actor> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEvent.Actor", [
+            { no: 1, name: "sessionRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 3, name: "operation", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationEvent_Actor>): NotificationEvent_Actor {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.operation = "";
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEvent_Actor>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEvent_Actor): NotificationEvent_Actor {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 1:
+                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 2:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* string operation */ 3:
+                    message.operation = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEvent_Actor, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 1; */
+        if (message.sessionRef)
+            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 2; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* string operation = 3; */
+        if (message.operation !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.operation);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEvent.Actor
+ */
+export const NotificationEvent_Actor = new NotificationEvent_Actor$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEvent_ResourceData$Type extends MessageType<NotificationEvent_ResourceData> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEvent.ResourceData", [
+            { no: 1, name: "resourceRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "previousResourceVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "actor", kind: "message", T: () => NotificationEvent_Actor },
+            { no: 4, name: "changedPaths", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "object", kind: "message", T: () => Struct },
+            { no: 6, name: "previousObject", kind: "message", T: () => Struct },
+            { no: 8, name: "isTruncated", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationEvent_ResourceData>): NotificationEvent_ResourceData {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.previousResourceVersion = "";
+        message.changedPaths = [];
+        message.isTruncated = false;
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEvent_ResourceData>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEvent_ResourceData): NotificationEvent_ResourceData {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference resourceRef */ 1:
+                    message.resourceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.resourceRef);
+                    break;
+                case /* string previousResourceVersion */ 2:
+                    message.previousResourceVersion = reader.string();
+                    break;
+                case /* octelium.api.main.enterprise.v1.NotificationEvent.Actor actor */ 3:
+                    message.actor = NotificationEvent_Actor.internalBinaryRead(reader, reader.uint32(), options, message.actor);
+                    break;
+                case /* repeated string changedPaths */ 4:
+                    message.changedPaths.push(reader.string());
+                    break;
+                case /* google.protobuf.Struct object */ 5:
+                    message.object = Struct.internalBinaryRead(reader, reader.uint32(), options, message.object);
+                    break;
+                case /* google.protobuf.Struct previousObject */ 6:
+                    message.previousObject = Struct.internalBinaryRead(reader, reader.uint32(), options, message.previousObject);
+                    break;
+                case /* bool isTruncated */ 8:
+                    message.isTruncated = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEvent_ResourceData, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference resourceRef = 1; */
+        if (message.resourceRef)
+            ObjectReference.internalBinaryWrite(message.resourceRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string previousResourceVersion = 2; */
+        if (message.previousResourceVersion !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.previousResourceVersion);
+        /* octelium.api.main.enterprise.v1.NotificationEvent.Actor actor = 3; */
+        if (message.actor)
+            NotificationEvent_Actor.internalBinaryWrite(message.actor, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* repeated string changedPaths = 4; */
+        for (let i = 0; i < message.changedPaths.length; i++)
+            writer.tag(4, WireType.LengthDelimited).string(message.changedPaths[i]);
+        /* google.protobuf.Struct object = 5; */
+        if (message.object)
+            Struct.internalBinaryWrite(message.object, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Struct previousObject = 6; */
+        if (message.previousObject)
+            Struct.internalBinaryWrite(message.previousObject, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* bool isTruncated = 8; */
+        if (message.isTruncated !== false)
+            writer.tag(8, WireType.Varint).bool(message.isTruncated);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEvent.ResourceData
+ */
+export const NotificationEvent_ResourceData = new NotificationEvent_ResourceData$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEvent_TestData$Type extends MessageType<NotificationEvent_TestData> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEvent.TestData", [
+            { no: 1, name: "notificationRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationEvent_TestData>): NotificationEvent_TestData {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEvent_TestData>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEvent_TestData): NotificationEvent_TestData {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 1:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEvent_TestData, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 1; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEvent.TestData
+ */
+export const NotificationEvent_TestData = new NotificationEvent_TestData$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NotificationEvent_EventsDroppedData$Type extends MessageType<NotificationEvent_EventsDroppedData> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData", [
+            { no: 1, name: "notificationRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "reason", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData.Reason", NotificationEvent_EventsDroppedData_Reason] },
+            { no: 3, name: "sourceRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "count", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 5, name: "firstAt", kind: "message", T: () => Timestamp },
+            { no: 6, name: "lastAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<NotificationEvent_EventsDroppedData>): NotificationEvent_EventsDroppedData {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.reason = 0;
+        message.count = 0;
+        if (value !== undefined)
+            reflectionMergePartial<NotificationEvent_EventsDroppedData>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NotificationEvent_EventsDroppedData): NotificationEvent_EventsDroppedData {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference notificationRef */ 1:
+                    message.notificationRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.notificationRef);
+                    break;
+                case /* octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData.Reason reason */ 2:
+                    message.reason = reader.int32();
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference sourceRef */ 3:
+                    message.sourceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sourceRef);
+                    break;
+                case /* uint64 count */ 4:
+                    message.count = reader.uint64().toNumber();
+                    break;
+                case /* google.protobuf.Timestamp firstAt */ 5:
+                    message.firstAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.firstAt);
+                    break;
+                case /* google.protobuf.Timestamp lastAt */ 6:
+                    message.lastAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NotificationEvent_EventsDroppedData, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference notificationRef = 1; */
+        if (message.notificationRef)
+            ObjectReference.internalBinaryWrite(message.notificationRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData.Reason reason = 2; */
+        if (message.reason !== 0)
+            writer.tag(2, WireType.Varint).int32(message.reason);
+        /* octelium.api.main.meta.v1.ObjectReference sourceRef = 3; */
+        if (message.sourceRef)
+            ObjectReference.internalBinaryWrite(message.sourceRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* uint64 count = 4; */
+        if (message.count !== 0)
+            writer.tag(4, WireType.Varint).uint64(message.count);
+        /* google.protobuf.Timestamp firstAt = 5; */
+        if (message.firstAt)
+            Timestamp.internalBinaryWrite(message.firstAt, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp lastAt = 6; */
+        if (message.lastAt)
+            Timestamp.internalBinaryWrite(message.lastAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.NotificationEvent.EventsDroppedData
+ */
+export const NotificationEvent_EventsDroppedData = new NotificationEvent_EventsDroppedData$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class UserExtInfo$Type extends MessageType<UserExtInfo> {
     constructor() {
@@ -37183,6 +42040,19 @@ export const MainService = new ServiceType("octelium.api.main.enterprise.v1.Main
     { name: "UpdateDeviceManager", options: {}, I: DeviceManager, O: DeviceManager },
     { name: "DeleteDeviceManager", options: {}, I: DeleteOptions, O: OperationResult },
     { name: "ResetDeviceBinding", options: {}, I: ResetDeviceBindingRequest, O: OperationResult },
+    { name: "CreateNotification", options: {}, I: Notification, O: Notification },
+    { name: "GetNotification", options: {}, I: GetOptions, O: Notification },
+    { name: "ListNotification", options: {}, I: ListNotificationOptions, O: NotificationList },
+    { name: "UpdateNotification", options: {}, I: Notification, O: Notification },
+    { name: "DeleteNotification", options: {}, I: DeleteOptions, O: OperationResult },
+    { name: "TestNotification", options: {}, I: TestNotificationRequest, O: NotificationDelivery },
+    { name: "ResumeNotification", options: {}, I: ResumeNotificationRequest, O: OperationResult },
+    { name: "ListNotificationDelivery", options: {}, I: ListNotificationDeliveryOptions, O: NotificationDeliveryList },
+    { name: "GetNotificationDelivery", options: {}, I: GetNotificationDeliveryRequest, O: NotificationDelivery },
+    { name: "RedeliverNotificationDelivery", options: {}, I: RedeliverNotificationDeliveryRequest, O: NotificationDelivery },
+    { name: "GetNotificationSummary", options: {}, I: GetNotificationSummaryRequest, O: GetNotificationSummaryResponse },
+    { name: "ListNotificationEventType", options: {}, I: ListNotificationEventTypeRequest, O: NotificationEventTypeList },
+    { name: "ListNotificationSigningKey", options: {}, I: ListNotificationSigningKeyRequest, O: NotificationSigningKeyList },
     { name: "GetCoreCondition", options: {}, I: Condition, O: Condition$ }
 ]);
 /**

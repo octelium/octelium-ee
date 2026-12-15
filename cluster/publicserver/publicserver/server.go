@@ -45,6 +45,8 @@ type Server struct {
 	integrationSrv *ingress.Server
 
 	oidcInfo atomic.Value
+
+	notificationJWKS notificationJWKS
 }
 
 type oidcInfo struct {
@@ -204,6 +206,11 @@ func (s *Server) handleWellKnown(w http.ResponseWriter, r *http.Request) {
 
 	path := strings.Trim(r.URL.Path, "/")
 	parts := strings.Split(path, "/")
+
+	if path == ".well-known/notifications/jwks" {
+		s.handleNotificationJWKS(w, r)
+		return
+	}
 
 	if len(parts) != 4 ||
 		parts[0] != ".well-known" ||

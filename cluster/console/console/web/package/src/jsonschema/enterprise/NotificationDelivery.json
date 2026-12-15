@@ -1,0 +1,283 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/NotificationDelivery",
+    "definitions": {
+        "NotificationDelivery": {
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "ID is the delivery ID (i.e. the `webhook-id` request header)."
+                },
+                "notificationRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "NotificationRef is a reference to the Notification."
+                },
+                "state": {
+                    "enum": [
+                        "STATE_UNKNOWN",
+                        "PENDING",
+                        "SUCCEEDED",
+                        "FAILED",
+                        "CANCELLED"
+                    ],
+                    "type": "string",
+                    "title": "State",
+                    "description": "State is the state of the delivery"
+                },
+                "isTest": {
+                    "type": "boolean",
+                    "description": "IsTest is true for the deliveries of the TestNotification method."
+                },
+                "events": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.enterprise.v1.NotificationDelivery.Event"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Events is the list of the events of the delivery."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the creation time of the delivery.",
+                    "format": "date-time"
+                },
+                "nextAttemptAt": {
+                    "type": "string",
+                    "description": "NextAttemptAt is the time of the next attempt of a PENDING delivery.",
+                    "format": "date-time"
+                },
+                "attemptCount": {
+                    "type": "integer",
+                    "description": "AttemptCount is the number of the attempts."
+                },
+                "attempts": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.enterprise.v1.NotificationDelivery.Attempt"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Attempts is the list of the attempts. It is only set by the GetNotificationDelivery method."
+                },
+                "payload": {
+                    "type": "string",
+                    "description": "Payload is the exact request body. It is only set by the GetNotificationDelivery method."
+                },
+                "lastAttempt": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.NotificationDelivery.Attempt",
+                    "additionalProperties": false,
+                    "description": "LastAttempt is the last attempt, if any."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Notification Delivery",
+            "description": "NotificationDelivery is a request that is sent by a Notification together with its attempts"
+        },
+        "octelium.api.main.enterprise.v1.NotificationDelivery.Attempt": {
+            "properties": {
+                "attempt": {
+                    "type": "integer",
+                    "description": "Attempt is the attempt number starting from 1."
+                },
+                "startedAt": {
+                    "type": "string",
+                    "description": "StartedAt is the time of the start of the attempt.",
+                    "format": "date-time"
+                },
+                "duration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Duration is the duration of the attempt."
+                },
+                "statusCode": {
+                    "type": "integer",
+                    "description": "StatusCode is the HTTP status code of the response, if any."
+                },
+                "error": {
+                    "type": "string",
+                    "description": "Error describes the failure of the attempt, if any."
+                },
+                "responseBody": {
+                    "type": "string",
+                    "description": "ResponseBody is the start of the response body (up to 4 KiB)."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Attempt",
+            "description": "Attempt is an attempt of the delivery"
+        },
+        "octelium.api.main.enterprise.v1.NotificationDelivery.Event": {
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "ID is the event ID."
+                },
+                "type": {
+                    "type": "string",
+                    "description": "Type is the event type."
+                },
+                "subject": {
+                    "type": "string",
+                    "description": "Subject is the event subject."
+                },
+                "time": {
+                    "type": "string",
+                    "description": "Time is the event time.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Event",
+            "description": "Event is an event of the delivery"
+        },
+        "octelium.api.main.meta.v1.Duration": {
+            "properties": {
+                "milliseconds": {
+                    "type": "integer",
+                    "description": "Milliseconds is the duration set in milliseconds"
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Seconds is the duration set in seconds"
+                },
+                "minutes": {
+                    "type": "integer",
+                    "description": "Minutes is the duration set in minutes"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "Hours is the duration set in hours"
+                },
+                "days": {
+                    "type": "integer",
+                    "description": "Days is the duration set in days"
+                },
+                "weeks": {
+                    "type": "integer",
+                    "description": "Weeks is the duration set in weeks"
+                },
+                "months": {
+                    "type": "integer",
+                    "description": "Months is the duration set in months"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "milliseconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "seconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minutes"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "hours"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "days"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "weeks"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "months"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "milliseconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "seconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minutes"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "hours"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "days"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "weeks"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "months"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Duration",
+            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        }
+    }
+}

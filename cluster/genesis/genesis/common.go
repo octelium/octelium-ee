@@ -141,6 +141,10 @@ func (g *Genesis) installComponents(ctx context.Context, opts *components.Common
 			return err
 		}
 
+		if err := components.CreateNotificationMan(ctx, opts); err != nil {
+			return err
+		}
+
 		if err := components.CreateRscStore(ctx, opts); err != nil {
 			return err
 		}

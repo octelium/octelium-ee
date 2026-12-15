@@ -93,6 +93,10 @@ func (s *Server) validateClusterConfig(ctx context.Context, req *enterprisev1.Cl
 		return err
 	}
 
+	if err := validateClusterConfigNotification(req.Spec.Notification); err != nil {
+		return err
+	}
+
 	return nil
 }
 

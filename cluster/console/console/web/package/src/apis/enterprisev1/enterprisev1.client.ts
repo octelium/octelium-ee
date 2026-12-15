@@ -55,6 +55,22 @@ import type { ServiceInfo } from "@protobuf-ts/runtime-rpc";
 import { MainService } from "./enterprisev1";
 import type { Condition as Condition$ } from "../corev1/corev1";
 import type { Condition } from "./enterprisev1";
+import type { NotificationSigningKeyList } from "./enterprisev1";
+import type { ListNotificationSigningKeyRequest } from "./enterprisev1";
+import type { NotificationEventTypeList } from "./enterprisev1";
+import type { ListNotificationEventTypeRequest } from "./enterprisev1";
+import type { GetNotificationSummaryResponse } from "./enterprisev1";
+import type { GetNotificationSummaryRequest } from "./enterprisev1";
+import type { RedeliverNotificationDeliveryRequest } from "./enterprisev1";
+import type { GetNotificationDeliveryRequest } from "./enterprisev1";
+import type { NotificationDeliveryList } from "./enterprisev1";
+import type { ListNotificationDeliveryOptions } from "./enterprisev1";
+import type { ResumeNotificationRequest } from "./enterprisev1";
+import type { NotificationDelivery } from "./enterprisev1";
+import type { TestNotificationRequest } from "./enterprisev1";
+import type { NotificationList } from "./enterprisev1";
+import type { ListNotificationOptions } from "./enterprisev1";
+import type { Notification } from "./enterprisev1";
 import type { ResetDeviceBindingRequest } from "./enterprisev1";
 import type { DeviceManagerList } from "./enterprisev1";
 import type { ListDeviceManagerOptions } from "./enterprisev1";
@@ -372,6 +388,88 @@ export interface IMainServiceClient {
      * @generated from protobuf rpc: ResetDeviceBinding
      */
     resetDeviceBinding(input: ResetDeviceBindingRequest, options?: RpcOptions): UnaryCall<ResetDeviceBindingRequest, OperationResult>;
+    /**
+     * CreateNotification creates a Notification
+     *
+     * @generated from protobuf rpc: CreateNotification
+     */
+    createNotification(input: Notification, options?: RpcOptions): UnaryCall<Notification, Notification>;
+    /**
+     * GetNotification retrieves a specific Notification
+     *
+     * @generated from protobuf rpc: GetNotification
+     */
+    getNotification(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Notification>;
+    /**
+     * ListNotification lists Notifications
+     *
+     * @generated from protobuf rpc: ListNotification
+     */
+    listNotification(input: ListNotificationOptions, options?: RpcOptions): UnaryCall<ListNotificationOptions, NotificationList>;
+    /**
+     * UpdateNotification updates a Notification
+     *
+     * @generated from protobuf rpc: UpdateNotification
+     */
+    updateNotification(input: Notification, options?: RpcOptions): UnaryCall<Notification, Notification>;
+    /**
+     * DeleteNotification deletes a Notification
+     *
+     * @generated from protobuf rpc: DeleteNotification
+     */
+    deleteNotification(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult>;
+    /**
+     * TestNotification sends a test event to the destination of a Notification
+     * and returns the delivery after its first attempt
+     *
+     * @generated from protobuf rpc: TestNotification
+     */
+    testNotification(input: TestNotificationRequest, options?: RpcOptions): UnaryCall<TestNotificationRequest, NotificationDelivery>;
+    /**
+     * ResumeNotification resumes the deliveries of a SUSPENDED Notification
+     *
+     * @generated from protobuf rpc: ResumeNotification
+     */
+    resumeNotification(input: ResumeNotificationRequest, options?: RpcOptions): UnaryCall<ResumeNotificationRequest, OperationResult>;
+    /**
+     * ListNotificationDelivery lists the deliveries of a Notification from the
+     * newest to the oldest
+     *
+     * @generated from protobuf rpc: ListNotificationDelivery
+     */
+    listNotificationDelivery(input: ListNotificationDeliveryOptions, options?: RpcOptions): UnaryCall<ListNotificationDeliveryOptions, NotificationDeliveryList>;
+    /**
+     * GetNotificationDelivery retrieves a delivery with its payload and attempts
+     *
+     * @generated from protobuf rpc: GetNotificationDelivery
+     */
+    getNotificationDelivery(input: GetNotificationDeliveryRequest, options?: RpcOptions): UnaryCall<GetNotificationDeliveryRequest, NotificationDelivery>;
+    /**
+     * RedeliverNotificationDelivery sends a delivery again
+     *
+     * @generated from protobuf rpc: RedeliverNotificationDelivery
+     */
+    redeliverNotificationDelivery(input: RedeliverNotificationDeliveryRequest, options?: RpcOptions): UnaryCall<RedeliverNotificationDeliveryRequest, NotificationDelivery>;
+    /**
+     * GetNotificationSummary retrieves the runtime summary of a Notification
+     *
+     * @generated from protobuf rpc: GetNotificationSummary
+     */
+    getNotificationSummary(input: GetNotificationSummaryRequest, options?: RpcOptions): UnaryCall<GetNotificationSummaryRequest, GetNotificationSummaryResponse>;
+    /**
+     * ListNotificationEventType lists the types of the events that can be sent
+     * by Notifications
+     *
+     * @generated from protobuf rpc: ListNotificationEventType
+     */
+    listNotificationEventType(input: ListNotificationEventTypeRequest, options?: RpcOptions): UnaryCall<ListNotificationEventTypeRequest, NotificationEventTypeList>;
+    /**
+     * ListNotificationSigningKey lists the public keys that are used to sign
+     * the requests of Notifications
+     *
+     * @generated from protobuf rpc: ListNotificationSigningKey
+     */
+    listNotificationSigningKey(input: ListNotificationSigningKeyRequest, options?: RpcOptions): UnaryCall<ListNotificationSigningKeyRequest, NotificationSigningKeyList>;
     /**
      * GetCoreCondition compiles a structured enterprise Condition into its
      * equivalent core Condition (i.e. a CEL expression) without applying it to
@@ -784,6 +882,127 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<ResetDeviceBindingRequest, OperationResult>("unary", this._transport, method, opt, input);
     }
     /**
+     * CreateNotification creates a Notification
+     *
+     * @generated from protobuf rpc: CreateNotification
+     */
+    createNotification(input: Notification, options?: RpcOptions): UnaryCall<Notification, Notification> {
+        const method = this.methods[42], opt = this._transport.mergeOptions(options);
+        return stackIntercept<Notification, Notification>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetNotification retrieves a specific Notification
+     *
+     * @generated from protobuf rpc: GetNotification
+     */
+    getNotification(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Notification> {
+        const method = this.methods[43], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetOptions, Notification>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListNotification lists Notifications
+     *
+     * @generated from protobuf rpc: ListNotification
+     */
+    listNotification(input: ListNotificationOptions, options?: RpcOptions): UnaryCall<ListNotificationOptions, NotificationList> {
+        const method = this.methods[44], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListNotificationOptions, NotificationList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * UpdateNotification updates a Notification
+     *
+     * @generated from protobuf rpc: UpdateNotification
+     */
+    updateNotification(input: Notification, options?: RpcOptions): UnaryCall<Notification, Notification> {
+        const method = this.methods[45], opt = this._transport.mergeOptions(options);
+        return stackIntercept<Notification, Notification>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * DeleteNotification deletes a Notification
+     *
+     * @generated from protobuf rpc: DeleteNotification
+     */
+    deleteNotification(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult> {
+        const method = this.methods[46], opt = this._transport.mergeOptions(options);
+        return stackIntercept<DeleteOptions, OperationResult>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * TestNotification sends a test event to the destination of a Notification
+     * and returns the delivery after its first attempt
+     *
+     * @generated from protobuf rpc: TestNotification
+     */
+    testNotification(input: TestNotificationRequest, options?: RpcOptions): UnaryCall<TestNotificationRequest, NotificationDelivery> {
+        const method = this.methods[47], opt = this._transport.mergeOptions(options);
+        return stackIntercept<TestNotificationRequest, NotificationDelivery>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ResumeNotification resumes the deliveries of a SUSPENDED Notification
+     *
+     * @generated from protobuf rpc: ResumeNotification
+     */
+    resumeNotification(input: ResumeNotificationRequest, options?: RpcOptions): UnaryCall<ResumeNotificationRequest, OperationResult> {
+        const method = this.methods[48], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ResumeNotificationRequest, OperationResult>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListNotificationDelivery lists the deliveries of a Notification from the
+     * newest to the oldest
+     *
+     * @generated from protobuf rpc: ListNotificationDelivery
+     */
+    listNotificationDelivery(input: ListNotificationDeliveryOptions, options?: RpcOptions): UnaryCall<ListNotificationDeliveryOptions, NotificationDeliveryList> {
+        const method = this.methods[49], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListNotificationDeliveryOptions, NotificationDeliveryList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetNotificationDelivery retrieves a delivery with its payload and attempts
+     *
+     * @generated from protobuf rpc: GetNotificationDelivery
+     */
+    getNotificationDelivery(input: GetNotificationDeliveryRequest, options?: RpcOptions): UnaryCall<GetNotificationDeliveryRequest, NotificationDelivery> {
+        const method = this.methods[50], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetNotificationDeliveryRequest, NotificationDelivery>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * RedeliverNotificationDelivery sends a delivery again
+     *
+     * @generated from protobuf rpc: RedeliverNotificationDelivery
+     */
+    redeliverNotificationDelivery(input: RedeliverNotificationDeliveryRequest, options?: RpcOptions): UnaryCall<RedeliverNotificationDeliveryRequest, NotificationDelivery> {
+        const method = this.methods[51], opt = this._transport.mergeOptions(options);
+        return stackIntercept<RedeliverNotificationDeliveryRequest, NotificationDelivery>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetNotificationSummary retrieves the runtime summary of a Notification
+     *
+     * @generated from protobuf rpc: GetNotificationSummary
+     */
+    getNotificationSummary(input: GetNotificationSummaryRequest, options?: RpcOptions): UnaryCall<GetNotificationSummaryRequest, GetNotificationSummaryResponse> {
+        const method = this.methods[52], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetNotificationSummaryRequest, GetNotificationSummaryResponse>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListNotificationEventType lists the types of the events that can be sent
+     * by Notifications
+     *
+     * @generated from protobuf rpc: ListNotificationEventType
+     */
+    listNotificationEventType(input: ListNotificationEventTypeRequest, options?: RpcOptions): UnaryCall<ListNotificationEventTypeRequest, NotificationEventTypeList> {
+        const method = this.methods[53], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListNotificationEventTypeRequest, NotificationEventTypeList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListNotificationSigningKey lists the public keys that are used to sign
+     * the requests of Notifications
+     *
+     * @generated from protobuf rpc: ListNotificationSigningKey
+     */
+    listNotificationSigningKey(input: ListNotificationSigningKeyRequest, options?: RpcOptions): UnaryCall<ListNotificationSigningKeyRequest, NotificationSigningKeyList> {
+        const method = this.methods[54], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListNotificationSigningKeyRequest, NotificationSigningKeyList>("unary", this._transport, method, opt, input);
+    }
+    /**
      * GetCoreCondition compiles a structured enterprise Condition into its
      * equivalent core Condition (i.e. a CEL expression) without applying it to
      * any resource. It is mainly useful to preview and validate a Condition
@@ -792,7 +1011,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetCoreCondition
      */
     getCoreCondition(input: Condition, options?: RpcOptions): UnaryCall<Condition, Condition$> {
-        const method = this.methods[42], opt = this._transport.mergeOptions(options);
+        const method = this.methods[55], opt = this._transport.mergeOptions(options);
         return stackIntercept<Condition, Condition$>("unary", this._transport, method, opt, input);
     }
 }

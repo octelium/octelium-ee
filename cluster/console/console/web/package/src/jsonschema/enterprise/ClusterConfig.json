@@ -418,6 +418,11 @@
                     "$ref": "#/definitions/octelium.api.main.enterprise.v1.ClusterConfig.Spec.Agent",
                     "additionalProperties": false,
                     "description": "Agent sets the AI agent-related configuration."
+                },
+                "notification": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification",
+                    "additionalProperties": false,
+                    "description": "Notification sets the Notification-related configuration."
                 }
             },
             "additionalProperties": false,
@@ -547,6 +552,25 @@
             "type": "object",
             "title": "Pipeline",
             "description": "Pipeline is a Collector pipeline that routes a single telemetry signal to a set of CollectorExporters"
+        },
+        "octelium.api.main.enterprise.v1.ClusterConfig.Spec.Notification": {
+            "properties": {
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled stops delivering the events of all the Notifications."
+                },
+                "allowedPrivateNetworks": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "AllowedPrivateNetworks is a list of CIDRs (e.g. `10.0.0.0/8`) of private networks that Notifications are allowed to send requests to. By default, only public IP addresses are allowed."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Notification",
+            "description": "Notification sets the Cluster-wide options of Notifications"
         },
         "octelium.api.main.enterprise.v1.ClusterConfig.Spec.Scaler": {
             "properties": {

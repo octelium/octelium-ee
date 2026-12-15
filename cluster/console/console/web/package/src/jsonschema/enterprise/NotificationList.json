@@ -1,0 +1,1370 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/NotificationList",
+    "definitions": {
+        "NotificationList": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version (i.e. \"enterprise/v1\")"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource name (i.e. `NotificationList`)."
+                },
+                "items": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Items is the list of Notifications."
+                },
+                "listResponseMeta": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ListResponseMeta",
+                    "additionalProperties": false,
+                    "description": "ListResponseMeta is common information about the list."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Notification List",
+            "description": "NotificationList is the list of Notifications returned by the ListNotification method."
+        },
+        "octelium.api.main.core.v1.Condition": {
+            "properties": {
+                "matchAny": {
+                    "type": "boolean",
+                    "description": "MatchAny matches anything"
+                },
+                "match": {
+                    "type": "string",
+                    "description": "Match contains a single CEL expression"
+                },
+                "all": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.All",
+                    "additionalProperties": false,
+                    "description": "All acts as a logical AND operator on its list of CEL expressions"
+                },
+                "any": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.Any",
+                    "additionalProperties": false,
+                    "description": "Any acts as a logical OR operator on its list of CEL expressions"
+                },
+                "not": {
+                    "type": "string",
+                    "description": "Not acts as a logical NOT operator of a single CEL expression"
+                },
+                "none": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.None",
+                    "additionalProperties": false,
+                    "description": "None acts as a logical NOR operator on its list of CEL expressions (i.e. none of the expressions matches)"
+                },
+                "opa": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.OPA",
+                    "additionalProperties": false,
+                    "description": "OPA contains an OPA (Open Policy Agent) Rego script"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "matchAny"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "match"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "all"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "any"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "not"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "none"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "opa"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "matchAny"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "match"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "all"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "any"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "not"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "none"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "opa"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Condition",
+            "description": "Condition is a policy-as-code expression that is evaluated against the request context. It is used by the Policy rules, the Service dynamic configuration rules, the HTTP Plugins as well as by the IdentityProvider rules."
+        },
+        "octelium.api.main.core.v1.Condition.All": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of the Conditions that must all match"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "All",
+            "description": "All acts as a logical AND operator on its list of Conditions"
+        },
+        "octelium.api.main.core.v1.Condition.Any": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of the Conditions of which at least one must match"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Any",
+            "description": "Any acts as a logical OR operator on its list of Conditions"
+        },
+        "octelium.api.main.core.v1.Condition.None": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of the Conditions of which none must match"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "None",
+            "description": "None acts as a logical NOR operator on its list of Conditions"
+        },
+        "octelium.api.main.core.v1.Condition.OPA": {
+            "properties": {
+                "inline": {
+                    "type": "string",
+                    "description": "Inline is the OPA Rego script directly provided as a string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "inline"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "inline"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "OPA",
+            "description": "OPA evaluates the Condition via an Open Policy Agent Rego script"
+        },
+        "octelium.api.main.enterprise.v1.Notification": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version (i.e. \"enterprise/v1\")"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource name (i.e. `Notification`)."
+                },
+                "metadata": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Metadata",
+                    "additionalProperties": false,
+                    "description": "Metadata is the object's metadata."
+                },
+                "spec": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec",
+                    "additionalProperties": false,
+                    "description": "Spec is the Notification specification."
+                },
+                "status": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Status",
+                    "additionalProperties": false,
+                    "description": "Status is the current status of the Notification."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Notification",
+            "description": "Notification sends the Cluster events that match its filter (e.g. resource changes) to a destination (e.g. an HTTP webhook)"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec": {
+            "properties": {
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled stops sending the events of the Notification."
+                },
+                "filter": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter",
+                    "additionalProperties": false,
+                    "description": "Filter selects the events that are sent by the Notification. Required."
+                },
+                "delivery": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Delivery",
+                    "additionalProperties": false,
+                    "description": "Delivery sets the delivery options."
+                },
+                "webhook": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook",
+                    "additionalProperties": false,
+                    "description": "Webhook sends the events to an HTTP endpoint."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "webhook"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "webhook"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Spec",
+            "description": "Spec is the Notification specification"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Delivery": {
+            "properties": {
+                "timeout": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Timeout is the timeout of a request. The default is 15 seconds."
+                },
+                "retry": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry",
+                    "additionalProperties": false,
+                    "description": "Retry sets the retry options."
+                },
+                "maxConcurrentRequests": {
+                    "type": "integer",
+                    "description": "MaxConcurrentRequests is the maximum number of concurrent requests. The default is 4."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Delivery",
+            "description": "Delivery sets the delivery options"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Delivery.Retry": {
+            "properties": {
+                "maxAttempts": {
+                    "type": "integer",
+                    "description": "MaxAttempts is the maximum number of attempts of a delivery. The default is 10 attempts over about 3 days."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Retry",
+            "description": "Retry sets the retry options"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter": {
+            "properties": {
+                "matchAny": {
+                    "type": "boolean",
+                    "description": "MatchAny matches all the events."
+                },
+                "all": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.All",
+                    "additionalProperties": false,
+                    "description": "All matches if all of its Filters match."
+                },
+                "any": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any",
+                    "additionalProperties": false,
+                    "description": "Any matches if at least one of its Filters matches."
+                },
+                "not": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter",
+                    "additionalProperties": false,
+                    "description": "Not matches if its Filter does not match."
+                },
+                "eventType": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType",
+                    "additionalProperties": false,
+                    "description": "EventType matches the events by their types."
+                },
+                "resource": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource",
+                    "additionalProperties": false,
+                    "description": "Resource matches the events of resources."
+                },
+                "actor": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor",
+                    "additionalProperties": false,
+                    "description": "Actor matches the events by the identity that caused them."
+                },
+                "changed": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed",
+                    "additionalProperties": false,
+                    "description": "Changed matches the update events by their changed fields."
+                },
+                "condition": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition",
+                    "additionalProperties": false,
+                    "description": "Condition matches the events using a CEL expression whose input is the event (i.e. `ctx.event`)."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "matchAny"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "all"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "any"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "not"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "eventType"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "resource"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "actor"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "changed"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "condition"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "matchAny"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "all"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "any"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "not"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "eventType"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "resource"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "actor"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "changed"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "condition"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Filter",
+            "description": "Filter selects the events that are sent by the Notification"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor": {
+            "properties": {
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef matches the changes made by a User."
+                },
+                "groupRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "GroupRef matches the changes made by the members of a Group."
+                },
+                "sessionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SessionRef matches the changes made by a Session."
+                },
+                "cluster": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster",
+                    "additionalProperties": false,
+                    "description": "Cluster matches the changes made by the Cluster itself."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "userRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "groupRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "sessionRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "cluster"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "userRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "groupRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "sessionRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "cluster"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Actor",
+            "description": "Actor matches the events by the identity that caused them"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.Actor.Cluster": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Cluster",
+            "description": "Cluster matches the changes that are made by the Cluster itself"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.All": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of Filters."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "All",
+            "description": "All matches if all of its Filters match"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.Any": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Filter"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of Filters."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Any",
+            "description": "Any matches if at least one of its Filters matches"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.Changed": {
+            "properties": {
+                "paths": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Paths is a list of field paths (e.g. `spec.config.upstream`)."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Changed",
+            "description": "Changed matches the update events that changed at least one of the paths"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.EventType": {
+            "properties": {
+                "types": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Types is a list of event types (e.g. `com.octelium.core.v1.Service.updated`). Any segment of a type can be `*` to match any value of that segment (e.g. `com.octelium.*.*.*.deleted`)."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Event Type",
+            "description": "EventType matches the events by their types"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Filter.Resource": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the resource (e.g. `core/v1`). Required."
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the kind of the resource (e.g. `Service`). Required."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the resource."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the UID of the resource."
+                },
+                "namespace": {
+                    "type": "string",
+                    "description": "Namespace is the Namespace of the resource. It is only valid for the `core/v1` Service kind."
+                },
+                "labels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Labels matches the resources that have all of these labels. The labels of an updated resource match if either its new or previous object has them."
+                },
+                "operations": {
+                    "items": {
+                        "enum": [
+                            "OPERATION_UNSET",
+                            "CREATE",
+                            "UPDATE",
+                            "DELETE"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Operation",
+                    "description": "Operation is a resource change operation"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Resource",
+            "description": "Resource matches the events of resources"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.SecretRef": {
+            "properties": {
+                "fromSecret": {
+                    "type": "string",
+                    "description": "FromSecret sets the name of the Secret"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "fromSecret"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "fromSecret"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Secret Ref",
+            "description": "SecretRef is a reference to a Secret whose value is used as a credential"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook": {
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "URL is the URL of the HTTP endpoint (e.g. `https://example.com/hook`). Required."
+                },
+                "auth": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth",
+                    "additionalProperties": false,
+                    "description": "Auth sets the credentials of the requests."
+                },
+                "signature": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature",
+                    "additionalProperties": false,
+                    "description": "Signature sets additional signatures of the requests."
+                },
+                "payload": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload",
+                    "additionalProperties": false,
+                    "description": "Payload sets the content of the events."
+                },
+                "headers": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Headers is a list of static request headers."
+                },
+                "tls": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS",
+                    "additionalProperties": false,
+                    "description": "TLS sets the TLS options of the requests."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Webhook",
+            "description": "Webhook sends the events as CloudEvents over HTTP requests that are signed according to the Standard Webhooks specification"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth": {
+            "properties": {
+                "bearer": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer",
+                    "additionalProperties": false,
+                    "description": "Bearer sets the bearer token authentication options."
+                },
+                "basic": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic",
+                    "additionalProperties": false,
+                    "description": "Basic sets the HTTP basic authentication options."
+                },
+                "custom": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom",
+                    "additionalProperties": false,
+                    "description": "Custom sets the custom request header authentication options."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "bearer"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "basic"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "custom"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "bearer"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "basic"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "custom"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Auth",
+            "description": "Auth sets the credentials of the requests"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic": {
+            "properties": {
+                "username": {
+                    "type": "string",
+                    "description": "Username is the username value of HTTP basic authentication"
+                },
+                "password": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password",
+                    "additionalProperties": false,
+                    "description": "Password is the password value of HTTP basic authentication"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Basic",
+            "description": "Basic is the HTTP basic authentication credentials"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Basic.Password": {
+            "properties": {
+                "fromSecret": {
+                    "type": "string",
+                    "description": "FromSecret sets the name of the Secret whose value contains the Password"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "fromSecret"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "fromSecret"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Password",
+            "description": "Password is the password value of HTTP basic authentication"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Bearer": {
+            "properties": {
+                "fromSecret": {
+                    "type": "string",
+                    "description": "FromSecret sets the name of the Secret whose value contains the bearer token"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "fromSecret"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "fromSecret"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Bearer",
+            "description": "Bearer is the bearer token that is set in the `Authorization` request header"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom": {
+            "properties": {
+                "header": {
+                    "type": "string",
+                    "description": "Header is the name of the header (e.g. \"X-Custom-Auth\")"
+                },
+                "value": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value",
+                    "additionalProperties": false,
+                    "description": "Value is the value of the header"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Custom",
+            "description": "Custom is a credential that is set in a custom request header"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth.Custom.Value": {
+            "properties": {
+                "fromSecret": {
+                    "type": "string",
+                    "description": "FromSecret sets the name of the Secret whose value contains the header's Value"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "fromSecret"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "fromSecret"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Value",
+            "description": "Value is the value of the custom request header"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header": {
+            "properties": {
+                "key": {
+                    "type": "string",
+                    "description": "Key is the header name."
+                },
+                "value": {
+                    "type": "string",
+                    "description": "Value is the header value."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Header",
+            "description": "Header is a static request header"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload": {
+            "properties": {
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "FULL",
+                        "THIN"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is the payload mode"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Payload",
+            "description": "Payload sets the content of the events"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature": {
+            "properties": {
+                "hmac": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC",
+                    "additionalProperties": false,
+                    "description": "HMAC adds the symmetric `v1` signature."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Signature",
+            "description": "Signature sets additional signatures of the requests. Note that the requests are always signed with the Cluster's Ed25519 signing keys (i.e. the `v2a` signature)"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature.HMAC": {
+            "properties": {
+                "secret": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.SecretRef",
+                    "additionalProperties": false,
+                    "description": "Secret is the Secret whose value is the HMAC secret (i.e. `whsec_` followed by the base64 encoding of 24 to 64 random bytes). Required."
+                },
+                "previousSecret": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.SecretRef",
+                    "additionalProperties": false,
+                    "description": "PreviousSecret is an additional HMAC secret that is used to sign the requests while the Secret is being rotated."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "HMAC",
+            "description": "HMAC adds the symmetric `v1` signature"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS": {
+            "properties": {
+                "caPEM": {
+                    "type": "string",
+                    "description": "CAPEM is the PEM-encoded CA certificate chain that is used to verify the server's certificate instead of the system CAs."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "TLS",
+            "description": "TLS sets the TLS options of the requests"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Status": {
+            "properties": {
+                "type": {
+                    "enum": [
+                        "TYPE_UNKNOWN",
+                        "WEBHOOK"
+                    ],
+                    "type": "string",
+                    "title": "Type",
+                    "description": "Type is the destination type"
+                },
+                "state": {
+                    "enum": [
+                        "STATE_UNKNOWN",
+                        "ACTIVE",
+                        "FAILING",
+                        "SUSPENDED",
+                        "DISABLED",
+                        "ERROR"
+                    ],
+                    "type": "string",
+                    "title": "State",
+                    "description": "State is the delivery state"
+                },
+                "endpointID": {
+                    "type": "string",
+                    "description": "EndpointID is the endpoint ID that is used in the `v2a` signatures of the requests. It never changes."
+                },
+                "message": {
+                    "type": "string",
+                    "description": "Message describes the State."
+                },
+                "stateUpdatedAt": {
+                    "type": "string",
+                    "description": "StateUpdatedAt is the time of the last State change.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Status",
+            "description": "Status is the current status of the Notification"
+        },
+        "octelium.api.main.meta.v1.Duration": {
+            "properties": {
+                "milliseconds": {
+                    "type": "integer",
+                    "description": "Milliseconds is the duration set in milliseconds"
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Seconds is the duration set in seconds"
+                },
+                "minutes": {
+                    "type": "integer",
+                    "description": "Minutes is the duration set in minutes"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "Hours is the duration set in hours"
+                },
+                "days": {
+                    "type": "integer",
+                    "description": "Days is the duration set in days"
+                },
+                "weeks": {
+                    "type": "integer",
+                    "description": "Weeks is the duration set in weeks"
+                },
+                "months": {
+                    "type": "integer",
+                    "description": "Months is the duration set in months"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "milliseconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "seconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minutes"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "hours"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "days"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "weeks"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "months"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "milliseconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "seconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minutes"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "hours"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "days"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "weeks"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "months"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Duration",
+            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
+        },
+        "octelium.api.main.meta.v1.ListResponseMeta": {
+            "properties": {
+                "page": {
+                    "type": "integer",
+                    "description": "Page is the page number. Starts with zero."
+                },
+                "itemsPerPage": {
+                    "type": "integer",
+                    "description": "ItemsPerPage is the number of items per page."
+                },
+                "totalCount": {
+                    "type": "integer",
+                    "description": "TotalCount is the total count of items that can be obtained."
+                },
+                "hasMore": {
+                    "type": "boolean",
+                    "description": "HasMore shows whether a next page is available"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "List Response Meta",
+            "description": "ListResponseMeta is the pagination information that is common to every List response."
+        },
+        "octelium.api.main.meta.v1.Metadata": {
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the unique UUID value for the object assigned by the Cluster. Read-only."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the object. It must be unique within a certain API/Version/Kind tuple."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the timestamp of creation of the object. Read-only.",
+                    "format": "date-time"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "description": "UpdatedAt is the timestamp of when the object was last updated. Read-only.",
+                    "format": "date-time"
+                },
+                "displayName": {
+                    "type": "string",
+                    "description": "DisplayName is the name that can be shown publicly for the object. Doesn't need to be unique."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Description is used to describe the object in a short sentence. Maximum characters are 1000."
+                },
+                "labels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Labels is a map of string keys and values to organize objects."
+                },
+                "tags": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Tags is an optional array of tags that classify the Resource."
+                },
+                "annotations": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Annotations is a map of string keys and values that can be used to store arbitrary metadata about the object."
+                },
+                "picURL": {
+                    "type": "string",
+                    "description": "PicURL is the Picture URL of the resource."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is a unique ID that represent the current version of the resource object. Used by the Cluster to detect updates."
+                },
+                "lastResourceVersion": {
+                    "type": "string",
+                    "description": "LastResourceVersion is the ResourceVersion of the last update of the Resource."
+                },
+                "actorRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ActorRef is the object reference to the Actor resource, typically a Session, who is responsible for the current resource change. If ActorRef is not set, then the current change of the resource was done by the Cluster"
+                },
+                "actorOperation": {
+                    "type": "string",
+                    "description": "ActorOperation is the gRPC full method triggered by the actorRef to modify the Resource"
+                },
+                "isSystem": {
+                    "type": "boolean",
+                    "description": "IsSystem means that the resource is created by the Cluster and it cannot be managed by the administrators. Read-only."
+                },
+                "specLabels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "SpecLabels is map used internally by the Cluster for quick searches among lists of objects. Read-only."
+                },
+                "isUserHidden": {
+                    "type": "boolean",
+                    "description": "IsUserHidden means that the resource object is hidden from ordinary Users and should not be exposed via the User APIs."
+                },
+                "isSystemHidden": {
+                    "type": "boolean",
+                    "description": "IsSystemHidden means that the resource object is hidden by the Cluster and should not be exposed via the APIs."
+                },
+                "systemLabels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "SystemLabels is a similar map to specLabels. Used only by the Cluster."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Metadata",
+            "description": "Metadata is the metadata that is common to every Cluster resource. It carries the resource's identity (i.e. its UID and name), its human-readable information as well as the Cluster-managed bookkeeping of the resource's versioning and provenance."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        }
+    }
+}

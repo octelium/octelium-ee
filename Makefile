@@ -71,6 +71,8 @@ build-metricstore:
 	cd cluster/metricstore && GOWORK=off CGO_ENABLED=1 GOOS=linux go build $(LDFLAGS) -o ../../bin/octeliumee-metricstore .
 build-riskman:
 	cd cluster/riskman && GOWORK=off CGO_ENABLED=1 GOOS=linux go build $(LDFLAGS) -o ../../bin/octeliumee-riskman .
+build-notificationman:
+	cd cluster/notificationman && GOWORK=off CGO_ENABLED=1 GOOS=linux go build $(LDFLAGS) -o ../../bin/octeliumee-notificationman .
 build-policyportal:
 	CGO_ENABLED=0 GOOS=linux go build $(LDFLAGS) -o bin/octeliumee-policyportal github.com/octelium/octelium-ee/cluster/policyportal
 build-e2e:
@@ -312,6 +314,7 @@ tidy:
 	cd cluster/rscstore; $(CMD_TIDY)
 	cd cluster/metricstore; $(CMD_TIDY)
 	cd cluster/riskman; $(CMD_TIDY)
+	cd cluster/notificationman; $(CMD_TIDY)
 	cd cluster/policyportal; $(CMD_TIDY)
 	cd cluster/accessportal; $(CMD_TIDY)
 	cd cluster/accessmcp; $(CMD_TIDY)

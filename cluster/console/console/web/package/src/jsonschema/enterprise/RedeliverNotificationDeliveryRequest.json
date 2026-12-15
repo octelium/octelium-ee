@@ -1,0 +1,18 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/RedeliverNotificationDeliveryRequest",
+    "definitions": {
+        "RedeliverNotificationDeliveryRequest": {
+            "properties": {
+                "id": {
+                    "type": "string",
+                    "description": "ID is the delivery ID."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Redeliver Notification Delivery Request",
+            "description": "RedeliverNotificationDeliveryRequest is the request of the RedeliverNotificationDelivery method."
+        }
+    }
+}

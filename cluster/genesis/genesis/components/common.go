@@ -39,6 +39,7 @@ const componentRscStore = components.RscStore
 const componentMetricStore = components.MetricStore
 const componentPolicyPortal = components.PolicyPortal
 const componentRiskMan = components.RiskMan
+const componentNotificationMan = components.NotificationMan
 
 func defaultAnnotations() map[string]string {
 

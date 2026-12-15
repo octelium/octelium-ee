@@ -136,6 +136,16 @@ func (c *EnterpriseV1Watcher) DeviceManager(
 	return runWatcherEnterpriseV1(ctx, c.octeliumC, opts, uenterprisev1.KindDeviceManager, onCreate, onUpdate, onDelete)
 }
 
+func (c *EnterpriseV1Watcher) Notification(
+	ctx context.Context,
+	opts *watchers.Opts,
+	onCreate func(ctx context.Context, item *enterprisev1.Notification) error,
+	onUpdate func(ctx context.Context, new, old *enterprisev1.Notification) error,
+	onDelete func(ctx context.Context, item *enterprisev1.Notification) error,
+) error {
+	return runWatcherEnterpriseV1(ctx, c.octeliumC, opts, uenterprisev1.KindNotification, onCreate, onUpdate, onDelete)
+}
+
 func runWatcherEnterpriseV1[T uenterprisev1.ResourceObjectRefG](
 	ctx context.Context, octeliumC octeliumc.ClientInterface,
 	opts *watchers.Opts,

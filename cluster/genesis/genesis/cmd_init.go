@@ -386,6 +386,10 @@ func (g *Genesis) setVolumes(ctx context.Context) error {
 		return err
 	}
 
+	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-notificationman", 5000, "")); err != nil {
+		return err
+	}
+
 	return nil
 }
 

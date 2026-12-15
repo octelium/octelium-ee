@@ -1,0 +1,12 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/ListNotificationSigningKeyRequest",
+    "definitions": {
+        "ListNotificationSigningKeyRequest": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "List Notification Signing Key Request",
+            "description": "ListNotificationSigningKeyRequest is the request of the ListNotificationSigningKey method."
+        }
+    }
+}

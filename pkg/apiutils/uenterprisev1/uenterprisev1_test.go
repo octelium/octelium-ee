@@ -21,7 +21,7 @@ import (
 )
 
 func TestResourceFactoriesReturnIndependentObjects(t *testing.T) {
-	for _, kind := range []string{KindSecret, KindCertificate, KindCertificateIssuer, KindCollectorExporter, KindDNSProvider, KindDirectoryProvider, KindDirectoryProviderUser, KindDirectoryProviderGroup, KindSecretStore, KindDeviceManager} {
+	for _, kind := range []string{KindSecret, KindCertificate, KindCertificateIssuer, KindCollectorExporter, KindDNSProvider, KindDirectoryProvider, KindDirectoryProviderUser, KindDirectoryProviderGroup, KindSecretStore, KindDeviceManager, KindNotification} {
 		t.Run(kind, func(t *testing.T) {
 			first, err := NewObject(kind)
 			require.NoError(t, err)

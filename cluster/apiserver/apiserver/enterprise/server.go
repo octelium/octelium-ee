@@ -9,6 +9,8 @@
 package enterprise
 
 import (
+	"sync"
+
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	pb "github.com/octelium/octelium/apis/main/enterprisev1"
 )
@@ -16,6 +18,9 @@ import (
 type Server struct {
 	octeliumC octeliumc.ClientInterface
 	pb.UnimplementedMainServiceServer
+
+	notificationMu sync.Mutex
+	notificationC  pb.MainServiceClient
 }
 
 func NewServer(octeliumC octeliumc.ClientInterface) *Server {

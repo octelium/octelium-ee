@@ -32,13 +32,15 @@ const (
 	KindAuditLog               = "AuditLog"
 	KindAuthenticationLog      = "AuthenticationLog"
 	KindDeviceManager          = "DeviceManager"
+	KindNotification           = "Notification"
 )
 
 type ResourceObjectRefG interface {
 	*enterprisev1.Secret | *enterprisev1.Certificate | *enterprisev1.CertificateIssuer |
 		*enterprisev1.DNSProvider |
 		*enterprisev1.DirectoryProvider | *enterprisev1.DirectoryProviderUser | *enterprisev1.DirectoryProviderGroup |
-		*enterprisev1.ClusterConfig | *enterprisev1.CollectorExporter | *enterprisev1.SecretStore | *enterprisev1.DeviceManager
+		*enterprisev1.ClusterConfig | *enterprisev1.CollectorExporter | *enterprisev1.SecretStore | *enterprisev1.DeviceManager |
+		*enterprisev1.Notification
 }
 
 const API = "enterprise"
@@ -92,6 +94,8 @@ func NewObjectList(kind string) (umetav1.ObjectI, error) {
 		return &enterprisev1.SecretStoreList{}, nil
 	case KindDeviceManager:
 		return &enterprisev1.DeviceManagerList{}, nil
+	case KindNotification:
+		return &enterprisev1.NotificationList{}, nil
 	default:
 		return nil, errors.Errorf("Invalid kind: %s", kind)
 	}
@@ -108,6 +112,8 @@ func NewObjectListOptions(kind string) (proto.Message, error) {
 		return &enterprisev1.ListSecretStoreOptions{}, nil
 	case KindDeviceManager:
 		return &enterprisev1.ListDeviceManagerOptions{}, nil
+	case KindNotification:
+		return &enterprisev1.ListNotificationOptions{}, nil
 	case KindCertificate:
 		return &enterprisev1.ListCertificateOptions{}, nil
 	case KindCertificateIssuer:
@@ -150,6 +156,8 @@ func NewObject(kind string) (umetav1.ResourceObjectI, error) {
 		return &enterprisev1.SecretStore{}, nil
 	case KindDeviceManager:
 		return &enterprisev1.DeviceManager{}, nil
+	case KindNotification:
+		return &enterprisev1.Notification{}, nil
 	default:
 		return nil, errors.Errorf("Invalid kind: %s", kind)
 	}
