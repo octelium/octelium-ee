@@ -14,11 +14,11 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/sts v1.26.7
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/golang-jwt/jwt/v5 v5.3.0
-	github.com/octelium/octelium/apis v0.54.0
-	github.com/octelium/octelium/cluster/common v0.0.0-20261213042739-04764f9b571d
-	github.com/octelium/octelium/cluster/e2e v0.0.0-20261213042739-04764f9b571d
-	github.com/octelium/octelium/octelium-go v0.54.1-0.20261213042739-04764f9b571d
-	github.com/octelium/octelium/pkg v0.0.0-20261213042739-04764f9b571d
+	github.com/octelium/octelium/apis v0.55.0
+	github.com/octelium/octelium/cluster/common v0.0.0-20261215082145-ee5cee762a0d
+	github.com/octelium/octelium/cluster/e2e v0.0.0-20261215082145-ee5cee762a0d
+	github.com/octelium/octelium/octelium-go v0.55.1-0.20261215082145-ee5cee762a0d
+	github.com/octelium/octelium/pkg v0.0.0-20261215082145-ee5cee762a0d
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/pdata v1.71.0
@@ -122,8 +122,8 @@ require (
 	github.com/nats-io/nats.go v1.46.1 // indirect
 	github.com/nats-io/nkeys v0.4.11 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
-	github.com/octelium/octelium/client/common v0.0.0-20261213042739-04764f9b571d // indirect
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261213042739-04764f9b571d // indirect
+	github.com/octelium/octelium/client/common v0.0.0-20261215082145-ee5cee762a0d // indirect
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261215082145-ee5cee762a0d // indirect
 	github.com/openai/openai-go/v3 v3.2.0 // indirect
 	github.com/paulmach/orb v0.11.1 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
