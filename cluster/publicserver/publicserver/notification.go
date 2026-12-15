@@ -50,6 +50,7 @@ func (s *Server) getNotificationJWKS(ctx context.Context) ([]byte, error) {
 		}
 
 		if c.jwks != nil {
+			c.fetchedAt = time.Now()
 			return c.jwks, nil
 		}
 
@@ -60,6 +61,7 @@ func (s *Server) getNotificationJWKS(ctx context.Context) ([]byte, error) {
 	if err := validateJWKS(jwks); err != nil {
 		zap.L().Warn("Invalid Notification JWKS", zap.Error(err))
 		if c.jwks != nil {
+			c.fetchedAt = time.Now()
 			return c.jwks, nil
 		}
 		return nil, err

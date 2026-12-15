@@ -9,7 +9,9 @@
 package notificationman
 
 import (
+	"context"
 	"database/sql"
+	"fmt"
 	"net/http"
 	"testing"
 	"time"
@@ -369,4 +371,190 @@ func TestNotificationLifecycle(t *testing.T) {
 	nPB := proto.CloneOf(disabled.n)
 	tst.srv.setNotification(nPB)
 	assert.Equal(t, disabled, tst.srv.getNotification(disabled.uid()))
+}
+
+func TestAPITestNotificationCallerCancelled(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+	api := &srvMain{s: tst.srv}
+
+	tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+
+	ctx, cancel := context.WithCancel(tst.ctx)
+	defer cancel()
+
+	rcv.setHandler(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	res, err := api.TestNotification(ctx, &enterprisev1.TestNotificationRequest{
+		NotificationRef: &metav1.ObjectReference{Name: "n1"},
+	})
+	require.Nil(t, err)
+	assert.Equal(t, enterprisev1.NotificationDelivery_SUCCEEDED, res.State)
+	assert.Equal(t, enterprisev1.NotificationDelivery_SUCCEEDED, getStoredDelivery(t, tst, res.Id).state)
+}
+
+func TestFailInterruptedDeliveries(t *testing.T) {
+	tst := newTestServer(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", nil))
+	d := insertTestDelivery(t, tst, n)
+
+	info := newSystemEventInfo(n.n, "test", tst.clock.get())
+	payload, err := getTestPayload(info, "https://example.com", n.n)
+	require.Nil(t, err)
+
+	interrupted := newDelivery(n.uid(), info, payload, true, tst.clock.get())
+	interrupted.nextAttemptAt = time.Time{}
+
+	require.Nil(t, tst.srv.withTx(tst.ctx, func(tx *sql.Tx) error {
+		if _, err := insertDelivery(tst.ctx, tx, interrupted); err != nil {
+			return err
+		}
+		return failInterruptedDeliveries(tst.ctx, tx, tst.clock.get())
+	}))
+
+	assert.Equal(t, enterprisev1.NotificationDelivery_FAILED, getStoredDelivery(t, tst, interrupted.id).state)
+	assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, getStoredDelivery(t, tst, d.id).state)
+}
+
+func TestAPIResolveAuthoritative(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+	api := &srvMain{s: tst.srv}
+
+	n := &enterprisev1.Notification{
+		ApiVersion: "enterprise/v1",
+		Kind:       "Notification",
+		Metadata:   testMetadata("n1"),
+		Spec:       newWebhookSpec(rcv.srv.URL, nil),
+		Status: &enterprisev1.Notification_Status{
+			State: enterprisev1.Notification_Status_ACTIVE,
+		},
+	}
+
+	tst.enterpriseC.mu.Lock()
+	tst.enterpriseC.notifications[n.Metadata.Uid] = proto.CloneOf(n)
+	tst.enterpriseC.mu.Unlock()
+
+	res, err := api.TestNotification(tst.ctx, &enterprisev1.TestNotificationRequest{
+		NotificationRef: &metav1.ObjectReference{Name: "n1"},
+	})
+	require.Nil(t, err)
+	assert.Equal(t, enterprisev1.NotificationDelivery_SUCCEEDED, res.State)
+	assert.Len(t, rcv.getRequests(), 1)
+
+	_, err = api.GetNotificationSummary(tst.ctx, &enterprisev1.GetNotificationSummaryRequest{
+		NotificationRef: &metav1.ObjectReference{Uid: n.Metadata.Uid},
+	})
+	require.Nil(t, err)
+
+	_, err = api.TestNotification(tst.ctx, &enterprisev1.TestNotificationRequest{
+		NotificationRef: &metav1.ObjectReference{Uid: n.Metadata.Uid, Name: "other"},
+	})
+	assert.True(t, grpcerr.IsNotFound(err))
+
+	other := tst.addNotification(t, "n2", newWebhookSpec(rcv.srv.URL, nil))
+	require.Nil(t, tst.srv.setStatus(tst.ctx, other.uid(), enterprisev1.Notification_Status_SUSPENDED, "x"))
+
+	tst.enterpriseC.mu.Lock()
+	delete(tst.enterpriseC.notifications, other.uid())
+	tst.enterpriseC.mu.Unlock()
+
+	_, err = api.ResumeNotification(tst.ctx, &enterprisev1.ResumeNotificationRequest{
+		NotificationRef: &metav1.ObjectReference{Uid: other.uid()},
+	})
+	assert.True(t, grpcerr.IsNotFound(err))
+}
+
+func TestAPIListDeliveryStates(t *testing.T) {
+	tst := newTestServer(t)
+	api := &srvMain{s: tst.srv}
+
+	n := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", nil))
+	insertTestDelivery(t, tst, n)
+
+	for _, state := range []enterprisev1.NotificationDelivery_State{
+		enterprisev1.NotificationDelivery_STATE_UNKNOWN, 257, 100,
+	} {
+		_, err := api.ListNotificationDelivery(tst.ctx, &enterprisev1.ListNotificationDeliveryOptions{
+			NotificationRef: &metav1.ObjectReference{Uid: n.uid()},
+			States:          []enterprisev1.NotificationDelivery_State{state},
+		})
+		assert.True(t, grpcerr.IsInvalidArg(err), "%d", state)
+	}
+
+	res, err := api.ListNotificationDelivery(tst.ctx, &enterprisev1.ListNotificationDeliveryOptions{
+		NotificationRef: &metav1.ObjectReference{Uid: n.uid()},
+		States:          []enterprisev1.NotificationDelivery_State{enterprisev1.NotificationDelivery_PENDING},
+	})
+	require.Nil(t, err)
+	assert.Len(t, res.Items, 1)
+}
+
+func TestLoadNotificationsPaged(t *testing.T) {
+	tst := newTestServer(t)
+
+	var uids []string
+	for i := range 2*listPageSize + 5 {
+		n := &enterprisev1.Notification{
+			ApiVersion: "enterprise/v1",
+			Kind:       "Notification",
+			Metadata:   testMetadata(fmt.Sprintf("n%d", i)),
+			Spec:       newWebhookSpec("https://example.com", nil),
+			Status:     &enterprisev1.Notification_Status{},
+		}
+		uids = append(uids, n.Metadata.Uid)
+
+		tst.enterpriseC.mu.Lock()
+		tst.enterpriseC.notifications[n.Metadata.Uid] = n
+		tst.enterpriseC.mu.Unlock()
+	}
+
+	require.Nil(t, tst.srv.loadNotifications(tst.ctx))
+	assert.Len(t, tst.srv.getNotifications(), len(uids))
+
+	d := insertTestDelivery(t, tst, tst.srv.getNotification(uids[0]))
+
+	tst.enterpriseC.mu.Lock()
+	tst.enterpriseC.listExcluded = map[string]bool{uids[0]: true}
+	tst.enterpriseC.mu.Unlock()
+
+	require.Nil(t, tst.srv.loadNotifications(tst.ctx))
+	assert.NotNil(t, tst.srv.getNotification(uids[0]))
+	assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, getStoredDelivery(t, tst, d.id).state)
+
+	tst.enterpriseC.mu.Lock()
+	delete(tst.enterpriseC.notifications, uids[0])
+	tst.enterpriseC.mu.Unlock()
+
+	require.Nil(t, tst.srv.loadNotifications(tst.ctx))
+	assert.Nil(t, tst.srv.getNotification(uids[0]))
+	assert.Equal(t, enterprisev1.NotificationDelivery_CANCELLED, getStoredDelivery(t, tst, d.id).state)
+}
+
+func TestCleanupKeepsPendingDeliveries(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+	pending := insertTestDelivery(t, tst, n)
+	done := insertTestDelivery(t, tst, n)
+
+	_, err := tst.srv.attemptDelivery(tst.ctx, n, done)
+	require.Nil(t, err)
+
+	tst.clock.add(retention + time.Minute)
+	require.Nil(t, tst.srv.cleanup(tst.ctx))
+
+	assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, getStoredDelivery(t, tst, pending.id).state)
+
+	_, err = getDelivery(tst.ctx, tst.srv.db, done.id)
+	assert.ErrorIs(t, err, errDeliveryNotFound)
+
+	attempts, err := listAttempts(tst.ctx, tst.srv.db, done.id)
+	require.Nil(t, err)
+	assert.Empty(t, attempts)
 }

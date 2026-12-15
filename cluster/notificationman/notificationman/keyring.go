@@ -247,10 +247,6 @@ func (r *keyRing) reconcile(ctx context.Context) error {
 		zap.L().Info("Notification signing keys updated", zap.Int("keys", len(keys)))
 	}
 
-	r.mu.Lock()
-	r.keys = keys
-	r.mu.Unlock()
-
 	jwksBytes, err := getJWKS(keys)
 	if err != nil {
 		return err
@@ -261,15 +257,21 @@ func (r *keyRing) reconcile(ctx context.Context) error {
 		return err
 	}
 
-	if err == nil && bytes.Equal([]byte(uenterprisev1.ToSecret(jwksSec).GetValueStr()), jwksBytes) {
-		return nil
+	if err != nil || !bytes.Equal([]byte(uenterprisev1.ToSecret(jwksSec).GetValueStr()), jwksBytes) {
+		if err != nil {
+			jwksSec = nil
+		}
+
+		if err := r.s.setSystemSecret(ctx, jwksSec, notificationutils.JWKSSecretName, jwksBytes); err != nil {
+			return err
+		}
 	}
 
-	if err != nil {
-		jwksSec = nil
-	}
+	r.mu.Lock()
+	r.keys = keys
+	r.mu.Unlock()
 
-	return r.s.setSystemSecret(ctx, jwksSec, notificationutils.JWKSSecretName, jwksBytes)
+	return nil
 }
 
 func (s *Server) setSystemSecret(ctx context.Context, sec *enterprisev1.Secret, name string, value []byte) error {
@@ -315,6 +317,10 @@ func (r *keyRing) getSigners(now time.Time) []ed25519.PrivateKey {
 	}
 
 	return append(ret, previous...)
+}
+
+func (r *keyRing) isReady(now time.Time) bool {
+	return len(r.getSigners(now)) > 0
 }
 
 func (r *keyRing) list(now time.Time) []*enterprisev1.NotificationSigningKey {

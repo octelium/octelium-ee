@@ -11,8 +11,10 @@ package notificationman
 import (
 	"context"
 	"database/sql"
+	"encoding/base64"
 	"encoding/json"
 	"net/netip"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -37,22 +39,25 @@ func TestIntegration(t *testing.T) {
 	})
 
 	octeliumC := tst.C.OcteliumC
+	dbPath := filepath.Join(t.TempDir(), "notificationman.db")
 
-	db, err := sql.Open("duckdb", "")
-	require.Nil(t, err)
-	t.Cleanup(func() {
-		db.Close()
-	})
+	openServer := func() *Server {
+		db, err := sql.Open("duckdb", dbPath)
+		require.Nil(t, err)
 
-	srv, err := newServer(ctx, octeliumC, db)
-	require.Nil(t, err)
-	require.Nil(t, srv.initDB(ctx))
-	require.Nil(t, srv.loadClusterConfig(ctx))
-	assert.Equal(t, "example.com", srv.getClusterConfig().domain)
+		srv, err := newServer(ctx, octeliumC, db)
+		require.Nil(t, err)
+		require.Nil(t, srv.initDB(ctx))
+		require.Nil(t, srv.loadClusterConfig(ctx))
+		assert.Equal(t, "example.com", srv.getClusterConfig().domain)
 
-	srv.cfg.allowed = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
+		srv.cfg.allowed = []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")}
 
-	require.Nil(t, srv.keys.reconcile(ctx))
+		require.Nil(t, srv.keys.reconcile(ctx))
+		require.Nil(t, srv.loadNotifications(ctx))
+
+		return srv
+	}
 
 	rcv := newTestReceiver(t)
 
@@ -71,10 +76,13 @@ func TestIntegration(t *testing.T) {
 	})
 	require.Nil(t, err)
 
-	require.Nil(t, srv.loadNotifications(ctx))
+	_, err = octeliumC.CoreC().CreateService(ctx, newTestService("svc0.default", nil))
+	require.Nil(t, err)
+
+	srv := openServer()
 	require.NotNil(t, srv.getNotification(n.Metadata.Uid))
 
-	startLoops := func() context.CancelFunc {
+	startLoops := func(srv *Server) context.CancelFunc {
 		loopCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{}, 2)
 
@@ -88,12 +96,9 @@ func TestIntegration(t *testing.T) {
 		}()
 
 		require.Eventually(t, func() bool {
-			srv.sources.mu.Lock()
-			defer srv.sources.mu.Unlock()
-			return len(srv.sources.readers) == 1
+			cursor, err := getCursor(ctx, srv.db, "core/v1/Service")
+			return err == nil && cursor != ""
 		}, 10*time.Second, 50*time.Millisecond)
-
-		time.Sleep(time.Second)
 
 		return func() {
 			cancel()
@@ -102,22 +107,26 @@ func TestIntegration(t *testing.T) {
 		}
 	}
 
-	waitForEvents := func(count int) []*cloudEvent {
+	waitForEvents := func(count int) map[string][]*receivedRequest {
 		require.Eventually(t, func() bool {
 			return len(rcv.getRequests()) >= count
 		}, 15*time.Second, 50*time.Millisecond)
 
-		var ret []*cloudEvent
-		for _, req := range rcv.getRequests() {
+		reqs := rcv.getRequests()
+		require.Len(t, reqs, count)
+
+		ret := map[string][]*receivedRequest{}
+		for _, req := range reqs {
 			ce := &cloudEvent{}
 			require.Nil(t, json.Unmarshal(req.body, ce))
-			ret = append(ret, ce)
+			assert.Equal(t, "core/v1/Service/svc1.default", ce.Subject)
+			ret[ce.Type] = append(ret[ce.Type], req)
 		}
 
 		return ret
 	}
 
-	stop := startLoops()
+	stop := startLoops(srv)
 
 	svc, err := octeliumC.CoreC().CreateService(ctx, newTestService("svc1.default", nil))
 	require.Nil(t, err)
@@ -130,41 +139,23 @@ func TestIntegration(t *testing.T) {
 	require.Nil(t, err)
 
 	events := waitForEvents(2)
-	require.Len(t, events, 2)
-	assert.Equal(t, "com.octelium.core.v1.Service.created", events[0].Type)
-	assert.Equal(t, "com.octelium.core.v1.Service.updated", events[1].Type)
-	assert.Equal(t, "core/v1/Service/svc1.default", events[1].Subject)
-	assert.Equal(t, "https://example.com", events[1].Source)
+	require.Len(t, events["com.octelium.core.v1.Service.created"], 1)
+	require.Len(t, events["com.octelium.core.v1.Service.updated"], 1)
 
-	data := getPayloadData(t, rcv.getRequests()[1].body)
+	ce := &cloudEvent{}
+	require.Nil(t, json.Unmarshal(events["com.octelium.core.v1.Service.updated"][0].body, ce))
+	assert.Equal(t, "https://example.com", ce.Source)
+
+	data := getPayloadData(t, events["com.octelium.core.v1.Service.updated"][0].body)
 	assert.Equal(t, []string{"spec.port"}, data.ChangedPaths)
 	assert.Equal(t, svc.Metadata.ResourceVersion, data.ResourceRef.ResourceVersion)
 
-	jwksSec, err := octeliumC.EnterpriseC().GetSecret(ctx, &rmetav1.GetOptions{Name: notificationutils.JWKSSecretName})
-	require.Nil(t, err)
-
-	keySet := &jwks{}
-	require.Nil(t, json.Unmarshal([]byte(uenterprisev1.ToSecret(jwksSec).GetValueStr()), keySet))
-	require.Len(t, keySet.Keys, 1)
-
-	wh, err := standardwebhooks.NewWebhookAsymmetric(getEndpointID(n.Metadata.Uid), getTestPublicKeys(&testServer{
-		srv: srv, clock: &testClock{now: time.Now()},
-	}))
-	require.Nil(t, err)
-
-	for _, req := range rcv.getRequests() {
-		assert.Nil(t, wh.Verify(req.body, req.header))
-	}
-
 	stop()
 
-	cursor, err := getCursor(ctx, db, "core/v1/Service")
+	cursor, err := getCursor(ctx, srv.db, "core/v1/Service")
 	require.Nil(t, err)
-
-	if cursor == "" {
-		t.Log("The rscserver watch is not resumable. Skipping the resume checks")
-		return
-	}
+	require.NotEmpty(t, cursor)
+	require.Nil(t, srv.db.Close())
 
 	svc.Spec.Port = 9191
 	svc, err = octeliumC.CoreC().UpdateService(ctx, svc)
@@ -173,22 +164,47 @@ func TestIntegration(t *testing.T) {
 	_, err = octeliumC.CoreC().DeleteService(ctx, &rmetav1.DeleteOptions{Uid: svc.Metadata.Uid})
 	require.Nil(t, err)
 
-	stop = startLoops()
+	srv = openServer()
+	t.Cleanup(func() {
+		srv.db.Close()
+	})
+
+	stop = startLoops(srv)
 	defer stop()
 
 	events = waitForEvents(4)
-	require.Len(t, events, 4)
-	assert.Equal(t, "com.octelium.core.v1.Service.updated", events[2].Type)
-	assert.Equal(t, "com.octelium.core.v1.Service.deleted", events[3].Type)
+	require.Len(t, events["com.octelium.core.v1.Service.created"], 1)
+	require.Len(t, events["com.octelium.core.v1.Service.updated"], 2)
+	require.Len(t, events["com.octelium.core.v1.Service.deleted"], 1)
 
-	deleted := getPayloadData(t, rcv.getRequests()[3].body)
+	deleted := getPayloadData(t, events["com.octelium.core.v1.Service.deleted"][0].body)
 	assert.Equal(t, svc.Metadata.ResourceVersion, deleted.PreviousResourceVersion)
 	assert.Equal(t, float64(9191), deleted.Object.AsMap()["spec"].(map[string]any)["port"])
 
-	ids := map[string]bool{}
-	for _, ev := range events {
-		assert.False(t, ids[ev.ID])
-		ids[ev.ID] = true
+	jwksSec, err := octeliumC.EnterpriseC().GetSecret(ctx, &rmetav1.GetOptions{Name: notificationutils.JWKSSecretName})
+	require.Nil(t, err)
+
+	keySet := &jwks{}
+	require.Nil(t, json.Unmarshal([]byte(uenterprisev1.ToSecret(jwksSec).GetValueStr()), keySet))
+	require.Len(t, keySet.Keys, 1)
+
+	var publicKeys []string
+	for _, k := range keySet.Keys {
+		pub, err := base64.RawURLEncoding.DecodeString(k.X)
+		require.Nil(t, err)
+		publicKeys = append(publicKeys, "whpk_"+base64.StdEncoding.EncodeToString(pub))
 	}
 
+	wh, err := standardwebhooks.NewWebhookAsymmetric(getEndpointID(n.Metadata.Uid), publicKeys)
+	require.Nil(t, err)
+
+	ids := map[string]bool{}
+	for _, req := range rcv.getRequests() {
+		assert.Nil(t, wh.Verify(req.body, req.header))
+
+		ce := &cloudEvent{}
+		require.Nil(t, json.Unmarshal(req.body, ce))
+		assert.False(t, ids[ce.ID])
+		ids[ce.ID] = true
+	}
 }

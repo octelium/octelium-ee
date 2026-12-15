@@ -36,15 +36,13 @@ func getChangedPaths(kind *notificationutils.Kind, oldMsg, newMsg proto.Message)
 	diffMessages("", oldMsg.ProtoReflect(), newMsg.ProtoReflect(), &ret)
 
 	ret = slices.DeleteFunc(ret, func(pth string) bool {
-		return slices.Contains(excludedChangedPaths, pth)
+		return slices.ContainsFunc(excludedChangedPaths, func(excluded string) bool {
+			return pth == excluded || strings.HasPrefix(pth, excluded+".")
+		})
 	})
 
 	if notificationutils.IsSecretKind(kind.Kind) {
 		ret = getSecretChangedPaths(ret)
-	}
-
-	if len(ret) > maxChangedPaths {
-		ret = collapseChangedPaths(ret)
 	}
 
 	return ret
@@ -73,12 +71,28 @@ func getSecretChangedPaths(paths []string) []string {
 }
 
 func collapseChangedPaths(paths []string) []string {
-	var ret []string
+	if len(paths) <= maxChangedPaths {
+		return paths
+	}
 
+	maxDepth := 0
 	for _, pth := range paths {
-		top, _, _ := strings.Cut(pth, ".")
-		if !slices.Contains(ret, top) {
-			ret = append(ret, top)
+		maxDepth = max(maxDepth, strings.Count(pth, ".")+1)
+	}
+
+	var ret []string
+	for depth := maxDepth - 1; depth > 0; depth-- {
+		ret = nil
+		for _, pth := range paths {
+			parts := strings.SplitN(pth, ".", depth+1)
+			cur := strings.Join(parts[:min(depth, len(parts))], ".")
+			if !slices.Contains(ret, cur) {
+				ret = append(ret, cur)
+			}
+		}
+
+		if len(ret) <= maxChangedPaths {
+			return ret
 		}
 	}
 
@@ -102,16 +116,24 @@ func diffMessages(prefix string, oldMsg, newMsg protoreflect.Message, ret *[]str
 			pth = prefix + "." + pth
 		}
 
-		if oldHas != newHas {
-			*ret = append(*ret, pth)
-			continue
-		}
-
 		oldVal := oldMsg.Get(fd)
 		newVal := newMsg.Get(fd)
 
-		if fd.Kind() == protoreflect.MessageKind && !fd.IsList() && !fd.IsMap() &&
-			!isLeafMessage(fd.Message()) {
+		isMessage := fd.Kind() == protoreflect.MessageKind && !fd.IsList() && !fd.IsMap() &&
+			!isLeafMessage(fd.Message())
+
+		if oldHas != newHas {
+			n := len(*ret)
+			if isMessage {
+				diffMessages(pth, oldVal.Message(), newVal.Message(), ret)
+			}
+			if len(*ret) == n {
+				*ret = append(*ret, pth)
+			}
+			continue
+		}
+
+		if isMessage {
 			diffMessages(pth, oldVal.Message(), newVal.Message(), ret)
 			continue
 		}

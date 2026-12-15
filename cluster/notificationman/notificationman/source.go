@@ -278,8 +278,10 @@ func (r *sourceReader) doRun(ctx context.Context) error {
 			isFirst = false
 
 			if r.interrupted {
+				if err := r.resetWithGap(ctx, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_INTERRUPTED); err != nil {
+					return err
+				}
 				r.interrupted = false
-				r.s.addSourceGap(ctx, r.kind, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_INTERRUPTED)
 			}
 
 			if ev.Id == "" {
@@ -287,8 +289,9 @@ func (r *sourceReader) doRun(ctx context.Context) error {
 				if r.cursor != "" {
 					zap.L().Warn("The watch stream is not resumable. Events might have been missed",
 						zap.String("kind", r.kind.Key()))
-					r.s.addSourceGap(ctx, r.kind, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_INTERRUPTED)
-					r.resetCursor(ctx)
+					if err := r.resetWithGap(ctx, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_INTERRUPTED); err != nil {
+						return err
+					}
 				}
 			}
 		}
@@ -310,21 +313,44 @@ func (r *sourceReader) handleOutOfRange(ctx context.Context, err error) error {
 	zap.L().Error("The watch stream no longer has the cursor of the Notification source. Events were missed",
 		zap.String("kind", r.kind.Key()), zap.String("cursor", r.cursor), zap.Error(err))
 
-	r.s.addSourceGap(ctx, r.kind, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_TRIMMED)
-	r.resetCursor(ctx)
+	if err := r.resetWithGap(ctx, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_TRIMMED); err != nil {
+		return err
+	}
 
 	return errors.Errorf("Watch stream of %s is out of range", r.kind.Key())
 }
 
-func (r *sourceReader) resetCursor(ctx context.Context) {
-	r.cursor = ""
-	r.isDirty = false
+func (r *sourceReader) resetWithGap(ctx context.Context,
+	reason enterprisev1.NotificationEvent_EventsDroppedData_Reason) error {
+	now := r.s.now()
 
 	if err := r.s.withTx(ctx, func(tx *sql.Tx) error {
+		for _, n := range r.s.getNotifications() {
+			if !r.s.isActive(n) || !n.hasKind(r.kind.Key()) {
+				continue
+			}
+
+			if err := r.s.insertEventsDropped(ctx, tx, n, &enterprisev1.NotificationEvent_EventsDroppedData{
+				Reason: reason,
+				SourceRef: &metav1.ObjectReference{
+					ApiVersion: r.kind.APIVersion(),
+					Kind:       r.kind.Kind,
+				},
+			}, now); err != nil {
+				return err
+			}
+		}
+
 		return deleteCursor(ctx, tx, r.kind.Key())
 	}); err != nil {
-		zap.L().Warn("Could not delete Notification source cursor", zap.Error(err))
+		return errors.Errorf("Could not record the gap of the Notification source %s: %+v", r.kind.Key(), err)
 	}
+
+	r.cursor = ""
+	r.isDirty = false
+	r.s.triggerDispatch()
+
+	return nil
 }
 
 func (r *sourceReader) setCursor(id string) {
@@ -400,25 +426,4 @@ func (s *Server) openWatch(ctx context.Context,
 	}
 
 	return ret, nil
-}
-
-func (s *Server) addSourceGap(ctx context.Context,
-	kind *notificationutils.Kind, reason enterprisev1.NotificationEvent_EventsDroppedData_Reason) {
-	now := s.now()
-
-	for _, n := range s.getNotifications() {
-		if !s.isActive(n) || !n.hasKind(kind.Key()) {
-			continue
-		}
-
-		if err := s.enqueueEventsDropped(ctx, n, &enterprisev1.NotificationEvent_EventsDroppedData{
-			Reason: reason,
-			SourceRef: &metav1.ObjectReference{
-				ApiVersion: kind.APIVersion(),
-				Kind:       kind.Kind,
-			},
-		}, now); err != nil {
-			zap.L().Warn("Could not enqueue events_dropped event", zap.String("notification", n.n.Metadata.Name), zap.Error(err))
-		}
-	}
 }

@@ -11,11 +11,11 @@ package notificationman
 import (
 	"context"
 	"slices"
+	"strings"
 
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
-	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/pkg/errors"
 )
@@ -163,7 +163,7 @@ func (s *Server) evalFilter(ctx context.Context, f *enterprisev1.Notification_Sp
 			return false, nil
 		}
 		for _, pth := range f.GetChanged().Paths {
-			for _, changed := range ev.data.ChangedPaths {
+			for _, changed := range ev.changedPaths {
 				if notificationutils.IsPathPrefixMatch(pth, changed) {
 					return true, nil
 				}
@@ -194,7 +194,7 @@ func matchFilterResource(arg *enterprisev1.Notification_Spec_Filter_Resource, ev
 
 	if arg.Namespace != "" {
 		svc, ok := ev.obj.(*corev1.Service)
-		if !ok || ucorev1.ToService(svc).Namespace() != arg.Namespace {
+		if !ok || getServiceNamespace(svc) != arg.Namespace {
 			return false
 		}
 	}
@@ -209,6 +209,16 @@ func matchFilterResource(arg *enterprisev1.Notification_Spec_Filter_Resource, ev
 	}
 
 	return true
+}
+
+func getServiceNamespace(svc *corev1.Service) string {
+	if ret := svc.GetStatus().GetNamespaceRef().GetName(); ret != "" {
+		return ret
+	}
+
+	_, ret, _ := strings.Cut(svc.GetMetadata().GetName(), ".")
+
+	return ret
 }
 
 func hasLabels(obj umetav1.ResourceObjectI, labels map[string]string) bool {
@@ -246,9 +256,15 @@ func (s *Server) matchFilterActor(ctx context.Context,
 		return actor != nil && actor.SessionRef.GetUid() != "" &&
 			actor.SessionRef.GetUid() == arg.GetSessionRef().GetUid(), nil
 	case *enterprisev1.Notification_Spec_Filter_Actor_UserRef:
+		if ev.actorErr != nil {
+			return false, ev.actorErr
+		}
 		return actor != nil && actor.UserRef.GetUid() != "" &&
 			actor.UserRef.GetUid() == arg.GetUserRef().GetUid(), nil
 	case *enterprisev1.Notification_Spec_Filter_Actor_GroupRef:
+		if ev.actorErr != nil {
+			return false, ev.actorErr
+		}
 		if actor == nil || actor.UserRef.GetUid() == "" {
 			return false, nil
 		}

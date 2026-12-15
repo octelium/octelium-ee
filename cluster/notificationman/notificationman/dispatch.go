@@ -29,12 +29,15 @@ import (
 )
 
 const (
-	maxDispatchWorkers = 64
-	dispatchInterval   = 1 * time.Second
-	dispatchBatchSize  = 256
-	maxResponseBody    = 4096
-	maxDrainBody       = 64 * 1024
-	maxErrorLength     = 1024
+	maxDispatchWorkers         = 64
+	maxDispatchPerNotification = 16
+	dispatchInterval           = 1 * time.Second
+	dispatchBatchSize          = 2048
+	dispatchPauseDuration      = 30 * time.Second
+	sendTimeoutMargin          = 10 * time.Second
+	maxResponseBody            = 4096
+	maxDrainBody               = 64 * 1024
+	maxErrorLength             = 1024
 )
 
 var retrySchedule = []time.Duration{
@@ -119,13 +122,35 @@ func (s *Server) getDispatchableUIDs() []string {
 	return ret
 }
 
+func (s *Server) canDispatch() bool {
+	if len(s.dispatchSem) >= cap(s.dispatchSem) {
+		return false
+	}
+
+	s.dispatchMu.Lock()
+	isPaused := s.now().Before(s.dispatchPausedUntil)
+	s.dispatchMu.Unlock()
+
+	return !isPaused && s.keys.isReady(s.now())
+}
+
+func (s *Server) pauseDispatch() {
+	s.dispatchMu.Lock()
+	s.dispatchPausedUntil = s.now().Add(dispatchPauseDuration)
+	s.dispatchMu.Unlock()
+}
+
 func (s *Server) dispatchDue(ctx context.Context) {
+	if !s.canDispatch() {
+		return
+	}
+
 	uids := s.getDispatchableUIDs()
 	if len(uids) == 0 {
 		return
 	}
 
-	deliveries, err := listDueDeliveries(ctx, s.db, s.now(), uids, dispatchBatchSize)
+	deliveries, err := listDueDeliveries(ctx, s.db, s.now(), uids, maxDispatchPerNotification, dispatchBatchSize)
 	if err != nil {
 		if ctx.Err() == nil {
 			zap.L().Warn("Could not list due Notification deliveries", zap.Error(err))
@@ -135,7 +160,7 @@ func (s *Server) dispatchDue(ctx context.Context) {
 
 	for _, d := range deliveries {
 		n := s.getNotification(d.notificationUID)
-		if n == nil || !s.acquireDelivery(n, d.id) {
+		if !s.isActive(n) || n.isSuspended() || !s.acquireDelivery(n, d.id) {
 			continue
 		}
 
@@ -144,11 +169,33 @@ func (s *Server) dispatchDue(ctx context.Context) {
 			defer s.dispatchWG.Done()
 			defer s.releaseDelivery(n.uid(), d.id)
 
-			if _, err := s.attemptDelivery(ctx, n, d); err != nil && ctx.Err() == nil {
-				zap.L().Warn("Could not attempt Notification delivery", zap.String("id", d.id), zap.Error(err))
-			}
+			s.dispatchDelivery(ctx, n, d)
 		}()
 	}
+}
+
+func (s *Server) dispatchDelivery(ctx context.Context, n *notification, d *delivery) {
+	cur, err := getDelivery(ctx, s.db, d.id)
+	if err != nil {
+		if ctx.Err() == nil && !errors.Is(err, errDeliveryNotFound) {
+			zap.L().Warn("Could not get Notification delivery", zap.String("id", d.id), zap.Error(err))
+		}
+		return
+	}
+
+	if !cur.isDue(d.attemptCount, s.now()) {
+		return
+	}
+
+	if _, err := s.attemptDelivery(ctx, n, cur); err != nil && ctx.Err() == nil {
+		zap.L().Warn("Could not attempt Notification delivery", zap.String("id", d.id), zap.Error(err))
+		s.pauseDispatch()
+	}
+}
+
+func (d *delivery) isDue(attemptCount uint32, now time.Time) bool {
+	return d.state == enterprisev1.NotificationDelivery_PENDING && d.attemptCount == attemptCount &&
+		!d.nextAttemptAt.IsZero() && !d.nextAttemptAt.After(now)
 }
 
 func (s *Server) acquireDelivery(n *notification, id string) bool {
@@ -239,10 +286,10 @@ func (s *Server) attemptDelivery(ctx context.Context, n *notification, d *delive
 		d.state = enterprisev1.NotificationDelivery_FAILED
 		d.nextAttemptAt = time.Time{}
 	default:
-		next := startedAt.Add(getRetryDelay(d.attemptCount))
+		next := finishedAt.Add(getRetryDelay(d.attemptCount))
 		if res.retryAfter > 0 &&
 			(res.statusCode == http.StatusTooManyRequests || res.statusCode == http.StatusServiceUnavailable) {
-			if retryAt := startedAt.Add(res.retryAfter); retryAt.After(next) {
+			if retryAt := finishedAt.Add(res.retryAfter); retryAt.After(next) {
 				next = retryAt
 			}
 		}
@@ -267,15 +314,20 @@ func (s *Server) attemptDelivery(ctx context.Context, n *notification, d *delive
 	}
 
 	var st *notificationState
+	isUpdated := false
 
 	dbCtx := context.WithoutCancel(ctx)
 
 	if err := s.withTx(dbCtx, func(tx *sql.Tx) error {
-		if err := insertAttempt(dbCtx, tx, a); err != nil {
+		var err error
+		st = nil
+
+		isUpdated, err = updatePendingDelivery(dbCtx, tx, d)
+		if err != nil || !isUpdated {
 			return err
 		}
 
-		if err := updateDelivery(dbCtx, tx, d); err != nil {
+		if err := insertAttempt(dbCtx, tx, a); err != nil {
 			return err
 		}
 
@@ -283,7 +335,6 @@ func (s *Server) attemptDelivery(ctx context.Context, n *notification, d *delive
 			return nil
 		}
 
-		var err error
 		st, err = getNotificationState(dbCtx, tx, n.uid())
 		if err != nil {
 			return err
@@ -309,6 +360,10 @@ func (s *Server) attemptDelivery(ctx context.Context, n *notification, d *delive
 		return saveNotificationState(dbCtx, tx, st)
 	}); err != nil {
 		return nil, err
+	}
+
+	if !isUpdated {
+		return a, nil
 	}
 
 	if !d.isTest && d.state != enterprisev1.NotificationDelivery_PENDING {
@@ -338,6 +393,9 @@ func isFailureStreakReset(n *notification, st *notificationState) bool {
 func (s *Server) updateStateAfterAttempt(ctx context.Context,
 	n *notification, st *notificationState, res *attemptResult, now time.Time) {
 	cur := n.n.GetStatus().GetState()
+	if latest := s.getNotification(n.uid()); latest != nil {
+		cur = latest.n.GetStatus().GetState()
+	}
 
 	var state enterprisev1.Notification_Status_State
 	var msg string
@@ -374,6 +432,9 @@ func (s *Server) updateStateAfterAttempt(ctx context.Context,
 }
 
 func (s *Server) send(ctx context.Context, n *notification, d *delivery, startedAt time.Time) *attemptResult {
+	ctx, cancel := context.WithTimeout(ctx, n.getTimeout()+sendTimeoutMargin)
+	defer cancel()
+
 	req, err := s.newRequest(ctx, n, d, startedAt)
 	if err != nil {
 		return &attemptResult{err: err}

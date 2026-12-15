@@ -115,3 +115,72 @@ func TestNotificationJWKS(t *testing.T) {
 
 	assert.Equal(t, http.StatusNotFound, doRequest(http.MethodGet).Code)
 }
+
+func TestNotificationJWKSStaleRetry(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := otests.Initialize(nil)
+	require.Nil(t, err, "%+v", err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	srv, err := newServer(ctx, tst.C.OcteliumC)
+	require.Nil(t, err)
+
+	jwks1 := `{"keys":[{"kty":"OKP","crv":"Ed25519","x":"x1","kid":"k1","use":"sig"}]}`
+	jwks2 := `{"keys":[{"kty":"OKP","crv":"Ed25519","x":"x2","kid":"k2","use":"sig"}]}`
+
+	sec, err := srv.octeliumC.EnterpriseC().CreateSecret(ctx, &enterprisev1.Secret{
+		Metadata: &metav1.Metadata{
+			Name:           notificationutils.JWKSSecretName,
+			IsSystem:       true,
+			IsSystemHidden: true,
+		},
+		Spec:   &enterprisev1.Secret_Spec{},
+		Status: &enterprisev1.Secret_Status{},
+		Data: &enterprisev1.Secret_Data{
+			Type: &enterprisev1.Secret_Data_Value{
+				Value: jwks1,
+			},
+		},
+	})
+	require.Nil(t, err)
+
+	ret, err := srv.getNotificationJWKS(ctx)
+	require.Nil(t, err)
+	assert.Equal(t, jwks1, string(ret))
+
+	sec.Data = &enterprisev1.Secret_Data{
+		Type: &enterprisev1.Secret_Data_Value{
+			Value: `{"keys":[]}`,
+		},
+	}
+	sec, err = srv.octeliumC.EnterpriseC().UpdateSecret(ctx, sec)
+	require.Nil(t, err)
+
+	srv.notificationJWKS.fetchedAt = time.Now().Add(-2 * notificationJWKSCacheDuration)
+
+	ret, err = srv.getNotificationJWKS(ctx)
+	require.Nil(t, err)
+	assert.Equal(t, jwks1, string(ret))
+	assert.Less(t, time.Since(srv.notificationJWKS.fetchedAt), notificationJWKSCacheDuration)
+
+	sec.Data = &enterprisev1.Secret_Data{
+		Type: &enterprisev1.Secret_Data_Value{
+			Value: jwks2,
+		},
+	}
+	_, err = srv.octeliumC.EnterpriseC().UpdateSecret(ctx, sec)
+	require.Nil(t, err)
+
+	ret, err = srv.getNotificationJWKS(ctx)
+	require.Nil(t, err)
+	assert.Equal(t, jwks1, string(ret))
+
+	srv.notificationJWKS.fetchedAt = time.Now().Add(-2 * notificationJWKSCacheDuration)
+
+	ret, err = srv.getNotificationJWKS(ctx)
+	require.Nil(t, err)
+	assert.Equal(t, jwks2, string(ret))
+}

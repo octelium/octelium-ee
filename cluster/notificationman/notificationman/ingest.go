@@ -11,6 +11,7 @@ package notificationman
 import (
 	"context"
 	"database/sql"
+	"maps"
 	"slices"
 	"time"
 
@@ -122,6 +123,13 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 				if err != nil {
 					return err
 				}
+
+				if st.droppedCount > 0 && st.droppedReason != reason {
+					if err := s.insertStateEventsDropped(ctx, tx, n, st, now); err != nil {
+						return err
+					}
+				}
+
 				st.addDropped(reason, rev.time)
 				if err := saveNotificationState(ctx, tx, st); err != nil {
 					return err
@@ -199,7 +207,7 @@ func (s *Server) refreshBacklog(ctx context.Context) error {
 	}
 
 	s.mu.Lock()
-	s.backlog = counts
+	s.backlog = maps.Clone(counts)
 	s.mu.Unlock()
 
 	for _, n := range s.getNotifications() {
@@ -246,19 +254,10 @@ func (s *Server) flushDropped(ctx context.Context, n *notification,
 			return nil
 		}
 
-		data := &enterprisev1.NotificationEvent_EventsDroppedData{
-			Reason:  st.droppedReason,
-			Count:   st.droppedCount,
-			FirstAt: pbutils.Timestamp(st.droppedFirstAt),
-			LastAt:  pbutils.Timestamp(st.droppedLastAt),
-		}
-
-		if err := s.insertEventsDropped(ctx, tx, n, data, now); err != nil {
+		if err := s.insertStateEventsDropped(ctx, tx, n, st, now); err != nil {
 			return err
 		}
 
-		st.totalDropped += st.droppedCount
-		st.resetDropped()
 		isInserted = true
 
 		return saveNotificationState(ctx, tx, st)
@@ -269,6 +268,23 @@ func (s *Server) flushDropped(ctx context.Context, n *notification,
 	if isInserted {
 		s.triggerDispatch()
 	}
+
+	return nil
+}
+
+func (s *Server) insertStateEventsDropped(ctx context.Context, tx *sql.Tx,
+	n *notification, st *notificationState, now time.Time) error {
+	if err := s.insertEventsDropped(ctx, tx, n, &enterprisev1.NotificationEvent_EventsDroppedData{
+		Reason:  st.droppedReason,
+		Count:   st.droppedCount,
+		FirstAt: pbutils.Timestamp(st.droppedFirstAt),
+		LastAt:  pbutils.Timestamp(st.droppedLastAt),
+	}, now); err != nil {
+		return err
+	}
+
+	st.totalDropped += st.droppedCount
+	st.resetDropped()
 
 	return nil
 }
@@ -285,17 +301,4 @@ func (s *Server) insertEventsDropped(ctx context.Context, tx *sql.Tx, n *notific
 
 	_, err = insertDelivery(ctx, tx, newDelivery(n.uid(), info, payload, false, now))
 	return err
-}
-
-func (s *Server) enqueueEventsDropped(ctx context.Context, n *notification,
-	data *enterprisev1.NotificationEvent_EventsDroppedData, now time.Time) error {
-	if err := s.withTx(ctx, func(tx *sql.Tx) error {
-		return s.insertEventsDropped(ctx, tx, n, data, now)
-	}); err != nil {
-		return err
-	}
-
-	s.triggerDispatch()
-
-	return nil
 }

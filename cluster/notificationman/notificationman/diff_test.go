@@ -79,7 +79,7 @@ func TestGetChangedPaths(t *testing.T) {
 					InlinePolicies: []*corev1.InlinePolicy{{Name: "p1"}},
 				}
 			},
-			want: []string{"spec.authorization"},
+			want: []string{"spec.authorization.inlinePolicies"},
 		},
 		{
 			name: "well-known type",
@@ -129,4 +129,59 @@ func TestGetSecretChangedPaths(t *testing.T) {
 		getSecretChangedPaths([]string{"metadata.labels", "spec.data.value", "spec.other"}))
 	assert.Equal(t, []string{"data"}, getSecretChangedPaths([]string{"data.value"}))
 	assert.Equal(t, []string{"data"}, getSecretChangedPaths([]string{"status.x"}))
+}
+
+func TestGetChangedPathsPresence(t *testing.T) {
+	kind := notificationutils.GetKind("core/v1", "Service")
+	svc := newTestService("svc.default", nil)
+	svc.Spec.Config = nil
+
+	withConfig := newUpdatedService(svc, func(svc *corev1.Service) {
+		svc.Spec.Config = &corev1.Service_Spec_Config{
+			Upstream: &corev1.Service_Spec_Config_Upstream{
+				Type: &corev1.Service_Spec_Config_Upstream_Url{Url: "https://example.com"},
+			},
+		}
+		svc.Metadata.ActorRef = &metav1.ObjectReference{Uid: "x", Name: "sess"}
+	})
+
+	assert.Equal(t, []string{"spec.config.upstream.url"}, getChangedPaths(kind, svc, withConfig))
+	assert.Equal(t, []string{"spec.config.upstream.url"}, getChangedPaths(kind, withConfig, svc))
+
+	assert.Equal(t, []string{"spec.config"}, getChangedPaths(kind, svc, newUpdatedService(svc, func(svc *corev1.Service) {
+		svc.Spec.Config = &corev1.Service_Spec_Config{}
+	})))
+}
+
+func TestCollapseChangedPathsDepth(t *testing.T) {
+	short := []string{"spec.a.b", "metadata.labels"}
+	assert.Equal(t, short, collapseChangedPaths(short))
+
+	var paths []string
+	for i := range 60 {
+		paths = append(paths, fmt.Sprintf("spec.config.f%d.x", i), fmt.Sprintf("spec.config.f%d.y", i))
+	}
+	for i := range 30 {
+		paths = append(paths, fmt.Sprintf("spec.other.f%d", i))
+	}
+	paths = append(paths, "metadata.labels")
+
+	ret := collapseChangedPaths(paths)
+	assert.Len(t, ret, 91)
+	assert.Contains(t, ret, "spec.config.f0")
+	assert.Contains(t, ret, "spec.other.f0")
+	assert.Contains(t, ret, "metadata.labels")
+
+	paths = append(paths, "spec.other.f30")
+	for i := range 10 {
+		paths = append(paths, fmt.Sprintf("status.f%d", i))
+	}
+	assert.Equal(t, []string{"spec.config", "spec.other", "metadata.labels", "status.f0", "status.f1", "status.f2",
+		"status.f3", "status.f4", "status.f5", "status.f6", "status.f7", "status.f8", "status.f9"}, collapseChangedPaths(paths))
+
+	paths = nil
+	for i := range 200 {
+		paths = append(paths, fmt.Sprintf("spec.f%d", i))
+	}
+	assert.Equal(t, []string{"spec"}, collapseChangedPaths(paths))
 }

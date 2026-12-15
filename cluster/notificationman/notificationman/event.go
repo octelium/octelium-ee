@@ -70,6 +70,9 @@ type resourceEvent struct {
 	oldObj umetav1.ResourceObjectI
 	data   *enterprisev1.NotificationEvent_ResourceData
 
+	actorErr     error
+	changedPaths []string
+
 	fullPayload []byte
 	thinPayload []byte
 }
@@ -209,13 +212,14 @@ func (s *Server) newResourceEvent(ctx context.Context,
 	if md.ActorRef != nil && (md.ActorRef.Uid != "" || md.ActorRef.Name != "") {
 		ret.data.Actor = &enterprisev1.NotificationEvent_Actor{
 			SessionRef: md.ActorRef,
-			UserRef:    s.actors.getSessionUserRef(ctx, md.ActorRef),
 			Operation:  md.ActorOperation,
 		}
+		ret.data.Actor.UserRef, ret.actorErr = s.actors.getSessionUserRef(ctx, md.ActorRef)
 	}
 
 	if ret.action == notificationutils.ActionUpdated {
-		ret.data.ChangedPaths = getChangedPaths(kind, ret.oldObj, ret.obj)
+		ret.changedPaths = getChangedPaths(kind, ret.oldObj, ret.obj)
+		ret.data.ChangedPaths = collapseChangedPaths(ret.changedPaths)
 	}
 
 	if ret.data.Object, err = getEventObject(kind, ret.obj); err != nil {

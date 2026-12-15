@@ -12,6 +12,8 @@ import (
 	"context"
 	"database/sql"
 	"net/netip"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -37,17 +39,22 @@ var testBase = time.Date(2026, 12, 15, 10, 0, 0, 0, time.UTC)
 
 type fakeCoreC struct {
 	rcorev1.ResourceServiceClient
-	mu       sync.Mutex
-	sessions map[string]*corev1.Session
-	users    map[string]*corev1.User
-	streams  chan *fakeWatchStream
-	opts     chan *rmetav1.WatchOptions
+	mu         sync.Mutex
+	sessions   map[string]*corev1.Session
+	users      map[string]*corev1.User
+	streams    chan *fakeWatchStream
+	opts       chan *rmetav1.WatchOptions
+	sessionErr error
 }
 
 func (c *fakeCoreC) GetSession(ctx context.Context,
 	req *rmetav1.GetOptions, opts ...grpc.CallOption) (*corev1.Session, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if c.sessionErr != nil {
+		return nil, c.sessionErr
+	}
 
 	if ret, ok := c.sessions[req.Uid]; ok {
 		return ret, nil
@@ -133,6 +140,8 @@ type fakeEnterpriseC struct {
 	notifications map[string]*enterprisev1.Notification
 	secrets       map[string]*enterprisev1.Secret
 	updates       int
+	listExcluded  map[string]bool
+	secretErrs    map[string]error
 }
 
 func (c *fakeEnterpriseC) GetNotification(ctx context.Context,
@@ -140,8 +149,10 @@ func (c *fakeEnterpriseC) GetNotification(ctx context.Context,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if ret, ok := c.notifications[req.Uid]; ok {
-		return proto.CloneOf(ret), nil
+	for _, n := range c.notifications {
+		if (req.Uid == "" || n.Metadata.Uid == req.Uid) && (req.Name == "" || n.Metadata.Name == req.Name) {
+			return proto.CloneOf(n), nil
+		}
 	}
 
 	return nil, status.Error(codes.NotFound, "not found")
@@ -152,12 +163,31 @@ func (c *fakeEnterpriseC) ListNotification(ctx context.Context,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	ret := &enterprisev1.NotificationList{}
+	var items []*enterprisev1.Notification
 	for _, n := range c.notifications {
-		ret.Items = append(ret.Items, proto.CloneOf(n))
+		if !c.listExcluded[n.Metadata.Uid] {
+			items = append(items, proto.CloneOf(n))
+		}
 	}
 
-	return ret, nil
+	if !req.Paginate {
+		return &enterprisev1.NotificationList{Items: items}, nil
+	}
+
+	slices.SortFunc(items, func(a, b *enterprisev1.Notification) int {
+		return strings.Compare(a.Metadata.Uid, b.Metadata.Uid)
+	})
+
+	start := min(int(req.Page*req.ItemsPerPage), len(items))
+	end := min(start+int(req.ItemsPerPage), len(items))
+
+	return &enterprisev1.NotificationList{
+		Items: items[start:end],
+		ListResponseMeta: &metav1.ListResponseMeta{
+			TotalCount: uint32(len(items)),
+			HasMore:    end < len(items),
+		},
+	}, nil
 }
 
 func (c *fakeEnterpriseC) UpdateNotification(ctx context.Context,
@@ -199,6 +229,10 @@ func (c *fakeEnterpriseC) CreateSecret(ctx context.Context,
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if err := c.secretErrs[req.Metadata.Name]; err != nil {
+		return nil, err
+	}
+
 	if _, ok := c.secrets[req.Metadata.Name]; ok {
 		return nil, status.Error(codes.AlreadyExists, "exists")
 	}
@@ -215,6 +249,10 @@ func (c *fakeEnterpriseC) UpdateSecret(ctx context.Context,
 	req *enterprisev1.Secret, opts ...grpc.CallOption) (*enterprisev1.Secret, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+
+	if err := c.secretErrs[req.Metadata.Name]; err != nil {
+		return nil, err
+	}
 
 	if _, ok := c.secrets[req.Metadata.Name]; !ok {
 		return nil, status.Error(codes.NotFound, "not found")
@@ -458,8 +496,13 @@ func newDeleteEvent(obj proto.Message) *rmetav1.WatchEvent_Event {
 func listAllDeliveries(t *testing.T, s *testServer, uid string) []*delivery {
 	t.Helper()
 
-	ret, err := listNotificationDeliveries(s.ctx, s.srv.db, uid, "", nil, 1000)
+	items, err := listNotificationDeliveries(s.ctx, s.srv.db, uid, "", nil, 1000)
 	require.Nil(t, err)
+
+	var ret []*delivery
+	for _, d := range items {
+		ret = append(ret, getStoredDelivery(t, s, d.id))
+	}
 
 	return ret
 }
@@ -470,6 +513,33 @@ func TestInitDB(t *testing.T) {
 	require.Nil(t, tst.srv.initDB(tst.ctx))
 
 	_, err := tst.srv.db.ExecContext(tst.ctx, `UPDATE schema_meta SET value = '100' WHERE key = 'version'`)
+	require.Nil(t, err)
+	require.NotNil(t, tst.srv.initDB(tst.ctx))
+}
+
+func TestInitDBExisting(t *testing.T) {
+	tst := newTestServer(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", nil))
+	d := newDelivery(n.uid(), &eventInfo{id: uuid.NewString(), time: tst.clock.get()},
+		[]byte("{}"), false, tst.clock.get())
+	require.Nil(t, tst.srv.withTx(tst.ctx, func(tx *sql.Tx) error {
+		_, err := insertDelivery(tst.ctx, tx, d)
+		return err
+	}))
+
+	_, err := tst.srv.db.ExecContext(tst.ctx, `DELETE FROM schema_meta`)
+	require.Nil(t, err)
+	require.NotNil(t, tst.srv.initDB(tst.ctx))
+
+	_, err = getDelivery(tst.ctx, tst.srv.db, d.id)
+	require.Nil(t, err)
+
+	_, err = tst.srv.db.ExecContext(tst.ctx, `INSERT INTO schema_meta (key, value) VALUES ('version', ?)`, schemaVersion)
+	require.Nil(t, err)
+	require.Nil(t, tst.srv.initDB(tst.ctx))
+
+	_, err = tst.srv.db.ExecContext(tst.ctx, `DROP TABLE attempt`)
 	require.Nil(t, err)
 	require.NotNil(t, tst.srv.initDB(tst.ctx))
 }

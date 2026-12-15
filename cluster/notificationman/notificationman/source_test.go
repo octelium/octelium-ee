@@ -11,14 +11,18 @@ package notificationman
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc/codes"
@@ -382,4 +386,125 @@ func cloneNotification(n *notification) *enterprisev1.Notification {
 	ret := proto.CloneOf(n.n)
 	ret.Metadata.ResourceVersion = vutils.UUIDv7()
 	return ret
+}
+
+func TestIngestBacklogRefreshConcurrent(t *testing.T) {
+	tst := newTestServer(t)
+
+	for i := range 11 {
+		tst.addNotification(t, fmt.Sprintf("n%d", i), newWebhookSpec("https://example.com", svcFilter()))
+	}
+
+	r := newTestReader(tst)
+
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for range 3 {
+			assert.Nil(t, tst.srv.refreshBacklog(tst.ctx))
+		}
+	})
+
+	for i := range 24 {
+		require.Nil(t, tst.srv.processEvent(tst.ctx, r, &rmetav1.WatchEvent{
+			Id:    fmt.Sprintf("%d-0", i+1),
+			Event: newCreateEvent(newTestService(fmt.Sprintf("svc%d", i), nil)),
+		}))
+	}
+
+	wg.Wait()
+
+	require.Nil(t, tst.srv.refreshBacklog(tst.ctx))
+	for _, n := range tst.srv.getNotifications() {
+		tst.srv.mu.RLock()
+		assert.Equal(t, 24, tst.srv.backlog[n.uid()])
+		tst.srv.mu.RUnlock()
+	}
+}
+
+func TestIngestDroppedReasons(t *testing.T) {
+	tst := newTestServer(t)
+	n := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", svcFilter()))
+	r := newTestReader(tst)
+
+	newService := func(name string, at time.Time) *corev1.Service {
+		ret := newTestService(name, nil)
+		ret.Metadata.ResourceVersion = uuid.NewString()
+		ret.Metadata.UpdatedAt = pbutils.Timestamp(at)
+		return ret
+	}
+
+	tst.srv.mu.Lock()
+	tst.srv.backlog[n.uid()] = maxBacklog
+	tst.srv.mu.Unlock()
+
+	for i, at := range []time.Time{testBase.Add(2 * time.Minute), testBase, testBase.Add(time.Minute)} {
+		require.Nil(t, tst.srv.processEvent(tst.ctx, r, &rmetav1.WatchEvent{
+			Id:    fmt.Sprintf("%d-0", i+1),
+			Event: newCreateEvent(newService(fmt.Sprintf("svc%d", i), at)),
+		}))
+	}
+
+	st, err := getNotificationState(tst.ctx, tst.srv.db, n.uid())
+	require.Nil(t, err)
+	assert.Equal(t, uint64(3), st.droppedCount)
+	assert.Equal(t, testBase, st.droppedFirstAt)
+	assert.Equal(t, testBase.Add(2*time.Minute), st.droppedLastAt)
+
+	require.Nil(t, tst.srv.setStatus(tst.ctx, n.uid(), enterprisev1.Notification_Status_SUSPENDED, "x"))
+
+	require.Nil(t, tst.srv.processEvent(tst.ctx, r, &rmetav1.WatchEvent{
+		Id:    "4-0",
+		Event: newCreateEvent(newService("svc3", testBase.Add(3*time.Minute))),
+	}))
+
+	deliveries := listAllDeliveries(t, tst, n.uid())
+	require.Len(t, deliveries, 1)
+
+	data := getEventsDroppedData(t, deliveries[0])
+	assert.Equal(t, enterprisev1.NotificationEvent_EventsDroppedData_QUEUE_FULL, data.Reason)
+	assert.Equal(t, uint64(3), data.Count)
+	assert.Equal(t, testBase, data.FirstAt.AsTime())
+	assert.Equal(t, testBase.Add(2*time.Minute), data.LastAt.AsTime())
+
+	st, err = getNotificationState(tst.ctx, tst.srv.db, n.uid())
+	require.Nil(t, err)
+	assert.Equal(t, enterprisev1.NotificationEvent_EventsDroppedData_SUSPENDED, st.droppedReason)
+	assert.Equal(t, uint64(1), st.droppedCount)
+	assert.Equal(t, uint64(3), st.totalDropped)
+}
+
+func TestSourceGapPersistFailure(t *testing.T) {
+	tst := newTestServer(t)
+	n := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", svcFilter()))
+
+	require.Nil(t, tst.srv.withTx(tst.ctx, func(tx *sql.Tx) error {
+		return setCursor(tst.ctx, tx, "core/v1/Service", "3-0", tst.clock.get())
+	}))
+
+	r := newTestReader(tst)
+	r.cursor = "3-0"
+	r.isLoaded = true
+
+	_, err := tst.srv.db.ExecContext(tst.ctx, `ALTER TABLE delivery RENAME TO delivery_tmp`)
+	require.Nil(t, err)
+
+	err = r.handleOutOfRange(tst.ctx, status.Error(codes.OutOfRange, "trimmed"))
+	assert.Contains(t, err.Error(), "Could not record the gap")
+	assert.Equal(t, "3-0", r.cursor)
+	assert.Equal(t, "3-0", getDBCursor(t, tst))
+
+	_, err = tst.srv.db.ExecContext(tst.ctx, `ALTER TABLE delivery_tmp RENAME TO delivery`)
+	require.Nil(t, err)
+
+	tst.coreC.streams <- newFakeWatchStream(status.Error(codes.OutOfRange, "trimmed"))
+	require.NotNil(t, r.doRun(tst.ctx))
+	assert.Equal(t, "3-0", (<-tst.coreC.opts).AfterID)
+
+	assert.Empty(t, r.cursor)
+	assert.Empty(t, getDBCursor(t, tst))
+
+	deliveries := listAllDeliveries(t, tst, n.uid())
+	require.Len(t, deliveries, 1)
+	assert.Equal(t, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_TRIMMED,
+		getEventsDroppedData(t, deliveries[0]).Reason)
 }

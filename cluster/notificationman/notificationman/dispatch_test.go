@@ -27,6 +27,8 @@ import (
 	standardwebhooks "github.com/standard-webhooks/standard-webhooks/libraries/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type testReceiver struct {
@@ -595,4 +597,232 @@ func TestAcquireDelivery(t *testing.T) {
 	assert.Empty(t, tst.srv.inflight)
 	assert.Empty(t, tst.srv.inflightNum)
 	assert.Empty(t, tst.srv.dispatchSem)
+}
+
+func TestDispatchStaleSelection(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+	d := insertTestDelivery(t, tst, n)
+
+	stale, err := listDueDeliveries(tst.ctx, tst.srv.db, tst.clock.get(),
+		[]string{n.uid()}, maxDispatchPerNotification, dispatchBatchSize)
+	require.Nil(t, err)
+	require.Len(t, stale, 1)
+	assert.Empty(t, stale[0].payload)
+
+	old := getStoredDelivery(t, tst, d.id)
+
+	_, err = tst.srv.attemptDelivery(tst.ctx, n, getStoredDelivery(t, tst, d.id))
+	require.Nil(t, err)
+
+	tst.srv.dispatchDelivery(tst.ctx, n, stale[0])
+	assert.Len(t, rcv.getRequests(), 1)
+
+	rcv.setStatus(http.StatusInternalServerError)
+	_, err = tst.srv.attemptDelivery(tst.ctx, n, old)
+	require.Nil(t, err)
+
+	stored := getStoredDelivery(t, tst, d.id)
+	assert.Equal(t, enterprisev1.NotificationDelivery_SUCCEEDED, stored.state)
+	assert.Equal(t, uint32(1), stored.attemptCount)
+
+	attempts, err := listAttempts(tst.ctx, tst.srv.db, d.id)
+	require.Nil(t, err)
+	assert.Len(t, attempts, 1)
+
+	st, err := getNotificationState(tst.ctx, tst.srv.db, n.uid())
+	require.Nil(t, err)
+	assert.Zero(t, st.consecutiveFailures)
+}
+
+func TestDispatchFairness(t *testing.T) {
+	tst := newTestServer(t)
+	slow := newTestReceiver(t)
+	fast := newTestReceiver(t)
+
+	release := make(chan struct{})
+	slow.setHandler(func(w http.ResponseWriter, r *http.Request) {
+		<-release
+		w.WriteHeader(http.StatusNoContent)
+	})
+
+	slowSpec := newWebhookSpec(slow.srv.URL, nil)
+	slowSpec.Delivery = &enterprisev1.Notification_Spec_Delivery{MaxConcurrentRequests: 1}
+	nSlow := tst.addNotification(t, "slow", slowSpec)
+	nFast := tst.addNotification(t, "fast", newWebhookSpec(fast.srv.URL, nil))
+
+	for range 300 {
+		insertTestDelivery(t, tst, nSlow)
+	}
+	tst.clock.add(time.Second)
+	insertTestDelivery(t, tst, nFast)
+
+	due, err := listDueDeliveries(tst.ctx, tst.srv.db, tst.clock.get(),
+		[]string{nSlow.uid(), nFast.uid()}, maxDispatchPerNotification, dispatchBatchSize)
+	require.Nil(t, err)
+	assert.Len(t, due, maxDispatchPerNotification+1)
+
+	tst.srv.dispatchDue(tst.ctx)
+
+	assert.Eventually(t, func() bool {
+		return len(fast.getRequests()) == 1 && len(slow.getRequests()) == 1
+	}, 5*time.Second, 10*time.Millisecond)
+
+	close(release)
+	tst.srv.dispatchWG.Wait()
+}
+
+func TestDispatchKeysNotReady(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+	api := &srvMain{s: tst.srv}
+
+	spec := newWebhookSpec(rcv.srv.URL, nil)
+	spec.Delivery = &enterprisev1.Notification_Spec_Delivery{
+		Retry: &enterprisev1.Notification_Spec_Delivery_Retry{MaxAttempts: 1},
+	}
+	n := tst.addNotification(t, "n1", spec)
+	d := insertTestDelivery(t, tst, n)
+
+	tst.srv.keys.mu.Lock()
+	keys := tst.srv.keys.keys
+	tst.srv.keys.keys = nil
+	tst.srv.keys.mu.Unlock()
+
+	tst.srv.dispatchDue(tst.ctx)
+	tst.srv.dispatchWG.Wait()
+
+	assert.Empty(t, rcv.getRequests())
+	stored := getStoredDelivery(t, tst, d.id)
+	assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, stored.state)
+	assert.Zero(t, stored.attemptCount)
+
+	_, err := api.TestNotification(tst.ctx, &enterprisev1.TestNotificationRequest{
+		NotificationRef: &metav1.ObjectReference{Name: "n1"},
+	})
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+	assert.Empty(t, rcv.getRequests())
+
+	tst.srv.keys.mu.Lock()
+	tst.srv.keys.keys = keys
+	tst.srv.keys.mu.Unlock()
+
+	tst.srv.dispatchDue(tst.ctx)
+	tst.srv.dispatchWG.Wait()
+
+	assert.Len(t, rcv.getRequests(), 1)
+	assert.Equal(t, enterprisev1.NotificationDelivery_SUCCEEDED, getStoredDelivery(t, tst, d.id).state)
+}
+
+func TestDeliveryRetryAfterSlowResponse(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		status  int
+		headers []string
+		want    time.Duration
+	}{
+		{name: "500", status: http.StatusInternalServerError, want: 5 * time.Second},
+		{name: "429", status: http.StatusTooManyRequests, headers: []string{"Retry-After", "30"}, want: 30 * time.Second},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tst := newTestServer(t)
+			rcv := newTestReceiver(t)
+			rcv.setHandler(func(w http.ResponseWriter, r *http.Request) {
+				tst.clock.add(15 * time.Second)
+				for i := 0; i+1 < len(tc.headers); i += 2 {
+					w.Header().Set(tc.headers[i], tc.headers[i+1])
+				}
+				w.WriteHeader(tc.status)
+			})
+
+			n := tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+			d := insertTestDelivery(t, tst, n)
+
+			_, err := tst.srv.attemptDelivery(tst.ctx, n, d)
+			require.Nil(t, err)
+
+			stored := getStoredDelivery(t, tst, d.id)
+			assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, stored.state)
+
+			next := stored.nextAttemptAt.Sub(tst.clock.get())
+			assert.GreaterOrEqual(t, next, tc.want-tc.want/10)
+			assert.LessOrEqual(t, next, tc.want+tc.want/10)
+		})
+	}
+}
+
+func TestDeliveryLateResultAfterDelete(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+	d := insertTestDelivery(t, tst, n)
+
+	rcv.setHandler(func(w http.ResponseWriter, r *http.Request) {
+		tst.srv.deleteNotification(tst.ctx, n.uid())
+		w.WriteHeader(http.StatusInternalServerError)
+	})
+
+	_, err := tst.srv.attemptDelivery(tst.ctx, n, d)
+	require.Nil(t, err)
+
+	stored := getStoredDelivery(t, tst, d.id)
+	assert.Equal(t, enterprisev1.NotificationDelivery_CANCELLED, stored.state)
+	assert.Zero(t, stored.attemptCount)
+
+	attempts, err := listAttempts(tst.ctx, tst.srv.db, d.id)
+	require.Nil(t, err)
+	assert.Empty(t, attempts)
+
+	var count int
+	require.Nil(t, tst.srv.db.QueryRowContext(tst.ctx,
+		`SELECT count(*) FROM notification_state WHERE uid = ?`, n.uid()).Scan(&count))
+	assert.Zero(t, count)
+}
+
+func TestDeliveryStateFromLatestNotification(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+	d := insertTestDelivery(t, tst, n)
+
+	require.Nil(t, tst.srv.setStatus(tst.ctx, n.uid(), enterprisev1.Notification_Status_FAILING, "x"))
+	assert.Equal(t, enterprisev1.Notification_Status_FAILING, tst.srv.getNotification(n.uid()).n.Status.State)
+
+	_, err := tst.srv.attemptDelivery(tst.ctx, n, d)
+	require.Nil(t, err)
+
+	assert.Equal(t, enterprisev1.Notification_Status_ACTIVE, tst.enterpriseC.getNotification(n.uid()).Status.State)
+}
+
+func TestDispatchPauseOnStorageFailure(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	n := tst.addNotification(t, "n1", newWebhookSpec(rcv.srv.URL, nil))
+	d := insertTestDelivery(t, tst, n)
+
+	_, err := tst.srv.db.ExecContext(tst.ctx, `ALTER TABLE attempt RENAME TO attempt_tmp`)
+	require.Nil(t, err)
+
+	for range 3 {
+		tst.srv.dispatchDue(tst.ctx)
+		tst.srv.dispatchWG.Wait()
+	}
+
+	assert.Len(t, rcv.getRequests(), 1)
+	assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, getStoredDelivery(t, tst, d.id).state)
+
+	_, err = tst.srv.db.ExecContext(tst.ctx, `ALTER TABLE attempt_tmp RENAME TO attempt`)
+	require.Nil(t, err)
+
+	tst.clock.add(dispatchPauseDuration)
+	tst.srv.dispatchDue(tst.ctx)
+	tst.srv.dispatchWG.Wait()
+
+	assert.Len(t, rcv.getRequests(), 2)
+	assert.Equal(t, enterprisev1.NotificationDelivery_SUCCEEDED, getStoredDelivery(t, tst, d.id).state)
 }

@@ -303,9 +303,25 @@ func validateFilterEventType(arg *enterprisev1.Notification_Spec_Filter_EventTyp
 		if err := ValidateEventTypePattern(typ); err != nil {
 			return err
 		}
+
+		if !isResourceEventTypePattern(typ) {
+			return errors.Errorf("The event type %s does not match any resource event type", typ)
+		}
 	}
 
 	return nil
+}
+
+func isResourceEventTypePattern(pattern string) bool {
+	for _, k := range kinds {
+		for _, action := range resourceActions {
+			if MatchEventType(pattern, GetEventType(k.APIVersion(), k.Kind, action)) {
+				return true
+			}
+		}
+	}
+
+	return false
 }
 
 func validateFilterResource(arg *enterprisev1.Notification_Spec_Filter_Resource) error {
@@ -331,6 +347,16 @@ func validateFilterResource(arg *enterprisev1.Notification_Spec_Filter_Resource)
 		}
 		if !rgx.NameMain.MatchString(arg.Namespace) {
 			return errors.Errorf("Invalid resource namespace: %s", arg.Namespace)
+		}
+	}
+
+	if arg.Name != "" && arg.ApiVersion == ucorev1.APIVersion && arg.Kind == ucorev1.KindService {
+		if !isValidServiceName(arg.Name) {
+			return errors.Errorf("Invalid Service name: %s", arg.Name)
+		}
+
+		if _, ns, ok := strings.Cut(arg.Name, "."); ok && arg.Namespace != "" && ns != arg.Namespace {
+			return errors.Errorf("The Service name %s is not in the namespace %s", arg.Name, arg.Namespace)
 		}
 	}
 
@@ -422,6 +448,21 @@ func validateFilterChanged(arg *enterprisev1.Notification_Spec_Filter_Changed) e
 	}
 
 	return nil
+}
+
+func isValidServiceName(arg string) bool {
+	args := strings.Split(arg, ".")
+	if len(args) > 2 || strings.Contains(arg, "--") {
+		return false
+	}
+
+	for _, arg := range args {
+		if !rgx.NameMain.MatchString(arg) {
+			return false
+		}
+	}
+
+	return true
 }
 
 func IsPathPrefixMatch(a, b string) bool {

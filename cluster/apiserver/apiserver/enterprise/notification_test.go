@@ -713,3 +713,309 @@ func tstNotificationSpec(url string, filter *enterprisev1.Notification_Spec_Filt
 		},
 	}
 }
+
+func TestNotificationServiceName(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+	srv := NewServer(tst.C.OcteliumC)
+
+	create := func(name, namespace string) (*enterprisev1.Notification, error) {
+		return srv.CreateNotification(ctx, &enterprisev1.Notification{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: tstNotificationSpec("https://example.com", &enterprisev1.Notification_Spec_Filter{
+				Type: &enterprisev1.Notification_Spec_Filter_Not{
+					Not: &enterprisev1.Notification_Spec_Filter{
+						Type: &enterprisev1.Notification_Spec_Filter_Resource_{
+							Resource: &enterprisev1.Notification_Spec_Filter_Resource{
+								ApiVersion: "core/v1",
+								Kind:       "Service",
+								Name:       name,
+								Namespace:  namespace,
+							},
+						},
+					},
+				},
+			}),
+		})
+	}
+
+	for _, tc := range []struct {
+		name      string
+		namespace string
+		want      string
+	}{
+		{name: "my-api-1", want: "my-api-1.default"},
+		{name: "my-api-1", namespace: "prod", want: "my-api-1.prod"},
+		{name: "my-api-1.prod", namespace: "prod", want: "my-api-1.prod"},
+		{name: "my-api-1.prod", want: "my-api-1.prod"},
+	} {
+		item, err := create(tc.name, tc.namespace)
+		require.Nil(t, err, "%+v", err)
+		assert.Equal(t, tc.want, item.Spec.Filter.GetNot().GetResource().Name)
+		assert.Equal(t, tc.namespace, item.Spec.Filter.GetNot().GetResource().Namespace)
+	}
+
+	for _, tc := range []struct {
+		name      string
+		namespace string
+	}{
+		{name: "my-api-1.test.prod"},
+		{name: "my-api-1.default", namespace: "prod"},
+		{name: "My-Api-1"},
+	} {
+		_, err := create(tc.name, tc.namespace)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%s %s %+v", tc.name, tc.namespace, err)
+	}
+}
+
+func TestNotificationDisableWithMissingRefs(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+	srv := NewServer(tst.C.OcteliumC)
+
+	adminSrv := admin.NewServer(&admin.Opts{
+		OcteliumC:  tst.C.OcteliumC,
+		IsEmbedded: true,
+	})
+	usr, err := tstuser.NewUser(tst.C.OcteliumC, adminSrv, user.NewServer(tst.C.OcteliumC), nil)
+	require.Nil(t, err)
+
+	sec := tstCreateDeviceManagerSecret(ctx, t, srv)
+
+	spec := tstNotificationSpec("https://example.com", &enterprisev1.Notification_Spec_Filter{
+		Type: &enterprisev1.Notification_Spec_Filter_Actor_{
+			Actor: &enterprisev1.Notification_Spec_Filter_Actor{
+				Type: &enterprisev1.Notification_Spec_Filter_Actor_SessionRef{
+					SessionRef: &metav1.ObjectReference{
+						Name: usr.Session.Metadata.Name,
+					},
+				},
+			},
+		},
+	})
+	spec.GetWebhook().Auth = &enterprisev1.Notification_Spec_Webhook_Auth{
+		Type: &enterprisev1.Notification_Spec_Webhook_Auth_Bearer_{
+			Bearer: &enterprisev1.Notification_Spec_Webhook_Auth_Bearer{
+				Type: &enterprisev1.Notification_Spec_Webhook_Auth_Bearer_FromSecret{
+					FromSecret: sec.Metadata.Name,
+				},
+			},
+		},
+	}
+
+	item, err := srv.CreateNotification(ctx, &enterprisev1.Notification{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: spec,
+	})
+	require.Nil(t, err, "%+v", err)
+
+	_, err = tst.C.OcteliumC.CoreC().DeleteSession(ctx, &rmetav1.DeleteOptions{Uid: usr.Session.Metadata.Uid})
+	require.Nil(t, err)
+	_, err = tst.C.OcteliumC.EnterpriseC().DeleteSecret(ctx, &rmetav1.DeleteOptions{Uid: sec.Metadata.Uid})
+	require.Nil(t, err)
+
+	{
+		cur, err := srv.GetNotification(ctx, &metav1.GetOptions{Uid: item.Metadata.Uid})
+		require.Nil(t, err)
+		cur.Spec.Filter.GetActor().GetSessionRef().Uid = ""
+		_, err = srv.UpdateNotification(ctx, cur)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	{
+		cur, err := srv.GetNotification(ctx, &metav1.GetOptions{Uid: item.Metadata.Uid})
+		require.Nil(t, err)
+		cur.Spec.IsDisabled = true
+		ret, err := srv.UpdateNotification(ctx, cur)
+		require.Nil(t, err, "%+v", err)
+		assert.Equal(t, enterprisev1.Notification_Status_DISABLED, ret.Status.State)
+		assert.Equal(t, usr.Session.Metadata.Uid, ret.Spec.Filter.GetActor().GetSessionRef().Uid)
+	}
+
+	{
+		cur, err := srv.GetNotification(ctx, &metav1.GetOptions{Uid: item.Metadata.Uid})
+		require.Nil(t, err)
+		cur.Spec.IsDisabled = false
+		_, err = srv.UpdateNotification(ctx, cur)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	{
+		cur, err := srv.GetNotification(ctx, &metav1.GetOptions{Uid: item.Metadata.Uid})
+		require.Nil(t, err)
+		cur.Spec.GetWebhook().GetAuth().GetBearer().Type = &enterprisev1.Notification_Spec_Webhook_Auth_Bearer_FromSecret{
+			FromSecret: "Invalid Name",
+		}
+		_, err = srv.UpdateNotification(ctx, cur)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+}
+
+func TestNotificationFilterBudget(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+	srv := NewServer(tst.C.OcteliumC)
+
+	create := func(cond *corev1.Condition) error {
+		_, err := srv.CreateNotification(ctx, &enterprisev1.Notification{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: tstNotificationSpec("https://example.com", &enterprisev1.Notification_Spec_Filter{
+				Type: &enterprisev1.Notification_Spec_Filter_Condition{
+					Condition: cond,
+				},
+			}),
+		})
+		return err
+	}
+
+	anyOf := func(n int, leaf func(i int) *corev1.Condition) *corev1.Condition {
+		ret := &corev1.Condition_Any{}
+		for i := range n {
+			ret.Of = append(ret.Of, leaf(i))
+		}
+		return &corev1.Condition{Type: &corev1.Condition_Any_{Any: ret}}
+	}
+
+	cel := func(i int) *corev1.Condition {
+		return &corev1.Condition{
+			Type: &corev1.Condition_Match{Match: fmt.Sprintf(`ctx.event.subject == "s%d"`, i)},
+		}
+	}
+
+	matchAny := func(i int) *corev1.Condition {
+		return &corev1.Condition{Type: &corev1.Condition_MatchAny{MatchAny: true}}
+	}
+
+	assert.Nil(t, create(anyOf(notificationutils.MaxFilterConditions, cel)))
+	assert.True(t, grpcerr.IsInvalidArg(create(anyOf(notificationutils.MaxFilterConditions+1, cel))))
+	assert.Nil(t, create(anyOf(notificationutils.MaxFilterNodes-1, matchAny)))
+	assert.True(t, grpcerr.IsInvalidArg(create(anyOf(notificationutils.MaxFilterNodes, matchAny))))
+	assert.True(t, grpcerr.IsInvalidArg(create(anyOf(2, func(i int) *corev1.Condition {
+		return anyOf(notificationutils.MaxFilterNodes/2, matchAny)
+	}))))
+}
+
+func TestNotificationWebhookHeaders(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+	srv := NewServer(tst.C.OcteliumC)
+
+	sec := tstCreateDeviceManagerSecret(ctx, t, srv)
+
+	create := func(url string, fn func(w *enterprisev1.Notification_Spec_Webhook)) error {
+		spec := tstNotificationSpec(url, &enterprisev1.Notification_Spec_Filter{
+			Type: &enterprisev1.Notification_Spec_Filter_MatchAny{MatchAny: true},
+		})
+		fn(spec.GetWebhook())
+		_, err := srv.CreateNotification(ctx, &enterprisev1.Notification{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: spec,
+		})
+		return err
+	}
+
+	customAuth := func(header string) *enterprisev1.Notification_Spec_Webhook_Auth {
+		return &enterprisev1.Notification_Spec_Webhook_Auth{
+			Type: &enterprisev1.Notification_Spec_Webhook_Auth_Custom_{
+				Custom: &enterprisev1.Notification_Spec_Webhook_Auth_Custom{
+					Header: header,
+					Value: &enterprisev1.Notification_Spec_Webhook_Auth_Custom_Value{
+						Type: &enterprisev1.Notification_Spec_Webhook_Auth_Custom_Value_FromSecret{
+							FromSecret: sec.Metadata.Name,
+						},
+					},
+				},
+			},
+		}
+	}
+
+	noop := func(w *enterprisev1.Notification_Spec_Webhook) {}
+
+	assert.Nil(t, create("https://example.com:8443/hook", noop))
+	assert.Nil(t, create("https://example.com:65535/hook", noop))
+	assert.True(t, grpcerr.IsInvalidArg(create("https://example.com:99999/hook", noop)))
+	assert.True(t, grpcerr.IsInvalidArg(create("https://example.com:0/hook", noop)))
+
+	assert.Nil(t, create("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+		w.Headers = []*enterprisev1.Notification_Spec_Webhook_Header{{Key: "X-Demo", Value: "v"}}
+		w.Auth = customAuth("X-Token")
+	}))
+
+	for _, fn := range []func(w *enterprisev1.Notification_Spec_Webhook){
+		func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Headers = []*enterprisev1.Notification_Spec_Webhook_Header{{Key: " X-Demo ", Value: "v"}}
+		},
+		func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Headers = []*enterprisev1.Notification_Spec_Webhook_Header{{Key: "x-token", Value: "v"}}
+			w.Auth = customAuth("X-Token")
+		},
+		func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Auth = customAuth(" X-Token")
+		},
+	} {
+		assert.True(t, grpcerr.IsInvalidArg(create("https://example.com", fn)))
+	}
+}
+
+func TestNotificationEndpointID(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+	srv := NewServer(tst.C.OcteliumC)
+
+	item, err := srv.CreateNotification(ctx, &enterprisev1.Notification{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: tstNotificationSpec("https://example.com", &enterprisev1.Notification_Spec_Filter{
+			Type: &enterprisev1.Notification_Spec_Filter_MatchAny{MatchAny: true},
+		}),
+	})
+	require.Nil(t, err)
+	assert.Equal(t, "ep_"+item.Metadata.Uid, item.Status.EndpointID)
+
+	raw, err := tst.C.OcteliumC.EnterpriseC().GetNotification(ctx, &rmetav1.GetOptions{Uid: item.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, item.Metadata.ResourceVersion, raw.Metadata.ResourceVersion)
+
+	ret, err := srv.GetNotification(ctx, &metav1.GetOptions{Uid: item.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, item.Status.EndpointID, ret.Status.EndpointID)
+
+	itemList, err := srv.ListNotification(ctx, &enterprisev1.ListNotificationOptions{})
+	require.Nil(t, err)
+	require.Len(t, itemList.Items, 1)
+	assert.Equal(t, item.Status.EndpointID, itemList.Items[0].Status.EndpointID)
+}

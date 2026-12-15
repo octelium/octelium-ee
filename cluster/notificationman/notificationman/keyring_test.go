@@ -18,6 +18,8 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func getTestKeyStates(keys []*signingKey, now time.Time) []enterprisev1.NotificationSigningKey_State {
@@ -150,4 +152,38 @@ func TestKeyRing(t *testing.T) {
 	tst.enterpriseC.setSecretValue(notificationutils.SigningKeysSecretName, "invalid")
 	assert.NotNil(t, tst.srv.keys.reconcile(tst.ctx))
 	assert.Len(t, tst.srv.keys.getSigners(tst.clock.get()), 1)
+}
+
+func TestKeyRingPublishFailure(t *testing.T) {
+	tst := newTestServer(t)
+
+	tst.enterpriseC.mu.Lock()
+	clear(tst.enterpriseC.secrets)
+	tst.enterpriseC.secretErrs = map[string]error{
+		notificationutils.JWKSSecretName: status.Error(codes.Unavailable, "unavailable"),
+	}
+	tst.enterpriseC.mu.Unlock()
+
+	r := newKeyRing(tst.srv)
+	require.NotNil(t, r.reconcile(tst.ctx))
+	assert.False(t, r.isReady(tst.clock.get()))
+
+	tst.enterpriseC.mu.Lock()
+	assert.NotNil(t, tst.enterpriseC.secrets[notificationutils.SigningKeysSecretName])
+	assert.Nil(t, tst.enterpriseC.secrets[notificationutils.JWKSSecretName])
+	tst.enterpriseC.secretErrs = nil
+	tst.enterpriseC.mu.Unlock()
+
+	require.Nil(t, r.reconcile(tst.ctx))
+	assert.True(t, r.isReady(tst.clock.get()))
+
+	tst.enterpriseC.mu.Lock()
+	jwksSec := tst.enterpriseC.secrets[notificationutils.JWKSSecretName]
+	tst.enterpriseC.mu.Unlock()
+	require.NotNil(t, jwksSec)
+
+	keys := &jwks{}
+	require.Nil(t, json.Unmarshal([]byte(uenterprisev1.ToSecret(jwksSec).GetValueStr()), keys))
+	require.Len(t, keys.Keys, 1)
+	assert.Equal(t, r.list(tst.clock.get())[0].Kid, keys.Keys[0].Kid)
 }

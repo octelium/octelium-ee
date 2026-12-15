@@ -144,6 +144,9 @@ func deleteCursor(ctx context.Context, q dbQuerier, stream string) error {
 const deliveryColumns = `id, notification_uid, event_id, event_type, event_subject, event_time, is_test,
 state, payload, attempt_count, next_attempt_at, created_at, updated_at`
 
+const deliveryInfoColumns = `id, notification_uid, event_id, event_type, event_subject, event_time, is_test,
+state, NULL, attempt_count, next_attempt_at, created_at, updated_at`
+
 func insertDelivery(ctx context.Context, q dbQuerier, d *delivery) (bool, error) {
 	res, err := q.ExecContext(ctx, `INSERT INTO delivery (`+deliveryColumns+`)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
@@ -181,8 +184,8 @@ func scanDelivery(scan func(dest ...any) error) (*delivery, error) {
 	return ret, nil
 }
 
-func queryDeliveries(ctx context.Context, q dbQuerier, query string, args ...any) ([]*delivery, error) {
-	rows, err := q.QueryContext(ctx, `SELECT `+deliveryColumns+` FROM delivery `+query, args...)
+func queryDeliveries(ctx context.Context, q dbQuerier, columns, query string, args ...any) ([]*delivery, error) {
+	rows, err := q.QueryContext(ctx, `SELECT `+columns+` FROM delivery `+query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -214,15 +217,35 @@ func getPlaceholders(n int) string {
 	return strings.TrimSuffix(strings.Repeat("?, ", n), ", ")
 }
 
-func listDueDeliveries(ctx context.Context, q dbQuerier, now time.Time, uids []string, limit int) ([]*delivery, error) {
+func listDueDeliveries(ctx context.Context, q dbQuerier,
+	now time.Time, uids []string, perNotification, limit int) ([]*delivery, error) {
 	args := []any{uint8(enterprisev1.NotificationDelivery_PENDING), now.UTC()}
 	for _, uid := range uids {
 		args = append(args, uid)
 	}
-	args = append(args, limit)
+	args = append(args, perNotification, limit)
 
-	return queryDeliveries(ctx, q, `WHERE state = ? AND next_attempt_at <= ? AND notification_uid IN (`+
-		getPlaceholders(len(uids))+`) ORDER BY next_attempt_at LIMIT ?`, args...)
+	rows, err := q.QueryContext(ctx, `SELECT id, notification_uid, attempt_count, next_attempt_at FROM delivery
+WHERE state = ? AND next_attempt_at <= ? AND notification_uid IN (`+getPlaceholders(len(uids))+`)
+QUALIFY row_number() OVER (PARTITION BY notification_uid ORDER BY next_attempt_at, id) <= ?
+ORDER BY next_attempt_at, id LIMIT ?`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ret []*delivery
+	for rows.Next() {
+		d := &delivery{}
+		var nextAttemptAt sql.NullTime
+		if err := rows.Scan(&d.id, &d.notificationUID, &d.attemptCount, &nextAttemptAt); err != nil {
+			return nil, err
+		}
+		d.nextAttemptAt = fromNullTime(nextAttemptAt)
+		ret = append(ret, d)
+	}
+
+	return ret, rows.Err()
 }
 
 func listNotificationDeliveries(ctx context.Context, q dbQuerier, notificationUID, cursor string,
@@ -246,13 +269,37 @@ func listNotificationDeliveries(ctx context.Context, q dbQuerier, notificationUI
 	query += ` ORDER BY id DESC LIMIT ?`
 	args = append(args, limit)
 
-	return queryDeliveries(ctx, q, query, args...)
+	return queryDeliveries(ctx, q, deliveryInfoColumns, query, args...)
 }
 
 func updateDelivery(ctx context.Context, q dbQuerier, d *delivery) error {
 	_, err := q.ExecContext(ctx,
 		`UPDATE delivery SET state = ?, attempt_count = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?`,
 		uint8(d.state), d.attemptCount, toNullTime(d.nextAttemptAt), d.updatedAt.UTC(), d.id)
+	return err
+}
+
+func updatePendingDelivery(ctx context.Context, q dbQuerier, d *delivery) (bool, error) {
+	res, err := q.ExecContext(ctx,
+		`UPDATE delivery SET state = ?, attempt_count = ?, next_attempt_at = ?, updated_at = ? WHERE id = ? AND state = ?`,
+		uint8(d.state), d.attemptCount, toNullTime(d.nextAttemptAt), d.updatedAt.UTC(), d.id,
+		uint8(enterprisev1.NotificationDelivery_PENDING))
+	if err != nil {
+		return false, err
+	}
+
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return false, err
+	}
+
+	return affected > 0, nil
+}
+
+func failInterruptedDeliveries(ctx context.Context, q dbQuerier, now time.Time) error {
+	_, err := q.ExecContext(ctx,
+		`UPDATE delivery SET state = ?, updated_at = ? WHERE state = ? AND next_attempt_at IS NULL`,
+		uint8(enterprisev1.NotificationDelivery_FAILED), now.UTC(), uint8(enterprisev1.NotificationDelivery_PENDING))
 	return err
 }
 
@@ -418,12 +465,14 @@ func deleteNotificationState(ctx context.Context, q dbQuerier, uid string) error
 }
 
 func (st *notificationState) addDropped(reason enterprisev1.NotificationEvent_EventsDroppedData_Reason, at time.Time) {
-	if st.droppedCount == 0 || st.droppedFirstAt.IsZero() {
+	if st.droppedCount == 0 || at.Before(st.droppedFirstAt) {
 		st.droppedFirstAt = at
+	}
+	if st.droppedCount == 0 || at.After(st.droppedLastAt) {
+		st.droppedLastAt = at
 	}
 	st.droppedCount++
 	st.droppedReason = reason
-	st.droppedLastAt = at
 }
 
 func (st *notificationState) resetDropped() {
@@ -481,12 +530,15 @@ func cancelOrphanDeliveries(ctx context.Context, q dbQuerier, uids []string, now
 }
 
 func deleteOldDeliveries(ctx context.Context, q dbQuerier, before time.Time) error {
+	pending := uint8(enterprisev1.NotificationDelivery_PENDING)
+
 	if _, err := q.ExecContext(ctx,
-		`DELETE FROM attempt WHERE delivery_id IN (SELECT id FROM delivery WHERE created_at < ?)`, before.UTC()); err != nil {
+		`DELETE FROM attempt WHERE delivery_id IN (SELECT id FROM delivery WHERE created_at < ? AND state != ?)`,
+		before.UTC(), pending); err != nil {
 		return err
 	}
 
-	_, err := q.ExecContext(ctx, `DELETE FROM delivery WHERE created_at < ?`, before.UTC())
+	_, err := q.ExecContext(ctx, `DELETE FROM delivery WHERE created_at < ? AND state != ?`, before.UTC(), pending)
 	return err
 }
 

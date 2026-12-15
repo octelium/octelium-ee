@@ -385,3 +385,47 @@ func TestIsPublicAddr(t *testing.T) {
 		assert.False(t, IsPublicAddr(netip.MustParseAddr(arg)), arg)
 	}
 }
+
+func TestValidateFilterServiceName(t *testing.T) {
+	for _, arg := range []*enterprisev1.Notification_Spec_Filter_Resource{
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1.default"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1", Namespace: "prod"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1.prod", Namespace: "prod"},
+		{ApiVersion: "core/v1", Kind: "User", Name: "alice"},
+	} {
+		assert.Nil(t, ValidateFilter(filterResource(arg)), "%+v", arg)
+	}
+
+	for _, arg := range []*enterprisev1.Notification_Spec_Filter_Resource{
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1.test.prod"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1.default", Namespace: "prod"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "My-Api"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my-api-1."},
+		{ApiVersion: "core/v1", Kind: "Service", Name: ".default"},
+		{ApiVersion: "core/v1", Kind: "Service", Name: "my--api"},
+	} {
+		assert.NotNil(t, ValidateFilter(filterResource(arg)), "%+v", arg)
+	}
+}
+
+func TestValidateFilterSystemEventTypes(t *testing.T) {
+	for _, arg := range []string{
+		"com.octelium.enterprise.v1.Notification.*",
+		"com.octelium.*.*.*.*",
+		"com.octelium.enterprise.v1.Notification.updated",
+	} {
+		assert.Nil(t, ValidateFilter(filterEventType(arg)), arg)
+	}
+
+	for _, arg := range []string{
+		"com.octelium.enterprise.v1.Notification.test",
+		"com.octelium.enterprise.v1.Notification.events_dropped",
+		"com.octelium.*.*.*.events_dropped",
+		"com.octelium.*.*.Notification.test",
+	} {
+		assert.Nil(t, ValidateEventTypePattern(arg), arg)
+		assert.NotNil(t, ValidateFilter(filterEventType(arg)), arg)
+		assert.NotNil(t, ValidateFilter(filterEventType("com.octelium.core.v1.Service.updated", arg)), arg)
+	}
+}

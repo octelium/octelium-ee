@@ -18,10 +18,14 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 const (
@@ -34,22 +38,49 @@ type srvMain struct {
 	s *Server
 }
 
-func (s *Server) resolveNotification(ref *metav1.ObjectReference) (*notification, error) {
+func isNotificationRef(ref *metav1.ObjectReference, n *enterprisev1.Notification) bool {
+	return (ref.GetUid() == "" || n.Metadata.Uid == ref.GetUid()) &&
+		(ref.GetName() == "" || n.Metadata.Name == ref.GetName())
+}
+
+func (s *Server) resolveNotification(ctx context.Context,
+	ref *metav1.ObjectReference, isFresh bool) (*notification, error) {
 	if ref.GetUid() == "" && ref.GetName() == "" {
 		return nil, grpcutils.InvalidArg("Either the uid or the name of the Notification must be set")
 	}
 
-	for _, n := range s.getNotifications() {
-		if ref.GetUid() != "" && n.uid() != ref.GetUid() {
-			continue
+	if !isFresh {
+		for _, n := range s.getNotifications() {
+			if isNotificationRef(ref, n.n) {
+				return n, nil
+			}
 		}
-		if ref.GetName() != "" && n.n.Metadata.Name != ref.GetName() {
-			continue
-		}
-		return n, nil
 	}
 
-	return nil, grpcutils.NotFound("Notification not found")
+	item, err := s.octeliumC.EnterpriseC().GetNotification(ctx, &rmetav1.GetOptions{
+		Uid:  ref.GetUid(),
+		Name: ref.GetName(),
+	})
+	if err != nil {
+		if grpcerr.IsNotFound(err) {
+			return nil, grpcutils.NotFound("Notification not found")
+		}
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	if !isNotificationRef(ref, item) {
+		return nil, grpcutils.NotFound("Notification not found")
+	}
+
+	return newNotification(item), nil
+}
+
+func (s *Server) checkKeysReady() error {
+	if !s.keys.isReady(s.now()) {
+		return status.Errorf(codes.Unavailable, "The Notification signing keys are not ready yet")
+	}
+
+	return nil
 }
 
 func toDeliveryPB(n *enterprisev1.Notification, d *delivery, lastAttempt *attemptRecord) *enterprisev1.NotificationDelivery {
@@ -101,8 +132,12 @@ func toAttemptPB(a *attemptRecord) *enterprisev1.NotificationDelivery_Attempt {
 
 func (s *srvMain) TestNotification(ctx context.Context,
 	req *enterprisev1.TestNotificationRequest) (*enterprisev1.NotificationDelivery, error) {
-	n, err := s.s.resolveNotification(req.NotificationRef)
+	n, err := s.s.resolveNotification(ctx, req.NotificationRef, true)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.s.checkKeysReady(); err != nil {
 		return nil, err
 	}
 
@@ -124,7 +159,7 @@ func (s *srvMain) TestNotification(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	a, err := s.s.attemptDelivery(ctx, n, d)
+	a, err := s.s.attemptDelivery(context.WithoutCancel(ctx), n, d)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
@@ -134,7 +169,7 @@ func (s *srvMain) TestNotification(ctx context.Context,
 
 func (s *srvMain) ResumeNotification(ctx context.Context,
 	req *enterprisev1.ResumeNotificationRequest) (*metav1.OperationResult, error) {
-	n, err := s.s.resolveNotification(req.NotificationRef)
+	n, err := s.s.resolveNotification(ctx, req.NotificationRef, true)
 	if err != nil {
 		return nil, err
 	}
@@ -173,13 +208,20 @@ func (s *srvMain) ResumeNotification(ctx context.Context,
 
 func (s *srvMain) ListNotificationDelivery(ctx context.Context,
 	req *enterprisev1.ListNotificationDeliveryOptions) (*enterprisev1.NotificationDeliveryList, error) {
-	n, err := s.s.resolveNotification(req.NotificationRef)
+	n, err := s.s.resolveNotification(ctx, req.NotificationRef, false)
 	if err != nil {
 		return nil, err
 	}
 
 	if len(req.States) > maxStateFilters {
 		return nil, grpcutils.InvalidArg("Too many states")
+	}
+
+	for _, state := range req.States {
+		if _, ok := enterprisev1.NotificationDelivery_State_name[int32(state)]; !ok ||
+			state == enterprisev1.NotificationDelivery_STATE_UNKNOWN {
+			return nil, grpcutils.InvalidArg("Invalid state: %d", state)
+		}
 	}
 
 	if req.Cursor != "" && !strings.HasPrefix(req.Cursor, "msg_") {
@@ -305,7 +347,7 @@ func (s *srvMain) RedeliverNotificationDelivery(ctx context.Context,
 
 func (s *srvMain) GetNotificationSummary(ctx context.Context,
 	req *enterprisev1.GetNotificationSummaryRequest) (*enterprisev1.GetNotificationSummaryResponse, error) {
-	n, err := s.s.resolveNotification(req.NotificationRef)
+	n, err := s.s.resolveNotification(ctx, req.NotificationRef, false)
 	if err != nil {
 		return nil, err
 	}

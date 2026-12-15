@@ -27,6 +27,7 @@ import (
 
 const (
 	resyncInterval        = 1 * time.Minute
+	listPageSize          = 20
 	defaultTimeout        = 15 * time.Second
 	defaultMaxAttempts    = 10
 	defaultMaxConcurrency = 4
@@ -184,22 +185,70 @@ func (s *Server) deleteNotification(ctx context.Context, uid string) {
 	}
 }
 
+func (s *Server) listNotifications(ctx context.Context) ([]*enterprisev1.Notification, error) {
+	var ret []*enterprisev1.Notification
+
+	for page := uint32(0); ; page++ {
+		itemList, err := s.octeliumC.EnterpriseC().ListNotification(ctx, &rmetav1.ListOptions{
+			Paginate:     true,
+			Page:         page,
+			ItemsPerPage: listPageSize,
+		})
+		if err != nil {
+			if page > 0 && grpcerr.IsNotFound(err) {
+				return ret, nil
+			}
+			return nil, err
+		}
+
+		ret = append(ret, itemList.Items...)
+
+		if !itemList.ListResponseMeta.GetHasMore() {
+			return ret, nil
+		}
+	}
+}
+
 func (s *Server) loadNotifications(ctx context.Context) error {
-	itemList, err := s.octeliumC.EnterpriseC().ListNotification(ctx, &rmetav1.ListOptions{})
+	items, err := s.listNotifications(ctx)
 	if err != nil {
 		return err
 	}
 
-	uids := make(map[string]struct{}, len(itemList.Items))
-	for _, item := range itemList.Items {
+	uids := make(map[string]struct{}, len(items))
+	for _, item := range items {
 		uids[item.Metadata.Uid] = struct{}{}
+
+		if cur := s.getNotification(item.Metadata.Uid); cur != nil &&
+			cur.n.Metadata.ResourceVersion != item.Metadata.ResourceVersion {
+			item, err = s.octeliumC.EnterpriseC().GetNotification(ctx, &rmetav1.GetOptions{Uid: item.Metadata.Uid})
+			if err != nil {
+				if grpcerr.IsNotFound(err) {
+					s.deleteNotification(ctx, cur.uid())
+					continue
+				}
+				return err
+			}
+		}
+
 		s.setNotification(item)
 	}
 
 	for _, n := range s.getNotifications() {
-		if _, ok := uids[n.uid()]; !ok {
-			s.deleteNotification(ctx, n.uid())
+		if _, ok := uids[n.uid()]; ok {
+			continue
 		}
+
+		_, err := s.octeliumC.EnterpriseC().GetNotification(ctx, &rmetav1.GetOptions{Uid: n.uid()})
+		if err == nil {
+			continue
+		}
+
+		if !grpcerr.IsNotFound(err) {
+			return err
+		}
+
+		s.deleteNotification(ctx, n.uid())
 	}
 
 	return nil
@@ -316,11 +365,8 @@ func (s *Server) doSetStatus(ctx context.Context, uid string,
 		n.Status = &enterprisev1.Notification_Status{}
 	}
 
-	if len(from) > 0 && !slices.Contains(from, n.Status.State) {
-		return nil
-	}
-
-	if n.Status.State == state {
+	if (len(from) > 0 && !slices.Contains(from, n.Status.State)) || n.Status.State == state {
+		s.setNotification(n)
 		return nil
 	}
 

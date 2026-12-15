@@ -11,8 +11,10 @@ package enterprise
 import (
 	"context"
 	"crypto/x509"
+	"fmt"
 	"net/netip"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -34,7 +36,6 @@ import (
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
-	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
 
@@ -76,12 +77,15 @@ func (s *Server) CreateNotification(ctx context.Context, req *enterprisev1.Notif
 		return nil, serr.K8sInternal(err)
 	}
 
-	itemList, err := s.octeliumC.EnterpriseC().ListNotification(ctx, &rmetav1.ListOptions{})
+	itemList, err := s.octeliumC.EnterpriseC().ListNotification(ctx, &rmetav1.ListOptions{
+		Paginate:     true,
+		ItemsPerPage: 1,
+	})
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
 	}
 
-	if len(itemList.Items) >= maxNotifications {
+	if itemList.ListResponseMeta.GetTotalCount() >= maxNotifications {
 		return nil, serr.InvalidArg("The maximum number of Notifications (%d) has been reached", maxNotifications)
 	}
 
@@ -104,16 +108,9 @@ func (s *Server) CreateNotification(ctx context.Context, req *enterprisev1.Notif
 		return nil, serr.InternalWithErr(err)
 	}
 
-	item.Status.EndpointID = getNotificationEndpointID(item.Metadata.Uid)
+	setNotificationEndpointID(item)
 
-	ret, err := s.octeliumC.EnterpriseC().UpdateNotification(ctx, item)
-	if err != nil {
-		zap.L().Warn("Could not set the endpointID of the Notification",
-			zap.String("name", item.Metadata.Name), zap.Error(err))
-		return item, nil
-	}
-
-	return ret, nil
+	return item, nil
 }
 
 func (s *Server) GetNotification(ctx context.Context, req *metav1.GetOptions) (*enterprisev1.Notification, error) {
@@ -126,6 +123,8 @@ func (s *Server) GetNotification(ctx context.Context, req *metav1.GetOptions) (*
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
 	}
 
+	setNotificationEndpointID(ret)
+
 	return ret, nil
 }
 
@@ -137,6 +136,10 @@ func (s *Server) ListNotification(ctx context.Context, req *enterprisev1.ListNot
 	itemList, err := s.octeliumC.EnterpriseC().ListNotification(ctx, urscsrv.GetPublicListOptions(req))
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
+	}
+
+	for _, item := range itemList.Items {
+		setNotificationEndpointID(item)
 	}
 
 	return itemList, nil
@@ -321,6 +324,14 @@ func getNotificationEndpointID(uid string) string {
 	return notificationEndpointIDPrefix + uid
 }
 
+func setNotificationEndpointID(item *enterprisev1.Notification) {
+	if item.Status == nil {
+		item.Status = &enterprisev1.Notification_Status{}
+	}
+
+	item.Status.EndpointID = getNotificationEndpointID(item.Metadata.Uid)
+}
+
 func getNotificationStatusType(spec *enterprisev1.Notification_Spec) enterprisev1.Notification_Status_Type {
 	switch spec.GetType().(type) {
 	case *enterprisev1.Notification_Spec_Webhook_:
@@ -361,7 +372,8 @@ func (s *Server) validateNotification(ctx context.Context, req *enterprisev1.Not
 	}
 
 	v := &notificationFilterValidator{
-		s: s,
+		s:        s,
+		skipRefs: spec.IsDisabled,
 	}
 
 	if err := v.validate(ctx, spec.Filter); err != nil {
@@ -374,15 +386,18 @@ func (s *Server) validateNotification(ctx context.Context, req *enterprisev1.Not
 
 	switch spec.Type.(type) {
 	case *enterprisev1.Notification_Spec_Webhook_:
-		return s.validateNotificationWebhook(ctx, spec.GetWebhook())
+		return s.validateNotificationWebhook(ctx, spec.GetWebhook(), spec.IsDisabled)
 	default:
 		return grpcutils.InvalidArg("The Notification type must be set")
 	}
 }
 
 type notificationFilterValidator struct {
-	s         *Server
-	celEngine *celengine.CELEngine
+	s              *Server
+	celEngine      *celengine.CELEngine
+	skipRefs       bool
+	conditionNodes int
+	celExprs       int
 }
 
 func (v *notificationFilterValidator) validate(ctx context.Context, f *enterprisev1.Notification_Spec_Filter) error {
@@ -404,7 +419,15 @@ func (v *notificationFilterValidator) validate(ctx context.Context, f *enterpris
 	case *enterprisev1.Notification_Spec_Filter_Resource_:
 		resource := f.GetResource()
 		if resource.ApiVersion == ucorev1.APIVersion && resource.Kind == ucorev1.KindService && resource.Name != "" {
-			resource.Name = vutils.GetServiceFullNameFromName(resource.Name)
+			if resource.Namespace != "" && !strings.Contains(resource.Name, ".") {
+				resource.Name = fmt.Sprintf("%s.%s", resource.Name, resource.Namespace)
+			} else {
+				resource.Name = vutils.GetServiceFullNameFromName(resource.Name)
+			}
+
+			if resource.Name == "" {
+				return grpcutils.InvalidArg("Invalid Service name")
+			}
 		}
 	case *enterprisev1.Notification_Spec_Filter_Actor_:
 		return v.validateActor(ctx, f.GetActor())
@@ -416,6 +439,10 @@ func (v *notificationFilterValidator) validate(ctx context.Context, f *enterpris
 }
 
 func (v *notificationFilterValidator) validateActor(ctx context.Context, actor *enterprisev1.Notification_Spec_Filter_Actor) error {
+	if v.skipRefs {
+		return nil
+	}
+
 	setRef := func(ref *metav1.ObjectReference, md *metav1.Metadata) {
 		ref.Uid = md.Uid
 		ref.Name = md.Name
@@ -465,6 +492,11 @@ func (v *notificationFilterValidator) validateCondition(ctx context.Context, c *
 		return grpcutils.InvalidArg("Condition nesting is too deep")
 	}
 
+	v.conditionNodes++
+	if v.conditionNodes > notificationutils.MaxFilterNodes {
+		return grpcutils.InvalidArg("The filter Conditions have too many nodes")
+	}
+
 	validateChildren := func(children []*corev1.Condition, field string) error {
 		if len(children) == 0 {
 			return grpcutils.InvalidArg("Empty %s Condition", field)
@@ -507,6 +539,11 @@ func (v *notificationFilterValidator) validateCEL(ctx context.Context, arg strin
 
 	if len(arg) > maxNotificationCELBytes {
 		return grpcutils.InvalidArg("CEL expression is too long")
+	}
+
+	v.celExprs++
+	if v.celExprs > notificationutils.MaxFilterConditions {
+		return grpcutils.InvalidArg("The filter has too many CEL expressions")
 	}
 
 	if v.celEngine == nil {
@@ -552,7 +589,8 @@ func validateNotificationDelivery(delivery *enterprisev1.Notification_Spec_Deliv
 	return nil
 }
 
-func (s *Server) validateNotificationWebhook(ctx context.Context, webhook *enterprisev1.Notification_Spec_Webhook) error {
+func (s *Server) validateNotificationWebhook(ctx context.Context,
+	webhook *enterprisev1.Notification_Spec_Webhook, skipRefs bool) error {
 	if webhook == nil {
 		return grpcutils.InvalidArg("Nil webhook")
 	}
@@ -561,7 +599,7 @@ func (s *Server) validateNotificationWebhook(ctx context.Context, webhook *enter
 		return err
 	}
 
-	if err := s.validateNotificationAuth(ctx, webhook.Auth); err != nil {
+	if err := s.validateNotificationAuth(ctx, webhook.Auth, skipRefs); err != nil {
 		return err
 	}
 
@@ -570,12 +608,12 @@ func (s *Server) validateNotificationWebhook(ctx context.Context, webhook *enter
 			return grpcutils.InvalidArg("The HMAC secret is required")
 		}
 
-		if err := s.validateSecretOwner(ctx, hmac.Secret); err != nil {
+		if err := s.validateNotificationSecret(ctx, hmac.Secret, skipRefs); err != nil {
 			return err
 		}
 
 		if hmac.PreviousSecret != nil {
-			if err := s.validateSecretOwner(ctx, hmac.PreviousSecret); err != nil {
+			if err := s.validateNotificationSecret(ctx, hmac.PreviousSecret, skipRefs); err != nil {
 				return err
 			}
 		}
@@ -596,11 +634,17 @@ func (s *Server) validateNotificationWebhook(ctx context.Context, webhook *enter
 	}
 
 	for _, h := range webhook.Headers {
-		if notificationutils.IsReservedHeader(strings.TrimSpace(h.Key)) {
+		if h.Key != strings.TrimSpace(h.Key) {
+			return grpcutils.InvalidArg("The webhook header %q must not have surrounding spaces", h.Key)
+		}
+		if notificationutils.IsReservedHeader(h.Key) {
 			return grpcutils.InvalidArg("The webhook header %s is reserved", h.Key)
 		}
 		if len(h.Value) > maxNotificationHeaderValueBytes {
 			return grpcutils.InvalidArg("The webhook header %s value is too long", h.Key)
+		}
+		if custom := webhook.GetAuth().GetCustom(); custom != nil && strings.EqualFold(h.Key, custom.GetHeader()) {
+			return grpcutils.InvalidArg("The webhook header %s is already set by the custom auth", h.Key)
 		}
 	}
 
@@ -637,6 +681,12 @@ func (s *Server) validateNotificationURL(ctx context.Context, arg string) error 
 
 	if u.Fragment != "" {
 		return grpcutils.InvalidArg("The webhook URL must not contain a fragment")
+	}
+
+	if port := u.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return grpcutils.InvalidArg("Invalid webhook URL port: %s", port)
+		}
 	}
 
 	switch u.Scheme {
@@ -686,14 +736,15 @@ func (s *Server) validateNotificationURL(ctx context.Context, arg string) error 
 		"The webhook URL address %s is not public and is not inside the allowedPrivateNetworks", addr)
 }
 
-func (s *Server) validateNotificationAuth(ctx context.Context, auth *enterprisev1.Notification_Spec_Webhook_Auth) error {
+func (s *Server) validateNotificationAuth(ctx context.Context,
+	auth *enterprisev1.Notification_Spec_Webhook_Auth, skipRefs bool) error {
 	if auth == nil {
 		return nil
 	}
 
 	switch auth.Type.(type) {
 	case *enterprisev1.Notification_Spec_Webhook_Auth_Bearer_:
-		return s.validateSecretOwner(ctx, auth.GetBearer())
+		return s.validateNotificationSecret(ctx, auth.GetBearer(), skipRefs)
 	case *enterprisev1.Notification_Spec_Webhook_Auth_Basic_:
 		basic := auth.GetBasic()
 		if strings.TrimSpace(basic.GetUsername()) == "" {
@@ -703,19 +754,38 @@ func (s *Server) validateNotificationAuth(ctx context.Context, auth *enterprisev
 			strings.ContainsFunc(basic.GetUsername(), func(r rune) bool { return r < 32 || r == 127 }) {
 			return grpcutils.InvalidArg("Invalid basic auth username")
 		}
-		return s.validateSecretOwner(ctx, basic.GetPassword())
+		return s.validateNotificationSecret(ctx, basic.GetPassword(), skipRefs)
 	case *enterprisev1.Notification_Spec_Webhook_Auth_Custom_:
 		custom := auth.GetCustom()
 		if err := validateCustomAuthHeader("Webhook", custom.GetHeader()); err != nil {
 			return err
 		}
-		if notificationutils.IsReservedHeader(strings.TrimSpace(custom.GetHeader())) {
+		if custom.GetHeader() != strings.TrimSpace(custom.GetHeader()) {
+			return grpcutils.InvalidArg("The custom auth header %q must not have surrounding spaces", custom.GetHeader())
+		}
+		if notificationutils.IsReservedHeader(custom.GetHeader()) {
 			return grpcutils.InvalidArg("The custom auth header %s is reserved", custom.GetHeader())
 		}
-		return s.validateSecretOwner(ctx, custom.GetValue())
+		return s.validateNotificationSecret(ctx, custom.GetValue(), skipRefs)
 	default:
 		return grpcutils.InvalidArg("Invalid webhook auth type")
 	}
+}
+
+func (s *Server) validateNotificationSecret(ctx context.Context, ref secretOwner, skipRefs bool) error {
+	if !skipRefs {
+		return s.validateSecretOwner(ctx, ref)
+	}
+
+	if ref == nil || ref.GetFromSecret() == "" {
+		return grpcutils.InvalidArg("You must set fromSecret")
+	}
+
+	if err := apivalidation.ValidateName(ref.GetFromSecret(), 0, 0); err != nil {
+		return grpcutils.InvalidArg("Invalid Secret name: %s", ref.GetFromSecret())
+	}
+
+	return nil
 }
 
 func validateClusterConfigNotification(arg *enterprisev1.ClusterConfig_Spec_Notification) error {

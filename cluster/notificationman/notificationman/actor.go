@@ -78,13 +78,14 @@ func (c *actorCache) set(m map[string]*actorCacheEntry, key string, entry *actor
 	m[key] = entry
 }
 
-func (c *actorCache) getSessionUserRef(ctx context.Context, sessionRef *metav1.ObjectReference) *metav1.ObjectReference {
+func (c *actorCache) getSessionUserRef(ctx context.Context,
+	sessionRef *metav1.ObjectReference) (*metav1.ObjectReference, error) {
 	if sessionRef.GetUid() == "" {
-		return nil
+		return nil, nil
 	}
 
 	if entry, ok := c.get(c.sessions, sessionRef.Uid); ok {
-		return entry.userRef
+		return entry.userRef, nil
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, actorTimeout)
@@ -94,16 +95,16 @@ func (c *actorCache) getSessionUserRef(ctx context.Context, sessionRef *metav1.O
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
 			c.set(c.sessions, sessionRef.Uid, &actorCacheEntry{})
-		} else {
-			zap.L().Debug("Could not get actor Session", zap.Error(err))
+			return nil, nil
 		}
-		return nil
+		zap.L().Debug("Could not get actor Session", zap.Error(err))
+		return nil, err
 	}
 
 	userRef := sess.GetStatus().GetUserRef()
 	c.set(c.sessions, sessionRef.Uid, &actorCacheEntry{userRef: userRef})
 
-	return userRef
+	return userRef, nil
 }
 
 func (c *actorCache) getUserGroups(ctx context.Context, userUID string) ([]string, error) {

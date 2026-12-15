@@ -68,34 +68,56 @@ var schemaTables = []string{
 }
 
 func (s *Server) initDB(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx,
-		`CREATE TABLE IF NOT EXISTS schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)`); err != nil {
-		return err
-	}
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx,
+			`CREATE TABLE IF NOT EXISTS schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)`); err != nil {
+			return err
+		}
 
-	var version string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		for _, table := range schemaTables {
-			if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS `+table); err != nil {
+		tables, err := countSchemaTables(ctx, tx)
+		if err != nil {
+			return err
+		}
+
+		var version string
+		err = tx.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version)
+		switch {
+		case errors.Is(err, sql.ErrNoRows):
+			if tables > 0 {
+				return errors.Errorf("The NotificationMan database has tables but no schema version")
+			}
+		case err != nil:
+			return err
+		case version != schemaVersion:
+			return errors.Errorf("Unsupported NotificationMan database schema version: %s", version)
+		case tables != len(schemaTables):
+			return errors.Errorf("The NotificationMan database schema is incomplete")
+		default:
+			return nil
+		}
+
+		for _, query := range schemaQueries {
+			if _, err := tx.ExecContext(ctx, query); err != nil {
 				return err
 			}
 		}
-	case err != nil:
+
+		_, err = tx.ExecContext(ctx, `INSERT INTO schema_meta (key, value) VALUES ('version', ?)`, schemaVersion)
+
 		return err
-	case version != schemaVersion:
-		return errors.Errorf("Unsupported NotificationMan database schema version: %s", version)
+	})
+}
+
+func countSchemaTables(ctx context.Context, q dbQuerier) (int, error) {
+	args := make([]any, 0, len(schemaTables))
+	for _, table := range schemaTables {
+		args = append(args, table)
 	}
 
-	for _, query := range schemaQueries {
-		if _, err := s.db.ExecContext(ctx, query); err != nil {
-			return err
-		}
-	}
+	var ret int
+	err := q.QueryRowContext(ctx, `SELECT count(*) FROM duckdb_tables()
+WHERE database_name = current_database() AND schema_name = current_schema() AND table_name IN (`+
+		getPlaceholders(len(schemaTables))+`)`, args...).Scan(&ret)
 
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT (key) DO NOTHING`, schemaVersion)
-
-	return err
+	return ret, err
 }

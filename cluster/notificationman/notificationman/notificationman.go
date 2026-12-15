@@ -55,12 +55,13 @@ type Server struct {
 	secrets *secretCache
 	clients *clientCache
 
-	dispatchMu  sync.Mutex
-	dispatchWG  sync.WaitGroup
-	inflight    map[string]struct{}
-	inflightNum map[string]int
-	dispatchSem chan struct{}
-	dispatchCh  chan struct{}
+	dispatchMu          sync.Mutex
+	dispatchWG          sync.WaitGroup
+	inflight            map[string]struct{}
+	inflightNum         map[string]int
+	dispatchSem         chan struct{}
+	dispatchCh          chan struct{}
+	dispatchPausedUntil time.Time
 
 	grpcDone chan struct{}
 }
@@ -120,11 +121,21 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
+		return failInterruptedDeliveries(ctx, tx, s.now())
+	}); err != nil {
+		return err
+	}
+
 	if err := s.loadClusterConfig(ctx); err != nil {
 		return err
 	}
 
 	if err := s.loadNotifications(ctx); err != nil {
+		return err
+	}
+
+	if err := s.refreshBacklog(ctx); err != nil {
 		return err
 	}
 
