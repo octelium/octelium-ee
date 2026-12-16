@@ -59,7 +59,7 @@ export const ReviewModal = (props: {
   onClose: () => void;
   onDone?: () => void;
 }) => {
-  const { items } = props;
+  const [items] = React.useState(props.items);
   const [state, setState] =
     React.useState<RiskP.Detection_Status_Review_State>();
   const [reason, setReason] = React.useState("");
@@ -84,7 +84,17 @@ export const ReviewModal = (props: {
       confirmLabel="Save review"
       loading={mutation.isPending}
       disabled={!state || reasonBlocked(reason)}
-      onConfirm={() => mutation.mutate({ items, state: state!, reason })}
+      onConfirm={() =>
+        mutation.mutate(
+          { items, state: state!, reason },
+          {
+            onError: (err) => {
+              if ((err as RpcError).code === "FAILED_PRECONDITION")
+                props.onClose();
+            },
+          },
+        )
+      }
     >
       <div className="@container flex flex-col gap-2">
         <RadioCards

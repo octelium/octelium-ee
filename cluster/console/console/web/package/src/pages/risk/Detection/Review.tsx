@@ -67,6 +67,7 @@ const Review = (props: { item: RiskP.Detection }) => {
           onClick={() =>
             navigate(`/risk/rules/${ruleRef.name}/edit`, {
               state: {
+                detectionRuleUID: ruleRef.uid,
                 exceptionJSON: RiskP.DetectionRule_Spec_Exception.toJsonString(
                   RiskP.DetectionRule_Spec_Exception.create({
                     filter: exception,

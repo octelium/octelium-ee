@@ -444,3 +444,90 @@ func TestGetStatusActivation(t *testing.T) {
 	assert.Equal(t, testBase, resp.DetectionRules[0].EvaluatedThrough.AsTime())
 	assert.Nil(t, resp.DetectionRules[0].LastRunAt)
 }
+
+func TestInitDBUnknownVersion(t *testing.T) {
+	ts := newTestServer(t)
+	ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
+	_, err := ts.srv.db.Exec(`UPDATE schema_meta SET value = '3' WHERE key = 'version'`)
+	require.Nil(t, err)
+
+	assert.NotNil(t, ts.srv.initDB(ts.ctx))
+	assert.Equal(t, 1, ts.countEvents(t))
+
+	_, err = ts.srv.db.Exec(`UPDATE schema_meta SET value = ? WHERE key = 'version'`, schemaVersion)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.initDB(ts.ctx))
+	assert.Equal(t, 1, ts.countEvents(t))
+}
+
+func TestInitDBColumns(t *testing.T) {
+	ts := newTestServer(t)
+
+	spec := newFailureThresholdSpec(1)
+	spec.Risk = &riskv1.DetectionRule_Spec_Risk{
+		Target:   riskv1.EntityRisk_USER,
+		Duration: minutes(5),
+	}
+	rule := newTestRule("failures", spec)
+	ts.activate(t, rule, testBase)
+	ts.insert(t, newTestAuth(testBase.Add(time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	ts.setWatermarks(t, testBase.Add(2*time.Minute))
+	ts.run(t, rule, testBase.Add(2*time.Minute))
+
+	for _, query := range []string{
+		`ALTER TABLE detection DROP COLUMN risk_duration_ms`,
+		`ALTER TABLE response_episode DROP COLUMN effect_mask`,
+	} {
+		_, err := ts.srv.db.Exec(query)
+		require.Nil(t, err)
+	}
+
+	for range 2 {
+		require.Nil(t, ts.srv.initDB(ts.ctx))
+		detections := ts.getDetections(t, rule.Metadata.Uid)
+		require.Len(t, detections, 1)
+		assert.Equal(t, 5*time.Minute, detections[0].riskDuration)
+	}
+
+	_, err := ts.srv.db.Exec(`SELECT effect_mask FROM response_episode`)
+	assert.Nil(t, err)
+}
+
+func TestListFilters(t *testing.T) {
+	ts, failures, _ := newTestDetections(t)
+
+	for _, req := range []*riskv1.ListDetectionOptions{
+		{UserRef: &metav1.ObjectReference{Kind: "Session", Name: "alice"}},
+		{UserRef: &metav1.ObjectReference{}},
+		{SessionRef: &metav1.ObjectReference{Kind: "User", Name: "alice"}},
+		{ServiceRef: &metav1.ObjectReference{Kind: "User", Name: "alice"}},
+		{DetectionRuleRef: &metav1.ObjectReference{Kind: "Detection", Name: failures.Metadata.Name}},
+		{Severities: []riskv1.Severity{riskv1.Severity_SEVERITY_UNSET}},
+		{Severities: []riskv1.Severity{riskv1.Severity_HIGH, 100}},
+		{Categories: []riskv1.DetectionRule_Spec_Category{100}},
+		{ReviewStates: []riskv1.Detection_Status_Review_State{100}},
+	} {
+		_, err := ts.srv.listDetection(ts.ctx, req)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", req)
+	}
+
+	for _, ref := range []*metav1.ObjectReference{
+		{Name: "alice"},
+		{Kind: "User", Name: "alice"},
+		{ApiVersion: "core/v1", Kind: "User", Uid: "uid-alice"},
+	} {
+		itemList, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{UserRef: ref})
+		require.Nil(t, err)
+		assert.NotEmpty(t, itemList.Items, "%+v", ref)
+	}
+
+	_, err := ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{
+		ReviewStates: []riskv1.Detection_Status_Review_State{100},
+	}, testBase.Add(time.Hour))
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	_, err = ts.srv.listEntityRisk(ts.ctx, &riskv1.ListEntityRiskOptions{
+		UserRef: &metav1.ObjectReference{Kind: "Session", Name: "alice"},
+	}, testBase)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+}

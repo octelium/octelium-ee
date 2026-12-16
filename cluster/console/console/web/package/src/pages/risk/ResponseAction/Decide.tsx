@@ -30,8 +30,8 @@ const DECISION_META: Record<
     title: "Approve the Response Action",
     confirm: "Approve and apply",
     icon: Check,
-    text: "It is applied at once.",
-    done: "Response Action approved",
+    text: "It is applied within moments.",
+    done: "Response Action approved. It is being applied",
     danger: true,
   },
   reject: {
@@ -45,8 +45,8 @@ const DECISION_META: Record<
     title: "Revert the Response Action",
     confirm: "Revert",
     icon: Undo2,
-    text: "The restriction is lifted and the target can access the Services again.",
-    done: "Response Action reverted",
+    text: "The restriction of this Response Action is lifted. Any other restriction stays in place.",
+    done: "Revert requested. The restriction is being lifted",
   },
 };
 

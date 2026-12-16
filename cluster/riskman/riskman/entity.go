@@ -12,6 +12,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
@@ -23,7 +26,10 @@ import (
 	"github.com/octelium/octelium/pkg/common/pbutils"
 )
 
-const maxEntityContributions = 20
+const (
+	maxEntityContributions = 20
+	entityRiskSaveBatch    = 200
+)
 
 type entityKey struct {
 	kind riskv1.EntityRisk_Kind
@@ -176,6 +182,12 @@ func computeEntityRisks(contributions []*riskContribution, overrides []*riskOver
 		}
 	}
 
+	for _, o := range overrides {
+		if item := ret[o.entityKey]; item.computedLevel > item.level && item.expiresAt.After(o.expiresAt) {
+			item.expiresAt = o.expiresAt
+		}
+	}
+
 	return ret
 }
 
@@ -216,14 +228,12 @@ func (s *Server) refreshEntityRisks(ctx context.Context, tx *sql.Tx, now time.Ti
 	}
 
 	desired := computeEntityRisks(contributions, overrides)
+	stale := make(map[riskv1.EntityRisk_Kind][]any)
 
 	for _, cur := range current {
 		item, ok := desired[cur.entityKey]
 		if !ok {
-			if _, err := tx.ExecContext(ctx,
-				`DELETE FROM entity_risk WHERE kind = ? AND uid = ?`, int32(cur.kind), cur.uid); err != nil {
-				return err
-			}
+			stale[cur.kind] = append(stale[cur.kind], cur.uid)
 			continue
 		}
 
@@ -236,17 +246,37 @@ func (s *Server) refreshEntityRisks(ctx context.Context, tx *sql.Tx, now time.Ti
 		}
 	}
 
-	for _, item := range desired {
-		if item.updatedAt.IsZero() {
-			item.updatedAt = now
+	for kind, uids := range stale {
+		for batch := range slices.Chunk(uids, entityRiskSaveBatch) {
+			b := &builder{}
+			query := fmt.Sprintf(`DELETE FROM entity_risk WHERE kind = %s AND %s`, b.p(int32(kind)), b.in("uid", batch))
+			if _, err := tx.ExecContext(ctx, query, b.args...); err != nil {
+				return err
+			}
+		}
+	}
+
+	for batch := range slices.Chunk(slices.Collect(maps.Values(desired)), entityRiskSaveBatch) {
+		var args []any
+		rows := make([]string, 0, len(batch))
+		for _, item := range batch {
+			if item.updatedAt.IsZero() {
+				item.updatedAt = now
+			}
+
+			vals := []any{
+				int32(item.kind), item.uid, nullStr(item.name), nullStr(item.userUID), nullStr(item.userName),
+				int32(item.level), int32(item.computedLevel), item.expiresAt.UTC(), item.updatedAt.UTC(),
+			}
+			rows = append(rows, fmt.Sprintf("(%s)", placeholders(len(vals))))
+			args = append(args, vals...)
 		}
 
 		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
-INSERT INTO entity_risk (%s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+INSERT INTO entity_risk (%s) VALUES %s
 ON CONFLICT (kind, uid) DO UPDATE SET level = excluded.level, computed_level = excluded.computed_level,
-	expires_at = excluded.expires_at, updated_at = excluded.updated_at`, entityRiskCols),
-			int32(item.kind), item.uid, nullStr(item.name), nullStr(item.userUID), nullStr(item.userName),
-			int32(item.level), int32(item.computedLevel), item.expiresAt.UTC(), item.updatedAt.UTC()); err != nil {
+	expires_at = excluded.expires_at, updated_at = excluded.updated_at`,
+			entityRiskCols, strings.Join(rows, ", ")), args...); err != nil {
 			return err
 		}
 	}

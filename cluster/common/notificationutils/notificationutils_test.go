@@ -70,7 +70,7 @@ func TestEventTypes(t *testing.T) {
 	assert.Equal(t, "core/v1/Service/my-api-1.default", GetSubject("core/v1", "Service", "my-api-1.default"))
 
 	types := GetEventTypes()
-	assert.Len(t, types, len(GetKinds())*3+2)
+	assert.Len(t, types, len(GetKinds())*3+1)
 
 	byType := map[string]*enterprisev1.NotificationEventType{}
 	for _, typ := range types {
@@ -87,6 +87,32 @@ func TestEventTypes(t *testing.T) {
 		"com.octelium.cordium.v1.UserSecret.updated",
 	} {
 		assert.NotNil(t, byType[typ], typ)
+	}
+}
+
+func TestDetectionEventTypes(t *testing.T) {
+	var actions []string
+	for _, typ := range GetEventTypes() {
+		if typ.ApiVersion == "risk/v1" && typ.Kind == "Detection" {
+			actions = append(actions, typ.Action)
+		}
+	}
+	assert.Equal(t, []string{ActionCreated, ActionUpdated}, actions)
+
+	for _, arg := range []string{
+		"com.octelium.risk.v1.Detection.created",
+		"com.octelium.risk.v1.Detection.updated",
+		"com.octelium.risk.v1.Detection.*",
+		"com.octelium.risk.v1.*.deleted",
+		"com.octelium.risk.v1.ResponseAction.deleted",
+	} {
+		assert.Nil(t, ValidateEventTypePattern(arg), arg)
+	}
+	for _, arg := range []string{
+		"com.octelium.risk.v1.Detection.deleted",
+		"com.octelium.*.*.Detection.deleted",
+	} {
+		assert.NotNil(t, ValidateEventTypePattern(arg), arg)
 	}
 }
 

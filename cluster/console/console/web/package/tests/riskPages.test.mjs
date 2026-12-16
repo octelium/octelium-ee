@@ -689,7 +689,10 @@ describe("Risk Response Policy rules", () => {
     assert.equal(seed.responseActionName("alice", now), `alice-${suffix}`);
     assert.equal(seed.responseActionName("Bob.Smith@corp", now), `bob-smith-corp-${suffix}`);
     assert.equal(seed.responseActionName("--", now), `response-${suffix}`);
-    assert.equal(seed.responseActionName("a".repeat(60), now), `${"a".repeat(40)}-${suffix}`);
+    assert.equal(seed.responseActionName("2fa-bot", now), `fa-bot-${suffix}`);
+    for (const target of ["a".repeat(60), "a".repeat(40), `${"a".repeat(32)}-b`]) {
+      assert.match(seed.responseActionName(target, now), /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/);
+    }
     const yaml = seed.responseActionYAML({ entityRef: user, reason: "Detection travel-1" });
     assert.match(yaml, /kind: ResponseAction/);
     assert.match(yaml, /name: alice\n/);
@@ -700,7 +703,6 @@ describe("Risk Response Policy rules", () => {
 
 describe("Risk pages", () => {
   let cacheDir, server, browser, context, page, origin, errors;
-  const nesting = /cannot be a descendant of|cannot contain a nested/;
 
   before(async () => {
     cacheDir = await mkdtemp(join(root, "node_modules/.vite-riskpages-"));
@@ -729,9 +731,7 @@ describe("Risk pages", () => {
     errors = [];
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
-      if (message.type() === "error" && !nesting.test(message.text())) {
-        errors.push(message.text());
-      }
+      if (message.type() === "error") errors.push(message.text());
     });
   });
   afterEach(async () => {
@@ -913,6 +913,44 @@ describe("Risk pages", () => {
     assert.equal(await page.getByText("2 Detections selected").count(), 0);
   });
 
+  it("reviews the Detections as they were selected", async () => {
+    await open("/risk/detections");
+    const travel = page.getByRole("checkbox", { name: "Select impossible-travel-p9x3m" });
+    await page.getByRole("checkbox", { name: "Select brute-force-then-success-7k2qd" }).click();
+    await travel.click();
+    const review = page.getByRole("button", { name: "Review", exact: true });
+    await review.click();
+    const dialog = modal("Review 2 Detections");
+    await dialog.getByRole("radio", { name: /^Benign positive/ }).click();
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
+    await page.evaluate(() => {
+      window.riskPages.updateDetection("brute-force-then-success-7k2qd");
+      window.riskPages.updateDetection("impossible-travel-p9x3m", 3);
+    });
+    await travel.waitFor({ state: "detached" });
+    await dialog.getByRole("button", { name: "Save review" }).click();
+    const request = await waitForCall("reviewDetection");
+    assert.deepEqual(
+      request.detectionRefs.map((item) => [item.uid, item.resourceVersion]),
+      [
+        ["uid-brute-force-then-success-7k2qd", "019a3b2c-7d4e-7f10-8a2b-3c4d5e6f7a8b"],
+        ["uid-impossible-travel-p9x3m", "019a3b2c-7d4e-7f10-8a2b-3c4d5e6f7a8b"],
+      ],
+    );
+    await dialog.waitFor({ state: "detached" });
+    await page.getByText("1 Detection selected").waitFor();
+    await review.click();
+    const again = modal("Review the Detection");
+    await again.getByRole("radio", { name: /^Benign positive/ }).click();
+    await again.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
+    await again.getByRole("button", { name: "Save review" }).click();
+    await again.waitFor({ state: "detached" });
+    assert.deepEqual(
+      (await calls("reviewDetection")).map((call) => call.request.detectionRefs.length),
+      [2, 1],
+    );
+  });
+
   it("keeps the filters of the list behind an open Detection", async () => {
     await open("/risk/detections?userRef.name=alice");
     await page.getByRole("link", { name: "brute-force-then-success", exact: true }).first().click();
@@ -977,6 +1015,34 @@ describe("Risk pages", () => {
         description: "Planned cleanup of the staging Namespace.",
       },
     ]);
+  });
+
+  it("does not add an exception to another Detection Rule with the same name", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    await page.evaluate(() => window.riskPages.replaceRule("bulk-deletions"));
+    await page.getByRole("button", { name: "Add exception" }).click();
+    await page.getByText("Its exception has not been added to this one", { exact: false }).waitFor();
+    assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
+    assert.equal(await page.getByText("Planned cleanup of the staging Namespace.").count(), 0);
+  });
+
+  it("removes the selected resources of a condition with the keyboard", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    await page.getByRole("button", { name: "Add exception" }).click();
+    await page.getByText("What it detects").waitFor();
+    const exception = page.getByRole("listitem").filter({ hasText: "Exception 1" });
+    const trigger = exception.getByRole("button", { name: "Select one or more User resources…" });
+    await trigger.click();
+    await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
+    await page.getByRole("dialog").filter({ hasText: "Done" }).waitFor({ state: "detached" });
+    const remove = exception.getByRole("button", { name: "Remove bob" });
+    await remove.focus();
+    await page.keyboard.press("Enter");
+    await remove.waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("dialog").filter({ hasText: "Done" }).count(), 0);
+    await exception.getByText("Select one or more User resources…").waitFor();
   });
 
   it("responds to a Detection with the User and the reason filled in", async () => {
@@ -1144,16 +1210,19 @@ describe("Risk pages", () => {
     const approved = await waitForCall("approveResponseAction");
     assert.equal(approved.responseActionRef.name, "restrict-high-risk-alice-1");
     assert.equal(approved.reason, "Confirmed");
+    await page.getByText("Response Action approved. It is being applied").waitFor();
     await open("/risk/responses/revoke-on-travel-alice-1");
     await overview();
     await page.getByText("Confirmed with alice", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Revert" }).click();
     const dialog = modal("Revert");
+    await dialog.getByText("Any other restriction stays in place.", { exact: false }).waitFor();
     await dialog.getByRole("textbox", { name: /Reason/ }).fill("False alarm");
     await dialog.getByRole("button", { name: "Revert" }).click();
     const request = await waitForCall("revertResponseAction");
     assert.equal(request.responseActionRef.name, "revoke-on-travel-alice-1");
     assert.equal(request.reason, "False alarm");
+    await page.getByText("Revert requested. The restriction is being lifted").waitFor();
   });
 
   it("lists the Response Actions to approve", async () => {

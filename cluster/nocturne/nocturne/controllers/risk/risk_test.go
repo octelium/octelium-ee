@@ -18,7 +18,10 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/apis/rsc/rriskv1"
+	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -27,6 +30,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 type tstEnv struct {
@@ -706,4 +711,264 @@ func TestActionCleanup(t *testing.T) {
 	assert.True(t, grpcerr.IsNotFound(err))
 	_, err = e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: applied.Metadata.Uid})
 	assert.Nil(t, err)
+}
+
+func (e *tstEnv) createAuthenticator(t *testing.T, usr *corev1.User) *corev1.Authenticator {
+	t.Helper()
+
+	ret, err := e.octeliumC.CoreC().CreateAuthenticator(e.ctx, &corev1.Authenticator{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: &corev1.Authenticator_Spec{},
+		Status: &corev1.Authenticator_Status{
+			UserRef:      umetav1.GetObjectReference(usr),
+			IsRegistered: true,
+		},
+	})
+	require.Nil(t, err)
+
+	return ret
+}
+
+func TestActionRetryRevokeSessions(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+
+	hasSession := func(sess *corev1.Session) bool {
+		_, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
+		if err != nil {
+			require.True(t, grpcerr.IsNotFound(err))
+		}
+		return err == nil
+	}
+
+	old := e.createSession(t, usr)
+	action := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	require.Nil(t, ctl.apply(e.ctx, action, now))
+	assert.False(t, hasSession(old))
+
+	fresh := e.createSession(t, usr)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	assert.True(t, hasSession(fresh))
+
+	action = e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_PENDING_APPROVAL,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	beforeApproval := e.createSession(t, usr)
+	action.Status.State = riskv1.ResponseAction_Status_APPROVED
+	action.Status.Approval = &riskv1.ResponseAction_Status_Decision{
+		CreatedAt: pbutils.Now(),
+	}
+	action, err := e.octeliumC.RiskC().UpdateResponseAction(e.ctx, action)
+	require.Nil(t, err)
+	afterApproval := e.createSession(t, usr)
+
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	assert.False(t, hasSession(fresh))
+	assert.False(t, hasSession(beforeApproval))
+	assert.True(t, hasSession(afterApproval))
+}
+
+func TestActionRetryReauthentication(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	authn := e.createAuthenticator(t, usr)
+	completed, outstanding := e.createSession(t, usr), e.createSession(t, usr)
+
+	getSession := func(sess *corev1.Session) *corev1.Session {
+		ret, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
+		require.Nil(t, err)
+		return ret
+	}
+
+	action := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	require.Nil(t, ctl.apply(e.ctx, action, now))
+
+	completed = getSession(completed)
+	require.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, completed.Status.AuthenticatorAction)
+	completed.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET
+	completed.Status.LastAuthentications = []*corev1.Session_Status_Authentication{
+		{
+			SetAt: pbutils.Now(),
+			Info: &corev1.Session_Status_Authentication_Info{
+				Type: corev1.Session_Status_Authentication_Info_AUTHENTICATOR,
+				Details: &corev1.Session_Status_Authentication_Info_Authenticator_{
+					Authenticator: &corev1.Session_Status_Authentication_Info_Authenticator{
+						AuthenticatorRef: umetav1.GetObjectReference(authn),
+					},
+				},
+			},
+		},
+	}
+	completed.Status.Authentication = &corev1.Session_Status_Authentication{
+		SetAt: pbutils.Now(),
+		Info: &corev1.Session_Status_Authentication_Info{
+			Type: corev1.Session_Status_Authentication_Info_REFRESH_TOKEN,
+		},
+	}
+	_, err := e.octeliumC.CoreC().UpdateSession(e.ctx, completed)
+	require.Nil(t, err)
+	fresh := e.createSession(t, usr)
+
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(completed).Status.AuthenticatorAction)
+	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(fresh).Status.AuthenticatorAction)
+	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(outstanding).Status.AuthenticatorAction)
+
+	action = e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(completed).Status.AuthenticatorAction)
+	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(fresh).Status.AuthenticatorAction)
+}
+
+func TestActionFailedRemovesTrigger(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	action := newRestrictAction(e, t, usr)
+	require.Nil(t, ctl.apply(e.ctx, action, now))
+
+	_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	require.Nil(t, err)
+
+	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
+	require.Nil(t, err)
+	cc.Spec.Response = &riskv1.ClusterConfig_Spec_Response{
+		ProtectedUserRefs: []*metav1.ObjectReference{umetav1.GetObjectReference(usr)},
+	}
+	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
+	require.Nil(t, err)
+
+	action = e.reconcile(t, ctl, action, now)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
+	assert.Equal(t, "The User is protected", action.Status.Message)
+	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	assert.True(t, grpcerr.IsNotFound(err))
+}
+
+type failListRiskC struct {
+	rriskv1.ResourceServiceClient
+	state riskv1.ResponseAction_Status_State
+}
+
+func (c *failListRiskC) ListResponseAction(ctx context.Context,
+	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ResponseActionList, error) {
+	if len(req.Filters) == 1 && req.Filters[0].GetValue().GetStringValue() == c.state.String() {
+		return nil, grpcutils.Internal("failed")
+	}
+
+	return c.ResourceServiceClient.ListResponseAction(ctx, req, opts...)
+}
+
+type failListOcteliumC struct {
+	octeliumc.ClientInterface
+	riskC *failListRiskC
+}
+
+func (c *failListOcteliumC) RiskC() rriskv1.ResourceServiceClient {
+	return c.riskC
+}
+
+func TestActionSweepListError(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	approved := newRestrictAction(e, t, usr)
+
+	ctl := NewActionController(&failListOcteliumC{
+		ClientInterface: e.octeliumC,
+		riskC: &failListRiskC{
+			ResourceServiceClient: e.octeliumC.RiskC(),
+			state:                 riskv1.ResponseAction_Status_PENDING_APPROVAL,
+		},
+	})
+	assert.NotNil(t, ctl.sweep(e.ctx, now))
+
+	approved, err := e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: approved.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, approved.Status.State)
+}
+
+type pagedCoreC struct {
+	rcorev1.ResourceServiceClient
+	maxItems int
+}
+
+func (c *pagedCoreC) ListUser(ctx context.Context,
+	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*corev1.UserList, error) {
+	ret, err := c.ResourceServiceClient.ListUser(ctx, req, opts...)
+	if err == nil && len(ret.Items) > c.maxItems {
+		return nil, status.Error(codes.ResourceExhausted, "received message larger than max")
+	}
+	return ret, err
+}
+
+func (c *pagedCoreC) ListSession(ctx context.Context,
+	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*corev1.SessionList, error) {
+	ret, err := c.ResourceServiceClient.ListSession(ctx, req, opts...)
+	if err == nil && len(ret.Items) > c.maxItems {
+		return nil, status.Error(codes.ResourceExhausted, "received message larger than max")
+	}
+	return ret, err
+}
+
+type pagedOcteliumC struct {
+	octeliumc.ClientInterface
+	coreC *pagedCoreC
+}
+
+func (c *pagedOcteliumC) CoreC() rcorev1.ResourceServiceClient {
+	return c.coreC
+}
+
+func TestPublisherSyncMany(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	const count = publishPageSize + 5
+	risk := &corev1.RiskState{
+		Level:     corev1.RiskState_HIGH,
+		ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+	}
+	for range count {
+		usr := e.createUser(t, corev1.User_Spec_HUMAN)
+		usr.Status.Risk = risk
+		_, err := e.octeliumC.CoreC().UpdateUser(e.ctx, usr)
+		require.Nil(t, err)
+	}
+	sess := e.createSession(t, e.createUser(t, corev1.User_Spec_HUMAN))
+	sess.Status.Risk = risk
+	_, err := e.octeliumC.CoreC().UpdateSession(e.ctx, sess)
+	require.Nil(t, err)
+
+	p := newPublisher(&pagedOcteliumC{
+		ClientInterface: e.octeliumC,
+		coreC: &pagedCoreC{
+			ResourceServiceClient: e.octeliumC.CoreC(),
+			maxItems:              publishPageSize,
+		},
+	}, &fakeMainC{})
+	require.Nil(t, p.syncPublished(e.ctx, now))
+	assert.Len(t, p.published, count+1)
+	assert.NotNil(t, p.published[getKey(umetav1.GetObjectReference(sess))])
 }

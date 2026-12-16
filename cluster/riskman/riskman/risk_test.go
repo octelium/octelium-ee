@@ -11,6 +11,8 @@ package riskman
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -117,6 +119,28 @@ func TestComputeEntityRisks(t *testing.T) {
 			level:     corev1.RiskState_HIGH,
 			computed:  corev1.RiskState_HIGH,
 			expiresIn: 2 * time.Hour,
+		},
+		{
+			name: "lowered with an older lower level",
+			contributions: []*riskContribution{
+				contribution(corev1.RiskState_HIGH, 2*time.Hour, false),
+				contribution(corev1.RiskState_LOW, 24*time.Hour, false),
+			},
+			override:  override(corev1.RiskState_LOW, time.Hour),
+			level:     corev1.RiskState_LOW,
+			computed:  corev1.RiskState_HIGH,
+			expiresIn: time.Hour,
+		},
+		{
+			name: "raised below an older level",
+			contributions: []*riskContribution{
+				contribution(corev1.RiskState_HIGH, 2*time.Hour, false),
+				contribution(corev1.RiskState_MEDIUM, 24*time.Hour, true),
+			},
+			override:  override(corev1.RiskState_LOW, time.Hour),
+			level:     corev1.RiskState_MEDIUM,
+			computed:  corev1.RiskState_HIGH,
+			expiresIn: time.Hour,
 		},
 	} {
 		t.Run(itm.name, func(t *testing.T) {
@@ -241,6 +265,7 @@ type testDetection struct {
 	sess      *corev1.Session
 	at        time.Time
 	isPartial bool
+	status    *riskv1.Detection_Status
 }
 
 func (ts *riskTestServer) insertDetection(t *testing.T, arg *testDetection) *metav1.ObjectReference {
@@ -260,6 +285,11 @@ func (ts *riskTestServer) insertDetection(t *testing.T, arg *testDetection) *met
 	}
 	rule.Spec.Severity = arg.severity
 
+	status := arg.status
+	if status == nil {
+		status = &riskv1.Detection_Status{}
+	}
+
 	m := newMerger(rule, "rev", 1, nil)
 	m.add(&match{
 		groupKey:  uuid.New().String(),
@@ -267,7 +297,7 @@ func (ts *riskTestServer) insertDetection(t *testing.T, arg *testDetection) *met
 		firstAt:   arg.at,
 		refs:      refs,
 		isPartial: arg.isPartial,
-		status:    &riskv1.Detection_Status{},
+		status:    status,
 	})
 	m.changed[0].touch(arg.at, nil, "")
 
@@ -513,4 +543,50 @@ func TestToRiskLevel(t *testing.T) {
 	} {
 		assert.Equal(t, level, riskutils.ToRiskLevel(severity))
 	}
+}
+
+func TestRefreshEntityRisksMany(t *testing.T) {
+	ts := newTestServer(t)
+	now := testBase
+
+	const count = 2*entityRiskSaveBatch + 10
+	insert := func(level corev1.RiskState_Level, expiresAt time.Time) {
+		_, err := ts.srv.db.Exec(fmt.Sprintf(`
+INSERT INTO risk_override (kind, uid, name, user_uid, user_name, level, reason, created_at, expires_at)
+SELECT %d, 'uid-' || i, 'name-' || i, 'uid-' || i, 'name-' || i, ?, 'reason', ?, ? FROM range(%d) t(i)
+ON CONFLICT (kind, uid) DO UPDATE SET level = excluded.level, expires_at = excluded.expires_at`,
+			riskv1.EntityRisk_USER, count), int32(level), now, expiresAt)
+		require.Nil(t, err)
+	}
+	refresh := func(now time.Time) []*entityRisk {
+		require.Nil(t, ts.srv.withTx(ts.ctx, func(tx *sql.Tx) error {
+			return ts.srv.refreshEntityRisks(ts.ctx, tx, now)
+		}))
+		items, err := listEntityRisks(ts.ctx, ts.srv.db, "true", nil)
+		require.Nil(t, err)
+		return items
+	}
+
+	insert(corev1.RiskState_LOW, now.Add(time.Hour))
+	items := refresh(now)
+	require.Len(t, items, count)
+	uids := make(map[string]bool)
+	for _, item := range items {
+		uids[item.uid] = true
+		assert.Equal(t, strings.Replace(item.uid, "uid-", "name-", 1), item.name)
+		assert.Equal(t, corev1.RiskState_LOW, item.level)
+		assert.Equal(t, now.Add(time.Hour), item.expiresAt)
+		assert.Equal(t, now, item.updatedAt)
+	}
+	assert.Len(t, uids, count)
+
+	insert(corev1.RiskState_HIGH, now.Add(2*time.Hour))
+	items = refresh(now.Add(time.Minute))
+	require.Len(t, items, count)
+	for _, item := range items {
+		assert.Equal(t, corev1.RiskState_HIGH, item.level)
+		assert.Equal(t, now.Add(time.Minute), item.updatedAt)
+	}
+
+	assert.Len(t, refresh(now.Add(2*time.Hour)), 0)
 }

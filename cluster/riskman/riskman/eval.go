@@ -57,22 +57,34 @@ func (s *Server) runScheduler(ctx context.Context) {
 	})
 }
 
-func (s *Server) schedule(ctx context.Context, now time.Time) error {
+func (s *Server) listActiveRules(ctx context.Context, now time.Time) ([]*riskv1.DetectionRule, error) {
 	ruleList, err := s.octeliumC.RiskC().ListDetectionRule(ctx, &rmetav1.ListOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
 
+	var ret []*riskv1.DetectionRule
 	active := make(map[string]bool)
-
 	for _, rule := range ruleList.Items {
 		if rule.Spec == nil || rule.Spec.IsDisabled {
 			continue
 		}
+		ret = append(ret, rule)
+		active[rule.Metadata.Uid] = true
+	}
 
+	return ret, s.cleanupRuleStates(ctx, active, now)
+}
+
+func (s *Server) schedule(ctx context.Context, now time.Time) error {
+	rules, err := s.listActiveRules(ctx, now)
+	if err != nil {
+		return err
+	}
+
+	for _, rule := range rules {
 		uid := rule.Metadata.Uid
 		revision := getRevision(rule.Spec)
-		active[uid] = true
 
 		if !s.isDue(uid, revision, now) {
 			continue
@@ -103,7 +115,7 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 		s.setRuleSuccess(uid, revision, now.Add(interval))
 	}
 
-	return s.cleanupRuleStates(ctx, active, now)
+	return nil
 }
 
 func (s *Server) isDue(uid, revision string, now time.Time) bool {
@@ -323,7 +335,7 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 
 	startedAt := time.Now()
 
-	dropped, err := s.evaluateRule(ctx, tx, rule, revision, lo, hi, now)
+	warning, err := s.evaluateRule(ctx, tx, rule, revision, lo, hi, now)
 	if err != nil {
 		return false, err
 	}
@@ -336,25 +348,35 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 	}
 	state.lastRunAt = now
 	state.lastRunDurationMs = uint32(time.Since(startedAt).Milliseconds())
-	state.lastError = ""
-	if dropped > 0 {
-		state.lastError = fmt.Sprintf(
-			"The DetectionRule raised more than %d Detections within an hour. %d matches were ignored",
-			maxRuleDetections, dropped)
-	}
+	state.lastError = warning
 
 	return isBehind, saveRuleState(ctx, tx, state)
 }
 
+func getLimitWarning(m *merger) string {
+	switch {
+	case m.dropped > 0:
+		return fmt.Sprintf(
+			"The DetectionRule raised more than %d Detections within an hour. %d matches were ignored",
+			maxRuleDetections, m.dropped)
+	case m.limit <= 0:
+		return fmt.Sprintf(
+			"The DetectionRule raised %d Detections within an hour. It cannot raise new Detections for now",
+			maxRuleDetections)
+	default:
+		return ""
+	}
+}
+
 func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, revision string,
-	lo, hi, now time.Time) (int, error) {
+	lo, hi, now time.Time) (string, error) {
 	uid := rule.Metadata.Uid
 
 	var recentCount int
 	if err := tx.QueryRowContext(ctx,
 		`SELECT COUNT(*) FROM detection WHERE rule_uid = ? AND created_at > ?`,
 		uid, now.Add(-ruleDetectionsPeriod)).Scan(&recentCount); err != nil {
-		return 0, err
+		return "", err
 	}
 
 	mergePeriod := riskutils.GetMergePeriod(rule.Spec)
@@ -362,21 +384,21 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 		`rule_uid = ? AND revision = ? AND last_match_at > ? AND first_match_at < ?`,
 		[]any{uid, revision, lo.Add(-mergePeriod).UTC(), hi.Add(mergePeriod).UTC()})
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 
 	gaps, err := s.getGaps(ctx, tx, riskutils.GetKinds(rule.Spec), now)
 	if err != nil {
-		return 0, err
+		return "", err
 	}
 
 	m := newMerger(rule, revision, maxRuleDetections-recentCount, detections)
 	if err := s.evaluate(ctx, tx, rule.Spec, gaps, lo, hi, m); err != nil {
-		return 0, err
+		return "", err
 	}
 
 	if err := s.setEvents(ctx, tx, rule.Spec, m.changed); err != nil {
-		return 0, err
+		return "", err
 	}
 
 	hasRisk := false
@@ -386,7 +408,7 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 	}
 
 	if err := s.saveDetections(ctx, tx, m.changed); err != nil {
-		return 0, err
+		return "", err
 	}
 
 	for _, det := range m.changed {
@@ -394,17 +416,17 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 			continue
 		}
 		if err := s.addFeedCreate(ctx, tx, det.item, now); err != nil {
-			return 0, err
+			return "", err
 		}
 	}
 
 	if hasRisk {
 		if err := s.refreshEntityRisks(ctx, tx, now); err != nil {
-			return 0, err
+			return "", err
 		}
 	}
 
-	return m.dropped, nil
+	return getLimitWarning(m), nil
 }
 
 func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,

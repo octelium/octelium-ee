@@ -22,13 +22,27 @@ declare global {
   interface Window {
     riskPages: {
       calls: { method: string; request: any }[];
+      updateDetection: (name: string, state?: RiskP.Detection_Status_Review_State) => void;
+      replaceRule: (name: string) => void;
     };
   }
 }
 
 const params = new URLSearchParams(window.location.search);
 const calls: { method: string; request: any }[] = [];
-window.riskPages = { calls };
+window.riskPages = {
+  calls,
+  updateDetection: (name, state) => {
+    const item = detections[name];
+    item.metadata!.resourceVersion = "019a3b2c-7d4e-7f10-8a2b-000000000000";
+    if (state) item.status!.review!.state = state;
+    queryClient.invalidateQueries();
+  },
+  replaceRule: (name) => {
+    rules[name].metadata!.uid = "uid-replaced";
+    queryClient.invalidateQueries();
+  },
+};
 
 const MINUTE = 60;
 const HOUR = 3600;
@@ -630,6 +644,15 @@ const handlers: Record<string, (request: any) => unknown> = {
   listDetection: (request) => list("Detection", filterDetections(request), request),
   getDetection: (request) => byRef(detections, request),
   reviewDetection: (request) => {
+    for (const item of request.detectionRefs) {
+      const found = byRef(detections, item)!;
+      if (item.resourceVersion !== found.metadata!.resourceVersion) {
+        throw new RpcError(
+          `The Detection ${found.metadata!.name} has changed. Please try again`,
+          "FAILED_PRECONDITION",
+        );
+      }
+    }
     const items = request.detectionRefs.map((item: any) => {
       const found = byRef(detections, item)!;
       found.status!.review = RiskP.Detection_Status_Review.fromJson({

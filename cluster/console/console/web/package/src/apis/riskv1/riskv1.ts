@@ -1501,8 +1501,8 @@ export interface Detection_Status_Threshold_DistinctCount {
  */
 export interface Detection_Status_NewValue {
     /**
-     * Values is the list of the new values, earliest first. At most 20
-     * values are included.
+     * Values is the list of the new values in the order in which they were
+     * detected. At most 20 values are included.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.NewValue.Value values = 1
      */
@@ -2383,7 +2383,9 @@ export interface ResponsePolicy_Spec {
     condition?: Condition;
     /**
      * Target is whether the ResponseActions are applied to the User or only to
-     * the Session. The triggers that have no such entity are ignored. Required.
+     * the Session. The triggers that have no such entity are ignored. The
+     * Detections of a Threshold DetectionRule only have a Session if it groups
+     * by SESSION. Required.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Kind target = 5
      */
@@ -2699,8 +2701,9 @@ export interface ResponseAction_Spec_Effect_RestrictAccess {
     namespaceRefs: ObjectReference[];
 }
 /**
- * RevokeSessions deletes the Session, or all the Sessions of the User.
- * It cannot be reverted.
+ * RevokeSessions deletes the Session, or all the Sessions of the User
+ * that were created before the ResponseAction was created or approved. It
+ * cannot be reverted.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions
  */
@@ -2708,7 +2711,8 @@ export interface ResponseAction_Spec_Effect_RevokeSessions {
 }
 /**
  * RequireReauthentication requires the Session, or all the Sessions of
- * the User, to authenticate again with an Authenticator before any
+ * the User that were created before the ResponseAction was created or
+ * approved, to authenticate again with an Authenticator before any
  * further access. It only applies to the HUMAN Users that have at least
  * one Authenticator. It cannot be reverted.
  *
@@ -2743,7 +2747,8 @@ export interface ResponseAction_Status {
     userRef?: ObjectReference;
     /**
      * ResponsePolicyRef is the reference of the ResponsePolicy that created
-     * the ResponseAction. It is unset if it was created by a User.
+     * the ResponseAction, including its resource version at that time. It is
+     * unset if it was created by a User.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4
      */
@@ -3185,7 +3190,9 @@ export interface GetStatusResponse_DetectionRuleState {
      */
     lastRunDuration?: Duration;
     /**
-     * LastError is the error of the last evaluation, if it failed.
+     * LastError is the error of the last evaluation, if it failed. It is also
+     * set while the DetectionRule cannot raise any new Detections since it has
+     * raised too many of them within the last hour.
      *
      * @generated from protobuf field: string lastError = 5
      */

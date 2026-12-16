@@ -271,8 +271,7 @@ export const RISK_TARGET_META: Record<
   },
   [RiskP.EntityRisk_Kind.SESSION]: {
     label: "Session",
-    description:
-      "Raises the risk of the Session to the severity, and the risk of its User to one level lower.",
+    description: "Raises the risk of the Session to the severity.",
   },
 };
 

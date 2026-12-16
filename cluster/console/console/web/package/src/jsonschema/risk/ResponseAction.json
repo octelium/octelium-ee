@@ -380,7 +380,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Require Reauthentication",
-            "description": "RequireReauthentication requires the Session, or all the Sessions of the User, to authenticate again with an Authenticator before any further access. It only applies to the HUMAN Users that have at least one Authenticator. It cannot be reverted."
+            "description": "RequireReauthentication requires the Session, or all the Sessions of the User that were created before the ResponseAction was created or approved, to authenticate again with an Authenticator before any further access. It only applies to the HUMAN Users that have at least one Authenticator. It cannot be reverted."
         },
         "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess": {
             "properties": {
@@ -415,7 +415,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Revoke Sessions",
-            "description": "RevokeSessions deletes the Session, or all the Sessions of the User. It cannot be reverted."
+            "description": "RevokeSessions deletes the Session, or all the Sessions of the User that were created before the ResponseAction was created or approved. It cannot be reverted."
         },
         "octelium.api.main.risk.v1.ResponseAction.Status": {
             "properties": {
@@ -449,7 +449,7 @@
                 "responsePolicyRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "ResponsePolicyRef is the reference of the ResponsePolicy that created the ResponseAction. It is unset if it was created by a User."
+                    "description": "ResponsePolicyRef is the reference of the ResponsePolicy that created the ResponseAction, including its resource version at that time. It is unset if it was created by a User."
                 },
                 "creatorRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",

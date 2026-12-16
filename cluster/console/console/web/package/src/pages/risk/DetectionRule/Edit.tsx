@@ -125,16 +125,24 @@ const TemplatePicker = (props: {
   );
 };
 
-const useExceptionSeed = () => {
+const useExceptionSeed = (item: RiskP.DetectionRule) => {
   const location = useLocation();
   const [seed] = React.useState(() => {
-    const value = (location.state as { exceptionJSON?: unknown } | null)
-      ?.exceptionJSON;
-    if (typeof value !== "string") return undefined;
+    const state = location.state as {
+      exceptionJSON?: unknown;
+      detectionRuleUID?: unknown;
+    } | null;
+    if (typeof state?.exceptionJSON !== "string") return {};
+    if (state.detectionRuleUID !== item.metadata?.uid)
+      return { isReplaced: true };
     try {
-      return RiskP.DetectionRule_Spec_Exception.fromJsonString(value);
+      return {
+        exception: RiskP.DetectionRule_Spec_Exception.fromJsonString(
+          state.exceptionJSON,
+        ),
+      };
     } catch {
-      return undefined;
+      return {};
     }
   });
   return seed;
@@ -145,7 +153,7 @@ const Edit = (props: {
   onUpdate: (item: RiskP.DetectionRule) => void;
 }) => {
   const { item, onUpdate } = props;
-  const exception = useExceptionSeed();
+  const { exception, isReplaced } = useExceptionSeed(item);
   const [req, setReq] = React.useState(() => {
     const ret = RiskP.DetectionRule.clone(item);
     if (exception && ret.spec) ret.spec.exceptions.push(exception);
@@ -224,6 +232,12 @@ const Edit = (props: {
 
   return (
     <div className="@container flex w-full min-w-0 flex-col gap-4">
+      {isReplaced && (
+        <InfoCallout>
+          The Detection was raised by a deleted Detection Rule that had the same
+          name. Its exception has not been added to this one.
+        </InfoCallout>
+      )}
       <EnabledCard
         label="Detection Rule enabled"
         disabled={spec.isDisabled}

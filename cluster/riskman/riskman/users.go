@@ -12,11 +12,15 @@ import (
 	"context"
 	"time"
 
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"go.uber.org/zap"
 )
 
-const usersInterval = time.Minute
+const (
+	usersInterval = time.Minute
+	usersPageSize = 200
+)
 
 func (s *Server) runUsers(ctx context.Context) {
 	runLoop(ctx, usersInterval, func(ctx context.Context) {
@@ -26,8 +30,32 @@ func (s *Server) runUsers(ctx context.Context) {
 	})
 }
 
+func (s *Server) listUsers(ctx context.Context) ([]*corev1.User, error) {
+	var ret []*corev1.User
+	for page := uint32(0); ; page++ {
+		usrList, err := s.octeliumC.CoreC().ListUser(ctx, &rmetav1.ListOptions{
+			Paginate:     true,
+			Page:         page,
+			ItemsPerPage: usersPageSize,
+			OrderBy: []*rmetav1.ListOptions_OrderBy{
+				{
+					Type: rmetav1.ListOptions_OrderBy_TYPE_CREATED_AT,
+				},
+			},
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		ret = append(ret, usrList.Items...)
+		if !usrList.ListResponseMeta.GetHasMore() {
+			return ret, nil
+		}
+	}
+}
+
 func (s *Server) syncUsers(ctx context.Context) error {
-	usrList, err := s.octeliumC.CoreC().ListUser(ctx, &rmetav1.ListOptions{})
+	users, err := s.listUsers(ctx)
 	if err != nil {
 		return err
 	}
@@ -48,7 +76,7 @@ func (s *Server) syncUsers(ctx context.Context) error {
 	}
 	defer stmt.Close()
 
-	for _, usr := range usrList.Items {
+	for _, usr := range users {
 		groups := usr.GetSpec().GetGroups()
 		if groups == nil {
 			groups = []string{}

@@ -71,6 +71,14 @@ func (k *Kind) Key() string {
 	return fmt.Sprintf("%s/%s/%s", k.API, k.Version, k.Kind)
 }
 
+func (k *Kind) Actions() []string {
+	if k.API == uriskv1.API && k.Kind == uriskv1.KindDetection {
+		return []string{ActionCreated, ActionUpdated}
+	}
+
+	return resourceActions
+}
+
 var kinds = getKinds()
 
 func getKinds() []*Kind {
@@ -135,7 +143,7 @@ func GetEventTypes() []*enterprisev1.NotificationEventType {
 	var ret []*enterprisev1.NotificationEventType
 
 	for _, k := range kinds {
-		for _, action := range []string{ActionCreated, ActionUpdated, ActionDeleted} {
+		for _, action := range k.Actions() {
 			ret = append(ret, &enterprisev1.NotificationEventType{
 				Type:       GetEventType(k.APIVersion(), k.Kind, action),
 				ApiVersion: k.APIVersion(),
@@ -175,16 +183,21 @@ func ValidateEventTypePattern(arg string) error {
 
 	api, version, kind, action := segments[2], segments[3], segments[4], segments[5]
 
-	if !slices.ContainsFunc(kinds, func(k *Kind) bool {
-		return (api == "*" || api == k.API) &&
-			(version == "*" || version == k.Version) &&
-			(kind == "*" || kind == k.Kind)
-	}) {
-		return errors.Errorf("Unknown event type: %s", arg)
-	}
+	var isKnown bool
+	for _, k := range kinds {
+		if (api != "*" && api != k.API) ||
+			(version != "*" && version != k.Version) ||
+			(kind != "*" && kind != k.Kind) {
+			continue
+		}
 
-	if action == "*" || slices.Contains(resourceActions, action) {
-		return nil
+		isKnown = true
+		if action == "*" || slices.Contains(k.Actions(), action) {
+			return nil
+		}
+	}
+	if !isKnown {
+		return errors.Errorf("Unknown event type: %s", arg)
 	}
 
 	if (action == ActionTest || action == ActionEventsDropped) &&

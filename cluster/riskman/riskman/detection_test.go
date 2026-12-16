@@ -130,6 +130,77 @@ func TestMerger(t *testing.T) {
 		m.add(partial)
 		assert.False(t, m.changed[0].item.Status.IsPartial)
 	})
+
+	newRiskRule := func(duration uint32) *riskv1.DetectionRule {
+		ret := newTestRule("failures", newFailureThresholdSpec(3))
+		ret.Spec.Risk = &riskv1.DetectionRule_Spec_Risk{
+			Target:   riskv1.EntityRisk_USER,
+			Duration: minutes(duration),
+		}
+		return ret
+	}
+	newPartialMatch := func(offset time.Duration) *match {
+		ret := newTestMatch("alice", offset)
+		ret.isPartial = true
+		return ret
+	}
+
+	t.Run("partial risk", func(t *testing.T) {
+		m := newMerger(newRiskRule(5), "rev", 100, nil)
+		m.add(newTestMatch("alice", 0))
+		m.add(newPartialMatch(30 * time.Minute))
+		require.Len(t, m.changed, 1)
+		status := m.changed[0].item.Status
+		assert.False(t, status.IsPartial)
+		assert.Equal(t, testBase.Add(30*time.Minute), status.LastEventAt.AsTime())
+		assert.Equal(t, testBase.Add(5*time.Minute), status.Risk.ExpiresAt.AsTime())
+
+		m.add(newTestMatch("alice", 31*time.Minute))
+		assert.Equal(t, testBase.Add(36*time.Minute), status.Risk.ExpiresAt.AsTime())
+
+		m = newMerger(newRiskRule(5), "rev", 100, nil)
+		m.add(newPartialMatch(0))
+		m.add(newPartialMatch(20 * time.Minute))
+		m.add(newTestMatch("alice", 10*time.Minute))
+		require.Len(t, m.changed, 1)
+		status = m.changed[0].item.Status
+		assert.False(t, status.IsPartial)
+		assert.Equal(t, testBase.Add(15*time.Minute), status.Risk.ExpiresAt.AsTime())
+	})
+
+	t.Run("risk edited", func(t *testing.T) {
+		removed := newRiskRule(5)
+		removed.Spec.Risk = nil
+
+		for _, rule := range []*riskv1.DetectionRule{removed, newRiskRule(60)} {
+			m := newMerger(newRiskRule(5), "rev", 100, nil)
+			m.add(newTestMatch("alice", 0))
+			det := m.changed[0]
+			det.isNew, det.isChanged = false, false
+
+			m = newMerger(rule, "rev", 100, []*detection{det})
+			m.add(newTestMatch("alice", 0))
+			assert.Len(t, m.changed, 0)
+			assert.Equal(t, testBase.Add(5*time.Minute), det.item.Status.Risk.ExpiresAt.AsTime())
+
+			m.add(newTestMatch("alice", 2*time.Minute))
+			require.Len(t, m.changed, 1)
+			assert.Equal(t, testBase.Add(7*time.Minute), det.item.Status.Risk.ExpiresAt.AsTime())
+		}
+	})
+
+	t.Run("events", func(t *testing.T) {
+		m := newTestMerger()
+		for i := range 10 * maxDetectionEvents {
+			arg := newTestMatch("alice", time.Duration(i)*time.Second)
+			arg.eventIDs = []string{fmt.Sprintf("ev-%d", i), fmt.Sprintf("ev-%d", i+1)}
+			m.add(arg)
+		}
+		require.Len(t, m.changed, 1)
+		require.Len(t, m.changed[0].eventIDs, maxDetectionEvents)
+		assert.Equal(t, "ev-0", m.changed[0].eventIDs[0])
+		assert.Equal(t, fmt.Sprintf("ev-%d", maxDetectionEvents-1), m.changed[0].eventIDs[maxDetectionEvents-1])
+	})
 }
 
 func TestMergerManyGroups(t *testing.T) {

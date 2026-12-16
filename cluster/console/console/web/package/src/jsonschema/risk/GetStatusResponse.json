@@ -204,7 +204,7 @@
                 },
                 "lastError": {
                     "type": "string",
-                    "description": "LastError is the error of the last evaluation, if it failed."
+                    "description": "LastError is the error of the last evaluation, if it failed. It is also set while the DetectionRule cannot raise any new Detections since it has raised too many of them within the last hour."
                 }
             },
             "additionalProperties": false,

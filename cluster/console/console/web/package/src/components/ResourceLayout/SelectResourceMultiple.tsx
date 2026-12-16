@@ -71,6 +71,7 @@ const SelectResourceMultiple = (props: {
         required={props.required}
         placeholder={`Select one or more ${kind} resources…`}
         empty={selected.length === 0}
+        hasControls
         onOpen={picker.open}
         onClear={
           props.clearable && selected.length > 0

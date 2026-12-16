@@ -48,8 +48,11 @@ const Facet = (props: {
       role="group"
       aria-label={props.title}
     >
-      <span className="w-16 shrink-0 text-micro font-semibold text-slate-500">
-        {props.title}
+      <span
+        className="shrink-0 text-micro font-semibold text-slate-500"
+        title="Raised in the last 7 days, whatever the other filters"
+      >
+        {props.title} <span className="font-normal">(7 days)</span>
       </span>
       {props.items.slice(0, 5).map((item) => {
         const name = item.ref?.name ?? "";
@@ -197,7 +200,10 @@ const Inbox = () => {
                 size="compact-xs"
                 aria-label="Refresh"
                 loading={query.isFetching && !query.isLoading}
-                onClick={() => query.refetch()}
+                onClick={() => {
+                  query.refetch();
+                  summary.refetch();
+                }}
               >
                 <RefreshCw size={13} />
               </Button>
@@ -315,7 +321,7 @@ const Inbox = () => {
             }
           />
         )}
-        {reviewing && selectedItems.length > 0 && (
+        {reviewing && (
           <ReviewModal
             items={selectedItems}
             onClose={() => setReviewing(false)}

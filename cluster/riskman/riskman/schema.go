@@ -165,6 +165,8 @@ var schemaQueries = []string{
 	ended_at TIMESTAMP,
 	is_done BOOLEAN NOT NULL
 )`,
+	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS risk_duration_ms UBIGINT`,
+	`ALTER TABLE response_episode ADD COLUMN IF NOT EXISTS effect_mask UTINYINT`,
 }
 
 var schemaTables = []string{
@@ -175,49 +177,75 @@ var schemaTables = []string{
 var legacyTables = []string{"detection_state", "match", "signal"}
 
 func (s *Server) initDB(ctx context.Context) error {
-	if _, err := s.db.ExecContext(ctx,
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	if _, err := tx.ExecContext(ctx,
 		`CREATE TABLE IF NOT EXISTS schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)`); err != nil {
 		return err
 	}
 
-	version, err := s.getSchemaMeta(ctx, "version")
+	version, err := getSchemaMeta(ctx, tx, "version")
 	if err != nil {
 		return err
 	}
 
-	if version != schemaVersion {
-		for _, table := range slices.Concat(schemaTables, legacyTables) {
-			if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS `+table); err != nil {
-				return err
-			}
+	switch version {
+	case schemaVersion:
+	case "", "1":
+		if err := resetDB(ctx, tx); err != nil {
+			return err
 		}
-
-		for key, value := range map[string]string{
-			"version":    schemaVersion,
-			"feed_epoch": utilrand.GetRandomStringCanonical(8),
-		} {
-			if _, err := s.db.ExecContext(ctx,
-				`INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
-				key, value); err != nil {
-				return err
-			}
-		}
+	default:
+		return errors.Errorf("Unsupported RiskMan database schema version: %s", version)
 	}
 
 	for _, query := range schemaQueries {
-		if _, err := s.db.ExecContext(ctx, query); err != nil {
+		if _, err := tx.ExecContext(ctx, query); err != nil {
 			return err
 		}
 	}
 
-	s.feedEpoch, err = s.getSchemaMeta(ctx, "feed_epoch")
+	feedEpoch, err := getSchemaMeta(ctx, tx, "feed_epoch")
+	if err != nil {
+		return err
+	}
 
-	return err
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+	s.feedEpoch = feedEpoch
+
+	return nil
 }
 
-func (s *Server) getSchemaMeta(ctx context.Context, key string) (string, error) {
+func resetDB(ctx context.Context, tx *sql.Tx) error {
+	for _, table := range slices.Concat(schemaTables, legacyTables) {
+		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS `+table); err != nil {
+			return err
+		}
+	}
+
+	for key, value := range map[string]string{
+		"version":    schemaVersion,
+		"feed_epoch": utilrand.GetRandomStringCanonical(8),
+	} {
+		if _, err := tx.ExecContext(ctx,
+			`INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+			key, value); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func getSchemaMeta(ctx context.Context, q querier, key string) (string, error) {
 	var ret string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = ?`, key).Scan(&ret)
+	err := q.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = ?`, key).Scan(&ret)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}

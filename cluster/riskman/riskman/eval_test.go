@@ -574,3 +574,81 @@ func TestRunRuleReactivation(t *testing.T) {
 	require.Len(t, detections, 2)
 	assert.Equal(t, testBase.Add(92*time.Minute), detections[1].firstMatchAt)
 }
+
+func TestRunRuleRiskEdited(t *testing.T) {
+	ts := newTestServer(t)
+
+	spec := newFailureThresholdSpec(3)
+	spec.Risk = &riskv1.DetectionRule_Spec_Risk{
+		Target:   riskv1.EntityRisk_USER,
+		Duration: minutes(5),
+	}
+	rule := newTestRule("failures", spec)
+	ts.activate(t, rule, testBase)
+
+	for i := range 3 {
+		ts.insert(t, newTestAuth(testBase.Add(time.Duration(i+1)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.setWatermarks(t, testBase.Add(4*time.Minute))
+	ts.run(t, rule, testBase.Add(4*time.Minute))
+
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 1)
+	assert.Equal(t, testBase.Add(8*time.Minute), detections[0].item.Status.Risk.ExpiresAt.AsTime())
+
+	rule.Spec.Risk = nil
+	ts.insert(t, newTestAuth(testBase.Add(5*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	ts.setWatermarks(t, testBase.Add(6*time.Minute))
+	ts.run(t, rule, testBase.Add(6*time.Minute))
+
+	detections = ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 1)
+	assert.Equal(t, testBase.Add(5*time.Minute), detections[0].item.Status.LastEventAt.AsTime())
+	assert.Equal(t, testBase.Add(10*time.Minute), detections[0].item.Status.Risk.ExpiresAt.AsTime())
+}
+
+func TestRunRuleLimitWarning(t *testing.T) {
+	ts := newTestServer(t)
+	rule := newTestRule("failures", newFailureThresholdSpec(1))
+	ts.activate(t, rule, testBase)
+
+	var records []*eventRecord
+	for i := range maxRuleDetections + 1 {
+		records = append(records, newTestAuth(testBase.Add(time.Minute), fmt.Sprintf("user-%d", i), riskv1.Event_FAILURE, ""))
+	}
+	ts.insert(t, records...)
+
+	for i, itm := range []struct {
+		at         time.Duration
+		isExceeded bool
+	}{
+		{at: 5 * time.Minute, isExceeded: true},
+		{at: 6 * time.Minute, isExceeded: true},
+		{at: 64 * time.Minute, isExceeded: true},
+		{at: 66 * time.Minute},
+	} {
+		now := testBase.Add(itm.at)
+		ts.setWatermarks(t, now)
+		ts.run(t, rule, now)
+		assert.Len(t, ts.getDetections(t, rule.Metadata.Uid), maxRuleDetections)
+		assert.Equal(t, itm.isExceeded, ts.getRuleState(t, rule.Metadata.Uid).lastError != "", "%d", i)
+	}
+}
+
+func TestSyncUsersMany(t *testing.T) {
+	ts := newRiskTestServer(t)
+
+	const count = usersPageSize + 5
+	names := make(map[string]bool)
+	for range count {
+		names[ts.createUser(t).Metadata.Name] = true
+	}
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+
+	users, err := ts.srv.getDimUsers(ts.ctx)
+	require.Nil(t, err)
+	for _, usr := range users {
+		delete(names, usr.name)
+	}
+	assert.Len(t, names, 0)
+}

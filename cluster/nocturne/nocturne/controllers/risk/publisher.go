@@ -34,7 +34,7 @@ const (
 	publishSyncInterval    = time.Hour
 	publishExpiryTolerance = time.Minute
 	maxPublishesPerTick    = 200
-	publishPageSize        = 500
+	publishPageSize        = 200
 )
 
 type Publisher struct {
@@ -137,6 +137,22 @@ func getKey(ref *metav1.ObjectReference) string {
 	return ref.Kind + ":" + ref.Uid
 }
 
+func getPublishedOptions(level corev1.RiskState_Level, page uint32) *rmetav1.ListOptions {
+	return &rmetav1.ListOptions{
+		Paginate:     true,
+		Page:         page,
+		ItemsPerPage: publishPageSize,
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("status.risk.level", level.String()),
+		},
+		OrderBy: []*rmetav1.ListOptions_OrderBy{
+			{
+				Type: rmetav1.ListOptions_OrderBy_TYPE_CREATED_AT,
+			},
+		},
+	}
+}
+
 func (p *Publisher) syncPublished(ctx context.Context, now time.Time) error {
 	if !p.syncedAt.IsZero() && now.Sub(p.syncedAt) < publishSyncInterval {
 		return nil
@@ -148,28 +164,32 @@ func (p *Publisher) syncPublished(ctx context.Context, now time.Time) error {
 			continue
 		}
 
-		opts := &rmetav1.ListOptions{
-			Filters: []*rmetav1.ListOptions_Filter{
-				urscsrv.FilterFieldEQValStr("status.risk.level", corev1.RiskState_Level(level).String()),
-			},
+		for page := uint32(0); ; page++ {
+			usrList, err := p.octeliumC.CoreC().ListUser(ctx, getPublishedOptions(corev1.RiskState_Level(level), page))
+			if err != nil {
+				return err
+			}
+			for _, usr := range usrList.Items {
+				ref := umetav1.GetObjectReference(usr)
+				published[getKey(ref)] = &publishedRisk{ref: ref, risk: usr.Status.Risk}
+			}
+			if !usrList.ListResponseMeta.GetHasMore() {
+				break
+			}
 		}
 
-		usrList, err := p.octeliumC.CoreC().ListUser(ctx, opts)
-		if err != nil {
-			return err
-		}
-		for _, usr := range usrList.Items {
-			ref := umetav1.GetObjectReference(usr)
-			published[getKey(ref)] = &publishedRisk{ref: ref, risk: usr.Status.Risk}
-		}
-
-		sessList, err := p.octeliumC.CoreC().ListSession(ctx, opts)
-		if err != nil {
-			return err
-		}
-		for _, sess := range sessList.Items {
-			ref := umetav1.GetObjectReference(sess)
-			published[getKey(ref)] = &publishedRisk{ref: ref, risk: sess.Status.Risk}
+		for page := uint32(0); ; page++ {
+			sessList, err := p.octeliumC.CoreC().ListSession(ctx, getPublishedOptions(corev1.RiskState_Level(level), page))
+			if err != nil {
+				return err
+			}
+			for _, sess := range sessList.Items {
+				ref := umetav1.GetObjectReference(sess)
+				published[getKey(ref)] = &publishedRisk{ref: ref, risk: sess.Status.Risk}
+			}
+			if !sessList.ListResponseMeta.GetHasMore() {
+				break
+			}
 		}
 	}
 

@@ -5123,8 +5123,8 @@ func (x *Detection_Status_Threshold) GetDistinctCounts() []*Detection_Status_Thr
 // NewValue is the result of a NewValue DetectionRule
 type Detection_Status_NewValue struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Values is the list of the new values, earliest first. At most 20
-	// values are included.
+	// Values is the list of the new values in the order in which they were
+	// detected. At most 20 values are included.
 	Values        []*Detection_Status_NewValue_Value `protobuf:"bytes,1,rep,name=values,proto3" json:"values,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -6074,7 +6074,9 @@ type ResponsePolicy_Spec struct {
 	// a Detection Trigger). The ResponsePolicy always applies if unset.
 	Condition *corev1.Condition `protobuf:"bytes,4,opt,name=condition,proto3" json:"condition,omitempty"`
 	// Target is whether the ResponseActions are applied to the User or only to
-	// the Session. The triggers that have no such entity are ignored. Required.
+	// the Session. The triggers that have no such entity are ignored. The
+	// Detections of a Threshold DetectionRule only have a Session if it groups
+	// by SESSION. Required.
 	Target EntityRisk_Kind `protobuf:"varint,5,opt,name=target,proto3,enum=octelium.api.main.risk.v1.EntityRisk_Kind" json:"target,omitempty"`
 	// Effects is the list of the effects. A ResponseAction is created for each
 	// one of them. Required.
@@ -6489,7 +6491,8 @@ type ResponseAction_Status struct {
 	// the entity is a Session.
 	UserRef *metav1.ObjectReference `protobuf:"bytes,3,opt,name=userRef,proto3" json:"userRef,omitempty"`
 	// ResponsePolicyRef is the reference of the ResponsePolicy that created
-	// the ResponseAction. It is unset if it was created by a User.
+	// the ResponseAction, including its resource version at that time. It is
+	// unset if it was created by a User.
 	ResponsePolicyRef *metav1.ObjectReference `protobuf:"bytes,4,opt,name=responsePolicyRef,proto3" json:"responsePolicyRef,omitempty"`
 	// CreatorRef is the reference of the User that created the ResponseAction,
 	// if any.
@@ -6782,8 +6785,9 @@ func (x *ResponseAction_Spec_Effect_RestrictAccess) GetNamespaceRefs() []*metav1
 	return nil
 }
 
-// RevokeSessions deletes the Session, or all the Sessions of the User.
-// It cannot be reverted.
+// RevokeSessions deletes the Session, or all the Sessions of the User
+// that were created before the ResponseAction was created or approved. It
+// cannot be reverted.
 type ResponseAction_Spec_Effect_RevokeSessions struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -6821,7 +6825,8 @@ func (*ResponseAction_Spec_Effect_RevokeSessions) Descriptor() ([]byte, []int) {
 }
 
 // RequireReauthentication requires the Session, or all the Sessions of
-// the User, to authenticate again with an Authenticator before any
+// the User that were created before the ResponseAction was created or
+// approved, to authenticate again with an Authenticator before any
 // further access. It only applies to the HUMAN Users that have at least
 // one Authenticator. It cannot be reverted.
 type ResponseAction_Spec_Effect_RequireReauthentication struct {
@@ -7047,7 +7052,9 @@ type GetStatusResponse_DetectionRuleState struct {
 	LastRunAt *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=lastRunAt,proto3" json:"lastRunAt,omitempty"`
 	// LastRunDuration is the duration of the last evaluation.
 	LastRunDuration *metav1.Duration `protobuf:"bytes,4,opt,name=lastRunDuration,proto3" json:"lastRunDuration,omitempty"`
-	// LastError is the error of the last evaluation, if it failed.
+	// LastError is the error of the last evaluation, if it failed. It is also
+	// set while the DetectionRule cannot raise any new Detections since it has
+	// raised too many of them within the last hour.
 	LastError     string `protobuf:"bytes,5,opt,name=lastError,proto3" json:"lastError,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

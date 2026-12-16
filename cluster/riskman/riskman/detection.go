@@ -46,6 +46,7 @@ type detection struct {
 	groupKey     string
 	firstMatchAt time.Time
 	lastMatchAt  time.Time
+	riskDuration time.Duration
 	eventCount   int
 
 	eventIDs  []string
@@ -199,6 +200,7 @@ func (m *merger) raise(arg *match) {
 		status.UserRef = getRef(ucorev1.KindUser, arg.refs.userUID, arg.refs.userName)
 	}
 
+	riskDuration := riskutils.GetRiskDuration(spec)
 	if spec.Risk != nil {
 		ref := status.UserRef
 		if spec.Risk.Target == riskv1.EntityRisk_SESSION {
@@ -207,7 +209,7 @@ func (m *merger) raise(arg *match) {
 		if ref != nil {
 			status.Risk = &riskv1.Detection_Status_Risk{
 				EntityRef: ref,
-				ExpiresAt: pbutils.Timestamp(arg.at.Add(riskutils.GetRiskDuration(spec))),
+				ExpiresAt: pbutils.Timestamp(arg.at.Add(riskDuration)),
 			}
 		}
 	}
@@ -227,6 +229,7 @@ func (m *merger) raise(arg *match) {
 		groupKey:     arg.groupKey,
 		firstMatchAt: arg.at,
 		lastMatchAt:  arg.at,
+		riskDuration: riskDuration,
 		eventIDs:     arg.eventIDs,
 		isNew:        true,
 		isChanged:    true,
@@ -260,12 +263,15 @@ func (m *merger) merge(det *detection, arg *match) {
 		det.lastMatchAt = arg.at
 		isChanged = true
 	}
+	expiresAt := arg.at.Add(det.riskDuration)
 	if status.IsPartial && !arg.isPartial {
 		status.IsPartial = false
+		if status.Risk != nil {
+			status.Risk.ExpiresAt = pbutils.Timestamp(expiresAt)
+		}
 		isChanged = true
 	}
-	if status.Risk != nil {
-		expiresAt := arg.at.Add(riskutils.GetRiskDuration(m.rule.Spec))
+	if status.Risk != nil && status.IsPartial == arg.isPartial {
 		if expiresAt.After(status.Risk.ExpiresAt.AsTime()) {
 			status.Risk.ExpiresAt = pbutils.Timestamp(expiresAt)
 			isChanged = true
@@ -276,7 +282,11 @@ func (m *merger) merge(det *detection, arg *match) {
 		return
 	}
 
-	det.eventIDs = append(det.eventIDs, arg.eventIDs...)
+	for _, id := range arg.eventIDs {
+		if len(det.eventIDs) < maxDetectionEvents && !slices.Contains(det.eventIDs, id) {
+			det.eventIDs = append(det.eventIDs, id)
+		}
+	}
 	if !det.isChanged {
 		det.isChanged = true
 		m.changed = append(m.changed, det)
@@ -324,7 +334,7 @@ const detectionCols = `uid, name, resource_version, last_resource_version, creat
 	actor_ref, actor_operation, rule_uid, rule_name, rule_version, revision, group_key, severity, category,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
 	first_event_at, last_event_at, first_match_at, last_match_at, is_partial,
-	risk_kind, risk_uid, risk_name, risk_expires_at,
+	risk_kind, risk_uid, risk_name, risk_expires_at, risk_duration_ms,
 	review_state, review_reason, review_user_uid, review_user_name, review_updated_at, body, event_count`
 
 func toTimestamp(arg sql.NullTime) *timestamppb.Timestamp {
@@ -347,6 +357,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	var ruleUID, ruleName string
 	var severity, category, reviewState int32
 	var riskKind sql.NullInt32
+	var riskDurationMs sql.NullInt64
 	var isPartial bool
 	var refs matchRefs
 	var body []byte
@@ -361,7 +372,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	all = append(all, refDests...)
 	all = append(all,
 		&firstEventAt, &lastEventAt, &ret.firstMatchAt, &ret.lastMatchAt, &isPartial,
-		&riskKind, &riskUID, &riskName, &riskExpiresAt,
+		&riskKind, &riskUID, &riskName, &riskExpiresAt, &riskDurationMs,
 		&reviewState, &reviewReason, &reviewUserUID, &reviewUserName, &reviewUpdatedAt, &body, &ret.eventCount)
 	all = append(all, dests...)
 
@@ -408,6 +419,10 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		status.Risk = &riskv1.Detection_Status_Risk{
 			EntityRef: getEntityRef(riskv1.EntityRisk_Kind(riskKind.Int32), riskUID.String, riskName.String),
 			ExpiresAt: toTimestamp(riskExpiresAt),
+		}
+		ret.riskDuration = riskExpiresAt.Time.Sub(ret.lastMatchAt)
+		if riskDurationMs.Valid {
+			ret.riskDuration = time.Duration(riskDurationMs.Int64) * time.Millisecond
 		}
 	}
 
@@ -528,9 +543,9 @@ func (d *detection) values() ([]any, error) {
 
 	if risk := status.Risk; risk != nil {
 		ret = append(ret, int32(riskutils.GetEntityKind(risk.EntityRef)),
-			risk.EntityRef.Uid, risk.EntityRef.Name, risk.ExpiresAt.AsTime())
+			risk.EntityRef.Uid, risk.EntityRef.Name, risk.ExpiresAt.AsTime(), d.riskDuration.Milliseconds())
 	} else {
-		ret = append(ret, nil, nil, nil, nil)
+		ret = append(ret, nil, nil, nil, nil, nil)
 	}
 
 	ret = append(ret, int32(status.Review.State), nullStr(status.Review.Reason))

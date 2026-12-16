@@ -455,7 +455,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Values is the list of the new values, earliest first. At most 20 values are included."
+                    "description": "Values is the list of the new values in the order in which they were detected. At most 20 values are included."
                 }
             },
             "additionalProperties": false,

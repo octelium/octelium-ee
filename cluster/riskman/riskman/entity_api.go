@@ -22,6 +22,7 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"google.golang.org/grpc/status"
 )
@@ -127,7 +128,7 @@ func (s *Server) listEntityRisk(ctx context.Context,
 		conds = append(conds, fmt.Sprintf("kind = %s", b.p(int32(req.Kind))))
 	}
 	if req.UserRef != nil {
-		cond, err := refCond(b, "user_uid", "user_name", req.UserRef)
+		cond, err := refCond(b, "user_uid", "user_name", req.UserRef, ucorev1.KindUser)
 		if err != nil {
 			return nil, err
 		}

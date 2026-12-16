@@ -23,6 +23,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/common/rgx"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
@@ -547,5 +548,221 @@ func TestGetActionPrefix(t *testing.T) {
 		for idx := range 8 {
 			assert.True(t, rgx.NameMain.MatchString(fmt.Sprintf("%s-%d", prefix, idx)), prefix)
 		}
+	}
+}
+
+func TestDetectionTriggerSession(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+
+	usr := ts.createUser(t)
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	userField := &riskv1.Detection_Status_FieldValue{Field: riskv1.Event_USER, Value: usr.Metadata.Name}
+	threshold := &riskv1.Detection_Status_Threshold_{Threshold: &riskv1.Detection_Status_Threshold{Count: 3}}
+
+	for _, itm := range []struct {
+		name   string
+		status *riskv1.Detection_Status
+		count  int
+	}{
+		{
+			name:   "threshold by user",
+			status: &riskv1.Detection_Status{GroupBy: []*riskv1.Detection_Status_FieldValue{userField}, Type: threshold},
+		},
+		{
+			name: "threshold by session",
+			status: &riskv1.Detection_Status{
+				GroupBy: []*riskv1.Detection_Status_FieldValue{userField, {Field: riskv1.Event_SESSION, Value: "sess"}},
+				Type:    threshold,
+			},
+			count: 1,
+		},
+		{
+			name: "sequence by user",
+			status: &riskv1.Detection_Status{
+				GroupBy: []*riskv1.Detection_Status_FieldValue{userField},
+				Type:    &riskv1.Detection_Status_Sequence_{Sequence: &riskv1.Detection_Status_Sequence{FirstCount: 3}},
+			},
+			count: 1,
+		},
+	} {
+		t.Run(itm.name, func(t *testing.T) {
+			rule := ts.createRule(t, riskv1.EntityRisk_USER)
+			sess := ts.createSession(t, usr)
+			policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+				Mode:    riskv1.ResponsePolicy_Spec_AUTOMATIC,
+				Trigger: newDetectionTrigger(riskv1.Severity_HIGH, rule),
+				Target:  riskv1.EntityRisk_SESSION,
+				Effects: []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
+			})
+
+			now := time.Now().UTC()
+			ts.insertDetection(t, &testDetection{
+				rule: rule, severity: riskv1.Severity_HIGH, usr: usr, sess: sess, at: now, status: itm.status,
+			})
+			require.Nil(t, ts.srv.syncResponses(ctx, now))
+
+			actions := ts.listActions(t, policy)
+			require.Len(t, actions, itm.count)
+			for _, action := range actions {
+				assert.Equal(t, sess.Metadata.Uid, action.Spec.EntityRef.Uid)
+				assert.Equal(t, policy.Metadata.ResourceVersion, action.Status.ResponsePolicyRef.ResourceVersion)
+			}
+		})
+	}
+}
+
+func TestResponseDeletedRule(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+	riskC := ts.srv.octeliumC.RiskC()
+
+	deleted, disabled, enabled := ts.createRule(t, riskv1.EntityRisk_USER),
+		ts.createRule(t, riskv1.EntityRisk_USER), ts.createRule(t, riskv1.EntityRisk_USER)
+
+	var policies []*riskv1.ResponsePolicy
+	for _, trigger := range []*riskv1.ResponsePolicy_Spec_Trigger{
+		newRiskLevelTrigger(riskv1.EntityRisk_USER, corev1.RiskState_HIGH),
+		newDetectionTrigger(riskv1.Severity_HIGH),
+	} {
+		policies = append(policies, ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+			Mode:    riskv1.ResponsePolicy_Spec_AUTOMATIC,
+			Trigger: trigger,
+			Target:  riskv1.EntityRisk_USER,
+			Effects: []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
+		}))
+	}
+
+	now := time.Now().UTC()
+	usr := ts.createUser(t)
+	for _, itm := range []struct {
+		rule *riskv1.DetectionRule
+		usr  *corev1.User
+	}{
+		{rule: deleted, usr: ts.createUser(t)},
+		{rule: disabled, usr: ts.createUser(t)},
+		{rule: enabled, usr: usr},
+	} {
+		ts.insertDetection(t, &testDetection{rule: itm.rule, severity: riskv1.Severity_HIGH, usr: itm.usr, at: now})
+	}
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	_, err := riskC.DeleteDetectionRule(ctx, &rmetav1.DeleteOptions{Uid: deleted.Metadata.Uid})
+	require.Nil(t, err)
+	disabled, err = riskC.GetDetectionRule(ctx, &rmetav1.GetOptions{Uid: disabled.Metadata.Uid})
+	require.Nil(t, err)
+	disabled.Spec.IsDisabled = true
+	_, err = riskC.UpdateDetectionRule(ctx, disabled)
+	require.Nil(t, err)
+
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	for _, policy := range policies {
+		actions := ts.listActions(t, policy)
+		require.Len(t, actions, 1)
+		assert.Equal(t, usr.Metadata.Uid, actions[0].Spec.EntityRef.Uid)
+	}
+}
+
+func TestResponseReservedEffects(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode:              riskv1.ResponsePolicy_Spec_AUTOMATIC,
+		Trigger:           newDetectionTrigger(riskv1.Severity_HIGH),
+		Target:            riskv1.EntityRisk_USER,
+		Effects:           []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect(), newRevokeEffect()},
+		MaxActionsPerHour: 2,
+	})
+
+	usr := ts.createUser(t)
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	restriction, err := ts.srv.octeliumC.RiskC().CreateResponseAction(ctx, &riskv1.ResponseAction{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+		Spec: &riskv1.ResponseAction_Spec{
+			EntityRef: umetav1.GetObjectReference(usr),
+			Effect:    newRestrictEffect(),
+		},
+		Status: &riskv1.ResponseAction_Status{
+			State:             riskv1.ResponseAction_Status_APPLIED,
+			UserRef:           umetav1.GetObjectReference(usr),
+			ResponsePolicyRef: getRiskRef("ResponsePolicy", policy.Metadata.Uid, policy.Metadata.Name),
+		},
+	})
+	require.Nil(t, err)
+
+	now := time.Now().UTC()
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now})
+	items, err := ts.srv.getPolicyEntities(ctx, policy, now)
+	require.Nil(t, err)
+	require.Len(t, items, 1)
+	require.Nil(t, ts.srv.startEpisode(ctx, policy, getPolicyRevision(policy.Spec), items[0], now))
+
+	restriction.Status.State = riskv1.ResponseAction_Status_COMPLETED
+	_, err = ts.srv.octeliumC.RiskC().UpdateResponseAction(ctx, restriction)
+	require.Nil(t, err)
+
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+
+	var created []*riskv1.ResponseAction
+	for _, action := range ts.listActions(t, policy) {
+		if action.Metadata.Uid != restriction.Metadata.Uid {
+			created = append(created, action)
+		}
+	}
+	require.Len(t, created, 1)
+	assert.NotNil(t, created[0].Spec.Effect.GetRevokeSessions())
+	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, created[0].Status.State)
+}
+
+func TestResponseConditionExpiredRisk(t *testing.T) {
+	ts := newRiskTestServer(t)
+	ctx := ts.ctx
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	newPolicy := func(condition string) *riskv1.ResponsePolicy {
+		return ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+			Mode:      riskv1.ResponsePolicy_Spec_AUTOMATIC,
+			Trigger:   newDetectionTrigger(riskv1.Severity_LOW),
+			Condition: newMatchCondition(condition),
+			Target:    riskv1.EntityRisk_USER,
+			Effects:   []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
+		})
+	}
+	policies := []*riskv1.ResponsePolicy{
+		newPolicy(`has(ctx.user.status.risk) && ctx.user.status.risk.level == "HIGH"`),
+		newPolicy(`has(ctx.session.status.risk) && ctx.session.status.risk.level == "HIGH"`),
+	}
+
+	now := time.Now().UTC()
+	usable, expired := ts.createUser(t), ts.createUser(t)
+	for usr, expiresAt := range map[*corev1.User]time.Time{
+		usable:  now.Add(time.Hour),
+		expired: now.Add(-time.Hour),
+	} {
+		risk := &corev1.RiskState{
+			Level:     corev1.RiskState_HIGH,
+			ExpiresAt: pbutils.Timestamp(expiresAt),
+		}
+		sess := ts.createSession(t, usr)
+		sess.Status.Risk = risk
+		sess, err := ts.srv.octeliumC.CoreC().UpdateSession(ctx, sess)
+		require.Nil(t, err)
+		usr.Status.Risk = risk
+		_, err = ts.srv.octeliumC.CoreC().UpdateUser(ctx, usr)
+		require.Nil(t, err)
+
+		ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_LOW, usr: usr, sess: sess, at: now})
+	}
+	require.Nil(t, ts.srv.syncUsers(ctx))
+
+	require.Nil(t, ts.srv.syncResponses(ctx, now))
+	for _, policy := range policies {
+		actions := ts.listActions(t, policy)
+		require.Len(t, actions, 1)
+		assert.Equal(t, usable.Metadata.Uid, actions[0].Spec.EntityRef.Uid)
 	}
 }

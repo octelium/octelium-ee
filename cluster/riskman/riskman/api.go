@@ -87,15 +87,26 @@ func (s *srvMain) PreviewDetectionRule(ctx context.Context, req *riskv1.PreviewD
 	return s.s.previewDetectionRule(ctx, req, time.Now().UTC())
 }
 
-func refCond(b *builder, uidCol, nameCol string, ref *metav1.ObjectReference) (string, error) {
-	switch {
-	case ref.Uid != "":
-		return fmt.Sprintf("%s = %s", uidCol, b.p(ref.Uid)), nil
-	case ref.Name != "":
-		return fmt.Sprintf("%s = %s", nameCol, b.p(ref.Name)), nil
-	default:
-		return "", grpcutils.InvalidArg("Either the uid or the name of the reference must be set")
+func refCond(b *builder, uidCol, nameCol string, ref *metav1.ObjectReference, kind string) (string, error) {
+	if err := riskutils.ValidateRef(kind, ref, kind); err != nil {
+		return "", grpcutils.InvalidArgWithErr(err)
 	}
+
+	if ref.Uid != "" {
+		return fmt.Sprintf("%s = %s", uidCol, b.p(ref.Uid)), nil
+	}
+
+	return fmt.Sprintf("%s = %s", nameCol, b.p(ref.Name)), nil
+}
+
+func enumCond[T ~int32](b *builder, col string, vals []T, names map[int32]string) (string, error) {
+	for _, val := range vals {
+		if _, ok := names[int32(val)]; !ok || val == 0 {
+			return "", grpcutils.InvalidArg("Invalid %s: %d", col, val)
+		}
+	}
+
+	return b.in(col, enumArgs(vals)), nil
 }
 
 func getTime(arg *timestamppb.Timestamp, def time.Time) (time.Time, error) {
@@ -124,7 +135,8 @@ func getPage(common *metav1.CommonListOptions) (uint32, uint32) {
 
 func (s *Server) getDetection(ctx context.Context, req *metav1.GetOptions) (*riskv1.Detection, error) {
 	b := &builder{}
-	cond, err := refCond(b, "uid", "name", &metav1.ObjectReference{Uid: req.Uid, Name: req.Name})
+	cond, err := refCond(b, "uid", "name", &metav1.ObjectReference{Uid: req.Uid, Name: req.Name},
+		uriskv1.KindDetection)
 	if err != nil {
 		return nil, err
 	}
@@ -205,16 +217,17 @@ func (s *Server) listDetection(ctx context.Context, req *riskv1.ListDetectionOpt
 		ref     *metav1.ObjectReference
 		uidCol  string
 		nameCol string
+		kind    string
 	}{
-		{ref: req.DetectionRuleRef, uidCol: "rule_uid", nameCol: "rule_name"},
-		{ref: req.UserRef, uidCol: "user_uid", nameCol: "user_name"},
-		{ref: req.SessionRef, uidCol: "session_uid", nameCol: "session_name"},
-		{ref: req.ServiceRef, uidCol: "service_uid", nameCol: "service_name"},
+		{ref: req.DetectionRuleRef, uidCol: "rule_uid", nameCol: "rule_name", kind: uriskv1.KindDetectionRule},
+		{ref: req.UserRef, uidCol: "user_uid", nameCol: "user_name", kind: ucorev1.KindUser},
+		{ref: req.SessionRef, uidCol: "session_uid", nameCol: "session_name", kind: ucorev1.KindSession},
+		{ref: req.ServiceRef, uidCol: "service_uid", nameCol: "service_name", kind: ucorev1.KindService},
 	} {
 		if item.ref == nil {
 			continue
 		}
-		cond, err := refCond(b, item.uidCol, item.nameCol, item.ref)
+		cond, err := refCond(b, item.uidCol, item.nameCol, item.ref, item.kind)
 		if err != nil {
 			return nil, err
 		}
@@ -225,13 +238,25 @@ func (s *Server) listDetection(ctx context.Context, req *riskv1.ListDetectionOpt
 		conds = append(conds, fmt.Sprintf("source_ip = %s", b.p(req.SourceIP)))
 	}
 	if len(req.Severities) > 0 {
-		conds = append(conds, b.in("severity", enumArgs(req.Severities)))
+		cond, err := enumCond(b, "severity", req.Severities, riskv1.Severity_name)
+		if err != nil {
+			return nil, err
+		}
+		conds = append(conds, cond)
 	}
 	if len(req.Categories) > 0 {
-		conds = append(conds, b.in("category", enumArgs(req.Categories)))
+		cond, err := enumCond(b, "category", req.Categories, riskv1.DetectionRule_Spec_Category_name)
+		if err != nil {
+			return nil, err
+		}
+		conds = append(conds, cond)
 	}
 	if len(req.ReviewStates) > 0 {
-		conds = append(conds, b.in("review_state", enumArgs(req.ReviewStates)))
+		cond, err := enumCond(b, "review_state", req.ReviewStates, riskv1.Detection_Status_Review_State_name)
+		if err != nil {
+			return nil, err
+		}
+		conds = append(conds, cond)
 	}
 
 	from, err := getTime(req.From, time.Time{})
@@ -313,7 +338,11 @@ func (s *Server) getDetectionSummary(ctx context.Context,
 	b := &builder{}
 	where := fmt.Sprintf("created_at >= %s AND created_at < %s", b.p(from.UTC()), b.p(to.UTC()))
 	if len(req.ReviewStates) > 0 {
-		where = fmt.Sprintf("%s AND %s", where, b.in("review_state", enumArgs(req.ReviewStates)))
+		cond, err := enumCond(b, "review_state", req.ReviewStates, riskv1.Detection_Status_Review_State_name)
+		if err != nil {
+			return nil, err
+		}
+		where = fmt.Sprintf("%s AND %s", where, cond)
 	}
 
 	ret := &riskv1.GetDetectionSummaryResponse{}

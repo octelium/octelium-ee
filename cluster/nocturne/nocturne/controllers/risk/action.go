@@ -99,6 +99,7 @@ func (c *ActionController) RunSweep(ctx context.Context) {
 }
 
 func (c *ActionController) sweep(ctx context.Context, now time.Time) error {
+	var errs []error
 	for _, state := range []riskv1.ResponseAction_Status_State{
 		riskv1.ResponseAction_Status_PENDING_APPROVAL,
 		riskv1.ResponseAction_Status_APPROVED,
@@ -111,7 +112,8 @@ func (c *ActionController) sweep(ctx context.Context, now time.Time) error {
 			},
 		})
 		if err != nil {
-			return err
+			errs = append(errs, err)
+			continue
 		}
 
 		for _, itm := range itemList.Items {
@@ -121,7 +123,7 @@ func (c *ActionController) sweep(ctx context.Context, now time.Time) error {
 		}
 	}
 
-	return nil
+	return errors.Join(errs...)
 }
 
 func isEnded(itm *riskv1.ResponseAction) bool {
@@ -220,6 +222,9 @@ func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.ResponseAc
 		if err := c.apply(ctx, itm, now); err != nil {
 			var fErr *failedErr
 			if !errors.As(err, &fErr) {
+				return err
+			}
+			if err := c.deletePolicyTrigger(ctx, itm); err != nil {
 				return err
 			}
 			status.State = riskv1.ResponseAction_Status_FAILED
@@ -330,6 +335,22 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction
 	return nil
 }
 
+func getAuthorizedAt(itm *riskv1.ResponseAction) time.Time {
+	if approval := itm.Status.GetApproval(); approval.GetCreatedAt() != nil {
+		return approval.CreatedAt.AsTime()
+	}
+
+	return itm.Metadata.CreatedAt.AsTime()
+}
+
+func hasReauthenticated(sess *corev1.Session, since time.Time) bool {
+	isAfter := func(itm *corev1.Session_Status_Authentication) bool {
+		return itm.GetInfo().GetAuthenticator() != nil && itm.GetSetAt() != nil && itm.SetAt.AsTime().After(since)
+	}
+
+	return isAfter(sess.Status.Authentication) || slices.ContainsFunc(sess.Status.LastAuthentications, isAfter)
+}
+
 func (c *ActionController) getSessions(ctx context.Context, itm *riskv1.ResponseAction) ([]*corev1.Session, error) {
 	if itm.Spec.EntityRef.GetKind() == ucorev1.KindSession {
 		sess, err := c.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: itm.Spec.EntityRef.Uid})
@@ -351,7 +372,11 @@ func (c *ActionController) getSessions(ctx context.Context, itm *riskv1.Response
 		return nil, err
 	}
 
-	return sessList.Items, nil
+	authorizedAt := getAuthorizedAt(itm)
+
+	return slices.DeleteFunc(sessList.Items, func(sess *corev1.Session) bool {
+		return sess.Metadata.CreatedAt.AsTime().After(authorizedAt)
+	}), nil
 }
 
 func (c *ActionController) revokeSessions(ctx context.Context, itm *riskv1.ResponseAction) error {
@@ -401,9 +426,12 @@ func (c *ActionController) requireReauthentication(ctx context.Context,
 		return errFailed("The Session does not exist")
 	}
 
+	authorizedAt := getAuthorizedAt(itm)
+
 	var errs []error
 	for _, sess := range sessions {
-		if sess.Status.AuthenticatorAction == corev1.Session_Status_AUTHENTICATION_REQUIRED {
+		if sess.Status.AuthenticatorAction == corev1.Session_Status_AUTHENTICATION_REQUIRED ||
+			hasReauthenticated(sess, authorizedAt) {
 			continue
 		}
 
