@@ -1,0 +1,12 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/ListDetectionRuleTemplateOptions",
+    "definitions": {
+        "ListDetectionRuleTemplateOptions": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "List Detection Rule Template Options",
+            "description": "ListDetectionRuleTemplateOptions is the list options of the ListDetectionRuleTemplate method."
+        }
+    }
+}

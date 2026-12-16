@@ -14,12 +14,13 @@ import { Button, Pagination, SegmentedControl, Select, Tooltip } from "@mantine/
 import { useMutation } from "@tanstack/react-query";
 import { Eraser, Gauge, SlidersHorizontal, UserRoundX } from "lucide-react";
 import * as React from "react";
-import { useSearchParams } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import { notifyDone, ReasonField, reasonBlocked } from "../actions";
 import {
   coreRef,
   refValue,
-  SEVERITIES,
+  RISK_LEVELS,
+  RiskLevel,
   SEVERITY_META,
   SeverityBadge,
   withKind,
@@ -33,7 +34,7 @@ import {
 } from "../ResponsePolicy/rules";
 
 const PAGE_SIZE = 25;
-const EntityKind = RiskP.ListEntityRiskOptions_EntityKind;
+const EntityKind = RiskP.EntityRisk_Kind;
 
 export const entityRef = (entity: RiskP.EntityRisk) =>
   withKind(entity.entityRef, "core/v1", entity.entityRef?.kind || "User");
@@ -47,10 +48,10 @@ export const SetRiskModal = (props: {
 }) => {
   const [kind, setKind] = React.useState<"User" | "Session">("User");
   const [name, setName] = React.useState<string>();
-  const [level, setLevel] = React.useState<RiskP.Severity | undefined>(
+  const [level, setLevel] = React.useState<number | undefined>(
     props.target?.current?.override?.level,
   );
-  const [duration, setDuration] = React.useState<RiskP.SetEntityRiskRequest["duration"]>();
+  const [duration, setDuration] = React.useState<RiskP.SetRiskOverrideRequest["duration"]>();
   const [reason, setReason] = React.useState("");
   const ref = props.pickTarget ? coreRef(kind, name) : props.target?.ref;
   const durationIssue = durationRangeIssue("duration", duration, 60, MAX_OVERRIDE_DURATION);
@@ -58,8 +59,8 @@ export const SetRiskModal = (props: {
   const mutation = useMutation({
     mutationFn: async () =>
       (
-        await getClientRisk().setEntityRisk(
-          RiskP.SetEntityRiskRequest.create({
+        await getClientRisk().setRiskOverride(
+          RiskP.SetRiskOverrideRequest.create({
             entityRef: ref,
             level,
             duration,
@@ -88,7 +89,7 @@ export const SetRiskModal = (props: {
       onConfirm={() => mutation.mutate()}
     >
       <p className="text-xs leading-5 text-slate-600">
-        A manual level replaces the level computed from the Signals until it
+        A manual level replaces the level computed from the Detections until it
         expires or is cleared. It can lower the risk as well as raise it.
       </p>
       {props.pickTarget && (
@@ -144,8 +145,8 @@ const ClearRiskModal = (props: { entity: RiskP.EntityRisk; onClose: () => void }
   const mutation = useMutation({
     mutationFn: async () =>
       (
-        await getClientRisk().clearEntityRisk(
-          RiskP.ClearEntityRiskRequest.create({ entityRef: props.entity.entityRef }),
+        await getClientRisk().clearRiskOverride(
+          RiskP.ClearRiskOverrideRequest.create({ entityRef: props.entity.entityRef }),
         )
       ).response,
     onSuccess: () => {
@@ -168,7 +169,7 @@ const ClearRiskModal = (props: { entity: RiskP.EntityRisk; onClose: () => void }
       onConfirm={() => mutation.mutate()}
     >
       <p className="text-xs leading-5 text-slate-600">
-        The level goes back to the one computed from the Signals:{" "}
+        The level goes back to the one computed from the Detections:{" "}
         <SeverityBadge severity={props.entity.computedLevel} emptyLabel="None" />.
       </p>
     </ActionConfirmModal>
@@ -186,7 +187,7 @@ const EntityTable = (props: {
         <tr>
           <th className="px-3 py-2 font-semibold">Entity</th>
           <th className="px-3 py-2 font-semibold">Risk</th>
-          <th className="px-3 py-2 font-semibold">From Signals</th>
+          <th className="px-3 py-2 font-semibold">From Detections</th>
           <th className="px-3 py-2 font-semibold">Manual level</th>
           <th className="px-3 py-2 font-semibold">Until</th>
           <th className="px-3 py-2 font-semibold">
@@ -216,11 +217,19 @@ const EntityTable = (props: {
               <td className="px-3 py-2">
                 <span className="flex flex-col items-start gap-1">
                   <SeverityBadge severity={entity.computedLevel} emptyLabel="None" />
-                  {entity.signalRefs.length > 0 && (
+                  {entity.contributions.length > 0 && (
                     <span className="text-micro text-slate-500">
-                      {entity.signalRefs.length === 1
-                        ? "1 Signal"
-                        : `${entity.signalRefs.length}${entity.signalRefs.length >= 20 ? "+" : ""} Signals`}
+                      {entity.contributions.slice(0, 3).map((item) => (
+                        <Link
+                          key={item.detectionRef?.uid}
+                          to={`/risk/detections/${item.detectionRef?.name}`}
+                          className="block max-w-48 truncate underline-offset-2 hover:underline"
+                        >
+                          {item.detectionRuleRef?.name || item.detectionRef?.name}
+                        </Link>
+                      ))}
+                      {entity.contributions.length > 3 &&
+                        `and ${entity.contributions.length - 3} more`}
                     </span>
                   )}
                 </span>
@@ -277,14 +286,14 @@ const EntityTable = (props: {
 );
 
 const parseKind = (value: string | null) =>
-  value === "USER" ? EntityKind.USER : value === "SESSION" ? EntityKind.SESSION : EntityKind.ENTITY_KIND_UNSET;
+  value === "USER" ? EntityKind.USER : value === "SESSION" ? EntityKind.SESSION : EntityKind.KIND_UNSET;
 
 const parseLevel = (value: string | null) =>
-  SEVERITIES.find((severity) => RiskP.Severity[severity] === value) ?? RiskP.Severity.SEVERITY_UNSET;
+  RISK_LEVELS.find((level) => RiskLevel[level] === value) ?? RiskLevel.LEVEL_UNSET;
 
 export default () => {
   const [searchParams, setSearchParams] = useSearchParams();
-  const entityKind = parseKind(searchParams.get("entityKind"));
+  const entityKind = parseKind(searchParams.get("kind"));
   const minLevel = parseLevel(searchParams.get("minLevel"));
   const page = Math.max(0, Number(searchParams.get("page") ?? 0) || 0);
   const [setTarget, setSetTarget] = React.useState<OverrideTarget>();
@@ -293,17 +302,22 @@ export default () => {
 
   const query = useEntityRisks(
     RiskP.ListEntityRiskOptions.create({
-      entityKind,
+      kind: entityKind,
       minLevel,
       common: { page, itemsPerPage: PAGE_SIZE },
     }),
   );
 
+  const latestParams = React.useRef(searchParams);
+  React.useEffect(() => {
+    latestParams.current = searchParams;
+  }, [searchParams]);
   const setParam = (key: string, value?: string) => {
-    const next = new URLSearchParams(searchParams);
+    const next = new URLSearchParams(latestParams.current);
     if (value) next.set(key, value);
     else next.delete(key);
     if (key !== "page") next.delete("page");
+    latestParams.current = next;
     setSearchParams(next, { replace: true });
   };
 
@@ -323,9 +337,9 @@ export default () => {
               Users and Sessions at risk
             </h2>
             <p className="mt-1 max-w-2xl text-xs font-normal leading-relaxed text-slate-500">
-              The risk is the highest severity of the active Signals that
+              The risk is the highest level of the active Detections that
               contribute to it, unless a manual level is set. It decreases on
-              its own as the Signals expire.
+              its own as the Detections expire.
             </p>
           </div>
           <Button
@@ -341,13 +355,13 @@ export default () => {
           <SegmentedControl
             size="xs"
             aria-label="Entity kind"
-            value={RiskP.ListEntityRiskOptions_EntityKind[entityKind]}
+            value={EntityKind[entityKind]}
             data={[
-              { value: "ENTITY_KIND_UNSET", label: "All" },
+              { value: "KIND_UNSET", label: "All" },
               { value: "USER", label: "Users" },
               { value: "SESSION", label: "Sessions" },
             ]}
-            onChange={(value) => setParam("entityKind", value === "ENTITY_KIND_UNSET" ? undefined : value)}
+            onChange={(value) => setParam("kind", value === "KIND_UNSET" ? undefined : value)}
           />
           <Select
             size="xs"
@@ -356,11 +370,11 @@ export default () => {
             leftSection={<Gauge size={12} />}
             placeholder="Any risk"
             clearable
-            data={SEVERITIES.map((severity) => ({
-              value: RiskP.Severity[severity],
-              label: `${SEVERITY_META[severity].label} or higher`,
+            data={RISK_LEVELS.map((level) => ({
+              value: RiskLevel[level],
+              label: `${SEVERITY_META[level].label} or higher`,
             }))}
-            value={minLevel ? RiskP.Severity[minLevel] : null}
+            value={minLevel ? RiskLevel[minLevel] : null}
             onChange={(value) => setParam("minLevel", value ?? undefined)}
           />
           {query.data && (

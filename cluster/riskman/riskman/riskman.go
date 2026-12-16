@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/spiffec"
@@ -45,36 +46,44 @@ type Server struct {
 	tailC     criskv1.LogTailServiceClient
 	db        *sql.DB
 
-	lateness          time.Duration
-	correctionHorizon time.Duration
-	eventRetention    time.Duration
-	signalRetention   time.Duration
-	tailLimit         uint32
+	lateness           time.Duration
+	correctionHorizon  time.Duration
+	eventRetention     time.Duration
+	detectionRetention time.Duration
+	tailLimit          uint32
+
+	dbMu sync.Mutex
 
 	mu           sync.Mutex
-	caseMu       sync.Mutex
 	sourceErrors map[riskv1.Event_Kind]string
-	nextAttempts map[string]time.Time
-	failures     map[string]int
+	policyErrors map[string]string
+	attempts     map[string]*ruleAttempt
 	usersSynced  bool
 	sweeps       map[riskv1.Event_Kind]*sweep
-	grpcDone     chan struct{}
+	feedCh       chan struct{}
+
+	feedEpoch string
+	celEngine *celengine.CELEngine
+	doneCh    chan struct{}
+	grpcDone  chan struct{}
 }
 
 func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailServiceClient, db *sql.DB) *Server {
 	return &Server{
-		octeliumC:         octeliumC,
-		tailC:             tailC,
-		db:                db,
-		lateness:          time.Minute,
-		correctionHorizon: time.Hour,
-		eventRetention:    riskutils.MaxLearningPeriod + 24*time.Hour,
-		signalRetention:   90 * 24 * time.Hour,
-		tailLimit:         1000,
-		sourceErrors:      make(map[riskv1.Event_Kind]string),
-		nextAttempts:      make(map[string]time.Time),
-		failures:          make(map[string]int),
-		sweeps:            make(map[riskv1.Event_Kind]*sweep),
+		octeliumC:          octeliumC,
+		tailC:              tailC,
+		db:                 db,
+		lateness:           time.Minute,
+		correctionHorizon:  time.Hour,
+		eventRetention:     riskutils.MaxLearningPeriod + 24*time.Hour,
+		detectionRetention: 90 * 24 * time.Hour,
+		tailLimit:          1000,
+		sourceErrors:       make(map[riskv1.Event_Kind]string),
+		policyErrors:       make(map[string]string),
+		attempts:           make(map[string]*ruleAttempt),
+		sweeps:             make(map[riskv1.Event_Kind]*sweep),
+		feedCh:             make(chan struct{}),
+		doneCh:             make(chan struct{}),
 	}
 }
 
@@ -119,6 +128,11 @@ func Run(ctx context.Context) error {
 	s := newServer(octeliumC, criskv1.NewLogTailServiceClient(conn), db)
 
 	if err := s.initDB(ctx); err != nil {
+		return err
+	}
+
+	s.celEngine, err = celengine.New(ctx, &celengine.Opts{})
+	if err != nil {
 		return err
 	}
 
@@ -171,6 +185,9 @@ func (s *Server) initGRPC(ctx context.Context) error {
 	riskv1.RegisterMainServiceServer(grpcSrv, &srvMain{
 		s: s,
 	})
+	criskv1.RegisterDetectionWatchServiceServer(grpcSrv, &srvDetectionWatch{
+		s: s,
+	})
 
 	go func() {
 		if err := grpcSrv.Serve(lis); err != nil {
@@ -183,6 +200,7 @@ func (s *Server) initGRPC(ctx context.Context) error {
 	go func() {
 		defer close(grpcDone)
 		<-ctx.Done()
+		close(s.doneCh)
 
 		stopped := make(chan struct{})
 		go func() {

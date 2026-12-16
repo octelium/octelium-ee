@@ -8,13 +8,15 @@ const resourceComponentInfo: ResourceComponentInfo = {
     labelComponent: lazyNamed(() => import("./List"), "LabelComponent"),
   },
   Item: {
-    Edit: lazySpec(() => import("./Edit")),
     hasMain: true,
+    MainAction: lazySpec(() => import("./Review")),
   },
 
   infoItemsGetter: lazyResourceInfo(() => import("./Main")),
 
-  cloneable: true,
+  unCreatable: true,
+  unEditable: true,
+  unDeletable: true,
 };
 
 export default resourceComponentInfo;

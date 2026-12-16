@@ -10,6 +10,7 @@ package riskman
 
 import (
 	"context"
+	"database/sql"
 	"time"
 
 	"go.uber.org/zap"
@@ -27,7 +28,7 @@ func (s *Server) runCleanup(ctx context.Context) {
 
 func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 	eventCutoff := now.Add(-s.eventRetention)
-	signalCutoff := now.Add(-s.signalRetention)
+	detectionCutoff := now.Add(-s.detectionRetention)
 
 	for _, item := range []struct {
 		query string
@@ -35,29 +36,31 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 	}{
 		{query: `DELETE FROM event WHERE ts < ?`, arg: eventCutoff},
 		{query: `DELETE FROM session_location WHERE updated_at < ?`, arg: eventCutoff},
-		{query: `DELETE FROM coverage_gap WHERE detected_at < ?`, arg: signalCutoff},
-		{query: `DELETE FROM risk_override WHERE expires_at < ?`, arg: now},
-		{query: `DELETE FROM response_episode WHERE ended_at < ?`, arg: signalCutoff},
+		{query: `DELETE FROM coverage_gap WHERE detected_at < ?`, arg: detectionCutoff},
 	} {
 		if _, err := s.db.ExecContext(ctx, item.query, item.arg); err != nil {
 			return err
 		}
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		for _, item := range []struct {
+			query string
+			arg   time.Time
+		}{
+			{query: `DELETE FROM detection WHERE last_event_at < ?`, arg: detectionCutoff},
+			{query: `DELETE FROM risk_override WHERE expires_at < ?`, arg: now},
+			{query: `DELETE FROM response_episode WHERE ended_at < ?`, arg: detectionCutoff},
+			{
+				query: `DELETE FROM detection_feed WHERE created_at < ? AND seq < (SELECT MAX(seq) FROM detection_feed)`,
+				arg:   now.Add(-feedRetention),
+			},
+		} {
+			if _, err := tx.ExecContext(ctx, item.query, item.arg); err != nil {
+				return err
+			}
+		}
 
-	if _, err := tx.ExecContext(ctx,
-		`DELETE FROM match WHERE signal_uid IN (SELECT uid FROM signal WHERE last_at < ?)`, signalCutoff); err != nil {
-		return err
-	}
-
-	if _, err := tx.ExecContext(ctx, `DELETE FROM signal WHERE last_at < ?`, signalCutoff); err != nil {
-		return err
-	}
-
-	return tx.Commit()
+		return nil
+	})
 }

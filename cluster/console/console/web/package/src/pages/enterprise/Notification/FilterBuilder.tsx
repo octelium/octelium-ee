@@ -37,6 +37,7 @@ import {
   CopyPlus,
   Ellipsis,
   FileDiff,
+  Hourglass,
   Inbox,
   Info,
   KeyRound,
@@ -45,9 +46,11 @@ import {
   Plus,
   Server,
   Shield,
+  Siren,
   Trash2,
   Ungroup,
   UserRound,
+  UserRoundX,
   Users,
   type LucideIcon,
 } from "lucide-react";
@@ -55,6 +58,7 @@ import * as React from "react";
 import { KeyValueList } from "../CollectorExporter/fields";
 import {
   appendNodes,
+  changedNode,
   changedPathError,
   cloneNode,
   compileFilter,
@@ -71,6 +75,7 @@ import {
   isService,
   labelKeyError,
   leafNode,
+  matchNode,
   nameError,
   nodeIssues,
   Operation,
@@ -1175,6 +1180,45 @@ const PRESETS: Preset[] = [
     tone: "teal",
     kinds: ["access/v1/Request"],
     build: () => resourceNode("access/v1", "Request"),
+  },
+  {
+    id: "detections",
+    title: "Severe Detections",
+    description: "New risk Detections of a high or critical severity.",
+    icon: Siren,
+    tone: "red",
+    kinds: ["risk/v1/Detection"],
+    build: () =>
+      groupNode("all", [
+        resourceNode("risk/v1", "Detection", { operations: [Operation.CREATE] }),
+        matchNode('ctx.event.data.object.status.severity in ["HIGH", "CRITICAL"]'),
+      ]),
+  },
+  {
+    id: "userRisk",
+    title: "User risk changes",
+    description: "The risk level of a User rises or falls.",
+    icon: UserRoundX,
+    tone: "amber",
+    kinds: ["core/v1/User"],
+    build: () =>
+      groupNode("all", [
+        resourceNode("core/v1", "User", { operations: [Operation.UPDATE] }),
+        changedNode(["status.risk.level"]),
+      ]),
+  },
+  {
+    id: "responseApprovals",
+    title: "Responses to approve",
+    description: "Risk Response Actions that wait for an approval.",
+    icon: Hourglass,
+    tone: "amber",
+    kinds: ["risk/v1/ResponseAction"],
+    build: () =>
+      groupNode("all", [
+        resourceNode("risk/v1", "ResponseAction", { operations: [Operation.CREATE] }),
+        matchNode('ctx.event.data.object.status.state == "PENDING_APPROVAL"'),
+      ]),
   },
   {
     id: "deletions",

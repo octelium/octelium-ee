@@ -170,6 +170,8 @@ const KINDS: [string, string][] = [
   ["core/v1", "Policy"],
   ["core/v1", "Secret"],
   ["core/v1", "Namespace"],
+  ["risk/v1", "Detection"],
+  ["risk/v1", "ResponseAction"],
   ["enterprise/v1", "Secret"],
   ["enterprise/v1", "Notification"],
   ["enterprise/v1", "DirectoryProviderUser"],

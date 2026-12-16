@@ -27,8 +27,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
 )
 
 type tstEnv struct {
@@ -89,10 +87,45 @@ func (e *tstEnv) createSession(t *testing.T, usr *corev1.User) *corev1.Session {
 	return ret
 }
 
-func (e *tstEnv) createAction(t *testing.T, spec *riskv1.Action_Spec, status *riskv1.Action_Status) *riskv1.Action {
+func newRestrictSpec(ref *metav1.ObjectReference, services ...*metav1.ObjectReference) *riskv1.ResponseAction_Spec {
+	return &riskv1.ResponseAction_Spec{
+		EntityRef: ref,
+		Effect: &riskv1.ResponseAction_Spec_Effect{
+			Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
+				RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{
+					ServiceRefs: services,
+				},
+			},
+		},
+	}
+}
+
+func newRevokeSpec(ref *metav1.ObjectReference) *riskv1.ResponseAction_Spec {
+	return &riskv1.ResponseAction_Spec{
+		EntityRef: ref,
+		Effect: &riskv1.ResponseAction_Spec_Effect{
+			Type: &riskv1.ResponseAction_Spec_Effect_RevokeSessions_{
+				RevokeSessions: &riskv1.ResponseAction_Spec_Effect_RevokeSessions{},
+			},
+		},
+	}
+}
+
+func newReauthSpec(ref *metav1.ObjectReference) *riskv1.ResponseAction_Spec {
+	return &riskv1.ResponseAction_Spec{
+		EntityRef: ref,
+		Effect: &riskv1.ResponseAction_Spec_Effect{
+			Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
+				RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+			},
+		},
+	}
+}
+
+func (e *tstEnv) createAction(t *testing.T, spec *riskv1.ResponseAction_Spec, status *riskv1.ResponseAction_Status) *riskv1.ResponseAction {
 	t.Helper()
 
-	ret, err := e.octeliumC.RiskC().CreateAction(e.ctx, &riskv1.Action{
+	ret, err := e.octeliumC.RiskC().CreateResponseAction(e.ctx, &riskv1.ResponseAction{
 		Metadata: &metav1.Metadata{
 			Name: utilrand.GetRandomStringCanonical(8),
 		},
@@ -104,14 +137,14 @@ func (e *tstEnv) createAction(t *testing.T, spec *riskv1.Action_Spec, status *ri
 	return ret
 }
 
-func (e *tstEnv) reconcile(t *testing.T, ctl *ActionController, itm *riskv1.Action, now time.Time) *riskv1.Action {
+func (e *tstEnv) reconcile(t *testing.T, ctl *ActionController, itm *riskv1.ResponseAction, now time.Time) *riskv1.ResponseAction {
 	t.Helper()
 
-	itm, err := e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: itm.Metadata.Uid})
+	itm, err := e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: itm.Metadata.Uid})
 	require.Nil(t, err)
 	require.Nil(t, ctl.Reconcile(e.ctx, itm, now))
 
-	ret, err := e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: itm.Metadata.Uid})
+	ret, err := e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: itm.Metadata.Uid})
 	require.Nil(t, err)
 
 	return ret
@@ -134,23 +167,16 @@ func TestActionRestrictAccess(t *testing.T) {
 	})
 	require.Nil(t, err)
 
-	action := e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{
-				Services: []string{svc.Metadata.Name},
-			},
-		},
-	}, &riskv1.Action_Status{
-		State:      riskv1.Action_Status_APPROVED,
-		UserRef:    umetav1.GetObjectReference(usr),
-		SessionRef: umetav1.GetObjectReference(sess),
+	action := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(sess), umetav1.GetObjectReference(svc)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
 	})
 
 	action = e.reconcile(t, ctl, action, now)
-	require.Equal(t, riskv1.Action_Status_APPLIED, action.Status.State, action.Status.Message)
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State, action.Status.Message)
 	assert.Equal(t, now.Add(time.Hour).Unix(), action.Status.ExpiresAt.AsTime().Unix())
 
-	pt, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: action.Status.PolicyTriggerRef.Name})
+	pt, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
 	require.Nil(t, err)
 	assert.True(t, pt.Metadata.IsSystemHidden)
 	assert.Equal(t, action.Metadata.Uid, pt.Status.OwnerRef.Uid)
@@ -163,49 +189,40 @@ func TestActionRestrictAccess(t *testing.T) {
 	assert.Equal(t, corev1.Policy_Spec_Rule_DENY, rule.Effect)
 	assert.Equal(t, int32(-4), rule.Priority)
 
-	assert.Equal(t, riskv1.Action_Status_APPLIED, e.reconcile(t, ctl, action, now.Add(time.Minute)).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, e.reconcile(t, ctl, action, now.Add(time.Minute)).Status.State)
 
 	action = e.reconcile(t, ctl, action, now.Add(time.Hour))
-	assert.Equal(t, riskv1.Action_Status_EXPIRED, action.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, action.Status.State)
 	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: pt.Metadata.Name})
 	assert.True(t, grpcerr.IsNotFound(err))
 
-	reverted := e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
-		},
-	}, &riskv1.Action_Status{
-		State:   riskv1.Action_Status_APPROVED,
+	reverted := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
 	reverted = e.reconcile(t, ctl, reverted, now)
-	require.Equal(t, riskv1.Action_Status_APPLIED, reverted.Status.State)
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, reverted.Status.State)
 
-	pt, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: reverted.Status.PolicyTriggerRef.Name})
+	pt, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(reverted)})
 	require.Nil(t, err)
 	assert.Equal(t, usr.Metadata.Uid, pt.Status.PreCondition.GetAll().Of[0].GetUserRef().Uid)
 	assert.Len(t, pt.Status.PreCondition.GetAll().Of, 2)
 
-	reverted.Status.State = riskv1.Action_Status_REVERTING
-	_, err = e.octeliumC.RiskC().UpdateAction(e.ctx, reverted)
+	reverted.Status.State = riskv1.ResponseAction_Status_REVERTING
+	_, err = e.octeliumC.RiskC().UpdateResponseAction(e.ctx, reverted)
 	require.Nil(t, err)
 	reverted = e.reconcile(t, ctl, reverted, now)
-	assert.Equal(t, riskv1.Action_Status_REVERTED, reverted.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_REVERTED, reverted.Status.State)
 	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: pt.Metadata.Name})
 	assert.True(t, grpcerr.IsNotFound(err))
 
-	missing := e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{
-				Services: []string{"missing.default"},
-			},
-		},
-	}, &riskv1.Action_Status{
-		State:   riskv1.Action_Status_APPROVED,
+	missing := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr),
+		&metav1.ObjectReference{Uid: "5f9b2c57-3a46-4f43-9a37-4a3a8f6c1c11"}), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
 	missing = e.reconcile(t, ctl, missing, now)
-	assert.Equal(t, riskv1.Action_Status_FAILED, missing.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, missing.Status.State)
 }
 
 func TestActionSessionActions(t *testing.T) {
@@ -216,17 +233,12 @@ func TestActionSessionActions(t *testing.T) {
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	sess := e.createSession(t, usr)
 
-	reauth := e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RequireReauthentication_{
-			RequireReauthentication: &riskv1.Action_Spec_RequireReauthentication{},
-		},
-	}, &riskv1.Action_Status{
-		State:      riskv1.Action_Status_APPROVED,
-		UserRef:    umetav1.GetObjectReference(usr),
-		SessionRef: umetav1.GetObjectReference(sess),
+	reauth := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(sess)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
 	})
 	reauth = e.reconcile(t, ctl, reauth, now)
-	assert.Equal(t, riskv1.Action_Status_FAILED, reauth.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, reauth.Status.State)
 	assert.Equal(t, "The User has no registered Authenticator", reauth.Status.Message)
 
 	_, err := e.octeliumC.CoreC().CreateAuthenticator(e.ctx, &corev1.Authenticator{
@@ -241,40 +253,33 @@ func TestActionSessionActions(t *testing.T) {
 	})
 	require.Nil(t, err)
 
-	reauth = e.createAction(t, reauth.Spec, &riskv1.Action_Status{
-		State:      riskv1.Action_Status_APPROVED,
-		UserRef:    umetav1.GetObjectReference(usr),
-		SessionRef: umetav1.GetObjectReference(sess),
+	reauth = e.createAction(t, reauth.Spec, &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
 	})
 	reauth = e.reconcile(t, ctl, reauth, now)
-	assert.Equal(t, riskv1.Action_Status_COMPLETED, reauth.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, reauth.Status.State)
 
 	sessG, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
 	require.Nil(t, err)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sessG.Status.AuthenticatorAction)
 
-	revoke := e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RevokeSession_{
-			RevokeSession: &riskv1.Action_Spec_RevokeSession{},
-		},
-	}, &riskv1.Action_Status{
-		State:      riskv1.Action_Status_APPROVED,
-		UserRef:    umetav1.GetObjectReference(usr),
-		SessionRef: umetav1.GetObjectReference(sess),
+	revoke := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(sess)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
 	})
 	revoke = e.reconcile(t, ctl, revoke, now)
-	assert.Equal(t, riskv1.Action_Status_COMPLETED, revoke.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, revoke.Status.State)
 
 	_, err = e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
 	assert.True(t, grpcerr.IsNotFound(err))
 
 	wl := e.createUser(t, corev1.User_Spec_WORKLOAD)
-	wlReauth := e.createAction(t, reauth.Spec, &riskv1.Action_Status{
-		State:      riskv1.Action_Status_APPROVED,
-		UserRef:    umetav1.GetObjectReference(wl),
-		SessionRef: umetav1.GetObjectReference(e.createSession(t, wl)),
+	wlReauth := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(e.createSession(t, wl))), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(wl),
 	})
-	assert.Equal(t, riskv1.Action_Status_FAILED, e.reconcile(t, ctl, wlReauth, now).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, e.reconcile(t, ctl, wlReauth, now).Status.State)
 }
 
 func TestActionProtectionAndApproval(t *testing.T) {
@@ -284,41 +289,39 @@ func TestActionProtectionAndApproval(t *testing.T) {
 
 	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
 	require.Nil(t, err)
-	cc.Spec.ProtectedGroups = []string{"break-glass"}
+	cc.Spec.Response = &riskv1.ClusterConfig_Spec_Response{
+		ProtectedGroupRefs: []*metav1.ObjectReference{{Name: "break-glass"}},
+	}
 	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
 	require.Nil(t, err)
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN, "break-glass")
-	spec := &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
-		},
-	}
+	spec := newRestrictSpec(umetav1.GetObjectReference(usr))
 
-	automatic := e.createAction(t, spec, &riskv1.Action_Status{
-		State:             riskv1.Action_Status_APPROVED,
+	automatic := e.createAction(t, spec, &riskv1.ResponseAction_Status{
+		State:             riskv1.ResponseAction_Status_APPROVED,
 		UserRef:           umetav1.GetObjectReference(usr),
 		ResponsePolicyRef: &metav1.ObjectReference{Name: "policy"},
 	})
 	automatic = e.reconcile(t, ctl, automatic, now)
-	assert.Equal(t, riskv1.Action_Status_FAILED, automatic.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, automatic.Status.State)
 	assert.Equal(t, "The User is protected", automatic.Status.Message)
 
-	manual := e.createAction(t, spec, &riskv1.Action_Status{
-		State:   riskv1.Action_Status_APPROVED,
+	manual := e.createAction(t, spec, &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
 	manual = e.reconcile(t, ctl, manual, now)
-	assert.Equal(t, riskv1.Action_Status_FAILED, manual.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, manual.Status.State)
 	assert.Equal(t, "The User is protected", manual.Status.Message)
 
-	pending := e.createAction(t, spec, &riskv1.Action_Status{
-		State:             riskv1.Action_Status_PENDING_APPROVAL,
+	pending := e.createAction(t, spec, &riskv1.ResponseAction_Status{
+		State:             riskv1.ResponseAction_Status_PENDING_APPROVAL,
 		UserRef:           umetav1.GetObjectReference(usr),
 		ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 	})
-	assert.Equal(t, riskv1.Action_Status_PENDING_APPROVAL, e.reconcile(t, ctl, pending, now).Status.State)
-	assert.Equal(t, riskv1.Action_Status_EXPIRED, e.reconcile(t, ctl, pending, now.Add(time.Hour)).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, e.reconcile(t, ctl, pending, now).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_EXPIRED, e.reconcile(t, ctl, pending, now.Add(time.Hour)).Status.State)
 
 	require.Nil(t, ctl.OnDelete(e.ctx, manual))
 	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(manual)})
@@ -339,7 +342,7 @@ func (c *fakeMainC) GetEntityRisk(ctx context.Context,
 		}
 	}
 
-	return nil, status.Error(codes.NotFound, "not found")
+	return &riskv1.EntityRisk{EntityRef: req.EntityRef}, nil
 }
 
 func (c *fakeMainC) ListEntityRisk(ctx context.Context,
@@ -361,17 +364,18 @@ func TestPublisher(t *testing.T) {
 		items: []*riskv1.EntityRisk{
 			{
 				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
-				Level:     riskv1.Severity_HIGH,
+				Level:     corev1.RiskState_HIGH,
 				ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 			},
 			{
 				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindSession, Uid: sess.Metadata.Uid},
-				Level:     riskv1.Severity_CRITICAL,
+				Level:     corev1.RiskState_CRITICAL,
 				ExpiresAt: pbutils.Timestamp(now.Add(time.Minute)),
 			},
 			{
-				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: "missing"},
-				Level:     riskv1.Severity_LOW,
+				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: "5f9b2c57-3a46-4f43-9a37-4a3a8f6c1c11"},
+				Level:     corev1.RiskState_LOW,
+				ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 			},
 		},
 	}
@@ -385,50 +389,77 @@ func TestPublisher(t *testing.T) {
 		return usrG.Status.Risk, sessG.Status.Risk
 	}
 
+	setPublication := func(isDisabled bool) {
+		cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
+		require.Nil(t, err)
+		cc.Spec.Publication = &riskv1.ClusterConfig_Spec_Publication{IsDisabled: isDisabled}
+		_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
+		require.Nil(t, err)
+	}
+
 	require.Nil(t, p.publish(e.ctx, now))
 	usrRisk, sessRisk := getRisks()
-	assert.Nil(t, usrRisk)
-	assert.Nil(t, sessRisk)
-
-	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
-	require.Nil(t, err)
-	cc.Spec.Publication = &riskv1.ClusterConfig_Spec_Publication{IsEnabled: true}
-	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
-	require.Nil(t, err)
-
-	require.Nil(t, p.publish(e.ctx, now))
-	usrRisk, sessRisk = getRisks()
 	require.NotNil(t, usrRisk)
 	assert.Equal(t, corev1.RiskState_HIGH, usrRisk.Level)
-	assert.Equal(t, now.Add(publishLease).Unix(), usrRisk.ExpiresAt.AsTime().Unix())
+	assert.Equal(t, now.Add(time.Hour).Unix(), usrRisk.ExpiresAt.AsTime().Unix())
 	require.NotNil(t, sessRisk)
 	assert.Equal(t, corev1.RiskState_CRITICAL, sessRisk.Level)
 	assert.Equal(t, now.Add(time.Minute).Unix(), sessRisk.ExpiresAt.AsTime().Unix())
 
-	require.Nil(t, p.publish(e.ctx, now.Add(time.Minute)))
+	require.Nil(t, p.publish(e.ctx, now.Add(20*time.Minute)))
 	usrRisk2, _ := getRisks()
 	assert.Equal(t, usrRisk.UpdatedAt.AsTime(), usrRisk2.UpdatedAt.AsTime())
 
-	require.Nil(t, p.publish(e.ctx, now.Add(4*time.Minute)))
-	usrRisk2, _ = getRisks()
-	assert.Equal(t, now.Add(4*time.Minute+publishLease).Unix(), usrRisk2.ExpiresAt.AsTime().Unix())
-
 	fakeC.items = fakeC.items[:1]
-	require.Nil(t, p.publish(e.ctx, now.Add(5*time.Minute)))
+	require.Nil(t, p.publish(e.ctx, now.Add(25*time.Minute)))
 	usrRisk, sessRisk = getRisks()
 	assert.NotNil(t, usrRisk)
 	assert.Nil(t, sessRisk)
 
-	cc, err = e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
-	require.Nil(t, err)
-	cc.Spec.Publication.IsEnabled = false
-	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
-	require.Nil(t, err)
-
-	require.Nil(t, p.publish(e.ctx, now.Add(6*time.Minute)))
+	setPublication(true)
+	require.Nil(t, p.publish(e.ctx, now.Add(26*time.Minute)))
 	usrRisk, _ = getRisks()
 	assert.Nil(t, usrRisk)
 	assert.Len(t, p.published, 0)
+
+	setPublication(false)
+	require.Nil(t, p.publish(e.ctx, now.Add(27*time.Minute)))
+	usrRisk, _ = getRisks()
+	assert.NotNil(t, usrRisk)
+
+	fakeC.items = nil
+	require.Nil(t, newPublisher(e.octeliumC, fakeC).publish(e.ctx, now.Add(28*time.Minute)))
+	usrRisk, _ = getRisks()
+	assert.Nil(t, usrRisk)
+}
+
+func TestPublisherWrites(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	item := &riskv1.EntityRisk{
+		EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
+		Level:     corev1.RiskState_HIGH,
+	}
+	p := newPublisher(e.octeliumC, &fakeMainC{items: []*riskv1.EntityRisk{item}})
+
+	writes := 0
+	resourceVersion := usr.Metadata.ResourceVersion
+	for at := now; at.Before(now.Add(24 * time.Hour)); at = at.Add(5 * time.Minute) {
+		item.ExpiresAt = pbutils.Timestamp(at.Add(24 * time.Hour))
+		require.Nil(t, p.publish(e.ctx, at))
+
+		usrG, err := e.octeliumC.CoreC().GetUser(e.ctx, &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
+		require.Nil(t, err)
+		require.True(t, usrG.Status.Risk.ExpiresAt.AsTime().After(at.Add(11*time.Hour)))
+		if usrG.Metadata.ResourceVersion != resourceVersion {
+			writes++
+			resourceVersion = usrG.Metadata.ResourceVersion
+		}
+	}
+
+	assert.Equal(t, 2, writes)
 }
 
 func TestNeedsRiskUpdate(t *testing.T) {
@@ -441,26 +472,23 @@ func TestNeedsRiskUpdate(t *testing.T) {
 		}
 	}
 
-	cur := getRisk(corev1.RiskState_HIGH, now.Add(time.Minute))
+	cur := getRisk(corev1.RiskState_HIGH, now.Add(time.Hour))
 
 	assert.False(t, needsRiskUpdate(nil, nil, now))
 	assert.True(t, needsRiskUpdate(cur, nil, now))
 	assert.True(t, needsRiskUpdate(nil, cur, now))
-	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_LOW, now.Add(time.Minute)), now))
-	assert.False(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(time.Minute)), now))
-	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(30*time.Second)), now))
-	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(5*time.Minute)), now))
-	assert.False(t, needsRiskUpdate(getRisk(corev1.RiskState_HIGH, now.Add(4*time.Minute)),
-		getRisk(corev1.RiskState_HIGH, now.Add(5*time.Minute)), now))
+	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_LOW, now.Add(time.Hour)), now))
+	assert.False(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(time.Hour)), now))
+	assert.False(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(59*time.Minute+30*time.Second)), now))
+	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(50*time.Minute)), now))
+	assert.False(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(110*time.Minute)), now))
+	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(130*time.Minute)), now))
+	assert.True(t, needsRiskUpdate(cur, getRisk(corev1.RiskState_HIGH, now.Add(3*time.Hour)), now.Add(2*time.Hour)))
 }
 
-func newRestrictAction(e *tstEnv, t *testing.T, usr *corev1.User) *riskv1.Action {
-	return e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
-		},
-	}, &riskv1.Action_Status{
-		State:   riskv1.Action_Status_APPROVED,
+func newRestrictAction(e *tstEnv, t *testing.T, usr *corev1.User) *riskv1.ResponseAction {
+	return e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
 }
@@ -474,24 +502,24 @@ func TestActionStaleSnapshot(t *testing.T) {
 	original := newRestrictAction(e, t, usr)
 
 	action := e.reconcile(t, ctl, original, now)
-	require.Equal(t, riskv1.Action_Status_APPLIED, action.Status.State)
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State)
 
-	action.Status.State = riskv1.Action_Status_REVERTING
-	_, err := e.octeliumC.RiskC().UpdateAction(e.ctx, action)
+	action.Status.State = riskv1.ResponseAction_Status_REVERTING
+	_, err := e.octeliumC.RiskC().UpdateResponseAction(e.ctx, action)
 	require.Nil(t, err)
-	require.Equal(t, riskv1.Action_Status_REVERTED, e.reconcile(t, ctl, action, now).Status.State)
+	require.Equal(t, riskv1.ResponseAction_Status_REVERTED, e.reconcile(t, ctl, action, now).Status.State)
 
 	require.Nil(t, ctl.Reconcile(e.ctx, original, now))
 	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(original)})
 	assert.True(t, grpcerr.IsNotFound(err))
 
-	action, err = e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: original.Metadata.Uid})
+	action, err = e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: original.Metadata.Uid})
 	require.Nil(t, err)
-	assert.Equal(t, riskv1.Action_Status_REVERTED, action.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_REVERTED, action.Status.State)
 
-	require.Nil(t, ctl.Reconcile(e.ctx, &riskv1.Action{
+	require.Nil(t, ctl.Reconcile(e.ctx, &riskv1.ResponseAction{
 		Metadata: &metav1.Metadata{Uid: "5f9b2c57-3a46-4f43-9a37-4a3a8f6c1c11"},
-		Status:   &riskv1.Action_Status{State: riskv1.Action_Status_APPROVED},
+		Status:   &riskv1.ResponseAction_Status{State: riskv1.ResponseAction_Status_APPROVED},
 	}, now))
 }
 
@@ -509,9 +537,8 @@ func TestActionRetryExistingTrigger(t *testing.T) {
 	require.Nil(t, err)
 
 	action = e.reconcile(t, ctl, action, now.Add(5*time.Minute))
-	require.Equal(t, riskv1.Action_Status_APPLIED, action.Status.State)
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State)
 	assert.Equal(t, now.Add(time.Hour).UnixMicro(), action.Status.ExpiresAt.AsTime().UnixMicro())
-	assert.Equal(t, pt.Metadata.Uid, action.Status.PolicyTriggerRef.Uid)
 	assert.Equal(t, pt.Metadata.CreatedAt.AsTime(), action.Status.AppliedAt.AsTime())
 }
 
@@ -521,12 +548,8 @@ func TestActionSweep(t *testing.T) {
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	pending := e.createAction(t, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
-		},
-	}, &riskv1.Action_Status{
-		State:             riskv1.Action_Status_PENDING_APPROVAL,
+	pending := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:             riskv1.ResponseAction_Status_PENDING_APPROVAL,
 		UserRef:           umetav1.GetObjectReference(usr),
 		ApprovalExpiresAt: pbutils.Timestamp(now),
 	})
@@ -534,13 +557,13 @@ func TestActionSweep(t *testing.T) {
 
 	require.Nil(t, ctl.sweep(e.ctx, now))
 
-	pending, err := e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: pending.Metadata.Uid})
+	pending, err := e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: pending.Metadata.Uid})
 	require.Nil(t, err)
-	assert.Equal(t, riskv1.Action_Status_EXPIRED, pending.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_EXPIRED, pending.Status.State)
 
-	approved, err = e.octeliumC.RiskC().GetAction(e.ctx, &rmetav1.GetOptions{Uid: approved.Metadata.Uid})
+	approved, err = e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: approved.Metadata.Uid})
 	require.Nil(t, err)
-	assert.Equal(t, riskv1.Action_Status_APPLIED, approved.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, approved.Status.State)
 }
 
 func TestPublisherRecheck(t *testing.T) {
@@ -550,17 +573,11 @@ func TestPublisherRecheck(t *testing.T) {
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	item := &riskv1.EntityRisk{
 		EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
-		Level:     riskv1.Severity_HIGH,
+		Level:     corev1.RiskState_HIGH,
 		ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 	}
 	fakeC := &fakeMainC{items: []*riskv1.EntityRisk{item}}
 	p := newPublisher(e.octeliumC, fakeC)
-
-	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
-	require.Nil(t, err)
-	cc.Spec.Publication = &riskv1.ClusterConfig_Spec_Publication{IsEnabled: true}
-	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
-	require.Nil(t, err)
 
 	getRisk := func() *corev1.RiskState {
 		usrG, err := e.octeliumC.CoreC().GetUser(e.ctx, &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
@@ -580,4 +597,113 @@ func TestPublisherRecheck(t *testing.T) {
 	require.Nil(t, p.publish(e.ctx, now.Add(2*time.Second)))
 	assert.Nil(t, getRisk())
 	assert.Len(t, p.published, 0)
+}
+
+func TestActionUserSessions(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	other := e.createSession(t, e.createUser(t, corev1.User_Spec_HUMAN))
+	var sessions []*corev1.Session
+	for range 3 {
+		sessions = append(sessions, e.createSession(t, usr))
+	}
+
+	_, err := e.octeliumC.CoreC().CreateAuthenticator(e.ctx, &corev1.Authenticator{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: &corev1.Authenticator_Spec{},
+		Status: &corev1.Authenticator_Status{
+			UserRef:      umetav1.GetObjectReference(usr),
+			IsRegistered: true,
+		},
+	})
+	require.Nil(t, err)
+
+	reauth := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, reauth, now).Status.State)
+	for _, sess := range sessions {
+		sess, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
+		require.Nil(t, err)
+		assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sess.Status.AuthenticatorAction)
+	}
+
+	revoke := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, revoke, now).Status.State)
+	for _, sess := range sessions {
+		_, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
+		assert.True(t, grpcerr.IsNotFound(err))
+	}
+
+	other, err = e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: other.Metadata.Uid})
+	require.Nil(t, err)
+	assert.NotEqual(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, other.Status.AuthenticatorAction)
+}
+
+func TestActionRestrictTargets(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	ns, err := e.octeliumC.CoreC().GetNamespace(e.ctx, &rmetav1.GetOptions{Name: "default"})
+	require.Nil(t, err)
+
+	spec := newRestrictSpec(umetav1.GetObjectReference(usr),
+		&metav1.ObjectReference{Uid: "5f9b2c57-3a46-4f43-9a37-4a3a8f6c1c11"})
+	spec.Effect.GetRestrictAccess().NamespaceRefs = []*metav1.ObjectReference{umetav1.GetObjectReference(ns)}
+	action := e.createAction(t, spec, &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	action = e.reconcile(t, ctl, action, time.Now())
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State, action.Status.Message)
+
+	pt, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	require.Nil(t, err)
+	targets := pt.Status.PreCondition.GetAll().Of[2].GetAny().Of
+	require.Len(t, targets, 1)
+	assert.Equal(t, ns.Metadata.Uid, targets[0].GetNamespaceRef().Uid)
+}
+
+func TestActionCleanup(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := NewActionController(e.octeliumC)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	create := func(state riskv1.ResponseAction_Status_State) *riskv1.ResponseAction {
+		return e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+			State:   state,
+			UserRef: umetav1.GetObjectReference(usr),
+		})
+	}
+
+	ended := create(riskv1.ResponseAction_Status_COMPLETED)
+	applied := create(riskv1.ResponseAction_Status_APPLIED)
+
+	getCount := func() int {
+		itemList, err := e.octeliumC.RiskC().ListResponseAction(e.ctx, &rmetav1.ListOptions{})
+		require.Nil(t, err)
+		return len(itemList.Items)
+	}
+
+	require.Nil(t, ctl.cleanup(e.ctx, now.Add(actionRetention-time.Hour)))
+	assert.Equal(t, 2, getCount())
+
+	require.Nil(t, ctl.cleanup(e.ctx, now.Add(actionRetention+time.Hour)))
+	assert.Equal(t, 1, getCount())
+
+	_, err := e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: ended.Metadata.Uid})
+	assert.True(t, grpcerr.IsNotFound(err))
+	_, err = e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: applied.Metadata.Uid})
+	assert.Nil(t, err)
 }

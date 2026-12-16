@@ -11,7 +11,6 @@ package riskman
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -38,7 +37,6 @@ const (
 	maxItemsPerPage     = 500
 	maxPreviewRange     = 7 * 24 * time.Hour
 	maxPreviewItems     = 100
-	maxPreviewMatches   = 100000
 	maxPreviewBytes     = 3 << 20
 	maxTopItems         = 10
 	maxStatusGaps       = 20
@@ -49,150 +47,44 @@ type srvMain struct {
 	s *Server
 }
 
-func (s *srvMain) GetSignal(ctx context.Context, req *metav1.GetOptions) (*riskv1.Signal, error) {
-	return s.s.getSignal(ctx, req)
+func (s *srvMain) GetDetection(ctx context.Context, req *metav1.GetOptions) (*riskv1.Detection, error) {
+	return s.s.getDetection(ctx, req)
 }
 
-func (s *srvMain) ListSignal(ctx context.Context, req *riskv1.ListSignalOptions) (*riskv1.SignalList, error) {
-	return s.s.listSignal(ctx, req)
+func (s *srvMain) ListDetection(ctx context.Context, req *riskv1.ListDetectionOptions) (*riskv1.DetectionList, error) {
+	return s.s.listDetection(ctx, req)
 }
 
-func (s *srvMain) GetSignalSummary(ctx context.Context, req *riskv1.GetSignalSummaryRequest) (*riskv1.GetSignalSummaryResponse, error) {
-	return s.s.getSignalSummary(ctx, req, time.Now().UTC())
+func (s *srvMain) GetDetectionSummary(ctx context.Context, req *riskv1.GetDetectionSummaryRequest) (*riskv1.GetDetectionSummaryResponse, error) {
+	return s.s.getDetectionSummary(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) ReviewDetection(ctx context.Context, req *riskv1.ReviewDetectionRequest) (*riskv1.DetectionList, error) {
+	return s.s.reviewDetection(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskRequest) (*riskv1.EntityRisk, error) {
+	return s.s.getEntityRisk(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) ListEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
+	return s.s.listEntityRisk(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) SetRiskOverride(ctx context.Context, req *riskv1.SetRiskOverrideRequest) (*riskv1.EntityRisk, error) {
+	return s.s.setRiskOverride(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) ClearRiskOverride(ctx context.Context, req *riskv1.ClearRiskOverrideRequest) (*riskv1.EntityRisk, error) {
+	return s.s.clearRiskOverride(ctx, req, time.Now().UTC())
 }
 
 func (s *srvMain) GetStatus(ctx context.Context, req *riskv1.GetStatusRequest) (*riskv1.GetStatusResponse, error) {
 	return s.s.getStatus(ctx)
 }
 
-func (s *srvMain) DismissSignal(ctx context.Context, req *riskv1.DismissSignalRequest) (*riskv1.Signal, error) {
-	return s.s.dismissSignal(ctx, req, time.Now().UTC())
-}
-
-func (s *srvMain) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskRequest) (*riskv1.EntityRisk, error) {
-	return s.s.getEntityRisk(ctx, req.EntityRef)
-}
-
-func (s *srvMain) ListEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
-	return s.s.listEntityRisk(ctx, req)
-}
-
-func (s *srvMain) SetEntityRisk(ctx context.Context, req *riskv1.SetEntityRiskRequest) (*riskv1.EntityRisk, error) {
-	return s.s.setEntityRisk(ctx, req, time.Now().UTC())
-}
-
-func (s *srvMain) ClearEntityRisk(ctx context.Context, req *riskv1.ClearEntityRiskRequest) (*riskv1.EntityRisk, error) {
-	return s.s.clearEntityRisk(ctx, req)
-}
-
-func (s *srvMain) AcknowledgeCase(ctx context.Context, req *riskv1.AcknowledgeCaseRequest) (*riskv1.Case, error) {
-	return s.s.acknowledgeCase(ctx, req)
-}
-
-func (s *srvMain) ResolveCase(ctx context.Context, req *riskv1.ResolveCaseRequest) (*riskv1.Case, error) {
-	return s.s.resolveCase(ctx, req, time.Now().UTC())
-}
-
-func (s *srvMain) ReopenCase(ctx context.Context, req *riskv1.ReopenCaseRequest) (*riskv1.Case, error) {
-	return s.s.reopenCase(ctx, req)
-}
-
-func (s *srvMain) PreviewDetection(ctx context.Context, req *riskv1.PreviewDetectionRequest) (*riskv1.PreviewDetectionResponse, error) {
-	return s.s.previewDetection(ctx, req, time.Now().UTC())
-}
-
-const signalCols = `uid, name, detection_uid, detection_name, severity, category,
-	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
-	first_at, last_at, match_count, measures, labels, evidence, state, coverage, created_at, updated_at,
-	dismissed_at, dismiss_reason, case_uid, case_name, case_dismissed`
-
-func scanSignal(row rowScanner) (*riskv1.Signal, error) {
-	var uid, name, detectionUID, detectionName string
-	var severity, category, state, coverage int32
-	var refs matchRefs
-	var firstAt, lastAt, createdAt, updatedAt time.Time
-	var matchCount uint32
-	var measures, labels sql.NullString
-	var evidence any
-	var dismissedAt sql.NullTime
-	var dismissReason, caseUID, caseName sql.NullString
-	var caseDismissed sql.NullBool
-
-	refDests, setRefs := scanRefs(&refs)
-
-	dests := []any{&uid, &name, &detectionUID, &detectionName, &severity, &category}
-	dests = append(dests, refDests...)
-	dests = append(dests, &firstAt, &lastAt, &matchCount, &measures, &labels, &evidence,
-		&state, &coverage, &createdAt, &updatedAt,
-		&dismissedAt, &dismissReason, &caseUID, &caseName, &caseDismissed)
-
-	if err := row.Scan(dests...); err != nil {
-		return nil, err
-	}
-
-	setRefs()
-
-	ret := &riskv1.Signal{
-		ApiVersion: uriskv1.APIVersion,
-		Kind:       uriskv1.KindSignal,
-		Metadata: &metav1.Metadata{
-			Uid:       uid,
-			Name:      name,
-			CreatedAt: pbutils.Timestamp(createdAt),
-			UpdatedAt: pbutils.Timestamp(updatedAt),
-		},
-		Spec: &riskv1.Signal_Spec{
-			DetectionRef: getDetectionRef(detectionUID, detectionName),
-			Severity:     riskv1.Severity(severity),
-			Category:     riskv1.Detection_Spec_Category(category),
-			UserRef:      getRef(ucorev1.KindUser, refs.userUID, refs.userName),
-			SessionRef:   getRef(ucorev1.KindSession, refs.sessionUID, refs.sessionName),
-			DeviceRef:    getRef(ucorev1.KindDevice, refs.deviceUID, refs.deviceName),
-			ServiceRef:   getRef(ucorev1.KindService, refs.serviceUID, refs.serviceName),
-			SourceIP:     refs.sourceIP,
-			FirstEventAt: pbutils.Timestamp(firstAt),
-			LastEventAt:  pbutils.Timestamp(lastAt),
-			MatchCount:   matchCount,
-		},
-		Status: &riskv1.Signal_Status{
-			State:     riskv1.Signal_Status_State(state),
-			Coverage:  riskv1.Signal_Status_Coverage(coverage),
-			ExpiresAt: pbutils.Timestamp(lastAt.Add(riskutils.GetSignalLifetime(riskv1.Severity(severity)))),
-		},
-	}
-
-	if caseUID.Valid {
-		ret.Status.CaseRef = getRiskRef(uriskv1.KindCase, caseUID.String, caseName.String)
-	}
-
-	switch {
-	case dismissedAt.Valid:
-		ret.Status.Dismissal = &riskv1.Signal_Status_Dismissal{
-			CreatedAt: pbutils.Timestamp(dismissedAt.Time),
-			Reason:    dismissReason.String,
-		}
-	case caseDismissed.Bool:
-		ret.Status.Dismissal = &riskv1.Signal_Status_Dismissal{
-			Reason: "Dismissed by its Case resolution",
-		}
-	}
-
-	if measures.Valid {
-		if err := json.Unmarshal([]byte(measures.String), &ret.Spec.Measures); err != nil {
-			return nil, err
-		}
-	}
-	if labels.Valid {
-		if err := json.Unmarshal([]byte(labels.String), &ret.Spec.Labels); err != nil {
-			return nil, err
-		}
-	}
-
-	for _, id := range toStrings(evidence) {
-		ret.Spec.Evidence = append(ret.Spec.Evidence, &riskv1.Event{Id: id})
-	}
-
-	return ret, nil
+func (s *srvMain) PreviewDetectionRule(ctx context.Context, req *riskv1.PreviewDetectionRuleRequest) (*riskv1.PreviewDetectionRuleResponse, error) {
+	return s.s.previewDetectionRule(ctx, req, time.Now().UTC())
 }
 
 func refCond(b *builder, uidCol, nameCol string, ref *metav1.ObjectReference) (string, error) {
@@ -218,40 +110,47 @@ func getTime(arg *timestamppb.Timestamp, def time.Time) (time.Time, error) {
 	return arg.AsTime(), nil
 }
 
-func (s *Server) getSignal(ctx context.Context, req *metav1.GetOptions) (*riskv1.Signal, error) {
+func getPage(common *metav1.CommonListOptions) (uint32, uint32) {
+	itemsPerPage := common.GetItemsPerPage()
+	switch {
+	case itemsPerPage == 0:
+		itemsPerPage = defaultItemsPerPage
+	case itemsPerPage > maxItemsPerPage:
+		itemsPerPage = maxItemsPerPage
+	}
+
+	return common.GetPage(), itemsPerPage
+}
+
+func (s *Server) getDetection(ctx context.Context, req *metav1.GetOptions) (*riskv1.Detection, error) {
 	b := &builder{}
 	cond, err := refCond(b, "uid", "name", &metav1.ObjectReference{Uid: req.Uid, Name: req.Name})
 	if err != nil {
 		return nil, err
 	}
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	defer tx.Rollback()
-
-	ret, err := scanSignal(tx.QueryRowContext(ctx,
-		fmt.Sprintf(`SELECT %s FROM signal WHERE %s`, signalCols, cond), b.args...))
+	var events []byte
+	ret, err := scanDetection(s.db.QueryRowContext(ctx,
+		fmt.Sprintf(`SELECT %s, events FROM detection WHERE %s`, detectionCols, cond), b.args...), &events)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			return nil, grpcutils.NotFound("Signal not found")
+			return nil, grpcutils.NotFound("The Detection does not exist")
 		}
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := s.setEvidence(ctx, tx, ret); err != nil {
+	if err := ret.setStoredEvents(events); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	return ret, nil
+	return ret.item, nil
 }
 
 const eventCols = `id, kind, ts, outcome, reason, mode, action, target, code,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name,
 	service_uid, service_name, namespace_uid, namespace_name, source_ip, country, asn, flags`
 
-func scanEvent(row rowScanner) (*riskv1.Event, error) {
+func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	var id string
 	var kind, outcome, mode int32
 	var ts time.Time
@@ -266,12 +165,13 @@ func scanEvent(row rowScanner) (*riskv1.Event, error) {
 		dests = append(dests, &refs[i])
 	}
 	dests = append(dests, &sourceIP, &country, &asn, &flags)
+	dests = append(dests, extra...)
 
 	if err := row.Scan(dests...); err != nil {
 		return nil, err
 	}
 
-	return &riskv1.Event{
+	ret := &riskv1.Event{
 		Kind:         riskv1.Event_Kind(kind),
 		Id:           id,
 		CreatedAt:    pbutils.Timestamp(ts),
@@ -280,7 +180,6 @@ func scanEvent(row rowScanner) (*riskv1.Event, error) {
 		Mode:         corev1.Service_Spec_Mode(mode),
 		Action:       action.String,
 		Target:       target.String,
-		Code:         code.Int32,
 		UserRef:      getRef(ucorev1.KindUser, refs[0].String, refs[1].String),
 		SessionRef:   getRef(ucorev1.KindSession, refs[2].String, refs[3].String),
 		DeviceRef:    getRef(ucorev1.KindDevice, refs[4].String, refs[5].String),
@@ -290,65 +189,24 @@ func scanEvent(row rowScanner) (*riskv1.Event, error) {
 		Country:      country.String,
 		Asn:          asn.Int64,
 		Flags:        getFlagsFromMask(flags),
-	}, nil
+	}
+	if code.Valid {
+		ret.Code = &code.Int32
+	}
+
+	return ret, nil
 }
 
-func (s *Server) setEvidence(ctx context.Context, q queryer, sigs ...*riskv1.Signal) error {
-	var args []any
-	for _, sig := range sigs {
-		for _, ev := range sig.Spec.Evidence {
-			args = append(args, ev.Id)
-		}
-	}
-
-	if len(args) == 0 {
-		return nil
-	}
-
-	rows, err := q.QueryContext(ctx,
-		fmt.Sprintf(`SELECT %s FROM event WHERE id IN (%s)`, eventCols, placeholders(len(args))), args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	events := make(map[string]*riskv1.Event)
-	for rows.Next() {
-		ev, err := scanEvent(rows)
-		if err != nil {
-			return err
-		}
-		events[ev.Id] = ev
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-
-	for _, sig := range sigs {
-		for i, ev := range sig.Spec.Evidence {
-			if full, ok := events[ev.Id]; ok {
-				sig.Spec.Evidence[i] = full
-			}
-		}
-	}
-
-	return nil
-}
-
-func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) (*riskv1.SignalList, error) {
+func (s *Server) listDetection(ctx context.Context, req *riskv1.ListDetectionOptions) (*riskv1.DetectionList, error) {
 	b := &builder{}
-	var conds []string
-
-	if !req.IncludeRetracted {
-		conds = append(conds, fmt.Sprintf("state = %s", b.p(int32(riskv1.Signal_Status_ACTIVE))))
-	}
+	conds := []string{"true"}
 
 	for _, item := range []struct {
 		ref     *metav1.ObjectReference
 		uidCol  string
 		nameCol string
 	}{
-		{ref: req.DetectionRef, uidCol: "detection_uid", nameCol: "detection_name"},
+		{ref: req.DetectionRuleRef, uidCol: "rule_uid", nameCol: "rule_name"},
 		{ref: req.UserRef, uidCol: "user_uid", nameCol: "user_name"},
 		{ref: req.SessionRef, uidCol: "session_uid", nameCol: "session_name"},
 		{ref: req.ServiceRef, uidCol: "service_uid", nameCol: "service_name"},
@@ -363,12 +221,19 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 		conds = append(conds, cond)
 	}
 
+	if req.SourceIP != "" {
+		conds = append(conds, fmt.Sprintf("source_ip = %s", b.p(req.SourceIP)))
+	}
 	if len(req.Severities) > 0 {
 		conds = append(conds, b.in("severity", enumArgs(req.Severities)))
 	}
 	if len(req.Categories) > 0 {
 		conds = append(conds, b.in("category", enumArgs(req.Categories)))
 	}
+	if len(req.ReviewStates) > 0 {
+		conds = append(conds, b.in("review_state", enumArgs(req.ReviewStates)))
+	}
+
 	from, err := getTime(req.From, time.Time{})
 	if err != nil {
 		return nil, err
@@ -382,29 +247,18 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 	}
 
 	if req.From != nil {
-		conds = append(conds, fmt.Sprintf("last_at >= %s", b.p(from)))
+		conds = append(conds, fmt.Sprintf("created_at >= %s", b.p(from)))
 	}
 	if req.To != nil {
-		conds = append(conds, fmt.Sprintf("first_at < %s", b.p(to)))
+		conds = append(conds, fmt.Sprintf("created_at < %s", b.p(to)))
 	}
 
-	where := "true"
-	if len(conds) > 0 {
-		where = strings.Join(conds, " AND ")
-	}
+	where := strings.Join(conds, " AND ")
 
-	page := req.GetCommon().GetPage()
-	itemsPerPage := req.GetCommon().GetItemsPerPage()
-	switch {
-	case itemsPerPage == 0:
-		itemsPerPage = defaultItemsPerPage
-	case itemsPerPage > maxItemsPerPage:
-		itemsPerPage = maxItemsPerPage
-	}
-
-	ret := &riskv1.SignalList{
+	page, itemsPerPage := getPage(req.Common)
+	ret := &riskv1.DetectionList{
 		ApiVersion: uriskv1.APIVersion,
-		Kind:       "SignalList",
+		Kind:       "DetectionList",
 		ListResponseMeta: &metav1.ListResponseMeta{
 			Page:         page,
 			ItemsPerPage: itemsPerPage,
@@ -418,22 +272,18 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 	defer tx.Rollback()
 
 	if err := tx.QueryRowContext(ctx,
-		fmt.Sprintf(`SELECT COUNT(*) FROM signal WHERE %s`, where), b.args...).
+		fmt.Sprintf(`SELECT COUNT(*) FROM detection WHERE %s`, where), b.args...).
 		Scan(&ret.ListResponseMeta.TotalCount); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if err := queryRows(ctx, tx, fmt.Sprintf(
-		`SELECT %s FROM signal WHERE %s ORDER BY last_at DESC, uid LIMIT %d OFFSET %d`,
-		signalCols, where, itemsPerPage, uint64(page)*uint64(itemsPerPage)), b.args, func(row rowScanner) error {
-		sig, err := scanSignal(row)
-		if err != nil {
-			return err
-		}
-		ret.Items = append(ret.Items, sig)
-		return nil
-	}); err != nil {
+	items, err := listDetections(ctx, tx, fmt.Sprintf(`%s ORDER BY created_at DESC, uid LIMIT %d OFFSET %d`,
+		where, itemsPerPage, uint64(page)*uint64(itemsPerPage)), b.args)
+	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
+	}
+	for _, item := range items {
+		ret.Items = append(ret.Items, item.item)
 	}
 
 	ret.ListResponseMeta.HasMore = uint64(ret.ListResponseMeta.TotalCount) > (uint64(page)+1)*uint64(itemsPerPage)
@@ -441,8 +291,8 @@ func (s *Server) listSignal(ctx context.Context, req *riskv1.ListSignalOptions) 
 	return ret, nil
 }
 
-func (s *Server) getSignalSummary(ctx context.Context,
-	req *riskv1.GetSignalSummaryRequest, now time.Time) (*riskv1.GetSignalSummaryResponse, error) {
+func (s *Server) getDetectionSummary(ctx context.Context,
+	req *riskv1.GetDetectionSummaryRequest, now time.Time) (*riskv1.GetDetectionSummaryResponse, error) {
 	to, err := getTime(req.To, now)
 	if err != nil {
 		return nil, err
@@ -460,10 +310,13 @@ func (s *Server) getSignalSummary(ctx context.Context,
 		bucket = 24 * time.Hour
 	}
 
-	where := `state = $1 AND first_at >= $2 AND first_at < $3`
-	args := []any{int32(riskv1.Signal_Status_ACTIVE), from.UTC(), to.UTC()}
+	b := &builder{}
+	where := fmt.Sprintf("created_at >= %s AND created_at < %s", b.p(from.UTC()), b.p(to.UTC()))
+	if len(req.ReviewStates) > 0 {
+		where = fmt.Sprintf("%s AND %s", where, b.in("review_state", enumArgs(req.ReviewStates)))
+	}
 
-	ret := &riskv1.GetSignalSummaryResponse{}
+	ret := &riskv1.GetDetectionSummaryResponse{}
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -471,111 +324,104 @@ func (s *Server) getSignalSummary(ctx context.Context,
 	}
 	defer tx.Rollback()
 
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM signal WHERE `+where, args...).Scan(&ret.TotalCount); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	if err := queryRows(ctx, tx, `SELECT severity, COUNT(*) FROM signal WHERE `+where+
-		` GROUP BY severity ORDER BY severity`, args, func(row rowScanner) error {
-		item := &riskv1.GetSignalSummaryResponse_SeverityCount{}
-		var severity int32
-		if err := row.Scan(&severity, &item.Count); err != nil {
-			return err
-		}
-		item.Severity = riskv1.Severity(severity)
-		ret.Severities = append(ret.Severities, item)
-		return nil
-	}); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	if err := queryRows(ctx, tx, `SELECT category, COUNT(*) FROM signal WHERE `+where+
-		` GROUP BY category ORDER BY category`, args, func(row rowScanner) error {
-		item := &riskv1.GetSignalSummaryResponse_CategoryCount{}
-		var category int32
-		if err := row.Scan(&category, &item.Count); err != nil {
-			return err
-		}
-		item.Category = riskv1.Detection_Spec_Category(category)
-		ret.Categories = append(ret.Categories, item)
-		return nil
-	}); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT detection_uid, any_value(detection_name), COUNT(*) AS c
-FROM signal WHERE %s GROUP BY detection_uid ORDER BY c DESC, detection_uid LIMIT %d`, where, maxTopItems),
-		args, func(row rowScanner) error {
-			var uid, name string
-			item := &riskv1.GetSignalSummaryResponse_RefCount{}
-			if err := row.Scan(&uid, &name, &item.Count); err != nil {
-				return err
-			}
-			item.Ref = getDetectionRef(uid, name)
-			ret.TopDetections = append(ret.TopDetections, item)
-			return nil
-		}); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT user_uid, any_value(user_name), COUNT(*) AS c
-FROM signal WHERE %s AND user_uid IS NOT NULL GROUP BY user_uid ORDER BY c DESC, user_uid LIMIT %d`, where, maxTopItems),
-		args, func(row rowScanner) error {
-			var uid string
-			var name sql.NullString
-			item := &riskv1.GetSignalSummaryResponse_RefCount{}
-			if err := row.Scan(&uid, &name, &item.Count); err != nil {
-				return err
-			}
-			item.Ref = getRef(ucorev1.KindUser, uid, name.String)
-			ret.TopUsers = append(ret.TopUsers, item)
-			return nil
-		}); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT epoch_us(first_at) // %d AS b,
+	for _, item := range []struct {
+		query string
+		scan  func(row rowScanner) error
+	}{
+		{
+			query: `SELECT COUNT(*) FROM detection WHERE %s`,
+			scan: func(row rowScanner) error {
+				return row.Scan(&ret.TotalCount)
+			},
+		},
+		{
+			query: `SELECT severity, COUNT(*) FROM detection WHERE %s GROUP BY severity ORDER BY severity`,
+			scan: func(row rowScanner) error {
+				item := &riskv1.GetDetectionSummaryResponse_SeverityCount{}
+				ret.Severities = append(ret.Severities, item)
+				return row.Scan(&item.Severity, &item.Count)
+			},
+		},
+		{
+			query: `SELECT category, COUNT(*) FROM detection WHERE %s GROUP BY category ORDER BY category`,
+			scan: func(row rowScanner) error {
+				item := &riskv1.GetDetectionSummaryResponse_CategoryCount{}
+				ret.Categories = append(ret.Categories, item)
+				return row.Scan(&item.Category, &item.Count)
+			},
+		},
+		{
+			query: `SELECT review_state, COUNT(*) FROM detection WHERE %s GROUP BY review_state ORDER BY review_state`,
+			scan: func(row rowScanner) error {
+				item := &riskv1.GetDetectionSummaryResponse_ReviewStateCount{}
+				ret.ReviewStates = append(ret.ReviewStates, item)
+				return row.Scan(&item.State, &item.Count)
+			},
+		},
+		{
+			query: fmt.Sprintf(`SELECT rule_uid, arg_max(rule_name, created_at), COUNT(*) AS c, MAX(severity)
+FROM detection WHERE %%s GROUP BY rule_uid ORDER BY c DESC, rule_uid LIMIT %d`, maxTopItems),
+			scan: func(row rowScanner) error {
+				var uid, name string
+				item := &riskv1.GetDetectionSummaryResponse_RefCount{}
+				if err := row.Scan(&uid, &name, &item.Count, &item.MaxSeverity); err != nil {
+					return err
+				}
+				item.Ref = getRiskRef(uriskv1.KindDetectionRule, uid, name)
+				ret.TopDetectionRules = append(ret.TopDetectionRules, item)
+				return nil
+			},
+		},
+		{
+			query: fmt.Sprintf(`SELECT user_uid, arg_max(user_name, created_at), COUNT(*) AS c, MAX(severity)
+FROM detection WHERE %%s AND user_uid IS NOT NULL GROUP BY user_uid ORDER BY c DESC, user_uid LIMIT %d`, maxTopItems),
+			scan: func(row rowScanner) error {
+				var uid string
+				var name sql.NullString
+				item := &riskv1.GetDetectionSummaryResponse_RefCount{}
+				if err := row.Scan(&uid, &name, &item.Count, &item.MaxSeverity); err != nil {
+					return err
+				}
+				item.Ref = getRef(ucorev1.KindUser, uid, name.String)
+				ret.TopUsers = append(ret.TopUsers, item)
+				return nil
+			},
+		},
+		{
+			query: fmt.Sprintf(`SELECT epoch_us(created_at) // %d AS b,
 	COUNT(*) FILTER (WHERE severity = %d), COUNT(*) FILTER (WHERE severity = %d),
 	COUNT(*) FILTER (WHERE severity = %d), COUNT(*) FILTER (WHERE severity = %d)
-FROM signal WHERE %s GROUP BY b ORDER BY b`, bucket.Microseconds(),
-		riskv1.Severity_LOW, riskv1.Severity_MEDIUM, riskv1.Severity_HIGH, riskv1.Severity_CRITICAL, where),
-		args, func(row rowScanner) error {
-			var b int64
-			item := &riskv1.GetSignalSummaryResponse_DataPoint{}
-			if err := row.Scan(&b, &item.Low, &item.Medium, &item.High, &item.Critical); err != nil {
-				return err
-			}
-			item.Timestamp = pbutils.Timestamp(time.UnixMicro(b * bucket.Microseconds()))
-			ret.DataPoints = append(ret.DataPoints, item)
-			return nil
-		}); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
+FROM detection WHERE %%s GROUP BY b ORDER BY b`, bucket.Microseconds(),
+				riskv1.Severity_LOW, riskv1.Severity_MEDIUM, riskv1.Severity_HIGH, riskv1.Severity_CRITICAL),
+			scan: func(row rowScanner) error {
+				var b int64
+				item := &riskv1.GetDetectionSummaryResponse_DataPoint{}
+				if err := row.Scan(&b, &item.Low, &item.Medium, &item.High, &item.Critical); err != nil {
+					return err
+				}
+				item.Timestamp = pbutils.Timestamp(time.UnixMicro(b * bucket.Microseconds()))
+				ret.DataPoints = append(ret.DataPoints, item)
+				return nil
+			},
+		},
+	} {
+		if err := queryRows(ctx, tx, fmt.Sprintf(item.query, where), b.args, item.scan); err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
 	}
 
 	return ret, nil
 }
 
-func queryRows(ctx context.Context, q queryer, query string, args []any, fn func(row rowScanner) error) error {
-	rows, err := q.QueryContext(ctx, query, args...)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	for rows.Next() {
-		if err := fn(rows); err != nil {
-			return err
-		}
-	}
-
-	return rows.Err()
-}
-
 func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, error) {
 	ret := &riskv1.GetStatusResponse{}
 
-	detList, err := s.octeliumC.RiskC().ListDetection(ctx, &rmetav1.ListOptions{})
+	ruleList, err := s.octeliumC.RiskC().ListDetectionRule(ctx, &rmetav1.ListOptions{})
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	policyList, err := s.octeliumC.RiskC().ListResponsePolicy(ctx, &rmetav1.ListOptions{})
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
@@ -587,113 +433,97 @@ func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, erro
 	defer tx.Rollback()
 
 	for _, src := range sources {
-		state, err := s.getSourceState(ctx, tx, src.kind)
+		item, err := s.getSourceStatus(ctx, tx, src.kind)
 		if err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
-
-		item := &riskv1.GetStatusResponse_Source{
-			Kind:       src.kind,
-			IsCaughtUp: state.exists && state.cursor >= state.headSeq,
-			EventCount: state.eventCount,
-			LateCount:  state.lateCount,
-			LastError:  s.getSourceError(src.kind),
-		}
-		if !state.watermark.IsZero() {
-			item.Watermark = pbutils.Timestamp(state.watermark)
-		}
-		if !state.lastReadAt.IsZero() {
-			item.LastReadAt = pbutils.Timestamp(state.lastReadAt)
-		}
-		if state.headSeq > state.cursor {
-			item.PendingCount = state.headSeq - state.cursor
-		}
-
-		if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT reason, from_ts, to_ts, detected_at
-FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatusGaps),
-			[]any{int32(src.kind)}, func(row rowScanner) error {
-				var reason int32
-				var from, to sql.NullTime
-				var detectedAt time.Time
-				if err := row.Scan(&reason, &from, &to, &detectedAt); err != nil {
-					return err
-				}
-				gap := &riskv1.GetStatusResponse_Gap{
-					Reason:     riskv1.GetStatusResponse_Gap_Reason(reason),
-					DetectedAt: pbutils.Timestamp(detectedAt),
-				}
-				if from.Valid {
-					gap.From = pbutils.Timestamp(from.Time)
-				}
-				if to.Valid {
-					gap.To = pbutils.Timestamp(to.Time)
-				}
-				item.Gaps = append(item.Gaps, gap)
-				return nil
-			}); err != nil {
-			return nil, grpcutils.InternalWithErr(err)
-		}
-
 		ret.Sources = append(ret.Sources, item)
 	}
 
-	activeCounts := make(map[string]uint64)
-	if err := queryRows(ctx, tx,
-		`SELECT detection_uid, COUNT(*) FROM signal WHERE state = $1 GROUP BY detection_uid`,
-		[]any{int32(riskv1.Signal_Status_ACTIVE)}, func(row rowScanner) error {
-			var uid string
-			var count uint64
-			if err := row.Scan(&uid, &count); err != nil {
-				return err
-			}
-			activeCounts[uid] = count
-			return nil
-		}); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
-	for _, det := range detList.Items {
-		item := &riskv1.GetStatusResponse_DetectionState{
-			DetectionRef:      getDetectionRef(det.Metadata.Uid, det.Metadata.Name),
-			ActiveSignalCount: activeCounts[det.Metadata.Uid],
+	for _, rule := range ruleList.Items {
+		item := &riskv1.GetStatusResponse_DetectionRuleState{
+			DetectionRuleRef: getRiskRef(uriskv1.KindDetectionRule, rule.Metadata.Uid, rule.Metadata.Name),
 		}
 
-		state, err := s.getDetectionState(ctx, tx, det.Metadata.Uid)
+		state, err := getRuleState(ctx, tx, rule.Metadata.Uid)
 		if err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
 		if state != nil {
-			if !state.activeFrom.IsZero() {
-				item.ActiveFrom = pbutils.Timestamp(state.activeFrom)
-			}
-			if state.evaluatedThrough.After(state.activeFrom) {
+			if !state.evaluatedThrough.IsZero() {
 				item.EvaluatedThrough = pbutils.Timestamp(state.evaluatedThrough)
 			}
 			if !state.lastRunAt.IsZero() {
 				item.LastRunAt = pbutils.Timestamp(state.lastRunAt)
+				item.LastRunDuration = &metav1.Duration{
+					Type: &metav1.Duration_Milliseconds{
+						Milliseconds: state.lastRunDurationMs,
+					},
+				}
 			}
-			item.LastRunDurationMs = state.lastRunDurationMs
 			item.LastError = state.lastError
-			item.ConsecutiveFailures = state.consecutiveFailures
 		}
 
-		ret.Detections = append(ret.Detections, item)
+		ret.DetectionRules = append(ret.DetectionRules, item)
 	}
 
-	var oldest sql.NullTime
-	if err := tx.QueryRowContext(ctx, `SELECT MIN(ts) FROM event`).Scan(&oldest); err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	if oldest.Valid {
-		ret.OldestEventAt = pbutils.Timestamp(oldest.Time)
+	for _, policy := range policyList.Items {
+		ret.ResponsePolicies = append(ret.ResponsePolicies, &riskv1.GetStatusResponse_ResponsePolicyState{
+			ResponsePolicyRef: getRiskRef(uriskv1.KindResponsePolicy, policy.Metadata.Uid, policy.Metadata.Name),
+			LastError:         s.getPolicyError(policy.Metadata.Uid),
+		})
 	}
 
 	return ret, nil
 }
 
-func (s *Server) previewDetection(ctx context.Context,
-	req *riskv1.PreviewDetectionRequest, now time.Time) (*riskv1.PreviewDetectionResponse, error) {
-	if err := riskutils.ValidateSpec(req.Spec); err != nil {
+func (s *Server) getSourceStatus(ctx context.Context, tx *sql.Tx, kind riskv1.Event_Kind) (*riskv1.GetStatusResponse_Source, error) {
+	state, err := s.getSourceState(ctx, tx, kind)
+	if err != nil {
+		return nil, err
+	}
+
+	ret := &riskv1.GetStatusResponse_Source{
+		Kind:       kind,
+		IsCaughtUp: state.exists && state.cursor >= state.headSeq,
+		EventCount: state.eventCount,
+		LastError:  s.getSourceError(kind),
+	}
+	if !state.watermark.IsZero() {
+		ret.ReadThrough = pbutils.Timestamp(state.watermark)
+	}
+	if state.headSeq > state.cursor {
+		ret.PendingCount = state.headSeq - state.cursor
+	}
+
+	var oldest sql.NullTime
+	if err := tx.QueryRowContext(ctx,
+		`SELECT MIN(ts) FROM event WHERE kind = ?`, int32(kind)).Scan(&oldest); err != nil {
+		return nil, err
+	}
+	ret.OldestEventAt = toTimestamp(oldest)
+
+	if err := queryRows(ctx, tx, fmt.Sprintf(`SELECT reason, from_ts, to_ts
+FROM coverage_gap WHERE kind = $1 ORDER BY detected_at DESC LIMIT %d`, maxStatusGaps),
+		[]any{int32(kind)}, func(row rowScanner) error {
+			gap := &riskv1.GetStatusResponse_Source_Gap{}
+			var from, to sql.NullTime
+			if err := row.Scan(&gap.Reason, &from, &to); err != nil {
+				return err
+			}
+			gap.From, gap.To = toTimestamp(from), toTimestamp(to)
+			ret.Gaps = append(ret.Gaps, gap)
+			return nil
+		}); err != nil {
+		return nil, err
+	}
+
+	return ret, nil
+}
+
+func (s *Server) previewDetectionRule(ctx context.Context,
+	req *riskv1.PreviewDetectionRuleRequest, now time.Time) (*riskv1.PreviewDetectionRuleResponse, error) {
+	if err := riskutils.ValidateDetectionRuleSpec(req.Spec); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
@@ -701,9 +531,7 @@ func (s *Server) previewDetection(ctx context.Context,
 		return nil, status.Error(codes.FailedPrecondition, "The Users are not synchronized yet")
 	}
 
-	interval := riskutils.GetInterval(req.Spec)
 	kinds := riskutils.GetKinds(req.Spec)
-	lookback := riskutils.GetLookback(req.Spec)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -718,7 +546,7 @@ func (s *Server) previewDetection(ctx context.Context,
 
 	defaultTo := now
 	if !watermark.IsZero() && watermark.Before(now) {
-		defaultTo = alignDown(watermark, interval)
+		defaultTo = watermark
 	}
 
 	to, err := getTime(req.To, defaultTo)
@@ -736,81 +564,64 @@ func (s *Server) previewDetection(ctx context.Context,
 		return nil, grpcutils.InvalidArg("The preview range must not exceed %s", maxPreviewRange)
 	}
 
-	lo := alignDown(from, interval)
-	hi := alignUp(to, interval)
-
-	matches, err := s.evaluate(ctx, tx, req.Spec, lo, hi, maxPreviewMatches)
-	if err != nil {
-		if errors.Is(err, errTooManyMatches) {
-			return nil, grpcutils.InvalidArg(
-				"The preview has more than %d matches. Narrow down the Detection or the time range", maxPreviewMatches)
-		}
-		return nil, grpcutils.InternalWithErr(err)
-	}
-
 	gaps, err := s.getGaps(ctx, tx, kinds, now)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	for _, m := range matches {
-		bucket := alignDown(m.triggerAt, interval)
-		m.isPartial = hasGap(gaps, bucket.Add(-lookback), bucket.Add(interval)) ||
-			watermark.Before(bucket.Add(interval))
-	}
-
-	idx := 0
-	ranges := assignMatches(nil, nil, matches, riskutils.GetSuppression(req.Spec), func() string {
-		idx++
-		return fmt.Sprintf("preview-%d", idx)
-	})
-
-	grouped := make(map[string][]*match)
-	for _, m := range matches {
-		grouped[m.signalUID] = append(grouped[m.signalUID], m)
-	}
-
-	det := &riskv1.Detection{
+	m := newMerger(&riskv1.DetectionRule{
 		Metadata: &metav1.Metadata{
 			Name: "preview",
 		},
 		Spec: req.Spec,
+	}, "", maxPreviewDetections, nil)
+
+	for lo := from; lo.Before(to); lo = lo.Add(maxRunRange) {
+		hi := lo.Add(maxRunRange)
+		if hi.After(to) {
+			hi = to
+		}
+		if err := s.evaluate(ctx, tx, req.Spec, gaps, lo, hi, m); err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+		if m.dropped > 0 {
+			return nil, grpcutils.InvalidArg(
+				"The preview has more than %d Detections. Narrow down the DetectionRule or the time range",
+				maxPreviewDetections)
+		}
 	}
 
-	var items []*riskv1.Signal
-	for _, r := range ranges {
-		sig := newSignal(det, r.uid)
-		sig.Metadata.Name = r.uid
-		aggregateSignal(sig, grouped[r.uid])
-		items = append(items, sig)
-	}
-
-	slices.SortStableFunc(items, func(a, b *riskv1.Signal) int {
-		return b.Spec.LastEventAt.AsTime().Compare(a.Spec.LastEventAt.AsTime())
+	items := m.changed
+	slices.SortStableFunc(items, func(a, b *detection) int {
+		return b.firstMatchAt.Compare(a.firstMatchAt)
 	})
 
-	ret := &riskv1.PreviewDetectionResponse{
+	ret := &riskv1.PreviewDetectionRuleResponse{
 		TotalCount: uint32(len(items)),
-		MatchCount: uint32(len(matches)),
-		From:       pbutils.Timestamp(lo),
-		To:         pbutils.Timestamp(hi),
-		IsPartial:  hasGap(gaps, lo.Add(-lookback), hi) || watermark.Before(hi),
+		From:       pbutils.Timestamp(from),
+		To:         pbutils.Timestamp(to),
+		IsPartial:  hasGap(gaps, from.Add(-getLookback(req.Spec)), to) || watermark.Before(to),
 	}
 
 	if len(items) > maxPreviewItems {
 		items = items[:maxPreviewItems]
 	}
 
-	if err := s.setEvidence(ctx, tx, items...); err != nil {
+	if err := s.setEvents(ctx, tx, req.Spec, items); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	ret.Items = limitSignalBytes(items, maxPreviewBytes)
+	for _, item := range items {
+		item.item.Metadata.CreatedAt = pbutils.Timestamp(item.firstMatchAt)
+		item.item.Status.DetectionRuleRef = nil
+		ret.Items = append(ret.Items, item.item)
+	}
+	ret.Items = limitDetectionBytes(ret.Items, maxPreviewBytes)
 
 	return ret, nil
 }
 
-func limitSignalBytes(items []*riskv1.Signal, maxBytes int) []*riskv1.Signal {
+func limitDetectionBytes(items []*riskv1.Detection, maxBytes int) []*riskv1.Detection {
 	size := 0
 	for i, item := range items {
 		size += proto.Size(item)

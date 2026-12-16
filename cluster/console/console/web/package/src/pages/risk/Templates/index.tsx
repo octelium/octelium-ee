@@ -14,25 +14,25 @@ import {
   TemplateCard,
   templateCategories,
   templateYAML,
-  useDetectionTemplates,
-} from "../Detection/Templates";
+  useDetectionRuleTemplates,
+} from "../DetectionRule/Templates";
 
-const useDetectionNames = () =>
+const useDetectionRuleNames = () =>
   useQuery({
-    queryKey: ["risk", "detectionNames"],
+    queryKey: ["risk", "detectionRuleNames"],
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
       new Set(
         (
-          (await listAllRisk("Detection", RiskP.ListDetectionOptions.create(), undefined, {
+          (await listAllRisk("DetectionRule", RiskP.ListDetectionRuleOptions.create(), undefined, {
             abort: signal,
-          })) as RiskP.Detection[]
+          })) as RiskP.DetectionRule[]
         ).map((item) => item.metadata?.name ?? ""),
       ),
   });
 
-const matches = (template: RiskP.DetectionTemplate, query: string) =>
+const matches = (template: RiskP.DetectionRuleTemplate, query: string) =>
   !query ||
   [template.name, template.displayName, template.description].some((value) =>
     value.toLowerCase().includes(query.toLowerCase()),
@@ -40,8 +40,8 @@ const matches = (template: RiskP.DetectionTemplate, query: string) =>
 
 export default () => {
   const navigate = useNavigate();
-  const templates = useDetectionTemplates();
-  const names = useDetectionNames();
+  const templates = useDetectionRuleTemplates();
+  const names = useDetectionRuleNames();
   const [category, setCategory] = React.useState("all");
   const [query, setQuery] = React.useState("");
 
@@ -53,7 +53,7 @@ export default () => {
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
-      <Meta title="Detection templates" />
+      <Meta title="Detection Rule templates" />
       <section className="overflow-hidden rounded-xl border border-slate-200 bg-white">
         <div className="flex items-start gap-3 border-b border-slate-100 bg-slate-50/60 px-4 py-4 sm:px-5">
           <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-900 text-white shadow-sm">
@@ -61,12 +61,12 @@ export default () => {
           </span>
           <div>
             <h2 className="text-base font-bold tracking-tight text-slate-900">
-              Built-in Detections
+              Built-in Detection Rules
             </h2>
             <p className="mt-1 max-w-2xl text-xs font-normal leading-relaxed text-slate-500">
-              Tuned rules for well-known attacks. Pick one to create a
-              Detection from it; you can review and change every field before
-              it is created.
+              Tuned for well-known attacks. Pick one to create a Detection Rule
+              from it; you can review and change every field before it is
+              created.
             </p>
           </div>
         </div>
@@ -113,10 +113,10 @@ export default () => {
             <TemplateCard
               key={template.name}
               template={template}
-              actionLabel="Create Detection"
+              actionLabel="Create Detection Rule"
               installed={names.data?.has(template.name)}
               onPick={(picked) =>
-                navigate("/risk/detections/create", {
+                navigate("/risk/rules/create", {
                   state: { seedYAML: templateYAML(picked) },
                 })
               }

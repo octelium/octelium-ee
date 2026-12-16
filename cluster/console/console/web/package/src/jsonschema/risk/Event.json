@@ -73,7 +73,7 @@
                 },
                 "code": {
                     "type": "integer",
-                    "description": "Code is the mode-specific status code (e.g. the HTTP status code, the gRPC status code or the DNS rcode), if any."
+                    "description": "Code is the mode-specific status code (e.g. the HTTP status code, the gRPC status code or the DNS rcode) of the ACCESS Events, if any."
                 },
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
@@ -133,7 +133,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Event",
-            "description": "Event is the normalized form of an AccessLog, an AuthenticationLog or an AuditLog that the Detections are evaluated against."
+            "description": "Event is the normalized form of an AccessLog, an AuthenticationLog or an AuditLog that the DetectionRules are evaluated against"
         },
         "octelium.api.main.meta.v1.ObjectReference": {
             "properties": {

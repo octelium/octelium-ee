@@ -16,6 +16,7 @@ package criskv1
 
 import (
 	context "context"
+	rmetav1 "github.com/octelium/octelium/apis/rsc/rmetav1"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -125,5 +126,110 @@ var LogTailService_ServiceDesc = grpc.ServiceDesc{
 		},
 	},
 	Streams:  []grpc.StreamDesc{},
+	Metadata: "criskv1.proto",
+}
+
+const (
+	DetectionWatchService_WatchDetection_FullMethodName = "/octelium.api.cluster.risk.v1.DetectionWatchService/WatchDetection"
+)
+
+// DetectionWatchServiceClient is the client API for DetectionWatchService service.
+//
+// For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
+type DetectionWatchServiceClient interface {
+	WatchDetection(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
+}
+
+type detectionWatchServiceClient struct {
+	cc grpc.ClientConnInterface
+}
+
+func NewDetectionWatchServiceClient(cc grpc.ClientConnInterface) DetectionWatchServiceClient {
+	return &detectionWatchServiceClient{cc}
+}
+
+func (c *detectionWatchServiceClient) WatchDetection(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DetectionWatchService_ServiceDesc.Streams[0], DetectionWatchService_WatchDetection_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DetectionWatchService_WatchDetectionClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
+
+// DetectionWatchServiceServer is the server API for DetectionWatchService service.
+// All implementations must embed UnimplementedDetectionWatchServiceServer
+// for forward compatibility.
+type DetectionWatchServiceServer interface {
+	WatchDetection(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
+	mustEmbedUnimplementedDetectionWatchServiceServer()
+}
+
+// UnimplementedDetectionWatchServiceServer must be embedded to have
+// forward compatible implementations.
+//
+// NOTE: this should be embedded by value instead of pointer to avoid a nil
+// pointer dereference when methods are called.
+type UnimplementedDetectionWatchServiceServer struct{}
+
+func (UnimplementedDetectionWatchServiceServer) WatchDetection(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method WatchDetection not implemented")
+}
+func (UnimplementedDetectionWatchServiceServer) mustEmbedUnimplementedDetectionWatchServiceServer() {}
+func (UnimplementedDetectionWatchServiceServer) testEmbeddedByValue()                               {}
+
+// UnsafeDetectionWatchServiceServer may be embedded to opt out of forward compatibility for this service.
+// Use of this interface is not recommended, as added methods to DetectionWatchServiceServer will
+// result in compilation errors.
+type UnsafeDetectionWatchServiceServer interface {
+	mustEmbedUnimplementedDetectionWatchServiceServer()
+}
+
+func RegisterDetectionWatchServiceServer(s grpc.ServiceRegistrar, srv DetectionWatchServiceServer) {
+	// If the following call pancis, it indicates UnimplementedDetectionWatchServiceServer was
+	// embedded by pointer and is nil.  This will cause panics if an
+	// unimplemented method is ever invoked, so we test this at initialization
+	// time to prevent it from happening at runtime later due to I/O.
+	if t, ok := srv.(interface{ testEmbeddedByValue() }); ok {
+		t.testEmbeddedByValue()
+	}
+	s.RegisterService(&DetectionWatchService_ServiceDesc, srv)
+}
+
+func _DetectionWatchService_WatchDetection_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(rmetav1.WatchOptions)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DetectionWatchServiceServer).WatchDetection(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DetectionWatchService_WatchDetectionServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
+
+// DetectionWatchService_ServiceDesc is the grpc.ServiceDesc for DetectionWatchService service.
+// It's only intended for direct use with grpc.RegisterService,
+// and not to be introspected or modified (even as a copy)
+var DetectionWatchService_ServiceDesc = grpc.ServiceDesc{
+	ServiceName: "octelium.api.cluster.risk.v1.DetectionWatchService",
+	HandlerType: (*DetectionWatchServiceServer)(nil),
+	Methods:     []grpc.MethodDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "WatchDetection",
+			Handler:       _DetectionWatchService_WatchDetection_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "criskv1.proto",
 }

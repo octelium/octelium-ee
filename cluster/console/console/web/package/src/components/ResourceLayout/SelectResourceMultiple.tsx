@@ -15,7 +15,7 @@ const SelectResourceMultiple = (props: {
   label?: string;
   labelDefault?: boolean;
   clearable?: boolean;
-  onChange: (itemList?: Resource[]) => void;
+  onChange: (itemList?: Resource[], names?: string[]) => void;
 }) => {
   const { api, kind } = props;
   const selected = React.useMemo(
@@ -35,6 +35,7 @@ const SelectResourceMultiple = (props: {
       names
         .map((name) => resolve(name))
         .filter((item): item is Resource => item !== undefined),
+      names,
     );
   };
 

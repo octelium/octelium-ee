@@ -16,16 +16,15 @@ import (
 )
 
 const (
+	KindDetectionRule  = "DetectionRule"
 	KindDetection      = "Detection"
-	KindSignal         = "Signal"
 	KindResponsePolicy = "ResponsePolicy"
-	KindCase           = "Case"
-	KindAction         = "Action"
+	KindResponseAction = "ResponseAction"
 	KindClusterConfig  = "ClusterConfig"
 )
 
 type ResourceObjectRefG interface {
-	*riskv1.Detection | *riskv1.ResponsePolicy | *riskv1.Case | *riskv1.Action | *riskv1.ClusterConfig
+	*riskv1.DetectionRule | *riskv1.Detection | *riskv1.ResponsePolicy | *riskv1.ResponseAction | *riskv1.ClusterConfig
 }
 
 const API = "risk"
@@ -34,14 +33,14 @@ const APIVersion = "risk/v1"
 
 func NewObjectList(kind string) (umetav1.ObjectI, error) {
 	switch kind {
+	case KindDetectionRule:
+		return &riskv1.DetectionRuleList{}, nil
 	case KindDetection:
 		return &riskv1.DetectionList{}, nil
 	case KindResponsePolicy:
 		return &riskv1.ResponsePolicyList{}, nil
-	case KindCase:
-		return &riskv1.CaseList{}, nil
-	case KindAction:
-		return &riskv1.ActionList{}, nil
+	case KindResponseAction:
+		return &riskv1.ResponseActionList{}, nil
 	default:
 		return nil, errors.Errorf("Invalid kind: %s", kind)
 	}
@@ -49,14 +48,14 @@ func NewObjectList(kind string) (umetav1.ObjectI, error) {
 
 func NewObjectListOptions(kind string) (proto.Message, error) {
 	switch kind {
+	case KindDetectionRule:
+		return &riskv1.ListDetectionRuleOptions{}, nil
 	case KindDetection:
 		return &riskv1.ListDetectionOptions{}, nil
 	case KindResponsePolicy:
 		return &riskv1.ListResponsePolicyOptions{}, nil
-	case KindCase:
-		return &riskv1.ListCaseOptions{}, nil
-	case KindAction:
-		return &riskv1.ListActionOptions{}, nil
+	case KindResponseAction:
+		return &riskv1.ListResponseActionOptions{}, nil
 	default:
 		return nil, errors.Errorf("Invalid kind: %s", kind)
 	}
@@ -64,14 +63,14 @@ func NewObjectListOptions(kind string) (proto.Message, error) {
 
 func NewObject(kind string) (umetav1.ResourceObjectI, error) {
 	switch kind {
+	case KindDetectionRule:
+		return &riskv1.DetectionRule{}, nil
 	case KindDetection:
 		return &riskv1.Detection{}, nil
 	case KindResponsePolicy:
 		return &riskv1.ResponsePolicy{}, nil
-	case KindCase:
-		return &riskv1.Case{}, nil
-	case KindAction:
-		return &riskv1.Action{}, nil
+	case KindResponseAction:
+		return &riskv1.ResponseAction{}, nil
 	case KindClusterConfig:
 		return &riskv1.ClusterConfig{}, nil
 	default:

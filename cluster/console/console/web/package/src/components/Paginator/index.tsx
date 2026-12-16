@@ -87,6 +87,8 @@ const TYPE_LABEL_MAP: Record<string, string> = {
   VALID: "Valid",
   SUSPENDED: "Suspended",
   LOST: "Lost",
+  PENDING_APPROVAL: "Pending approval",
+  APPLIED: "In effect",
 };
 
 const BOOLEAN_PARAM_LABELS: Record<string, string> = {

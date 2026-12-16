@@ -11,11 +11,13 @@ package riskman
 import (
 	"context"
 	"database/sql"
+	"slices"
 
+	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "1"
+const schemaVersion = "2"
 
 const refColumns = `user_uid VARCHAR, user_name VARCHAR,
 	session_uid VARCHAR, session_name VARCHAR,
@@ -77,7 +79,7 @@ var schemaQueries = []string{
 	updated_at TIMESTAMP NOT NULL
 )`,
 	`CREATE TABLE IF NOT EXISTS dim_user (uid VARCHAR NOT NULL, name VARCHAR, type UTINYINT, groups VARCHAR[])`,
-	`CREATE TABLE IF NOT EXISTS detection_state (
+	`CREATE TABLE IF NOT EXISTS rule_state (
 	uid VARCHAR PRIMARY KEY,
 	revision VARCHAR,
 	active_from TIMESTAMP,
@@ -85,80 +87,92 @@ var schemaQueries = []string{
 	scanned_through TIMESTAMP,
 	last_run_at TIMESTAMP,
 	last_run_duration_ms UINTEGER,
-	last_error VARCHAR,
-	consecutive_failures UINTEGER NOT NULL
+	last_error VARCHAR
 )`,
-	`CREATE TABLE IF NOT EXISTS match (
-	detection_uid VARCHAR NOT NULL,
-	revision VARCHAR NOT NULL,
-	occurrence VARCHAR NOT NULL,
-	group_key VARCHAR NOT NULL,
-	trigger_at TIMESTAMP NOT NULL,
-	first_at TIMESTAMP NOT NULL,
-	last_at TIMESTAMP NOT NULL,
-	signal_uid VARCHAR NOT NULL,
-	` + refColumns + `,
-	measures VARCHAR,
-	labels VARCHAR,
-	evidence VARCHAR[],
-	is_partial BOOLEAN NOT NULL
-)`,
-	`CREATE TABLE IF NOT EXISTS signal (
+	`CREATE TABLE IF NOT EXISTS detection (
 	uid VARCHAR PRIMARY KEY,
 	name VARCHAR NOT NULL,
-	detection_uid VARCHAR NOT NULL,
-	detection_name VARCHAR NOT NULL,
+	resource_version VARCHAR NOT NULL,
+	last_resource_version VARCHAR,
+	created_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP,
+	actor_ref VARCHAR,
+	actor_operation VARCHAR,
+	rule_uid VARCHAR NOT NULL,
+	rule_name VARCHAR NOT NULL,
+	rule_version VARCHAR,
 	revision VARCHAR NOT NULL,
 	group_key VARCHAR NOT NULL,
 	severity UTINYINT NOT NULL,
 	category UTINYINT NOT NULL,
 	` + refColumns + `,
-	first_at TIMESTAMP NOT NULL,
-	last_at TIMESTAMP NOT NULL,
-	match_count UINTEGER NOT NULL,
-	measures VARCHAR,
-	labels VARCHAR,
-	evidence VARCHAR[],
-	state UTINYINT NOT NULL,
-	coverage UTINYINT NOT NULL,
-	created_at TIMESTAMP NOT NULL,
-	updated_at TIMESTAMP NOT NULL
+	first_event_at TIMESTAMP NOT NULL,
+	last_event_at TIMESTAMP NOT NULL,
+	first_match_at TIMESTAMP NOT NULL,
+	last_match_at TIMESTAMP NOT NULL,
+	is_partial BOOLEAN NOT NULL,
+	risk_kind UTINYINT,
+	risk_uid VARCHAR,
+	risk_name VARCHAR,
+	risk_expires_at TIMESTAMP,
+	review_state UTINYINT NOT NULL,
+	review_reason VARCHAR,
+	review_user_uid VARCHAR,
+	review_user_name VARCHAR,
+	review_updated_at TIMESTAMP,
+	body BLOB NOT NULL,
+	events BLOB,
+	event_count UTINYINT NOT NULL
 )`,
-	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS dismissed_at TIMESTAMP`,
-	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS dismiss_reason VARCHAR`,
-	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_uid VARCHAR`,
-	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_name VARCHAR`,
-	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_dismissed BOOLEAN`,
-	`ALTER TABLE signal ADD COLUMN IF NOT EXISTS case_resolved BOOLEAN`,
-	`CREATE TABLE IF NOT EXISTS risk_override (
-	kind VARCHAR NOT NULL,
+	`CREATE TABLE IF NOT EXISTS detection_feed (
+	seq UBIGINT PRIMARY KEY,
+	created_at TIMESTAMP NOT NULL,
+	event BLOB NOT NULL
+)`,
+	`CREATE TABLE IF NOT EXISTS entity_risk (
+	kind UTINYINT NOT NULL,
 	uid VARCHAR NOT NULL,
-	name VARCHAR NOT NULL,
+	name VARCHAR,
+	user_uid VARCHAR, user_name VARCHAR,
+	level UTINYINT NOT NULL,
+	computed_level UTINYINT NOT NULL,
+	expires_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP NOT NULL,
+	PRIMARY KEY (kind, uid)
+)`,
+	`CREATE TABLE IF NOT EXISTS risk_override (
+	kind UTINYINT NOT NULL,
+	uid VARCHAR NOT NULL,
+	name VARCHAR,
 	user_uid VARCHAR, user_name VARCHAR,
 	level UTINYINT NOT NULL,
 	reason VARCHAR NOT NULL,
+	actor_uid VARCHAR, actor_name VARCHAR,
 	created_at TIMESTAMP NOT NULL,
 	expires_at TIMESTAMP NOT NULL,
 	PRIMARY KEY (kind, uid)
 )`,
 	`CREATE TABLE IF NOT EXISTS response_episode (
 	policy_uid VARCHAR NOT NULL,
+	policy_revision VARCHAR NOT NULL,
 	entity_key VARCHAR NOT NULL,
 	prefix VARCHAR NOT NULL,
 	user_uid VARCHAR, user_name VARCHAR,
 	session_uid VARCHAR, session_name VARCHAR,
 	action_state UTINYINT NOT NULL,
+	action_count UINTEGER NOT NULL,
 	started_at TIMESTAMP NOT NULL,
 	ended_at TIMESTAMP,
 	is_done BOOLEAN NOT NULL
 )`,
-	`ALTER TABLE response_episode ADD COLUMN IF NOT EXISTS policy_revision VARCHAR`,
 }
 
 var schemaTables = []string{
-	"event", "source_state", "coverage_gap", "session_location", "dim_user", "detection_state", "match", "signal",
-	"risk_override", "response_episode",
+	"event", "source_state", "coverage_gap", "session_location", "dim_user", "rule_state", "detection",
+	"detection_feed", "entity_risk", "risk_override", "response_episode",
 }
+
+var legacyTables = []string{"detection_state", "match", "signal"}
 
 func (s *Server) initDB(ctx context.Context) error {
 	if _, err := s.db.ExecContext(ctx,
@@ -166,19 +180,28 @@ func (s *Server) initDB(ctx context.Context) error {
 		return err
 	}
 
-	var version string
-	err := s.db.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version)
-	switch {
-	case errors.Is(err, sql.ErrNoRows):
-		for _, table := range schemaTables {
+	version, err := s.getSchemaMeta(ctx, "version")
+	if err != nil {
+		return err
+	}
+
+	if version != schemaVersion {
+		for _, table := range slices.Concat(schemaTables, legacyTables) {
 			if _, err := s.db.ExecContext(ctx, `DROP TABLE IF EXISTS `+table); err != nil {
 				return err
 			}
 		}
-	case err != nil:
-		return err
-	case version != schemaVersion:
-		return errors.Errorf("Unsupported RiskMan database schema version: %s", version)
+
+		for key, value := range map[string]string{
+			"version":    schemaVersion,
+			"feed_epoch": utilrand.GetRandomStringCanonical(8),
+		} {
+			if _, err := s.db.ExecContext(ctx,
+				`INSERT INTO schema_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`,
+				key, value); err != nil {
+				return err
+			}
+		}
 	}
 
 	for _, query := range schemaQueries {
@@ -187,8 +210,17 @@ func (s *Server) initDB(ctx context.Context) error {
 		}
 	}
 
-	_, err = s.db.ExecContext(ctx,
-		`INSERT INTO schema_meta (key, value) VALUES ('version', ?) ON CONFLICT (key) DO NOTHING`, schemaVersion)
+	s.feedEpoch, err = s.getSchemaMeta(ctx, "feed_epoch")
 
 	return err
+}
+
+func (s *Server) getSchemaMeta(ctx context.Context, key string) (string, error) {
+	var ret string
+	err := s.db.QueryRowContext(ctx, `SELECT value FROM schema_meta WHERE key = ?`, key).Scan(&ret)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	return ret, err
 }

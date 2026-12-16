@@ -10,26 +10,147 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Sources is the read state of every log source."
+                    "description": "Sources is the state of the reading of every kind of logs."
                 },
-                "detections": {
+                "detectionRules": {
                     "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.DetectionState"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Detections is the evaluation state of every Detection."
+                    "description": "DetectionRules is the state of the evaluation of every DetectionRule."
                 },
-                "oldestEventAt": {
-                    "type": "string",
-                    "description": "OldestEventAt is the creation time of the oldest stored Event.",
-                    "format": "date-time"
+                "responsePolicies": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "ResponsePolicies is the state of the evaluation of every ResponsePolicy."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Get Status Response",
             "description": "GetStatusResponse is the response of the GetStatus method."
+        },
+        "octelium.api.main.meta.v1.Duration": {
+            "properties": {
+                "milliseconds": {
+                    "type": "integer",
+                    "description": "Milliseconds is the duration set in milliseconds"
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Seconds is the duration set in seconds"
+                },
+                "minutes": {
+                    "type": "integer",
+                    "description": "Minutes is the duration set in minutes"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "Hours is the duration set in hours"
+                },
+                "days": {
+                    "type": "integer",
+                    "description": "Days is the duration set in days"
+                },
+                "weeks": {
+                    "type": "integer",
+                    "description": "Weeks is the duration set in weeks"
+                },
+                "months": {
+                    "type": "integer",
+                    "description": "Months is the duration set in months"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "milliseconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "seconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minutes"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "hours"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "days"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "weeks"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "months"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "milliseconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "seconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minutes"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "hours"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "days"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "weeks"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "months"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Duration",
+            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
         },
         "octelium.api.main.meta.v1.ObjectReference": {
             "properties": {
@@ -59,16 +180,16 @@
             "title": "Object Reference",
             "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         },
-        "octelium.api.main.risk.v1.GetStatusResponse.DetectionState": {
+        "octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState": {
             "properties": {
-                "detectionRef": {
+                "detectionRuleRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "DetectionRef is the reference of the Detection."
+                    "description": "DetectionRuleRef is the reference of the DetectionRule."
                 },
                 "evaluatedThrough": {
                     "type": "string",
-                    "description": "EvaluatedThrough is the time before which the Detection has been evaluated.",
+                    "description": "EvaluatedThrough is the time before which the DetectionRule has been evaluated.",
                     "format": "date-time"
                 },
                 "lastRunAt": {
@@ -76,34 +197,92 @@
                     "description": "LastRunAt is the time of the last evaluation.",
                     "format": "date-time"
                 },
-                "lastRunDurationMs": {
-                    "type": "integer",
-                    "description": "LastRunDurationMs is the duration of the last evaluation in milliseconds."
+                "lastRunDuration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "LastRunDuration is the duration of the last evaluation."
                 },
                 "lastError": {
                     "type": "string",
                     "description": "LastError is the error of the last evaluation, if it failed."
-                },
-                "consecutiveFailures": {
-                    "type": "integer",
-                    "description": "ConsecutiveFailures is the number of the consecutive failed evaluations."
-                },
-                "activeSignalCount": {
-                    "type": "integer",
-                    "description": "ActiveSignalCount is the number of the ACTIVE Signals of the Detection."
-                },
-                "activeFrom": {
-                    "type": "string",
-                    "description": "ActiveFrom is the time from which the current specification of the Detection is evaluated. The Events before it are only used as history.",
-                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Detection State",
-            "description": "DetectionState is the evaluation state of a Detection"
+            "title": "Detection Rule State",
+            "description": "DetectionRuleState is the state of the evaluation of a DetectionRule"
         },
-        "octelium.api.main.risk.v1.GetStatusResponse.Gap": {
+        "octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState": {
+            "properties": {
+                "responsePolicyRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ResponsePolicyRef is the reference of the ResponsePolicy."
+                },
+                "lastError": {
+                    "type": "string",
+                    "description": "LastError is the error of the last evaluation, if it failed (e.g. an error of its Condition)."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Response Policy State",
+            "description": "ResponsePolicyState is the state of the evaluation of a ResponsePolicy"
+        },
+        "octelium.api.main.risk.v1.GetStatusResponse.Source": {
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "ACCESS",
+                        "AUTHENTICATION",
+                        "AUDIT"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of the log that the Event comes from"
+                },
+                "readThrough": {
+                    "type": "string",
+                    "description": "ReadThrough is the time before which all the logs are considered to have been read.",
+                    "format": "date-time"
+                },
+                "isCaughtUp": {
+                    "type": "boolean",
+                    "description": "IsCaughtUp is true if the last read reached the most recent log."
+                },
+                "pendingCount": {
+                    "type": "integer",
+                    "description": "PendingCount is an estimate of the number of the logs that remain to be read."
+                },
+                "eventCount": {
+                    "type": "integer",
+                    "description": "EventCount is the number of the Events that are currently stored."
+                },
+                "oldestEventAt": {
+                    "type": "string",
+                    "description": "OldestEventAt is the creation time of the oldest stored Event.",
+                    "format": "date-time"
+                },
+                "gaps": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.Source.Gap"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Gaps is the list of the most recent gaps."
+                },
+                "lastError": {
+                    "type": "string",
+                    "description": "LastError is the error of the last read, if it failed."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Source",
+            "description": "Source is the state of the reading of a kind of logs"
+        },
+        "octelium.api.main.risk.v1.GetStatusResponse.Source.Gap": {
             "properties": {
                 "reason": {
                     "enum": [
@@ -124,74 +303,12 @@
                     "type": "string",
                     "description": "To is the end of the gap.",
                     "format": "date-time"
-                },
-                "detectedAt": {
-                    "type": "string",
-                    "description": "DetectedAt is when the gap was detected.",
-                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Gap",
-            "description": "Gap is a time range of a log source whose logs are known to be missing"
-        },
-        "octelium.api.main.risk.v1.GetStatusResponse.Source": {
-            "properties": {
-                "kind": {
-                    "enum": [
-                        "KIND_UNSET",
-                        "ACCESS",
-                        "AUTHENTICATION",
-                        "AUDIT"
-                    ],
-                    "type": "string",
-                    "title": "Kind",
-                    "description": "Kind is the kind of the log that the Event comes from"
-                },
-                "watermark": {
-                    "type": "string",
-                    "description": "Watermark is the time before which every log of the source is considered to have been read.",
-                    "format": "date-time"
-                },
-                "lastReadAt": {
-                    "type": "string",
-                    "description": "LastReadAt is the last time the source was successfully read.",
-                    "format": "date-time"
-                },
-                "isCaughtUp": {
-                    "type": "boolean",
-                    "description": "IsCaughtUp is true when the last read reached the newest log."
-                },
-                "pendingCount": {
-                    "type": "integer",
-                    "description": "PendingCount is an estimate of the number of the logs that remain to be read."
-                },
-                "eventCount": {
-                    "type": "integer",
-                    "description": "EventCount is the number of the distinct Events that have been read from the source, including the ones that have since expired."
-                },
-                "lateCount": {
-                    "type": "integer",
-                    "description": "LateCount is the number of the logs that have been read after the watermark had passed their creation time."
-                },
-                "gaps": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.Gap"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Gaps is the list of the most recent gaps of the source."
-                },
-                "lastError": {
-                    "type": "string",
-                    "description": "LastError is the error of the last failed read, if the source is not being read."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Source",
-            "description": "Source is the read state of a log source"
+            "description": "Gap is a time range whose logs are known to be missing"
         }
     }
 }

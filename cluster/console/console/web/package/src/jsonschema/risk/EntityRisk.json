@@ -12,53 +12,53 @@
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef is the reference of the User of the Session, if known."
+                    "description": "UserRef is the reference of the User. It is the User of the Session if the entity is a Session."
                 },
                 "level": {
                     "enum": [
-                        "SEVERITY_UNSET",
+                        "LEVEL_UNSET",
                         "LOW",
                         "MEDIUM",
                         "HIGH",
                         "CRITICAL"
                     ],
                     "type": "string",
-                    "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
+                    "title": "Level",
+                    "description": "Level is a risk level"
                 },
                 "computedLevel": {
                     "enum": [
-                        "SEVERITY_UNSET",
+                        "LEVEL_UNSET",
                         "LOW",
                         "MEDIUM",
                         "HIGH",
                         "CRITICAL"
                     ],
                     "type": "string",
-                    "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
+                    "title": "Level",
+                    "description": "Level is a risk level"
                 },
                 "override": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.EntityRisk.Override",
                     "additionalProperties": false,
-                    "description": "Override is the manual risk level, if any."
+                    "description": "Override is the risk level that is manually set, if any."
                 },
-                "signalRefs": {
+                "contributions": {
                     "items": {
-                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.EntityRisk.Contribution"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "SignalRefs is the list of the contributing Signals, highest severity first. At most 20 Signals are included."
+                    "description": "Contributions is the list of the Detections that currently raise the risk, highest level first. At most 20 Contributions are included."
                 },
                 "expiresAt": {
                     "type": "string",
-                    "description": "ExpiresAt is when the Level ends unless new Signals are raised.",
+                    "description": "ExpiresAt is the time at which the Level ends unless other Detections are raised.",
                     "format": "date-time"
                 },
                 "updatedAt": {
                     "type": "string",
-                    "description": "UpdatedAt is when the Level last changed.",
+                    "description": "UpdatedAt is the time of the last change of the Level.",
                     "format": "date-time"
                 }
             },
@@ -95,39 +95,79 @@
             "title": "Object Reference",
             "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         },
-        "octelium.api.main.risk.v1.EntityRisk.Override": {
+        "octelium.api.main.risk.v1.EntityRisk.Contribution": {
             "properties": {
+                "detectionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRef is the reference of the Detection."
+                },
+                "detectionRuleRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRuleRef is the reference of the DetectionRule of the Detection."
+                },
                 "level": {
                     "enum": [
-                        "SEVERITY_UNSET",
+                        "LEVEL_UNSET",
                         "LOW",
                         "MEDIUM",
                         "HIGH",
                         "CRITICAL"
                     ],
                     "type": "string",
-                    "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
+                    "title": "Level",
+                    "description": "Level is a risk level"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time after which the Detection no longer raises the risk.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Contribution",
+            "description": "Contribution is a Detection that currently raises the risk"
+        },
+        "octelium.api.main.risk.v1.EntityRisk.Override": {
+            "properties": {
+                "level": {
+                    "enum": [
+                        "LEVEL_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Level",
+                    "description": "Level is a risk level"
                 },
                 "reason": {
                     "type": "string",
-                    "description": "Reason is why the manual risk level was set."
+                    "description": "Reason is why the risk level was set."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User that set the risk level."
                 },
                 "createdAt": {
                     "type": "string",
-                    "description": "CreatedAt is when the manual risk level was set.",
+                    "description": "CreatedAt is the time at which the risk level was set.",
                     "format": "date-time"
                 },
                 "expiresAt": {
                     "type": "string",
-                    "description": "ExpiresAt is when the manual risk level expires.",
+                    "description": "ExpiresAt is the time at which the Override expires.",
                     "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Override",
-            "description": "Override is a manual risk level"
+            "description": "Override is a risk level that is manually set"
         }
     }
 }

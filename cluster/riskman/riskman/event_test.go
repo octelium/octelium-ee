@@ -77,7 +77,7 @@ func TestGetAccessEvent(t *testing.T) {
 		assert.Equal(t, corev1.Service_Spec_HTTP, ev.Mode)
 		assert.Equal(t, "POST", ev.Action)
 		assert.Equal(t, "/admin", ev.Target)
-		assert.Equal(t, int32(403), ev.Code)
+		assert.Equal(t, int32(403), ev.GetCode())
 		assert.Equal(t, "alice", ev.UserRef.Name)
 		assert.Equal(t, "svc.default", ev.ServiceRef.Name)
 		assert.Equal(t, "10.0.0.1", ev.SourceIP)
@@ -137,7 +137,7 @@ func TestGetAccessEvent(t *testing.T) {
 		})).ev
 		assert.Equal(t, "A", ev.Action)
 		assert.Equal(t, "example.com", ev.Target)
-		assert.Equal(t, int32(3), ev.Code)
+		assert.Equal(t, int32(3), ev.GetCode())
 	}
 
 	{
@@ -154,7 +154,7 @@ func TestGetAccessEvent(t *testing.T) {
 		})).ev
 		assert.Equal(t, "tools/call", ev.Action)
 		assert.Equal(t, "delete_repo", ev.Target)
-		assert.Equal(t, int32(-32000), ev.Code)
+		assert.Equal(t, int32(-32000), ev.GetCode())
 		assert.Equal(t, []riskv1.Event_Flag{riskv1.Event_TOOL_ERROR}, ev.Flags)
 
 		assert.Nil(t, getAccessEvent(newTestAccessLog(&corev1.AccessLog_Entry_Info{
@@ -366,12 +366,4 @@ func TestIPKey(t *testing.T) {
 	assert.False(t, inRange("::ffff:10.0.0.0/104", "11.1.2.3"))
 	assert.True(t, inRange("2001:db8::1/128", "2001:db8::1"))
 	assert.False(t, inRange("2001:db8::1/128", "2001:db8::2"))
-}
-
-func TestAlignDown(t *testing.T) {
-	ts := time.Date(2026, 12, 12, 10, 7, 31, 0, time.UTC)
-	assert.Equal(t, time.Date(2026, 12, 12, 10, 5, 0, 0, time.UTC), alignDown(ts, 5*time.Minute))
-	assert.Equal(t, time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC), alignDown(ts, 24*time.Hour))
-	assert.Equal(t, alignDown(ts, 7*time.Minute), alignDown(alignDown(ts, 7*time.Minute), 7*time.Minute))
-	assert.Equal(t, int64(0), alignDown(ts, 7*time.Minute).UnixMicro()%(7*time.Minute).Microseconds())
 }

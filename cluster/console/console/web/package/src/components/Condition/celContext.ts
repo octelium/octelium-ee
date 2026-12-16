@@ -8,6 +8,8 @@ import Workspace from "@/jsonschema/cordium/Workspace.json";
 import AuthenticatorList from "@/jsonschema/core/AuthenticatorList.json";
 import IdentityProvider from "@/jsonschema/core/IdentityProvider.json";
 import RequestContext from "@/jsonschema/core/RequestContext.json";
+import RiskDetection from "@/jsonschema/risk/Detection.json";
+import EntityRisk from "@/jsonschema/risk/EntityRisk.json";
 
 export type CELContext =
   | "policy"
@@ -21,7 +23,8 @@ export type CELContext =
   | "workspaceStorageClass"
   | "volumeSnapshotClass"
   | "volumeStorageClass"
-  | "notification";
+  | "notification"
+  | "responsePolicy";
 
 export type CELExample = { title: string; expr: string };
 
@@ -40,6 +43,8 @@ const space = Space as JSONSchema7;
 const workspace = Workspace as JSONSchema7;
 const template = Template as JSONSchema7;
 const volume = Volume as JSONSchema7;
+const riskDetection = RiskDetection as JSONSchema7;
+const entityRisk = EntityRisk as JSONSchema7;
 
 const core = (kind: string, description: string): JSONSchema7 => ({
   $ref: `#/definitions/octelium.api.main.core.v1.${kind}`,
@@ -553,6 +558,52 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       {
         title: "Production Services",
         expr: 'ctx.event.subject.endsWith(".production")',
+      },
+    ],
+  },
+  responsePolicy: {
+    schema: inputSchema(
+      "Ctx is the input of the ResponsePolicy condition.",
+      {
+        user: core("User", "User is the User at risk."),
+        session: core("Session", "Session is the Session at risk, if any."),
+        entityRisk: resource(
+          entityRisk,
+          "EntityRisk is the risk of the User or the Session. It is only set for the risk level triggers.",
+        ),
+        detection: resource(
+          riskDetection,
+          "Detection is the raised Detection. It is only set for the Detection triggers.",
+        ),
+      },
+      [entityRisk, riskDetection],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "User is not in a Group",
+        expr: '!("break-glass" in ctx.user.spec.groups)',
+      },
+      { title: "Human Users", expr: 'ctx.user.spec.type == "HUMAN"' },
+      {
+        title: "Outside business hours",
+        expr: '!(now().getHours("Europe/Berlin") in [9, 10, 11, 12, 13, 14, 15, 16, 17])',
+      },
+      {
+        title: "Browser Sessions",
+        expr: "has(ctx.session) && ctx.session.status.isBrowser",
+      },
+      {
+        title: "Category of the Detection",
+        expr: 'ctx.detection.status.category == "AUTHENTICATION"',
+      },
+      {
+        title: "Detection outside a network",
+        expr: '!net.isIPInRange(ctx.detection.status.sourceIP, "10.0.0.0/8")',
+      },
+      {
+        title: "Risk raised by several Detections",
+        expr: "size(ctx.entityRisk.contributions) >= 2",
       },
     ],
   },

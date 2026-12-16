@@ -9,309 +9,320 @@
 package riskman
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
-	"slices"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
+	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
-	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 )
 
-const (
-	maxEntitySignalRefs = 20
-	maxSignalLifetime   = 72 * time.Hour
-)
+const maxEntityContributions = 20
 
-type riskSignal struct {
-	uid           string
+type entityKey struct {
+	kind riskv1.EntityRisk_Kind
+	uid  string
+}
+
+type entityRisk struct {
+	entityKey
 	name          string
-	detectionUID  string
-	detectionName string
-	revision      string
-	severity      riskv1.Severity
-	refs          matchRefs
-	lastAt        time.Time
-	createdAt     time.Time
+	userUID       string
+	userName      string
+	level         corev1.RiskState_Level
+	computedLevel corev1.RiskState_Level
+	expiresAt     time.Time
 	updatedAt     time.Time
 }
 
-func (s *riskSignal) expiresAt() time.Time {
-	return s.lastAt.Add(riskutils.GetSignalLifetime(s.severity))
+func (e *entityRisk) entityRef() *metav1.ObjectReference {
+	return getEntityRef(e.kind, e.uid, e.name)
+}
+
+func (e *entityRisk) userRef() *metav1.ObjectReference {
+	if e.kind == riskv1.EntityRisk_USER {
+		return e.entityRef()
+	}
+
+	return getEntityRef(riskv1.EntityRisk_USER, e.userUID, e.userName)
 }
 
 type riskOverride struct {
-	kind      string
-	uid       string
+	entityKey
 	name      string
 	userUID   string
 	userName  string
-	level     riskv1.Severity
+	level     corev1.RiskState_Level
 	reason    string
+	actorUID  string
+	actorName string
 	createdAt time.Time
 	expiresAt time.Time
 }
 
-func getEntityKey(kind, uid string) string {
-	return kind + ":" + uid
+type riskContribution struct {
+	entityKey
+	name      string
+	userUID   string
+	userName  string
+	level     corev1.RiskState_Level
+	isAfter   bool
+	expiresAt time.Time
 }
 
-func computeEntityRisks(signals []*riskSignal, overrides []*riskOverride,
-	targets map[string]riskv1.Detection_Spec_RiskTarget, now time.Time) []*riskv1.EntityRisk {
-	entities := make(map[string]*riskv1.EntityRisk)
+func getContributionCond(b *builder, now time.Time) string {
+	return fmt.Sprintf(`d.risk_expires_at > %s AND NOT d.is_partial AND d.review_state NOT IN (%d, %d)
+	AND d.rule_uid IN (SELECT uid FROM rule_state)`, b.p(now),
+		riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE)
+}
 
-	get := func(kind, uid, name, userUID, userName string) *riskv1.EntityRisk {
-		key := getEntityKey(kind, uid)
-		if ret, ok := entities[key]; ok {
-			return ret
-		}
+func getRiskContributions(ctx context.Context, q queryer, now time.Time) ([]*riskContribution, error) {
+	b := &builder{}
+	query := fmt.Sprintf(`
+SELECT d.risk_kind, d.risk_uid, d.severity, COALESCE(d.created_at > o.created_at, false) AS is_after,
+	MAX(d.risk_name), MAX(d.user_uid), MAX(d.user_name), MAX(d.risk_expires_at)
+FROM detection d LEFT JOIN risk_override o
+	ON o.kind = d.risk_kind AND o.uid = d.risk_uid AND o.expires_at > %s
+WHERE %s GROUP BY 1, 2, 3, 4`, b.p(now), getContributionCond(b, now))
 
-		ret := &riskv1.EntityRisk{
-			EntityRef: getRef(kind, uid, name),
+	var ret []*riskContribution
+	err := queryRows(ctx, q, query, b.args, func(row rowScanner) error {
+		item := &riskContribution{}
+		var name, userUID, userName sql.NullString
+		var severity int32
+		if err := row.Scan(&item.kind, &item.uid, &severity, &item.isAfter,
+			&name, &userUID, &userName, &item.expiresAt); err != nil {
+			return err
 		}
-		if kind == ucorev1.KindSession {
-			ret.UserRef = getRef(ucorev1.KindUser, userUID, userName)
-		}
-		entities[key] = ret
-		return ret
-	}
-
-	contribute := func(ent *riskv1.EntityRisk, level riskv1.Severity, sig *riskSignal, expiresAt time.Time) {
-		switch {
-		case level > ent.ComputedLevel:
-			ent.ComputedLevel = level
-			ent.ExpiresAt = pbutils.Timestamp(expiresAt)
-		case level == ent.ComputedLevel && expiresAt.After(ent.ExpiresAt.AsTime()):
-			ent.ExpiresAt = pbutils.Timestamp(expiresAt)
-		}
-
-		if len(ent.SignalRefs) < maxEntitySignalRefs {
-			ent.SignalRefs = append(ent.SignalRefs, getRiskRef(uriskv1.KindSignal, sig.uid, sig.name))
-		}
-
-		if ent.UpdatedAt == nil || sig.updatedAt.After(ent.UpdatedAt.AsTime()) {
-			ent.UpdatedAt = pbutils.Timestamp(sig.updatedAt)
-		}
-	}
-
-	slices.SortStableFunc(signals, func(a, b *riskSignal) int {
-		if ret := cmp.Compare(b.severity, a.severity); ret != 0 {
-			return ret
-		}
-		if ret := b.lastAt.Compare(a.lastAt); ret != 0 {
-			return ret
-		}
-		return cmp.Compare(a.uid, b.uid)
+		item.name, item.userUID, item.userName = name.String, userUID.String, userName.String
+		item.level = riskutils.ToRiskLevel(riskv1.Severity(severity))
+		ret = append(ret, item)
+		return nil
 	})
 
-	for _, sig := range signals {
-		expiresAt := sig.expiresAt()
-		if !now.Before(expiresAt) {
-			continue
+	return ret, err
+}
+
+func getRiskOverrides(ctx context.Context, q queryer, now time.Time) ([]*riskOverride, error) {
+	var ret []*riskOverride
+	err := queryRows(ctx, q, `
+SELECT kind, uid, name, user_uid, user_name, level, reason, actor_uid, actor_name, created_at, expires_at
+FROM risk_override WHERE expires_at > $1`, []any{now}, func(row rowScanner) error {
+		item := &riskOverride{}
+		var name, userUID, userName, actorUID, actorName sql.NullString
+		if err := row.Scan(&item.kind, &item.uid, &name, &userUID, &userName, &item.level, &item.reason,
+			&actorUID, &actorName, &item.createdAt, &item.expiresAt); err != nil {
+			return err
+		}
+		item.name, item.userUID, item.userName = name.String, userUID.String, userName.String
+		item.actorUID, item.actorName = actorUID.String, actorName.String
+		ret = append(ret, item)
+		return nil
+	})
+
+	return ret, err
+}
+
+func computeEntityRisks(contributions []*riskContribution, overrides []*riskOverride) map[entityKey]*entityRisk {
+	ret := make(map[entityKey]*entityRisk)
+	overrideMap := make(map[entityKey]*riskOverride)
+
+	for _, o := range overrides {
+		overrideMap[o.entityKey] = o
+		ret[o.entityKey] = &entityRisk{
+			entityKey: o.entityKey,
+			name:      o.name,
+			userUID:   o.userUID,
+			userName:  o.userName,
+			level:     o.level,
+		}
+	}
+
+	for _, c := range contributions {
+		item, ok := ret[c.entityKey]
+		if !ok {
+			item = &entityRisk{
+				entityKey: c.entityKey,
+				name:      c.name,
+				userUID:   c.userUID,
+				userName:  c.userName,
+			}
+			ret[c.entityKey] = item
 		}
 
-		refs := sig.refs
-		switch targets[sig.detectionUID] {
-		case riskv1.Detection_Spec_USER:
-			if refs.userUID != "" {
-				contribute(get(ucorev1.KindUser, refs.userUID, refs.userName, "", ""), sig.severity, sig, expiresAt)
-			}
-		case riskv1.Detection_Spec_SESSION:
-			if refs.sessionUID == "" {
-				continue
-			}
-			contribute(get(ucorev1.KindSession, refs.sessionUID, refs.sessionName, refs.userUID, refs.userName),
-				sig.severity, sig, expiresAt)
-			if refs.userUID != "" && sig.severity > riskv1.Severity_LOW {
-				contribute(get(ucorev1.KindUser, refs.userUID, refs.userName, "", ""), sig.severity-1, sig, expiresAt)
-			}
+		item.computedLevel = max(item.computedLevel, c.level)
+		if overrideMap[c.entityKey] == nil || c.isAfter {
+			item.level = max(item.level, c.level)
 		}
 	}
 
 	for _, o := range overrides {
-		if !now.Before(o.expiresAt) {
-			continue
-		}
-
-		ent := get(o.kind, o.uid, o.name, o.userUID, o.userName)
-		ent.Override = &riskv1.EntityRisk_Override{
-			Level:     o.level,
-			Reason:    o.reason,
-			CreatedAt: pbutils.Timestamp(o.createdAt),
-			ExpiresAt: pbutils.Timestamp(o.expiresAt),
-		}
-		if ent.UpdatedAt == nil || o.createdAt.After(ent.UpdatedAt.AsTime()) {
-			ent.UpdatedAt = pbutils.Timestamp(o.createdAt)
+		if item := ret[o.entityKey]; item.level == o.level {
+			item.expiresAt = o.expiresAt
 		}
 	}
 
-	ret := make([]*riskv1.EntityRisk, 0, len(entities))
-	for _, ent := range entities {
-		ent.Level = ent.ComputedLevel
-		if ent.Override != nil {
-			ent.Level = ent.Override.Level
-			ent.ExpiresAt = ent.Override.ExpiresAt
+	for _, c := range contributions {
+		item, o := ret[c.entityKey], overrideMap[c.entityKey]
+		isActive := o == nil || c.isAfter || o.level == item.level
+		if isActive && c.level == item.level && c.expiresAt.After(item.expiresAt) {
+			item.expiresAt = c.expiresAt
 		}
-		ret = append(ret, ent)
 	}
-
-	slices.SortFunc(ret, func(a, b *riskv1.EntityRisk) int {
-		if ret := cmp.Compare(b.Level, a.Level); ret != 0 {
-			return ret
-		}
-		if ret := b.UpdatedAt.AsTime().Compare(a.UpdatedAt.AsTime()); ret != 0 {
-			return ret
-		}
-		return cmp.Compare(getEntityKey(a.EntityRef.Kind, a.EntityRef.Uid), getEntityKey(b.EntityRef.Kind, b.EntityRef.Uid))
-	})
 
 	return ret
 }
 
-type riskDetection struct {
-	name       string
-	revision   string
-	target     riskv1.Detection_Spec_RiskTarget
-	hasUser    bool
-	hasSession bool
+const entityRiskCols = `kind, uid, name, user_uid, user_name, level, computed_level, expires_at, updated_at`
+
+func listEntityRisks(ctx context.Context, q queryer, cond string, args []any) ([]*entityRisk, error) {
+	var ret []*entityRisk
+	err := queryRows(ctx, q, fmt.Sprintf(`SELECT %s FROM entity_risk WHERE %s`, entityRiskCols, cond), args,
+		func(row rowScanner) error {
+			item := &entityRisk{}
+			var name, userUID, userName sql.NullString
+			if err := row.Scan(&item.kind, &item.uid, &name, &userUID, &userName,
+				&item.level, &item.computedLevel, &item.expiresAt, &item.updatedAt); err != nil {
+				return err
+			}
+			item.name, item.userUID, item.userName = name.String, userUID.String, userName.String
+			ret = append(ret, item)
+			return nil
+		})
+
+	return ret, err
 }
 
-func (s *Server) getRiskDetections(ctx context.Context) (map[string]*riskDetection, error) {
-	detList, err := s.octeliumC.RiskC().ListDetection(ctx, &rmetav1.ListOptions{})
+func (s *Server) refreshEntityRisks(ctx context.Context, tx *sql.Tx, now time.Time) error {
+	contributions, err := getRiskContributions(ctx, tx, now)
+	if err != nil {
+		return err
+	}
+
+	overrides, err := getRiskOverrides(ctx, tx, now)
+	if err != nil {
+		return err
+	}
+
+	current, err := listEntityRisks(ctx, tx, "true", nil)
+	if err != nil {
+		return err
+	}
+
+	desired := computeEntityRisks(contributions, overrides)
+
+	for _, cur := range current {
+		item, ok := desired[cur.entityKey]
+		if !ok {
+			if _, err := tx.ExecContext(ctx,
+				`DELETE FROM entity_risk WHERE kind = ? AND uid = ?`, int32(cur.kind), cur.uid); err != nil {
+				return err
+			}
+			continue
+		}
+
+		item.updatedAt = now
+		if cur.level == item.level {
+			item.updatedAt = cur.updatedAt
+		}
+		if cur.level == item.level && cur.computedLevel == item.computedLevel && cur.expiresAt.Equal(item.expiresAt) {
+			delete(desired, cur.entityKey)
+		}
+	}
+
+	for _, item := range desired {
+		if item.updatedAt.IsZero() {
+			item.updatedAt = now
+		}
+
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf(`
+INSERT INTO entity_risk (%s) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (kind, uid) DO UPDATE SET level = excluded.level, computed_level = excluded.computed_level,
+	expires_at = excluded.expires_at, updated_at = excluded.updated_at`, entityRiskCols),
+			int32(item.kind), item.uid, nullStr(item.name), nullStr(item.userUID), nullStr(item.userName),
+			int32(item.level), int32(item.computedLevel), item.expiresAt.UTC(), item.updatedAt.UTC()); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func getEntityRisksProto(ctx context.Context, q queryer, items []*entityRisk, now time.Time) ([]*riskv1.EntityRisk, error) {
+	ret := make([]*riskv1.EntityRisk, 0, len(items))
+	if len(items) == 0 {
+		return ret, nil
+	}
+
+	byKey := make(map[entityKey]*riskv1.EntityRisk)
+	for _, item := range items {
+		ent := &riskv1.EntityRisk{
+			EntityRef:     item.entityRef(),
+			UserRef:       item.userRef(),
+			Level:         item.level,
+			ComputedLevel: item.computedLevel,
+			ExpiresAt:     pbutils.Timestamp(item.expiresAt),
+			UpdatedAt:     pbutils.Timestamp(item.updatedAt),
+		}
+		byKey[item.entityKey] = ent
+		ret = append(ret, ent)
+	}
+
+	overrides, err := getRiskOverrides(ctx, q, now)
 	if err != nil {
 		return nil, err
 	}
-
-	ret := make(map[string]*riskDetection)
-	for _, det := range detList.Items {
-		if det.Spec == nil || det.Spec.IsDisabled {
-			continue
-		}
-		ret[det.Metadata.Uid] = &riskDetection{
-			name:       det.Metadata.Name,
-			revision:   getRevision(det.Spec),
-			target:     det.Spec.RiskTarget,
-			hasUser:    riskutils.HasUserSubject(det.Spec),
-			hasSession: riskutils.HasSessionSubject(det.Spec),
-		}
-	}
-
-	return ret, nil
-}
-
-var eligibleSignalCond = fmt.Sprintf(`state = %d AND coverage = %d AND dismissed_at IS NULL AND case_dismissed IS NOT TRUE`,
-	riskv1.Signal_Status_ACTIVE, riskv1.Signal_Status_COMPLETE)
-
-func (s *Server) getRiskSignals(ctx context.Context, q queryer, now time.Time) ([]*riskSignal, error) {
-	var ret []*riskSignal
-	if err := queryRows(ctx, q, `
-SELECT uid, name, detection_uid, detection_name, revision, severity,
-	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
-	last_at, created_at, updated_at
-FROM signal WHERE `+eligibleSignalCond+` AND last_at >= $1`, []any{now.Add(-maxSignalLifetime)},
-		func(row rowScanner) error {
-			sig := &riskSignal{}
-			var severity int32
-			refDests, setRefs := scanRefs(&sig.refs)
-			dests := []any{&sig.uid, &sig.name, &sig.detectionUID, &sig.detectionName, &sig.revision, &severity}
-			dests = append(dests, refDests...)
-			dests = append(dests, &sig.lastAt, &sig.createdAt, &sig.updatedAt)
-			if err := row.Scan(dests...); err != nil {
-				return err
+	for _, o := range overrides {
+		if ent, ok := byKey[o.entityKey]; ok {
+			ent.Override = &riskv1.EntityRisk_Override{
+				Level:     o.level,
+				Reason:    o.reason,
+				UserRef:   getRef(ucorev1.KindUser, o.actorUID, o.actorName),
+				CreatedAt: pbutils.Timestamp(o.createdAt),
+				ExpiresAt: pbutils.Timestamp(o.expiresAt),
 			}
-			setRefs()
-			sig.severity = riskv1.Severity(severity)
-			ret = append(ret, sig)
-			return nil
-		}); err != nil {
-		return nil, err
+		}
 	}
 
-	return ret, nil
-}
+	b := &builder{}
+	cond := getContributionCond(b, now)
+	uids := make([]any, 0, len(items))
+	for _, item := range items {
+		uids = append(uids, item.uid)
+	}
 
-func (s *Server) getRiskOverrides(ctx context.Context, q queryer, now time.Time) ([]*riskOverride, error) {
-	var ret []*riskOverride
-	if err := queryRows(ctx, q, `
-SELECT kind, uid, name, user_uid, user_name, level, reason, created_at, expires_at
-FROM risk_override WHERE expires_at > $1`, []any{now}, func(row rowScanner) error {
-		o := &riskOverride{}
-		var userUID, userName sql.NullString
-		var level int32
-		if err := row.Scan(&o.kind, &o.uid, &o.name, &userUID, &userName,
-			&level, &o.reason, &o.createdAt, &o.expiresAt); err != nil {
+	query := fmt.Sprintf(`
+SELECT d.risk_kind, d.risk_uid, d.uid, d.name, d.rule_uid, d.rule_name, d.severity, d.risk_expires_at
+FROM detection d WHERE %s AND %s
+QUALIFY row_number() OVER (PARTITION BY d.risk_kind, d.risk_uid ORDER BY d.severity DESC, d.risk_expires_at DESC, d.uid) <= %d
+ORDER BY d.severity DESC, d.risk_expires_at DESC, d.uid`, cond, b.in("d.risk_uid", uids), maxEntityContributions)
+
+	if err := queryRows(ctx, q, query, b.args, func(row rowScanner) error {
+		var key entityKey
+		var uid, name, ruleUID, ruleName string
+		var severity int32
+		var expiresAt time.Time
+		if err := row.Scan(&key.kind, &key.uid, &uid, &name, &ruleUID, &ruleName, &severity, &expiresAt); err != nil {
 			return err
 		}
-		o.userUID, o.userName, o.level = userUID.String, userName.String, riskv1.Severity(level)
-		ret = append(ret, o)
+		if ent, ok := byKey[key]; ok {
+			ent.Contributions = append(ent.Contributions, &riskv1.EntityRisk_Contribution{
+				DetectionRef:     getRiskRef(uriskv1.KindDetection, uid, name),
+				DetectionRuleRef: getRiskRef(uriskv1.KindDetectionRule, ruleUID, ruleName),
+				Level:            riskutils.ToRiskLevel(riskv1.Severity(severity)),
+				ExpiresAt:        pbutils.Timestamp(expiresAt),
+			})
+		}
 		return nil
 	}); err != nil {
 		return nil, err
 	}
-
-	return ret, nil
-}
-
-type riskSnapshot struct {
-	detections map[string]*riskDetection
-	signals    []*riskSignal
-	risks      []*riskv1.EntityRisk
-}
-
-func (s *Server) getEntityRisks(ctx context.Context, now time.Time) ([]*riskv1.EntityRisk, error) {
-	detections, err := s.getRiskDetections(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	snap, err := s.getRiskSnapshot(ctx, detections, now)
-	if err != nil {
-		return nil, err
-	}
-
-	return snap.risks, nil
-}
-
-func (s *Server) getRiskSnapshot(ctx context.Context,
-	detections map[string]*riskDetection, now time.Time) (*riskSnapshot, error) {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-
-	signals, err := s.getRiskSignals(ctx, tx, now)
-	if err != nil {
-		return nil, err
-	}
-
-	overrides, err := s.getRiskOverrides(ctx, tx, now)
-	if err != nil {
-		return nil, err
-	}
-
-	ret := &riskSnapshot{
-		detections: detections,
-	}
-
-	targets := make(map[string]riskv1.Detection_Spec_RiskTarget)
-	for uid, det := range detections {
-		targets[uid] = det.target
-	}
-
-	for _, sig := range signals {
-		if det, ok := detections[sig.detectionUID]; ok && det.revision == sig.revision {
-			ret.signals = append(ret.signals, sig)
-		}
-	}
-
-	ret.risks = computeEntityRisks(ret.signals, overrides, targets, now)
 
 	return ret, nil
 }

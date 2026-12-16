@@ -31,6 +31,210 @@
             "title": "Response Policy List",
             "description": "ResponsePolicyList is the list of ResponsePolicies returned by the ListResponsePolicy method."
         },
+        "octelium.api.main.core.v1.Condition": {
+            "properties": {
+                "matchAny": {
+                    "type": "boolean",
+                    "description": "MatchAny matches anything"
+                },
+                "match": {
+                    "type": "string",
+                    "description": "Match contains a single CEL expression"
+                },
+                "all": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.All",
+                    "additionalProperties": false,
+                    "description": "All acts as a logical AND operator on its list of CEL expressions"
+                },
+                "any": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.Any",
+                    "additionalProperties": false,
+                    "description": "Any acts as a logical OR operator on its list of CEL expressions"
+                },
+                "not": {
+                    "type": "string",
+                    "description": "Not acts as a logical NOT operator of a single CEL expression"
+                },
+                "none": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.None",
+                    "additionalProperties": false,
+                    "description": "None acts as a logical NOR operator on its list of CEL expressions (i.e. none of the expressions matches)"
+                },
+                "opa": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.OPA",
+                    "additionalProperties": false,
+                    "description": "OPA contains an OPA (Open Policy Agent) Rego script"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "matchAny"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "match"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "all"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "any"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "not"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "none"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "opa"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "matchAny"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "match"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "all"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "any"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "not"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "none"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "opa"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Condition",
+            "description": "Condition is a policy-as-code expression that is evaluated against the request context. It is used by the Policy rules, the Service dynamic configuration rules, the HTTP Plugins as well as by the IdentityProvider rules."
+        },
+        "octelium.api.main.core.v1.Condition.All": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of the Conditions that must all match"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "All",
+            "description": "All acts as a logical AND operator on its list of Conditions"
+        },
+        "octelium.api.main.core.v1.Condition.Any": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of the Conditions of which at least one must match"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Any",
+            "description": "Any acts as a logical OR operator on its list of Conditions"
+        },
+        "octelium.api.main.core.v1.Condition.None": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of the Conditions of which none must match"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "None",
+            "description": "None acts as a logical NOR operator on its list of Conditions"
+        },
+        "octelium.api.main.core.v1.Condition.OPA": {
+            "properties": {
+                "inline": {
+                    "type": "string",
+                    "description": "Inline is the OPA Rego script directly provided as a string"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "inline"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "inline"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "OPA",
+            "description": "OPA evaluates the Condition via an Open Policy Agent Rego script"
+        },
         "octelium.api.main.meta.v1.Duration": {
             "properties": {
                 "milliseconds": {
@@ -303,34 +507,22 @@
             "title": "Object Reference",
             "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         },
-        "octelium.api.main.risk.v1.Action.Spec": {
+        "octelium.api.main.risk.v1.ResponseAction.Spec.Effect": {
             "properties": {
-                "user": {
-                    "type": "string",
-                    "description": "User is the name of the target User. It is required unless Session is set."
-                },
-                "session": {
-                    "type": "string",
-                    "description": "Session is the name of the target Session. RestrictAccess restricts only the Session when it is set, otherwise every Session of the User."
-                },
-                "reason": {
-                    "type": "string",
-                    "description": "Reason is why the Action is taken."
-                },
                 "restrictAccess": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec.RestrictAccess",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess",
                     "additionalProperties": false,
-                    "description": "RestrictAccess restricts the access."
+                    "description": "RestrictAccess denies the access to the Services until it expires."
                 },
-                "revokeSession": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec.RevokeSession",
+                "revokeSessions": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions",
                     "additionalProperties": false,
-                    "description": "RevokeSession revokes the Session."
+                    "description": "RevokeSessions deletes the Session, or all the Sessions of the User."
                 },
                 "requireReauthentication": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec.RequireReauthentication",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication",
                     "additionalProperties": false,
-                    "description": "RequireReauthentication requires a re-authentication."
+                    "description": "RequireReauthentication requires an authentication with an Authenticator."
                 }
             },
             "additionalProperties": false,
@@ -348,7 +540,7 @@
                                     },
                                     {
                                         "required": [
-                                            "revokeSession"
+                                            "revokeSessions"
                                         ]
                                     },
                                     {
@@ -366,7 +558,7 @@
                         },
                         {
                             "required": [
-                                "revokeSession"
+                                "revokeSessions"
                             ]
                         },
                         {
@@ -377,40 +569,49 @@
                     ]
                 }
             ],
-            "title": "Spec",
-            "description": "Spec is the Action specification"
+            "title": "Effect",
+            "description": "Effect is what is done to the User or the Session"
         },
-        "octelium.api.main.risk.v1.Action.Spec.RequireReauthentication": {
+        "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication": {
             "additionalProperties": false,
             "type": "object",
             "title": "Require Reauthentication",
-            "description": "RequireReauthentication requires the Session to authenticate again with an Authenticator before any further access. It only applies to the Sessions of HUMAN Users that have at least one Authenticator. It cannot be reverted and it ends when the Session authenticates."
+            "description": "RequireReauthentication requires the Session, or all the Sessions of the User, to authenticate again with an Authenticator before any further access. It only applies to the HUMAN Users that have at least one Authenticator. It cannot be reverted."
         },
-        "octelium.api.main.risk.v1.Action.Spec.RestrictAccess": {
+        "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess": {
             "properties": {
                 "duration": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
                     "description": "Duration is how long the access is restricted. It defaults to 1 hour and it cannot be longer than 7 days."
                 },
-                "services": {
+                "serviceRefs": {
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
                     },
+                    "additionalProperties": false,
                     "type": "array",
-                    "description": "Services is the list of the names of the restricted Services. All the Services are restricted if it is empty."
+                    "description": "ServiceRefs is the list of the references of the restricted Services."
+                },
+                "namespaceRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "NamespaceRefs is the list of the references of the Namespaces whose Services are restricted. All the Services of the Cluster are restricted if both ServiceRefs and NamespaceRefs are unset."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Restrict Access",
-            "description": "RestrictAccess denies the access of the User or of the Session to Services with a PolicyTrigger until it expires. The deny rule has the priority -4 so that it takes precedence over any allow rule."
+            "description": "RestrictAccess denies the access to the Services until it expires. It takes precedence over the Policies."
         },
-        "octelium.api.main.risk.v1.Action.Spec.RevokeSession": {
+        "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions": {
             "additionalProperties": false,
             "type": "object",
-            "title": "Revoke Session",
-            "description": "RevokeSession deletes the Session, which must authenticate again. It cannot be reverted."
+            "title": "Revoke Sessions",
+            "description": "RevokeSessions deletes the Session, or all the Sessions of the User. It cannot be reverted."
         },
         "octelium.api.main.risk.v1.ResponsePolicy": {
             "properties": {
@@ -441,10 +642,14 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Response Policy",
-            "description": "ResponsePolicy creates Actions whenever the risk of a User or a Session reaches a level or whenever a Signal of some Detections is raised"
+            "description": "ResponsePolicy creates ResponseActions whenever the risk of a User or a Session reaches a level or whenever a Detection is raised"
         },
         "octelium.api.main.risk.v1.ResponsePolicy.Spec": {
             "properties": {
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled disables the ResponsePolicy."
+                },
                 "mode": {
                     "enum": [
                         "MODE_UNSET",
@@ -454,56 +659,39 @@
                     ],
                     "type": "string",
                     "title": "Mode",
-                    "description": "Mode is how the Actions are created"
-                },
-                "isDisabled": {
-                    "type": "boolean",
-                    "description": "IsDisabled disables the ResponsePolicy."
+                    "description": "Mode is how the ResponseActions are created"
                 },
                 "trigger": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger",
                     "additionalProperties": false,
-                    "description": "Trigger is when the ResponsePolicy creates Actions."
+                    "description": "Trigger is when the ResponsePolicy creates its ResponseActions. Required."
                 },
-                "users": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Users restricts the ResponsePolicy to the Users of the given names."
+                "condition": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition",
+                    "additionalProperties": false,
+                    "description": "Condition restricts the ResponsePolicy. It is evaluated with `ctx.user` (the User), `ctx.session` (the Session, if any), `ctx.entityRisk` (the EntityRisk of a RiskLevel Trigger) and `ctx.detection` (the Detection of a Detection Trigger). The ResponsePolicy always applies if unset."
                 },
-                "groups": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Groups restricts the ResponsePolicy to the Users that belong to one of the Groups of the given names."
+                "target": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "USER",
+                        "SESSION"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of an entity that has a risk"
                 },
-                "excludedUsers": {
+                "effects": {
                     "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "ExcludedUsers is the list of the names of the Users that are never acted upon."
-                },
-                "excludedGroups": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "ExcludedGroups is the list of the names of the Groups whose Users are never acted upon."
-                },
-                "actions": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.Action.Spec"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Spec.Effect"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Actions is the list of the Actions to create. Their User and Session must be empty since they are set to the matching entity. The Actions that require a Session are skipped for the entities that have none."
+                    "description": "Effects is the list of the effects. A ResponseAction is created for each one of them. Required."
                 },
                 "maxActionsPerHour": {
                     "type": "integer",
-                    "description": "MaxActionsPerHour is the maximum number of the times per hour that the ResponsePolicy creates its Actions as AUTOMATIC. Beyond it, they are created as PENDING_APPROVAL. It defaults to 20."
+                    "description": "MaxActionsPerHour is the maximum number of the ResponseActions that the ResponsePolicy can apply automatically per hour. The ResponseActions beyond it are created as PENDING_APPROVAL. It defaults to 20."
                 }
             },
             "additionalProperties": false,
@@ -516,12 +704,12 @@
                 "riskLevel": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel",
                     "additionalProperties": false,
-                    "description": "RiskLevel is a risk level trigger."
+                    "description": "RiskLevel matches whenever the risk of a User or a Session reaches a level."
                 },
-                "signal": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal",
+                "detection": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection",
                     "additionalProperties": false,
-                    "description": "Signal is a Signal trigger."
+                    "description": "Detection matches whenever a Detection is raised."
                 }
             },
             "additionalProperties": false,
@@ -539,7 +727,7 @@
                                     },
                                     {
                                         "required": [
-                                            "signal"
+                                            "detection"
                                         ]
                                     }
                                 ]
@@ -552,53 +740,24 @@
                         },
                         {
                             "required": [
-                                "signal"
+                                "detection"
                             ]
                         }
                     ]
                 }
             ],
             "title": "Trigger",
-            "description": "Trigger is when the ResponsePolicy creates Actions"
+            "description": "Trigger is when the ResponsePolicy creates its ResponseActions"
         },
-        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel": {
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection": {
             "properties": {
-                "entityKind": {
-                    "enum": [
-                        "ENTITY_KIND_UNSET",
-                        "USER",
-                        "SESSION"
-                    ],
-                    "type": "string",
-                    "title": "Entity Kind",
-                    "description": "EntityKind is the kind of the matched entities"
-                },
-                "minLevel": {
-                    "enum": [
-                        "SEVERITY_UNSET",
-                        "LOW",
-                        "MEDIUM",
-                        "HIGH",
-                        "CRITICAL"
-                    ],
-                    "type": "string",
-                    "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Risk Level",
-            "description": "RiskLevel matches the Users or the Sessions whose risk is at least a level. The Actions are created once when an entity starts matching. They are created again only after the entity stops matching and matches again."
-        },
-        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal": {
-            "properties": {
-                "detections": {
+                "detectionRuleRefs": {
                     "items": {
-                        "type": "string"
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
                     },
+                    "additionalProperties": false,
                     "type": "array",
-                    "description": "Detections is the list of the names of the Detections."
+                    "description": "DetectionRuleRefs is the list of the references of the DetectionRules whose Detections are matched. The Detections of all the DetectionRules are matched if unset."
                 },
                 "minSeverity": {
                     "enum": [
@@ -610,13 +769,43 @@
                     ],
                     "type": "string",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
+                    "description": "Severity is the impact of a Detection if it is a real threat"
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Signal",
-            "description": "Signal matches the Signals of some Detections. The Actions are created once for every matching Signal."
+            "title": "Detection",
+            "description": "Detection matches whenever a Detection is raised"
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel": {
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "USER",
+                        "SESSION"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of an entity that has a risk"
+                },
+                "minLevel": {
+                    "enum": [
+                        "LEVEL_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Level",
+                    "description": "Level is a risk level"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Risk Level",
+            "description": "RiskLevel matches whenever the risk of a User or a Session reaches a level. It matches again only after the risk falls below the level."
         },
         "octelium.api.main.risk.v1.ResponsePolicy.Status": {
             "additionalProperties": false,

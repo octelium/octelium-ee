@@ -1,9 +1,8 @@
-import Action from "./risk/Action.json";
-import Case from "./risk/Case.json";
 import ClusterConfig from "./risk/ClusterConfig.json";
 import Detection from "./risk/Detection.json";
+import DetectionRule from "./risk/DetectionRule.json";
+import ResponseAction from "./risk/ResponseAction.json";
 import ResponsePolicy from "./risk/ResponsePolicy.json";
-import Signal from "./risk/Signal.json";
 
 import { ResourceRiskName } from "@/utils/pb";
 import { match } from "ts-pattern";
@@ -11,10 +10,9 @@ import { match } from "ts-pattern";
 export default (arg: ResourceRiskName) => {
   return match(arg)
     .with("ClusterConfig", () => ClusterConfig)
+    .with("DetectionRule", () => DetectionRule)
     .with("Detection", () => Detection)
-    .with("Signal", () => Signal)
-    .with("Case", () => Case)
     .with("ResponsePolicy", () => ResponsePolicy)
-    .with("Action", () => Action)
+    .with("ResponseAction", () => ResponseAction)
     .otherwise(() => undefined);
 };

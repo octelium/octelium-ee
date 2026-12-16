@@ -19,138 +19,158 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
-	"github.com/octelium/octelium/pkg/common/pbutils"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/proto"
 )
 
 const (
 	scheduleInterval = 10 * time.Second
+	runInterval      = time.Minute
+	runIntervalNew   = 5 * time.Minute
 	maxRunRange      = 24 * time.Hour
 	maxBackoff       = 10 * time.Minute
-	compilerVersion  = "1"
+	compilerVersion  = "2"
 )
 
-type detectionState struct {
-	uid                 string
-	revision            string
-	activeFrom          time.Time
-	evaluatedThrough    time.Time
-	scannedThrough      time.Time
-	lastRunAt           time.Time
-	lastRunDurationMs   uint32
-	lastError           string
-	consecutiveFailures uint32
+type ruleState struct {
+	uid               string
+	revision          string
+	activeFrom        time.Time
+	evaluatedThrough  time.Time
+	scannedThrough    time.Time
+	lastRunAt         time.Time
+	lastRunDurationMs uint32
+	lastError         string
+}
+
+type ruleAttempt struct {
+	revision string
+	nextAt   time.Time
+	failures int
 }
 
 func (s *Server) runScheduler(ctx context.Context) {
 	runLoop(ctx, scheduleInterval, func(ctx context.Context) {
 		if err := s.schedule(ctx, time.Now().UTC()); err != nil {
-			zap.L().Warn("Could not schedule Detections", zap.Error(err))
+			zap.L().Warn("Could not schedule DetectionRules", zap.Error(err))
 		}
 	})
 }
 
 func (s *Server) schedule(ctx context.Context, now time.Time) error {
-	detList, err := s.octeliumC.RiskC().ListDetection(ctx, &rmetav1.ListOptions{})
+	ruleList, err := s.octeliumC.RiskC().ListDetectionRule(ctx, &rmetav1.ListOptions{})
 	if err != nil {
 		return err
 	}
 
 	active := make(map[string]bool)
 
-	for _, det := range detList.Items {
-		if det.Spec == nil || det.Spec.IsDisabled {
+	for _, rule := range ruleList.Items {
+		if rule.Spec == nil || rule.Spec.IsDisabled {
 			continue
 		}
 
-		uid := det.Metadata.Uid
+		uid := rule.Metadata.Uid
+		revision := getRevision(rule.Spec)
 		active[uid] = true
 
-		if !s.isDue(uid, now) {
+		if !s.isDue(uid, revision, now) {
 			continue
 		}
 
-		if err := s.runDetection(ctx, det, now); err != nil {
-			zap.L().Warn("Could not run Detection",
-				zap.String("name", det.Metadata.Name), zap.Error(err))
-			if err := s.setDetectionFailure(ctx, uid, err, now); err != nil {
-				zap.L().Warn("Could not set the Detection failure", zap.Error(err))
+		isBehind, err := s.runRule(ctx, rule, now)
+		if err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
 			}
-		} else {
-			s.setDetectionSuccess(uid)
+
+			zap.L().Warn("Could not run DetectionRule",
+				zap.String("name", rule.Metadata.Name), zap.Error(err))
+			s.setRuleFailure(uid, revision, now)
+			if err := s.saveRuleError(ctx, uid, err, now); err != nil {
+				zap.L().Warn("Could not set the DetectionRule error", zap.Error(err))
+			}
+			continue
 		}
+
+		interval := runInterval
+		switch {
+		case isBehind:
+			interval = 0
+		case rule.Spec.GetNewValue() != nil:
+			interval = runIntervalNew
+		}
+		s.setRuleSuccess(uid, revision, now.Add(interval))
 	}
 
-	return s.cleanupDetectionStates(ctx, active)
+	return s.cleanupRuleStates(ctx, active, now)
 }
 
-func (s *Server) isDue(uid string, now time.Time) bool {
+func (s *Server) isDue(uid, revision string, now time.Time) bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return !now.Before(s.nextAttempts[uid])
+	attempt, ok := s.attempts[uid]
+
+	return !ok || attempt.revision != revision || !now.Before(attempt.nextAt)
 }
 
-func (s *Server) setDetectionSuccess(uid string) {
+func (s *Server) setRuleSuccess(uid, revision string, nextAt time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	delete(s.nextAttempts, uid)
-	delete(s.failures, uid)
+	s.attempts[uid] = &ruleAttempt{
+		revision: revision,
+		nextAt:   nextAt,
+	}
 }
 
-func (s *Server) setDetectionFailure(ctx context.Context, uid string, runErr error, now time.Time) error {
+func (s *Server) setRuleFailure(uid, revision string, now time.Time) {
 	s.mu.Lock()
-	s.failures[uid]++
-	backoff := scheduleInterval << min(s.failures[uid], 6)
-	s.nextAttempts[uid] = now.Add(min(backoff, maxBackoff))
-	s.mu.Unlock()
+	defer s.mu.Unlock()
 
-	_, err := s.db.ExecContext(ctx, `
-INSERT INTO detection_state (uid, last_error, last_run_at, consecutive_failures) VALUES (?, ?, ?, 1)
-ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = excluded.last_run_at,
-	consecutive_failures = detection_state.consecutive_failures + 1`, uid, runErr.Error(), now)
-
-	return err
-}
-
-func getRevision(spec *riskv1.Detection_Spec) string {
-	spec = pbutils.Clone(spec).(*riskv1.Detection_Spec)
-	spec.IsDisabled = false
-	spec.RiskTarget = riskv1.Detection_Spec_RISK_TARGET_UNSET
-
-	specBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(spec)
-
-	return vutils.Sha256SumHex(append([]byte(compilerVersion+":"), specBytes...))[:32]
-}
-
-func isUserFilter(f *riskv1.EventFilter) bool {
-	return len(f.GetGroups()) > 0 || len(f.GetUserTypes()) > 0
-}
-
-func usesUsers(spec *riskv1.Detection_Spec) bool {
-	if isUserFilter(spec.Filter) {
-		return true
+	failures := 1
+	if attempt, ok := s.attempts[uid]; ok && attempt.revision == revision {
+		failures = attempt.failures + 1
 	}
 
+	s.attempts[uid] = &ruleAttempt{
+		revision: revision,
+		nextAt:   now.Add(min(scheduleInterval<<min(failures, 6), maxBackoff)),
+		failures: failures,
+	}
+}
+
+func (s *Server) saveRuleError(ctx context.Context, uid string, runErr error, now time.Time) error {
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO rule_state (uid, last_error, last_run_at) VALUES (?, ?, ?)
+ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = excluded.last_run_at`,
+			uid, runErr.Error(), now)
+		return err
+	})
+}
+
+func getRevision(spec *riskv1.DetectionRule_Spec) string {
+	item := &riskv1.DetectionRule_Spec{
+		Filter: spec.Filter,
+		Type:   spec.Type,
+	}
 	for _, exception := range spec.Exceptions {
-		if isUserFilter(exception) {
-			return true
-		}
+		item.Exceptions = append(item.Exceptions, &riskv1.DetectionRule_Spec_Exception{
+			Filter:    exception.Filter,
+			ExpiresAt: exception.ExpiresAt,
+		})
 	}
 
-	for _, step := range spec.GetSequence().GetSteps() {
-		if isUserFilter(step.Filter) {
-			return true
-		}
-	}
+	itemBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(item)
 
-	return false
+	return vutils.Sha256SumHex(append(
+		fmt.Appendf(nil, "%s:%v:", compilerVersion, riskutils.GetGroupBy(spec)), itemBytes...))[:32]
 }
 
-func (s *Server) getDetectionState(ctx context.Context, q querier, uid string) (*detectionState, error) {
-	ret := &detectionState{
+func getRuleState(ctx context.Context, q querier, uid string) (*ruleState, error) {
+	ret := &ruleState{
 		uid: uid,
 	}
 
@@ -159,11 +179,9 @@ func (s *Server) getDetectionState(ctx context.Context, q querier, uid string) (
 	var lastRunDurationMs sql.NullInt64
 
 	err := q.QueryRowContext(ctx, `
-SELECT revision, active_from, evaluated_through, scanned_through,
-	last_run_at, last_run_duration_ms, last_error, consecutive_failures
-FROM detection_state WHERE uid = ?`, uid).Scan(
-		&revision, &activeFrom, &evaluatedThrough, &scannedThrough,
-		&lastRunAt, &lastRunDurationMs, &lastError, &ret.consecutiveFailures)
+SELECT revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error
+FROM rule_state WHERE uid = ?`, uid).Scan(
+		&revision, &activeFrom, &evaluatedThrough, &scannedThrough, &lastRunAt, &lastRunDurationMs, &lastError)
 	switch {
 	case err == nil:
 		ret.revision = revision.String
@@ -181,45 +199,46 @@ FROM detection_state WHERE uid = ?`, uid).Scan(
 	}
 }
 
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-func (s *Server) saveDetectionState(ctx context.Context, e execer, state *detectionState) error {
-	_, err := e.ExecContext(ctx, `
-INSERT OR REPLACE INTO detection_state
-	(uid, revision, active_from, evaluated_through, scanned_through,
-	last_run_at, last_run_duration_ms, last_error, consecutive_failures)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+func saveRuleState(ctx context.Context, tx *sql.Tx, state *ruleState) error {
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO rule_state
+	(uid, revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+ON CONFLICT (uid) DO UPDATE SET revision = excluded.revision, active_from = excluded.active_from,
+	evaluated_through = excluded.evaluated_through, scanned_through = excluded.scanned_through,
+	last_run_at = excluded.last_run_at, last_run_duration_ms = excluded.last_run_duration_ms,
+	last_error = excluded.last_error`,
 		state.uid, state.revision, nullTime(state.activeFrom), nullTime(state.evaluatedThrough),
-		nullTime(state.scannedThrough), nullTime(state.lastRunAt), state.lastRunDurationMs,
-		nullStr(state.lastError), state.consecutiveFailures)
+		nullTime(state.scannedThrough), nullTime(state.lastRunAt), state.lastRunDurationMs, nullStr(state.lastError))
 
 	return err
 }
 
-func (s *Server) activateDetection(ctx context.Context, uid, revision string,
-	prev *detectionState, interval time.Duration, now time.Time) error {
-	activeFrom := alignDown(now.Add(-s.lateness), interval)
+func (s *Server) activateRule(ctx context.Context, tx *sql.Tx, uid, revision string, prev *ruleState, now time.Time) error {
+	activeFrom := now.Add(-s.lateness)
 	if prev != nil && !prev.evaluatedThrough.IsZero() {
-		activeFrom = alignDown(prev.evaluatedThrough, interval)
+		activeFrom = prev.evaluatedThrough
 	}
 
 	var scannedThrough sql.NullTime
-	if err := s.db.QueryRowContext(ctx, `SELECT MAX(ingested_at) FROM event`).Scan(&scannedThrough); err != nil {
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(ingested_at) FROM event`).Scan(&scannedThrough); err != nil {
 		return err
 	}
 
-	return s.saveDetectionState(ctx, s.db, &detectionState{
+	if err := saveRuleState(ctx, tx, &ruleState{
 		uid:              uid,
 		revision:         revision,
 		activeFrom:       activeFrom,
 		evaluatedThrough: activeFrom,
 		scannedThrough:   scannedThrough.Time,
-	})
+	}); err != nil {
+		return err
+	}
+
+	return s.refreshEntityRisks(ctx, tx, now)
 }
 
-func (s *Server) getRewind(ctx context.Context, kinds []riskv1.Event_Kind,
+func (s *Server) getRewind(ctx context.Context, q querier, kinds []riskv1.Event_Kind,
 	scannedThrough, now time.Time) (time.Time, time.Time, error) {
 	floor := now.Add(-s.correctionHorizon)
 	if scannedThrough.IsZero() {
@@ -232,83 +251,81 @@ WHERE ingested_at > %s AND %s`, b.p(floor.UTC()), intervalLiteral(s.correctionHo
 		b.in("kind", enumArgs(kinds)))
 
 	var rewindFrom, maxIngestedAt sql.NullTime
-	if err := s.db.QueryRowContext(ctx, query, b.args...).Scan(&rewindFrom, &maxIngestedAt); err != nil {
+	if err := q.QueryRowContext(ctx, query, b.args...).Scan(&rewindFrom, &maxIngestedAt); err != nil {
 		return time.Time{}, time.Time{}, err
 	}
 
 	return rewindFrom.Time, maxIngestedAt.Time, nil
 }
 
-func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection, now time.Time) error {
-	if err := riskutils.ValidateSpec(det.Spec); err != nil {
-		return err
+func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
+	if err := riskutils.ValidateDetectionRuleSpec(rule.Spec); err != nil {
+		return false, err
 	}
 
-	interval := riskutils.GetInterval(det.Spec)
-	kinds := riskutils.GetKinds(det.Spec)
-	revision := getRevision(det.Spec)
-
-	state, err := s.getDetectionState(ctx, s.db, det.Metadata.Uid)
-	if err != nil {
+	isBehind := false
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		var err error
+		isBehind, err = s.doRunRule(ctx, tx, rule, now)
 		return err
+	})
+
+	return isBehind, err
+}
+
+func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
+	uid := rule.Metadata.Uid
+	kinds := riskutils.GetKinds(rule.Spec)
+	revision := getRevision(rule.Spec)
+
+	state, err := getRuleState(ctx, tx, uid)
+	if err != nil {
+		return false, err
 	}
 
 	if state == nil || state.revision != revision || state.evaluatedThrough.IsZero() {
-		return s.activateDetection(ctx, det.Metadata.Uid, revision, state, interval, now)
+		return true, s.activateRule(ctx, tx, uid, revision, state, now)
 	}
 
-	if usesUsers(det.Spec) && !s.isUsersSynced() {
-		return nil
+	if usesUsers(rule.Spec) && !s.isUsersSynced() {
+		return false, nil
 	}
 
-	watermark, err := s.getWatermark(ctx, s.db, kinds)
+	hi, err := s.getWatermark(ctx, tx, kinds)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if watermark.IsZero() {
-		return nil
+	if hi.IsZero() {
+		return false, nil
 	}
 
-	rewindFrom, scannedThrough, err := s.getRewind(ctx, kinds, state.scannedThrough, now)
+	rewindFrom, scannedThrough, err := s.getRewind(ctx, tx, kinds, state.scannedThrough, now)
 	if err != nil {
-		return err
+		return false, err
 	}
 
 	lo := state.evaluatedThrough
-	if !rewindFrom.IsZero() {
-		if target := alignDown(rewindFrom, interval); target.Before(lo) {
-			lo = target
-		}
+	if !rewindFrom.IsZero() && rewindFrom.Before(lo) {
+		lo = rewindFrom
 	}
 	if lo.Before(state.activeFrom) {
 		lo = state.activeFrom
 	}
-
-	hi := alignDown(watermark, interval)
 	if !lo.Before(hi) {
-		return nil
+		return false, nil
 	}
 
-	if limit := lo.Add(maxRunRange / interval * interval); hi.After(limit) {
+	isBehind := false
+	if limit := lo.Add(maxRunRange); hi.After(limit) {
 		hi = limit
+		isBehind = true
 	}
 
 	startedAt := time.Now()
 
-	matches, err := s.evaluate(ctx, s.db, det.Spec, lo, hi, 0)
+	dropped, err := s.evaluateRule(ctx, tx, rule, revision, lo, hi, now)
 	if err != nil {
-		return err
-	}
-
-	gaps, err := s.getGaps(ctx, s.db, kinds, now)
-	if err != nil {
-		return err
-	}
-
-	lookback := riskutils.GetLookback(det.Spec)
-	for _, m := range matches {
-		bucket := alignDown(m.triggerAt, interval)
-		m.isPartial = hasGap(gaps, bucket.Add(-lookback), bucket.Add(interval))
+		return false, err
 	}
 
 	if hi.After(state.evaluatedThrough) {
@@ -318,46 +335,104 @@ func (s *Server) runDetection(ctx context.Context, det *riskv1.Detection, now ti
 		state.scannedThrough = scannedThrough
 	}
 	state.lastRunAt = now
+	state.lastRunDurationMs = uint32(time.Since(startedAt).Milliseconds())
 	state.lastError = ""
-	state.consecutiveFailures = 0
+	if dropped > 0 {
+		state.lastError = fmt.Sprintf(
+			"The DetectionRule raised more than %d Detections within an hour. %d matches were ignored",
+			maxRuleDetections, dropped)
+	}
 
-	return s.applyMatches(ctx, det, revision, lo, hi, matches, state, startedAt)
+	return isBehind, saveRuleState(ctx, tx, state)
 }
 
-type queryer interface {
-	QueryContext(ctx context.Context, query string, args ...any) (*sql.Rows, error)
-}
+func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, revision string,
+	lo, hi, now time.Time) (int, error) {
+	uid := rule.Metadata.Uid
 
-func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.Detection_Spec,
-	lo, hi time.Time, limit int) ([]*match, error) {
-	c, err := compile(spec, lo.UTC(), hi.UTC())
+	var recentCount int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM detection WHERE rule_uid = ? AND created_at > ?`,
+		uid, now.Add(-ruleDetectionsPeriod)).Scan(&recentCount); err != nil {
+		return 0, err
+	}
+
+	mergePeriod := riskutils.GetMergePeriod(rule.Spec)
+	detections, err := listDetections(ctx, tx,
+		`rule_uid = ? AND revision = ? AND last_match_at > ? AND first_match_at < ?`,
+		[]any{uid, revision, lo.Add(-mergePeriod).UTC(), hi.Add(mergePeriod).UTC()})
 	if err != nil {
-		return nil, err
+		return 0, err
+	}
+
+	gaps, err := s.getGaps(ctx, tx, riskutils.GetKinds(rule.Spec), now)
+	if err != nil {
+		return 0, err
+	}
+
+	m := newMerger(rule, revision, maxRuleDetections-recentCount, detections)
+	if err := s.evaluate(ctx, tx, rule.Spec, gaps, lo, hi, m); err != nil {
+		return 0, err
+	}
+
+	if err := s.setEvents(ctx, tx, rule.Spec, m.changed); err != nil {
+		return 0, err
+	}
+
+	hasRisk := false
+	for _, det := range m.changed {
+		det.touch(now, nil, "")
+		hasRisk = hasRisk || det.item.Status.Risk != nil
+	}
+
+	if err := s.saveDetections(ctx, tx, m.changed); err != nil {
+		return 0, err
+	}
+
+	for _, det := range m.changed {
+		if !det.isNew {
+			continue
+		}
+		if err := s.addFeedCreate(ctx, tx, det.item, now); err != nil {
+			return 0, err
+		}
+	}
+
+	if hasRisk {
+		if err := s.refreshEntityRisks(ctx, tx, now); err != nil {
+			return 0, err
+		}
+	}
+
+	return m.dropped, nil
+}
+
+func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
+	gaps []*gapRange, lo, hi time.Time, m *merger) error {
+	c, err := compile(spec, lo, hi)
+	if err != nil {
+		return err
 	}
 
 	rows, err := q.QueryContext(ctx, c.query, c.args...)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	defer rows.Close()
 
-	var ret []*match
+	lookback := getLookback(spec)
 	for rows.Next() {
-		if limit > 0 && len(ret) >= limit {
-			return nil, errTooManyMatches
+		item, err := c.scan(rows)
+		if err != nil {
+			return err
 		}
 
-		m, err := c.scan(rows)
-		if err != nil {
-			return nil, err
-		}
-		ret = append(ret, m)
+		item.isPartial = needsFullHistory(spec) && hasGap(gaps, item.at.Add(-lookback), item.at)
+		m.add(item)
 	}
 
-	return ret, rows.Err()
+	return rows.Err()
 }
-
-var errTooManyMatches = errors.New("too many matches")
 
 type gapRange struct {
 	from time.Time
@@ -403,35 +478,38 @@ func hasGap(gaps []*gapRange, lo, hi time.Time) bool {
 	return false
 }
 
-func (s *Server) cleanupDetectionStates(ctx context.Context, active map[string]bool) error {
-	rows, err := s.db.QueryContext(ctx, `SELECT uid FROM detection_state`)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
+func (s *Server) cleanupRuleStates(ctx context.Context, active map[string]bool, now time.Time) error {
 	var stale []string
-	for rows.Next() {
+	if err := queryRows(ctx, s.db, `SELECT uid FROM rule_state`, nil, func(row rowScanner) error {
 		var uid string
-		if err := rows.Scan(&uid); err != nil {
+		if err := row.Scan(&uid); err != nil {
 			return err
 		}
 		if !active[uid] {
 			stale = append(stale, uid)
 		}
-	}
-	if err := rows.Err(); err != nil {
+		return nil
+	}); err != nil {
 		return err
 	}
-	rows.Close()
 
-	for _, uid := range stale {
-		if _, err := s.db.ExecContext(ctx, `DELETE FROM detection_state WHERE uid = ?`, uid); err != nil {
-			return err
-		}
-
-		s.setDetectionSuccess(uid)
+	if len(stale) == 0 {
+		return nil
 	}
 
-	return nil
+	s.mu.Lock()
+	for _, uid := range stale {
+		delete(s.attempts, uid)
+	}
+	s.mu.Unlock()
+
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		for _, uid := range stale {
+			if _, err := tx.ExecContext(ctx, `DELETE FROM rule_state WHERE uid = ?`, uid); err != nil {
+				return err
+			}
+		}
+
+		return s.refreshEntityRisks(ctx, tx, now)
+	})
 }

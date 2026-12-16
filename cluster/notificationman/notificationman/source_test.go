@@ -9,6 +9,7 @@
 package notificationman
 
 import (
+	"context"
 	"database/sql"
 	"encoding/json"
 	"fmt"
@@ -18,13 +19,16 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
+	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
@@ -507,4 +511,99 @@ func TestSourceGapPersistFailure(t *testing.T) {
 	require.Len(t, deliveries, 1)
 	assert.Equal(t, enterprisev1.NotificationEvent_EventsDroppedData_SOURCE_TRIMMED,
 		getEventsDroppedData(t, deliveries[0]).Reason)
+}
+
+type fakeDetectionC struct {
+	criskv1.DetectionWatchServiceClient
+	streams chan *fakeWatchStream
+	opts    chan *rmetav1.WatchOptions
+}
+
+func (c *fakeDetectionC) WatchDetection(ctx context.Context,
+	req *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
+	c.opts <- proto.CloneOf(req)
+	stream := <-c.streams
+	stream.ctx = ctx
+	return stream, nil
+}
+
+func TestSourceDetection(t *testing.T) {
+	tst := newTestServer(t)
+	detectionC := &fakeDetectionC{
+		streams: make(chan *fakeWatchStream, 10),
+		opts:    make(chan *rmetav1.WatchOptions, 10),
+	}
+	tst.srv.detectionC = detectionC
+
+	raised := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", fAll(
+		fResource(&enterprisev1.Notification_Spec_Filter_Resource{
+			ApiVersion: "risk/v1",
+			Kind:       "Detection",
+			Operations: []enterprisev1.Notification_Spec_Filter_Resource_Operation{
+				enterprisev1.Notification_Spec_Filter_Resource_CREATE,
+			},
+		}),
+		fCondition(&corev1.Condition{
+			Type: &corev1.Condition_Match{
+				Match: `ctx.event.data.object.status.severity in ["HIGH", "CRITICAL"]`,
+			},
+		}),
+	)))
+	reviewed := tst.addNotification(t, "n2", newWebhookSpec("https://example.com", fAll(
+		fResource(&enterprisev1.Notification_Spec_Filter_Resource{ApiVersion: "risk/v1", Kind: "Detection"}),
+		fChanged("status.review"),
+	)))
+
+	newDetection := func(name string, severity riskv1.Severity) *riskv1.Detection {
+		return &riskv1.Detection{
+			ApiVersion: "risk/v1",
+			Kind:       "Detection",
+			Metadata:   testMetadata(name),
+			Status: &riskv1.Detection_Status{
+				Severity: severity,
+				Review: &riskv1.Detection_Status_Review{
+					State: riskv1.Detection_Status_Review_OPEN,
+				},
+			},
+		}
+	}
+
+	high := newDetection("high", riskv1.Severity_HIGH)
+	highReviewed := proto.CloneOf(high)
+	highReviewed.Metadata.ResourceVersion = vutils.UUIDv7()
+	highReviewed.Status.Review.State = riskv1.Detection_Status_Review_FALSE_POSITIVE
+
+	newReader := func() *sourceReader {
+		return &sourceReader{
+			s:    tst.srv,
+			kind: notificationutils.GetKind("risk/v1", "Detection"),
+			done: make(chan struct{}),
+		}
+	}
+
+	detectionC.streams <- newFakeWatchStream(status.Error(codes.Unavailable, "closed"),
+		&rmetav1.WatchEvent{Id: "epoch-5"},
+		&rmetav1.WatchEvent{Id: "epoch-6", Event: newCreateEvent(high)},
+		&rmetav1.WatchEvent{Id: "epoch-7", Event: newCreateEvent(newDetection("low", riskv1.Severity_LOW))},
+		&rmetav1.WatchEvent{Id: "epoch-8", Event: newUpdateEvent(highReviewed, high)},
+	)
+
+	require.NotNil(t, newReader().doRun(tst.ctx))
+	assert.Equal(t, "$", (<-detectionC.opts).AfterID)
+
+	deliveries := listAllDeliveries(t, tst, raised.uid())
+	require.Len(t, deliveries, 1)
+	assert.Equal(t, "com.octelium.risk.v1.Detection.created", deliveries[0].eventType)
+	assert.Equal(t, "risk/v1/Detection/high", deliveries[0].eventSubject)
+
+	deliveries = listAllDeliveries(t, tst, reviewed.uid())
+	require.Len(t, deliveries, 1)
+	assert.Equal(t, "com.octelium.risk.v1.Detection.updated", deliveries[0].eventType)
+
+	detectionC.streams <- newFakeWatchStream(status.Error(codes.Unavailable, "closed"),
+		&rmetav1.WatchEvent{Id: "epoch-9", Event: newCreateEvent(newDetection("critical", riskv1.Severity_CRITICAL))},
+	)
+	require.NotNil(t, newReader().doRun(tst.ctx))
+	assert.Equal(t, "epoch-8", (<-detectionC.opts).AfterID)
+	assert.Len(t, listAllDeliveries(t, tst, raised.uid()), 2)
 }

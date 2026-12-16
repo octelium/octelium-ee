@@ -95,12 +95,14 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		if k8s.Subresource != "" {
 			ev.Target = fmt.Sprintf("%s/%s", k8s.Resource, k8s.Subresource)
 		}
-		ev.Code = int32(k8s.GetHttp().GetResponse().GetCode())
+		ev.Code = getHTTPCode(k8s.GetHttp())
 	case info.GetGrpc() != nil:
 		grpc := info.GetGrpc()
 		ev.Action = grpc.Method
 		ev.Target = grpc.ServiceFullName
-		ev.Code = grpc.Status
+		if ev.Outcome != riskv1.Event_DENIED {
+			ev.Code = &grpc.Status
+		}
 	case info.GetSsh() != nil:
 		ssh := info.GetSsh()
 		if ssh.Type == corev1.AccessLog_Entry_Info_SSH_SESSION_RECORDING {
@@ -132,7 +134,8 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		dns := info.GetDns()
 		ev.Action = getEnumName(dns.Type)
 		ev.Target = dns.Name
-		ev.Code = int32(dns.Rcode)
+		rcode := int32(dns.Rcode)
+		ev.Code = &rcode
 	case info.GetMcp() != nil:
 		mcp := info.GetMcp()
 		if mcp.Type == corev1.AccessLog_Entry_Info_MCP_STREAM_START {
@@ -140,7 +143,9 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		}
 		ev.Action = mcp.Method
 		ev.Target = mcp.Name
-		ev.Code = mcp.ErrorCode
+		if mcp.ErrorCode != 0 {
+			ev.Code = &mcp.ErrorCode
+		}
 		if mcp.IsProtocolError {
 			ev.Flags = append(ev.Flags, riskv1.Event_PROTOCOL_ERROR)
 		}
@@ -157,7 +162,7 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		if ev.Target == "" {
 			ev.Target = llm.GetModel().GetRequested()
 		}
-		ev.Code = int32(llm.GetHttp().GetResponse().GetCode())
+		ev.Code = getHTTPCode(llm.GetHttp())
 		ev.Flags = getLLMFlags(llm)
 	}
 
@@ -169,7 +174,16 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 func setHTTPEvent(ev *riskv1.Event, info *corev1.AccessLog_Entry_Info_HTTP) {
 	ev.Action = info.GetRequest().GetMethod()
 	ev.Target = info.GetRequest().GetPath()
-	ev.Code = int32(info.GetResponse().GetCode())
+	ev.Code = getHTTPCode(info)
+}
+
+func getHTTPCode(info *corev1.AccessLog_Entry_Info_HTTP) *int32 {
+	code := int32(info.GetResponse().GetCode())
+	if code == 0 {
+		return nil
+	}
+
+	return &code
 }
 
 func getLLMFlags(llm *corev1.AccessLog_Entry_Info_LLM) []riskv1.Event_Flag {

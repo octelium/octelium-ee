@@ -1,3 +1,4 @@
+import * as CoreP from "@/apis/corev1/corev1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import { TONE_DOT, TONE_SOFT } from "@/components/ResourceLayout/overview";
@@ -31,6 +32,15 @@ export const SEVERITIES = [
   RiskP.Severity.CRITICAL,
 ];
 
+export const RiskLevel = CoreP.RiskState_Level;
+
+export const RISK_LEVELS = [
+  RiskLevel.LOW,
+  RiskLevel.MEDIUM,
+  RiskLevel.HIGH,
+  RiskLevel.CRITICAL,
+];
+
 export const SEVERITY_META: Record<
   number,
   { label: string; tone: Tone; description: string }
@@ -38,30 +48,30 @@ export const SEVERITY_META: Record<
   [RiskP.Severity.LOW]: {
     label: "Low",
     tone: "info",
-    description: "Worth knowing. Contributes for 4 hours.",
+    description: "Worth knowing. Raises the risk for 4 hours.",
   },
   [RiskP.Severity.MEDIUM]: {
     label: "Medium",
     tone: "warning",
-    description: "Needs a look. Contributes for 24 hours.",
+    description: "Needs a look. Raises the risk for 24 hours.",
   },
   [RiskP.Severity.HIGH]: {
     label: "High",
     tone: "danger",
-    description: "Likely an attack. Contributes for 24 hours.",
+    description: "Likely an attack. Raises the risk for 24 hours.",
   },
   [RiskP.Severity.CRITICAL]: {
     label: "Critical",
     tone: "danger",
-    description: "Act now. Contributes for 72 hours.",
+    description: "Act now. Raises the risk for 72 hours.",
   },
 };
 
-export const severityLabel = (severity?: RiskP.Severity) =>
+export const severityLabel = (severity?: number) =>
   severity ? (SEVERITY_META[severity]?.label ?? "Unknown") : "None";
 
 export const SeverityBadge = (props: {
-  severity?: RiskP.Severity;
+  severity?: number;
   emptyLabel?: string;
   className?: string;
 }) => {
@@ -93,32 +103,32 @@ export const CATEGORY_META: Record<
   number,
   { label: string; icon: LucideIcon; description: string }
 > = {
-  [RiskP.Detection_Spec_Category.AUTHENTICATION]: {
+  [RiskP.DetectionRule_Spec_Category.AUTHENTICATION]: {
     label: "Authentication",
     icon: Fingerprint,
     description: "How the Users authenticate",
   },
-  [RiskP.Detection_Spec_Category.ACCESS]: {
+  [RiskP.DetectionRule_Spec_Category.ACCESS]: {
     label: "Access",
     icon: DoorOpen,
     description: "How the Users access the Services",
   },
-  [RiskP.Detection_Spec_Category.ADMINISTRATION]: {
+  [RiskP.DetectionRule_Spec_Category.ADMINISTRATION]: {
     label: "Administration",
     icon: Settings2,
     description: "Changes of the Cluster's resources",
   },
-  [RiskP.Detection_Spec_Category.AI]: {
+  [RiskP.DetectionRule_Spec_Category.AI]: {
     label: "AI",
     icon: BrainCircuit,
     description: "LLM and MCP Services and AI agents",
   },
-  [RiskP.Detection_Spec_Category.DATA]: {
+  [RiskP.DetectionRule_Spec_Category.DATA]: {
     label: "Data",
     icon: Database,
     description: "Access to databases and secrets",
   },
-  [RiskP.Detection_Spec_Category.NETWORK]: {
+  [RiskP.DetectionRule_Spec_Category.NETWORK]: {
     label: "Network",
     icon: Network,
     description: "DNS and network connections",
@@ -126,14 +136,14 @@ export const CATEGORY_META: Record<
 };
 
 export const CATEGORIES = Object.keys(CATEGORY_META).map(
-  (key) => Number(key) as RiskP.Detection_Spec_Category,
+  (key) => Number(key) as RiskP.DetectionRule_Spec_Category,
 );
 
-export const categoryLabel = (category?: RiskP.Detection_Spec_Category) =>
+export const categoryLabel = (category?: RiskP.DetectionRule_Spec_Category) =>
   category ? (CATEGORY_META[category]?.label ?? "Unknown") : "Uncategorized";
 
 export const CategoryLabel = (props: {
-  category?: RiskP.Detection_Spec_Category;
+  category?: RiskP.DetectionRule_Spec_Category;
 }) => {
   const meta = props.category ? CATEGORY_META[props.category] : undefined;
   const Icon = meta?.icon;
@@ -212,7 +222,7 @@ export const FLAGS = Object.keys(FLAG_META).map(
   (key) => Number(key) as RiskP.Event_Flag,
 );
 
-export type RuleKind = NonNullable<RiskP.Detection_Spec["type"]["oneofKind"]>;
+export type RuleKind = NonNullable<RiskP.DetectionRule_Spec["type"]["oneofKind"]>;
 
 export const RULE_META: Record<
   RuleKind,
@@ -221,7 +231,7 @@ export const RULE_META: Record<
   threshold: {
     label: "Threshold",
     icon: TrendingUp,
-    description: "Too many Events, or too many distinct values, within an interval.",
+    description: "Too many Events, or too many distinct values, within a window.",
   },
   newValue: {
     label: "New value",
@@ -231,7 +241,7 @@ export const RULE_META: Record<
   sequence: {
     label: "Sequence",
     icon: GitCompareArrows,
-    description: "Some Events followed by another one within a time span.",
+    description: "Some Events followed by another one within a window.",
   },
   impossibleTravel: {
     label: "Impossible travel",
@@ -251,153 +261,178 @@ export const RISK_TARGET_META: Record<
   number,
   { label: string; description: string }
 > = {
-  [RiskP.Detection_Spec_RiskTarget.RISK_TARGET_UNSET]: {
+  [RiskP.EntityRisk_Kind.KIND_UNSET]: {
     label: "Report only",
-    description: "The Signals are reported. They do not change any risk.",
+    description: "The Detections are reported. They do not change any risk.",
   },
-  [RiskP.Detection_Spec_RiskTarget.USER]: {
+  [RiskP.EntityRisk_Kind.USER]: {
     label: "User",
-    description: "A Signal raises the risk of its User to its severity.",
+    description: "Raises the risk of the User to the severity.",
   },
-  [RiskP.Detection_Spec_RiskTarget.SESSION]: {
+  [RiskP.EntityRisk_Kind.SESSION]: {
     label: "Session",
     description:
-      "A Signal raises the risk of its Session to its severity, and the risk of its User to one level lower.",
+      "Raises the risk of the Session to the severity, and the risk of its User to one level lower.",
   },
 };
 
-export const SIGNAL_STATE_META: Record<number, { label: string; tone: Tone }> = {
-  [RiskP.Signal_Status_State.ACTIVE]: { label: "Active", tone: "danger" },
-  [RiskP.Signal_Status_State.RETRACTED]: { label: "Retracted", tone: "neutral" },
-};
+export const ReviewState = RiskP.Detection_Status_Review_State;
 
-export const CASE_STATE_META: Record<number, { label: string; tone: Tone }> = {
-  [RiskP.Case_Status_State.OPEN]: { label: "Open", tone: "danger" },
-  [RiskP.Case_Status_State.ACKNOWLEDGED]: {
+export const REVIEW_META: Record<
+  number,
+  { label: string; tone: Tone; description: string; dismisses: boolean; isFinal: boolean }
+> = {
+  [ReviewState.OPEN]: {
+    label: "Open",
+    tone: "danger",
+    description: "Nobody has looked at it yet.",
+    dismisses: false,
+    isFinal: false,
+  },
+  [ReviewState.ACKNOWLEDGED]: {
     label: "Acknowledged",
     tone: "warning",
-  },
-  [RiskP.Case_Status_State.RESOLVED]: { label: "Resolved", tone: "success" },
-};
-
-export const DISPOSITION_META: Record<
-  number,
-  { label: string; description: string; dismisses: boolean }
-> = {
-  [RiskP.Case_Status_Disposition.TRUE_POSITIVE]: {
-    label: "True positive",
-    description: "The Signals are real threats.",
+    description: "Someone is investigating it.",
     dismisses: false,
+    isFinal: false,
   },
-  [RiskP.Case_Status_Disposition.BENIGN_POSITIVE]: {
+  [ReviewState.TRUE_POSITIVE]: {
+    label: "True positive",
+    tone: "info",
+    description: "A real threat. It keeps raising the risk until it expires.",
+    dismisses: false,
+    isFinal: true,
+  },
+  [ReviewState.BENIGN_POSITIVE]: {
     label: "Benign positive",
+    tone: "neutral",
     description: "Real but expected, such as a penetration test.",
     dismisses: true,
+    isFinal: true,
   },
-  [RiskP.Case_Status_Disposition.FALSE_POSITIVE]: {
+  [ReviewState.FALSE_POSITIVE]: {
     label: "False positive",
-    description: "The Detection was wrong.",
+    tone: "neutral",
+    description: "The Detection Rule was wrong.",
     dismisses: true,
-  },
-  [RiskP.Case_Status_Disposition.DUPLICATE]: {
-    label: "Duplicate",
-    description: "Another Case already covers it.",
-    dismisses: false,
+    isFinal: true,
   },
 };
+
+export const REVIEW_STATES = [
+  ReviewState.OPEN,
+  ReviewState.ACKNOWLEDGED,
+  ReviewState.TRUE_POSITIVE,
+  ReviewState.BENIGN_POSITIVE,
+  ReviewState.FALSE_POSITIVE,
+];
 
 export const MODE_META: Record<
   number,
-  { label: string; tone: Tone; description: string; state: string }
+  { label: string; tone: Tone; description: string }
 > = {
   [RiskP.ResponsePolicy_Spec_Mode.REPORT_ONLY]: {
     label: "Report only",
     tone: "info",
     description: "Records what would have been done. Nothing is applied.",
-    state: "SIMULATED Actions",
   },
   [RiskP.ResponsePolicy_Spec_Mode.REQUIRE_APPROVAL]: {
     label: "Require approval",
     tone: "warning",
-    description: "Every Action waits for a person to approve it.",
-    state: "PENDING_APPROVAL Actions",
+    description: "Every Response Action waits for a person to approve it.",
   },
   [RiskP.ResponsePolicy_Spec_Mode.AUTOMATIC]: {
     label: "Automatic",
     tone: "danger",
-    description: "The Actions are applied at once, up to the hourly limit.",
-    state: "applied Actions",
+    description: "The Response Actions are applied at once, up to the hourly limit.",
   },
 };
 
 export const ACTION_STATE_META: Record<number, { label: string; tone: Tone }> = {
-  [RiskP.Action_Status_State.SIMULATED]: { label: "Simulated", tone: "neutral" },
-  [RiskP.Action_Status_State.PENDING_APPROVAL]: {
+  [RiskP.ResponseAction_Status_State.SIMULATED]: { label: "Simulated", tone: "neutral" },
+  [RiskP.ResponseAction_Status_State.PENDING_APPROVAL]: {
     label: "Pending approval",
     tone: "warning",
   },
-  [RiskP.Action_Status_State.APPROVED]: { label: "Applying", tone: "info" },
-  [RiskP.Action_Status_State.APPLIED]: { label: "In effect", tone: "danger" },
-  [RiskP.Action_Status_State.COMPLETED]: { label: "Completed", tone: "success" },
-  [RiskP.Action_Status_State.REJECTED]: { label: "Rejected", tone: "neutral" },
-  [RiskP.Action_Status_State.REVERTING]: { label: "Reverting", tone: "info" },
-  [RiskP.Action_Status_State.REVERTED]: { label: "Reverted", tone: "neutral" },
-  [RiskP.Action_Status_State.EXPIRED]: { label: "Expired", tone: "neutral" },
-  [RiskP.Action_Status_State.FAILED]: { label: "Failed", tone: "danger" },
+  [RiskP.ResponseAction_Status_State.APPROVED]: { label: "Applying", tone: "info" },
+  [RiskP.ResponseAction_Status_State.APPLIED]: { label: "In effect", tone: "danger" },
+  [RiskP.ResponseAction_Status_State.COMPLETED]: { label: "Completed", tone: "success" },
+  [RiskP.ResponseAction_Status_State.REJECTED]: { label: "Rejected", tone: "neutral" },
+  [RiskP.ResponseAction_Status_State.REVERTING]: { label: "Reverting", tone: "info" },
+  [RiskP.ResponseAction_Status_State.REVERTED]: { label: "Reverted", tone: "neutral" },
+  [RiskP.ResponseAction_Status_State.EXPIRED]: { label: "Expired", tone: "neutral" },
+  [RiskP.ResponseAction_Status_State.FAILED]: { label: "Failed", tone: "danger" },
 };
 
-export type ActionKind = NonNullable<RiskP.Action_Spec["type"]["oneofKind"]>;
+export const ACTION_STATES = [
+  RiskP.ResponseAction_Status_State.PENDING_APPROVAL,
+  RiskP.ResponseAction_Status_State.APPROVED,
+  RiskP.ResponseAction_Status_State.APPLIED,
+  RiskP.ResponseAction_Status_State.COMPLETED,
+  RiskP.ResponseAction_Status_State.REVERTED,
+  RiskP.ResponseAction_Status_State.REJECTED,
+  RiskP.ResponseAction_Status_State.EXPIRED,
+  RiskP.ResponseAction_Status_State.FAILED,
+  RiskP.ResponseAction_Status_State.SIMULATED,
+];
 
-export const ACTION_META: Record<
-  ActionKind,
-  { label: string; icon: LucideIcon; description: string; isSession: boolean }
+export type Effect = RiskP.ResponseAction_Spec_Effect;
+
+export type EffectKind = NonNullable<Effect["type"]["oneofKind"]>;
+
+export const EFFECT_META: Record<
+  EffectKind,
+  { label: string; icon: LucideIcon; description: string }
 > = {
   restrictAccess: {
     label: "Restrict access",
     icon: Ban,
     description:
       "Deny access to all or some Services for a while. It can be reverted.",
-    isSession: false,
   },
-  revokeSession: {
-    label: "Revoke Session",
+  revokeSessions: {
+    label: "Revoke Sessions",
     icon: LogOut,
-    description: "Delete the Session so that it must authenticate again.",
-    isSession: true,
+    description: "Delete the Session, or every Session of the User.",
   },
   requireReauthentication: {
     label: "Require re-authentication",
     icon: KeyRound,
     description:
-      "Block the Session until it authenticates again with an Authenticator.",
-    isSession: true,
+      "Block the Session, or every Session of the User, until it authenticates again.",
   },
 };
 
-export const ACTION_KINDS: ActionKind[] = [
+export const EFFECT_KINDS: EffectKind[] = [
   "restrictAccess",
-  "revokeSession",
+  "revokeSessions",
   "requireReauthentication",
 ];
 
-export const newActionType = (kind: ActionKind): RiskP.Action_Spec["type"] => {
+export const newEffect = (kind: EffectKind): Effect => {
   switch (kind) {
-    case "revokeSession":
-      return {
-        oneofKind: "revokeSession",
-        revokeSession: RiskP.Action_Spec_RevokeSession.create(),
-      };
+    case "revokeSessions":
+      return RiskP.ResponseAction_Spec_Effect.create({
+        type: {
+          oneofKind: "revokeSessions",
+          revokeSessions: RiskP.ResponseAction_Spec_Effect_RevokeSessions.create(),
+        },
+      });
     case "requireReauthentication":
-      return {
-        oneofKind: "requireReauthentication",
-        requireReauthentication:
-          RiskP.Action_Spec_RequireReauthentication.create(),
-      };
+      return RiskP.ResponseAction_Spec_Effect.create({
+        type: {
+          oneofKind: "requireReauthentication",
+          requireReauthentication:
+            RiskP.ResponseAction_Spec_Effect_RequireReauthentication.create(),
+        },
+      });
     default:
-      return {
-        oneofKind: "restrictAccess",
-        restrictAccess: RiskP.Action_Spec_RestrictAccess.create(),
-      };
+      return RiskP.ResponseAction_Spec_Effect.create({
+        type: {
+          oneofKind: "restrictAccess",
+          restrictAccess: RiskP.ResponseAction_Spec_Effect_RestrictAccess.create(),
+        },
+      });
   }
 };
 

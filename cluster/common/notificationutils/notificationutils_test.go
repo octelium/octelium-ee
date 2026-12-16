@@ -39,7 +39,7 @@ func TestKinds(t *testing.T) {
 
 	for _, arg := range [][2]string{
 		{"core/v1", "Service"}, {"core/v1", "Secret"}, {"enterprise/v1", "Notification"},
-		{"access/v1", "Request"}, {"risk/v1", "Case"}, {"cordium/v1", "Workspace"},
+		{"access/v1", "Request"}, {"risk/v1", "Detection"}, {"risk/v1", "ResponseAction"}, {"cordium/v1", "Workspace"},
 	} {
 		k := GetKind(arg[0], arg[1])
 		require.NotNil(t, k, arg)

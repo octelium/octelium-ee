@@ -1,300 +1,400 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
+import CopyText from "@/components/CopyText";
+import { formatLatLng, hasCoordinates } from "@/components/GeoMap/geo";
+import { RefLabel, hasRef } from "@/components/ResourceLayout/overviewItems";
 import {
   HeroStat,
   MutedValue,
   OverviewHero,
   OverviewNotice,
   TonePill,
-  formatDuration,
 } from "@/components/ResourceLayout/overview";
+import { CountryFlag } from "@/components/SelectCountry/CountryFlag";
 import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
-import { getResourceRef } from "@/utils/pb";
-import { Button } from "@mantine/core";
+import { printServiceMode } from "@/utils/pb";
 import {
   AlertTriangle,
-  Ban,
-  BellRing,
-  CirclePause,
+  CheckCheck,
+  Clock3,
   Crosshair,
-  Filter,
-  Gauge,
+  FileSearch,
   Siren,
+  TrendingUp,
+  User,
 } from "lucide-react";
-import { Link } from "react-router";
 import {
   CategoryLabel,
   Chip,
   Chips,
-  RISK_TARGET_META,
-  RULE_META,
+  EVENT_KIND_META,
+  FIELD_META,
+  FLAG_META,
+  OUTCOME_META,
+  refValue,
+  SEVERITY_META,
   SeverityBadge,
-  fieldList,
+  withKind,
 } from "../common";
-import { useRiskStatus, useSignals } from "../queries";
-import { SignalTable } from "../Signal/shared";
+import { useEntityRisk } from "../queries";
+import { describeResult, isDismissed, isOpen, raisesRisk } from "./result";
 import {
-  DEFAULT_INTERVAL,
-  DEFAULT_SUPPRESSION,
-  describeRule,
-  filterEntries,
-  getGroupBy,
-  getRuleKind,
-  ruleDetails,
-} from "./rules";
+  detectionRuleRef,
+  detectionServiceRef,
+  detectionSessionRef,
+  detectionUserRef,
+  FieldValue,
+  reviewMeta,
+} from "./shared";
 
-export const findDetectionState = (
-  status: RiskP.GetStatusResponse | undefined,
-  item: RiskP.Detection,
-) =>
-  status?.detections.find((state) =>
-    state.detectionRef?.uid
-      ? state.detectionRef.uid === item.metadata?.uid
-      : state.detectionRef?.name === item.metadata?.name,
-  );
-
-const LABELED_KEYS = ["kinds", "outcomes", "modes", "flags", "userTypes"];
-
-const FilterView = (props: { filter?: RiskP.EventFilter; empty: string }) => {
-  const entries = filterEntries(props.filter);
-  if (entries.length === 0) return <MutedValue>{props.empty}</MutedValue>;
+const EventsTable = (props: { events: RiskP.Event[] }) => {
+  if (props.events.length === 0) {
+    return (
+      <p className="m-4 rounded-lg border border-dashed border-slate-300 px-3 py-3 text-center text-xs text-slate-500">
+        No Event is stored for this Detection.
+      </p>
+    );
+  }
   return (
-    <span className="flex min-w-0 flex-col gap-1">
-      {entries.map((entry) => (
-        <span key={entry.key} className="flex min-w-0 flex-wrap items-center gap-1.5">
-          <span className="text-xs text-slate-500">{entry.label}</span>
-          <Chips>
-            {entry.values.map((value) => (
-              <Chip key={value} mono={!LABELED_KEYS.includes(entry.key)}>
-                {value}
-              </Chip>
-            ))}
-          </Chips>
-        </span>
-      ))}
-    </span>
+    <div className="m-4 min-w-0 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <table className="w-full min-w-[720px] text-left text-xs">
+        <thead className="border-b border-slate-200 bg-slate-50/70 text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
+          <tr>
+            <th className="px-3 py-2 font-semibold">Event</th>
+            <th className="px-3 py-2 font-semibold">Outcome</th>
+            <th className="px-3 py-2 font-semibold">Action and target</th>
+            <th className="px-3 py-2 font-semibold">Subject</th>
+            <th className="px-3 py-2 font-semibold">Source</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {props.events.map((event, index) => {
+            const known = !!event.createdAt;
+            const outcome = OUTCOME_META[event.outcome];
+            return (
+              <tr key={`${event.id}-${index}`} className="align-top">
+                <td className="px-3 py-2">
+                  <span className="flex flex-col gap-0.5">
+                    <span className="font-semibold text-slate-800">
+                      {EVENT_KIND_META[event.kind]?.label ?? "Event"}
+                    </span>
+                    {known ? (
+                      <span className="text-slate-500">
+                        <TimeAgo rfc3339={event.createdAt} />
+                      </span>
+                    ) : (
+                      <span className="text-micro text-slate-400">No longer stored</span>
+                    )}
+                    <span className="flex items-center gap-1 font-mono text-micro text-slate-400">
+                      <span className="max-w-32 truncate">{event.id}</span>
+                      <CopyText value={event.id} hide />
+                    </span>
+                  </span>
+                </td>
+                <td className="px-3 py-2">
+                  {known && (
+                    <span className="flex flex-col items-start gap-1">
+                      {outcome && <Chip tone={outcome.tone}>{outcome.label}</Chip>}
+                      {event.reason && (
+                        <span className="font-mono text-micro text-slate-500">{event.reason}</span>
+                      )}
+                      {event.code !== undefined && (
+                        <span className="text-micro text-slate-500">Code {event.code}</span>
+                      )}
+                    </span>
+                  )}
+                </td>
+                <td className="max-w-72 px-3 py-2">
+                  {known && (
+                    <span className="flex flex-col gap-0.5">
+                      {event.mode !== 0 && (
+                        <span className="text-micro font-semibold text-slate-500">
+                          {printServiceMode(event.mode)}
+                        </span>
+                      )}
+                      <span className="font-mono text-slate-800 [overflow-wrap:anywhere]">
+                        {[event.action, event.target].filter(Boolean).join(" ") || "—"}
+                      </span>
+                      {event.flags.length > 0 && (
+                        <Chips>
+                          {event.flags.map((flag) => (
+                            <Chip key={flag} tone="warning">
+                              {FLAG_META[flag] ?? flag}
+                            </Chip>
+                          ))}
+                        </Chips>
+                      )}
+                    </span>
+                  )}
+                </td>
+                <td className="max-w-56 px-3 py-2">
+                  {known && (
+                    <span className="flex flex-col gap-0.5">
+                      <RefLabel itemRef={withKind(event.userRef, "core/v1", "User")} />
+                      <RefLabel itemRef={withKind(event.serviceRef, "core/v1", "Service")} />
+                    </span>
+                  )}
+                </td>
+                <td className="px-3 py-2">
+                  {known && (
+                    <span className="flex flex-col gap-0.5">
+                      <span className="font-mono text-slate-700">{event.sourceIP || "—"}</span>
+                      {event.country && (
+                        <span className="inline-flex items-center gap-1 text-slate-500">
+                          <CountryFlag code={event.country} />
+                          {event.country}
+                          {Number(event.asn) > 0 && ` · AS${event.asn}`}
+                        </span>
+                      )}
+                    </span>
+                  )}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+    </div>
   );
 };
 
-const DetectionHero = (props: {
-  item: RiskP.Detection;
-  state?: RiskP.GetStatusResponse_DetectionState;
-}) => {
-  const { item, state } = props;
-  const spec = item.spec;
-  const kind = getRuleKind(spec);
-  const failing = !!state?.lastError;
-  const RuleIcon = kind ? RULE_META[kind].icon : Crosshair;
+const getRiskText = (status?: RiskP.Detection_Status) => {
+  if (status?.isPartial) return "Reported only: some logs are missing, so it raises no risk.";
+  if (!status?.risk) return "Reported only: its Detection Rule raises no risk.";
+  if (isDismissed(status.review?.state)) return "Dismissed: it no longer raises any risk.";
+  return raisesRisk(status)
+    ? "It raises the risk until it expires, unless it is dismissed."
+    : "Its risk has expired.";
+};
+
+const DetectionHero = (props: { item: RiskP.Detection }) => {
+  const { item } = props;
+  const status = item.status;
+  const review = reviewMeta(item);
+  const severity = status?.severity ? SEVERITY_META[status.severity] : undefined;
+  const userRef = detectionUserRef(item);
+  const reviewerRef = withKind(status?.review?.userRef, "core/v1", "User");
 
   return (
     <OverviewHero
-      tone={spec?.isDisabled ? "neutral" : failing ? "danger" : "success"}
-      icon={spec?.isDisabled ? <CirclePause size={18} /> : <RuleIcon size={18} />}
+      tone={isOpen(status?.review?.state) ? (severity?.tone ?? "warning") : "neutral"}
+      icon={<Siren size={18} />}
       title={
-        spec?.isDisabled
-          ? "Disabled"
-          : failing
-            ? "The evaluation is failing"
-            : kind
-              ? RULE_META[kind].label
-              : "No rule"
+        <span className="inline-flex flex-wrap items-center gap-x-1.5">
+          {detectionRuleRef(item)?.name ?? "Detection"}
+          {hasRef(userRef) && (
+            <span className="font-normal text-slate-500">for {userRef.name}</span>
+          )}
+        </span>
       }
-      detail={describeRule(spec)}
+      detail={describeResult(status)}
       meta={
         <>
-          <SeverityBadge severity={spec?.severity} />
+          <SeverityBadge severity={status?.severity} />
+          <TonePill tone={review.tone}>{review.label}</TonePill>
           <TonePill>
-            <CategoryLabel category={spec?.category} />
-          </TonePill>
-          <TonePill tone={spec?.riskTarget ? "warning" : "neutral"}>
-            {spec?.riskTarget
-              ? `Raises ${RISK_TARGET_META[spec.riskTarget].label} risk`
-              : "Report only"}
+            <CategoryLabel category={status?.category} />
           </TonePill>
         </>
       }
       aside={
         <>
-          <HeroStat
-            label="Active Signals"
-            value={state ? Number(state.activeSignalCount).toLocaleString() : "—"}
-            tone={state && Number(state.activeSignalCount) > 0 ? "danger" : "neutral"}
-          />
-          <Button
-            component={Link}
-            to={`/risk/signals?detectionRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`}
-            size="compact-xs"
-            variant="subtle"
-            color="gray"
-            leftSection={<Siren size={12} />}
-          >
-            View Signals
-          </Button>
+          <HeroStat label="Last Event" value={<TimeAgo rfc3339={status?.lastEventAt} />} />
+          {raisesRisk(status) && (
+            <span className="text-xs text-slate-500">
+              Raises the risk until <TimeAgo rfc3339={status!.risk!.expiresAt} />
+            </span>
+          )}
         </>
       }
     >
-      {failing && (
-        <OverviewNotice tone="danger" icon={AlertTriangle} title="Last evaluation failed.">
-          {state!.lastError}
-          {state!.consecutiveFailures > 1 &&
-            ` (${state!.consecutiveFailures} failures in a row)`}
+      {hasRef(reviewerRef) && (
+        <OverviewNotice tone={review.tone} icon={CheckCheck} title={`${review.label}.`}>
+          {status?.review?.reason || "No reason was given."}{" "}
+          <span className="text-slate-500">
+            {reviewerRef.name}, <TimeAgo rfc3339={status?.review?.updatedAt} />
+          </span>
+        </OverviewNotice>
+      )}
+      {status?.isPartial && (
+        <OverviewNotice tone="warning" icon={AlertTriangle} title="Some logs are missing.">
+          This Detection is less certain because some of the logs it depends on
+          could not be read. It raises no risk and triggers no Response Policy.
         </OverviewNotice>
       )}
     </OverviewHero>
   );
 };
 
-const RecentSignals = (props: { item: RiskP.Detection }) => {
-  const query = useSignals(
-    RiskP.ListSignalOptions.create({
-      detectionRef: getResourceRef(props.item),
-      includeRetracted: true,
-      common: { itemsPerPage: 20 },
-    }),
-  );
-  if (query.isLoading) {
-    return <div className="m-4 h-24 animate-pulse rounded-lg bg-slate-100" />;
-  }
+const LocationValue = (props: {
+  location?: RiskP.Detection_Status_ImpossibleTravel_Location;
+}) => {
+  const { location } = props;
+  if (!location) return <MutedValue>Unknown</MutedValue>;
   return (
-    <div className="flex flex-col gap-2 p-4">
-      <SignalTable
-        hideDetection
-        signals={query.data?.items ?? []}
-        emptyLabel="This Detection has not raised any Signal."
-      />
-      {(query.data?.listResponseMeta?.hasMore ?? false) && (
-        <Link
-          to={`/risk/signals?detectionRef.name=${encodeURIComponent(props.item.metadata?.name ?? "")}`}
-          className="w-fit text-xs font-semibold text-slate-700 underline-offset-2 hover:underline"
-        >
-          View all Signals
-        </Link>
+    <span className="flex flex-col gap-0.5">
+      {location.country ? (
+        <FieldValue item={{ field: RiskP.Event_Field.COUNTRY, value: location.country }} />
+      ) : (
+        "Unknown country"
       )}
-    </div>
+      <span className="text-micro text-slate-500">
+        <span className="font-mono">{location.sourceIP}</span>
+        {hasCoordinates(location.coordinates) &&
+          ` · ${formatLatLng({
+            lat: location.coordinates!.latitude,
+            lng: location.coordinates!.longitude,
+          })}`}
+        {" · "}
+        <TimeAgo rfc3339={location.createdAt} />
+      </span>
+    </span>
   );
+};
+
+const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainInfo["items"]> => {
+  const type = status?.type;
+  const group = "What happened";
+  switch (type?.oneofKind) {
+    case "threshold":
+      return [
+        ...(type.threshold.count > 0
+          ? [{ label: "Events", group, value: type.threshold.count.toLocaleString() }]
+          : []),
+        ...type.threshold.distinctCounts.map((item) => ({
+          label: `Distinct ${FIELD_META[item.field]?.plural ?? "values"}`,
+          group,
+          value: item.count.toLocaleString(),
+        })),
+      ];
+    case "newValue":
+      return [
+        {
+          label: "First seen",
+          group,
+          span: "full",
+          value: (
+            <Chips>
+              {type.newValue.values.map((value, index) => (
+                <Chip key={index}>
+                  {value.fields.map((item) => (
+                    <span key={item.field} className="inline-flex items-center gap-1">
+                      <span className="font-normal opacity-80">
+                        {FIELD_META[item.field]?.label ?? "Value"}
+                      </span>
+                      <FieldValue item={item} />
+                    </span>
+                  ))}
+                </Chip>
+              ))}
+            </Chips>
+          ),
+        },
+      ];
+    case "sequence":
+      return [
+        {
+          label: "Events of the first step",
+          group,
+          value: type.sequence.firstCount.toLocaleString(),
+        },
+      ];
+    case "impossibleTravel": {
+      const travel = type.impossibleTravel;
+      return [
+        { label: "From", group, value: <LocationValue location={travel.from} /> },
+        { label: "To", group, value: <LocationValue location={travel.to} /> },
+        { label: "Distance", group, value: `${travel.distanceKm.toLocaleString()} km` },
+        {
+          label: "Speed",
+          group,
+          value: travel.speedKmh ? `${travel.speedKmh.toLocaleString()} km/h` : "At the same time",
+        },
+      ];
+    }
+    default:
+      return [];
+  }
 };
 
 export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => {
   const { item } = props;
-  const spec = item.spec;
-  const status = useRiskStatus();
-  const state = findDetectionState(status.data, item);
-  const groupBy = getGroupBy(spec);
+  const status = item.status;
+  const review = reviewMeta(item);
+  const userRef = detectionUserRef(item);
+  const entityRef = withKind(status?.risk?.entityRef, "core/v1", "User") ?? userRef;
+  const entityRisk = useEntityRisk(entityRef);
+  const events = status?.events ?? [];
 
   return {
-    header: <DetectionHero item={item} state={state} />,
-    status: spec?.isDisabled
-      ? { label: "Disabled", tone: "neutral" }
-      : state?.lastError
-        ? { label: "Failing", tone: "danger" }
-        : { label: "Enabled", tone: "success" },
+    header: <DetectionHero item={item} />,
+    status: { label: review.label, tone: review.tone },
     groupOrder: [
-      { title: "Rule", icon: Crosshair },
-      { title: "Events", icon: Filter },
-      { title: "Signals", icon: BellRing },
-      { title: "Evaluation", icon: Gauge },
+      { title: "What happened", icon: Crosshair },
+      { title: "Who", icon: User },
+      { title: "Risk", icon: TrendingUp },
+      { title: "Timeline", icon: Clock3 },
     ],
     items: [
       {
-        label: "Group by",
-        group: "Rule",
-        value: groupBy.length > 0 ? fieldList(groupBy) : <MutedValue>Not grouped</MutedValue>,
+        label: "Detection Rule",
+        primary: true,
+        value: refValue(detectionRuleRef(item)),
       },
-      ...ruleDetails(spec).map((detail) => ({ ...detail, group: "Rule" })),
+      ...resultItems(status),
+      ...(status?.groupBy ?? []).map((value) => ({
+        label: `Same ${FIELD_META[value.field]?.label ?? "value"}`,
+        group: "What happened",
+        value: <FieldValue item={value} />,
+      })),
+      { label: "User", group: "Who", value: refValue(userRef) },
+      { label: "Session", group: "Who", value: refValue(detectionSessionRef(item)) },
       {
-        label: "Filter",
-        group: "Events",
-        layout: "stacked",
-        span: "full",
-        value: <FilterView filter={spec?.filter} empty="Every Event" />,
+        label: "Device",
+        group: "Who",
+        value: refValue(withKind(status?.deviceRef, "core/v1", "Device")),
       },
-      ...(spec?.type.oneofKind === "sequence"
-        ? spec.type.sequence.steps.map((step, index) => ({
-            label: index === 0 ? "First step" : "Last step",
-            group: "Events",
-            layout: "stacked" as const,
-            span: "full" as const,
-            value: (
-              <span className="flex flex-col gap-1">
-                <FilterView filter={step.filter} empty="Every Event" />
-                {index === 0 && (step.minCount || 1) > 1 && (
-                  <span className="text-xs text-slate-500">
-                    At least {(step.minCount || 1).toLocaleString()} Events
-                  </span>
-                )}
-              </span>
-            ),
-          }))
-        : []),
+      { label: "Service", group: "Who", value: refValue(detectionServiceRef(item)) },
       {
-        label: "Exceptions",
-        group: "Events",
-        layout: "stacked",
-        span: "full",
-        icon: Ban,
-        value:
-          (spec?.exceptions.length ?? 0) > 0 ? (
-            <span className="flex flex-col gap-2">
-              {spec!.exceptions.map((exception, index) => (
-                <FilterView key={index} filter={exception} empty="Empty" />
-              ))}
-            </span>
-          ) : (
-            <MutedValue>None</MutedValue>
-          ),
+        label: "Source IP",
+        group: "Who",
+        value: status?.sourceIP ? <span className="font-mono">{status.sourceIP}</span> : undefined,
       },
-      {
-        label: "Severity",
-        group: "Signals",
-        value: <SeverityBadge severity={spec?.severity} />,
-      },
+      { label: "Effect", group: "Risk", span: "full", value: getRiskText(status) },
       {
         label: "Raises the risk of",
-        group: "Signals",
-        value: RISK_TARGET_META[spec?.riskTarget ?? 0]?.label,
+        group: "Risk",
+        value: refValue(withKind(status?.risk?.entityRef, "core/v1", "User")),
       },
       {
-        label: "Interval",
-        group: "Signals",
-        value: formatDuration(spec?.interval, `${DEFAULT_INTERVAL / 60}m (default)`),
-      },
-      {
-        label: "Suppression",
-        group: "Signals",
-        value: formatDuration(spec?.suppression, `${DEFAULT_SUPPRESSION / 3600}h (default)`),
-      },
-      {
-        label: "Evaluated through",
-        group: "Evaluation",
-        value: state?.evaluatedThrough ? (
-          <TimeAgo rfc3339={state.evaluatedThrough} />
-        ) : (
-          <MutedValue>Not evaluated yet</MutedValue>
-        ),
-      },
-      {
-        label: "Last run",
-        group: "Evaluation",
-        value: state?.lastRunAt ? (
-          <span>
-            <TimeAgo rfc3339={state.lastRunAt} />
-            <span className="text-slate-500"> · {state.lastRunDurationMs.toLocaleString()} ms</span>
-          </span>
+        label: "Current risk",
+        group: "Risk",
+        hint: entityRef?.name ? `Of ${entityRef.name}` : undefined,
+        value: hasRef(entityRef) ? (
+          entityRisk.data ? (
+            <SeverityBadge severity={entityRisk.data.level} emptyLabel="No risk" />
+          ) : (
+            <MutedValue>{entityRisk.isLoading ? "Loading" : "Unknown"}</MutedValue>
+          )
         ) : undefined,
       },
       {
-        label: "Rule active since",
-        group: "Evaluation",
-        hint: "Older Events are only history",
-        value: state?.activeFrom ? <TimeAgo rfc3339={state.activeFrom} /> : undefined,
+        label: "First Event",
+        group: "Timeline",
+        value: status?.firstEventAt ? <TimeAgo rfc3339={status.firstEventAt} /> : undefined,
+      },
+      {
+        label: "Last Event",
+        group: "Timeline",
+        value: status?.lastEventAt ? <TimeAgo rfc3339={status.lastEventAt} /> : undefined,
       },
     ],
     sections: [
       {
-        value: "signals",
-        label: "Signals",
-        icon: Siren,
-        content: <RecentSignals item={item} />,
+        value: "events",
+        label: `Events (${events.length}${events.length >= 20 ? "+" : ""})`,
+        icon: FileSearch,
+        content: <EventsTable events={events} />,
       },
     ],
   };

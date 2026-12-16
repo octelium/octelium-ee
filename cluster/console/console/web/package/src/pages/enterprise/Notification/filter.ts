@@ -123,6 +123,18 @@ export const eventTypeNode = (types: string[]): EventTypeNode => ({
   types,
 });
 
+export const changedNode = (paths: string[]): ChangedNode => ({
+  kind: "changed",
+  key: newKey(),
+  paths,
+});
+
+export const matchNode = (match: string): ConditionNode => ({
+  kind: "condition",
+  key: newKey(),
+  condition: CoreP.Condition.create({ type: { oneofKind: "match", match } }),
+});
+
 export const parseFilter = (filter?: Filter): FilterNode | undefined => {
   if (!filter) return undefined;
   const type = filter.type;

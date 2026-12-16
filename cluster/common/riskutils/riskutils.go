@@ -10,12 +10,9 @@ package riskutils
 
 import (
 	"math"
-	"net/netip"
-	"regexp"
 	"slices"
 	"time"
 
-	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -23,41 +20,33 @@ import (
 )
 
 const (
-	DefaultInterval       = 5 * time.Minute
-	MinInterval           = time.Minute
-	MaxInterval           = 24 * time.Hour
-	DefaultSuppression    = time.Hour
-	MaxSuppression        = 7 * 24 * time.Hour
-	DefaultLearningPeriod = 14 * 24 * time.Hour
-	MinLearningPeriod     = 24 * time.Hour
-	MaxLearningPeriod     = 30 * 24 * time.Hour
-	DefaultMinActiveDays  = 3
-	DefaultMaxSpan        = time.Hour
-	MaxMaxSpan            = 24 * time.Hour
-	DefaultMaxSpeedKmh    = 1000
-	DefaultMinDistanceKm  = 500
+	DefaultThresholdWindow = 5 * time.Minute
+	DefaultSequenceWindow  = time.Hour
+	MinWindow              = time.Minute
+	MaxWindow              = 24 * time.Hour
+	DefaultMergePeriod     = time.Hour
+	MaxMergePeriod         = 24 * time.Hour
+	DefaultLearningPeriod  = 14 * 24 * time.Hour
+	MinLearningPeriod      = 24 * time.Hour
+	MaxLearningPeriod      = 30 * 24 * time.Hour
+	DefaultMinActiveDays   = 3
+	MinRiskDuration        = 5 * time.Minute
+	MaxRiskDuration        = 30 * 24 * time.Hour
+	DefaultMaxSpeedKmh     = 1000
+	DefaultMinDistanceKm   = 500
 
-	maxGroupBy       = 3
-	maxNewValueField = 3
-	maxConditions    = 4
-	maxExceptions    = 16
-	maxFilterItems   = 32
-	maxFilterString  = 256
-	maxThresholdMin  = 1000000000
-	maxStepMinCount  = 10000
-	maxSpeedKmh      = 20000
-	maxDistanceKm    = 20000
+	maxGroupBy        = 3
+	maxNewValueField  = 3
+	maxDistinctCounts = 4
+	maxExceptions     = 16
+	maxDescription    = 1024
+	maxFirstCount     = 10000
+	minSpeedKmh       = 100
+	maxSpeedKmh       = 20000
+	maxDistanceKm     = 20000
 
 	maxEarthDistanceKm = 20016
 )
-
-var allKinds = []riskv1.Event_Kind{
-	riskv1.Event_ACCESS,
-	riskv1.Event_AUTHENTICATION,
-	riskv1.Event_AUDIT,
-}
-
-var rgxCountry = regexp.MustCompile(`^[A-Z]{2}$`)
 
 func toDuration(d *metav1.Duration, def time.Duration) time.Duration {
 	if d == nil {
@@ -67,19 +56,41 @@ func toDuration(d *metav1.Duration, def time.Duration) time.Duration {
 	return umetav1.ToDuration(d).ToGo()
 }
 
-func GetInterval(spec *riskv1.Detection_Spec) time.Duration {
-	return toDuration(spec.Interval, DefaultInterval)
+func GetWindow(spec *riskv1.DetectionRule_Spec) time.Duration {
+	switch spec.Type.(type) {
+	case *riskv1.DetectionRule_Spec_Threshold_:
+		return toDuration(spec.GetThreshold().GetWindow(), DefaultThresholdWindow)
+	case *riskv1.DetectionRule_Spec_Sequence_:
+		return toDuration(spec.GetSequence().GetWindow(), DefaultSequenceWindow)
+	default:
+		return 0
+	}
 }
 
-func GetSuppression(spec *riskv1.Detection_Spec) time.Duration {
-	return toDuration(spec.Suppression, DefaultSuppression)
+func GetMergePeriod(spec *riskv1.DetectionRule_Spec) time.Duration {
+	return toDuration(spec.MergePeriod, max(DefaultMergePeriod, GetWindow(spec)))
 }
 
-func GetLearningPeriod(spec *riskv1.Detection_Spec_NewValue) time.Duration {
+func GetRiskDuration(spec *riskv1.DetectionRule_Spec) time.Duration {
+	return toDuration(spec.GetRisk().GetDuration(), getDefaultRiskDuration(spec.Severity))
+}
+
+func getDefaultRiskDuration(severity riskv1.Severity) time.Duration {
+	switch severity {
+	case riskv1.Severity_LOW:
+		return 4 * time.Hour
+	case riskv1.Severity_CRITICAL:
+		return 72 * time.Hour
+	default:
+		return 24 * time.Hour
+	}
+}
+
+func GetLearningPeriod(spec *riskv1.DetectionRule_Spec_NewValue) time.Duration {
 	return toDuration(spec.LearningPeriod, DefaultLearningPeriod)
 }
 
-func GetMinActiveDays(spec *riskv1.Detection_Spec_NewValue) int {
+func GetMinActiveDays(spec *riskv1.DetectionRule_Spec_NewValue) int {
 	if spec.MinActiveDays == 0 {
 		return DefaultMinActiveDays
 	}
@@ -87,19 +98,11 @@ func GetMinActiveDays(spec *riskv1.Detection_Spec_NewValue) int {
 	return int(spec.MinActiveDays)
 }
 
-func GetMaxSpan(spec *riskv1.Detection_Spec_Sequence) time.Duration {
-	return toDuration(spec.MaxSpan, DefaultMaxSpan)
+func GetMinFirstCount(spec *riskv1.DetectionRule_Spec_Sequence) int {
+	return max(int(spec.MinFirstCount), 1)
 }
 
-func GetStepMinCount(step *riskv1.Detection_Spec_Sequence_Step) int {
-	if step.MinCount == 0 {
-		return 1
-	}
-
-	return int(step.MinCount)
-}
-
-func GetMaxSpeedKmh(spec *riskv1.Detection_Spec_ImpossibleTravel) int {
+func GetMaxSpeedKmh(spec *riskv1.DetectionRule_Spec_ImpossibleTravel) int {
 	if spec.MaxSpeedKmh == 0 {
 		return DefaultMaxSpeedKmh
 	}
@@ -107,7 +110,7 @@ func GetMaxSpeedKmh(spec *riskv1.Detection_Spec_ImpossibleTravel) int {
 	return int(spec.MaxSpeedKmh)
 }
 
-func GetMinDistanceKm(spec *riskv1.Detection_Spec_ImpossibleTravel) int {
+func GetMinDistanceKm(spec *riskv1.DetectionRule_Spec_ImpossibleTravel) int {
 	if spec.MinDistanceKm == 0 {
 		return DefaultMinDistanceKm
 	}
@@ -115,159 +118,143 @@ func GetMinDistanceKm(spec *riskv1.Detection_Spec_ImpossibleTravel) int {
 	return int(spec.MinDistanceKm)
 }
 
-func GetTravelLookback(spec *riskv1.Detection_Spec_ImpossibleTravel) time.Duration {
+func GetTravelLookback(spec *riskv1.DetectionRule_Spec_ImpossibleTravel) time.Duration {
 	return time.Duration(math.Ceil(maxEarthDistanceKm*3600/float64(GetMaxSpeedKmh(spec)))) * time.Second
 }
 
-func GetLookback(spec *riskv1.Detection_Spec) time.Duration {
+func GetGroupBy(spec *riskv1.DetectionRule_Spec) []riskv1.Event_Field {
 	switch spec.Type.(type) {
-	case *riskv1.Detection_Spec_Sequence_:
-		return GetMaxSpan(spec.GetSequence())
-	case *riskv1.Detection_Spec_NewValue_:
-		return GetLearningPeriod(spec.GetNewValue())
-	case *riskv1.Detection_Spec_ImpossibleTravel_:
-		return GetTravelLookback(spec.GetImpossibleTravel())
-	default:
-		return 0
-	}
-}
-
-func intersectKinds(kinds []riskv1.Event_Kind, f *riskv1.EventFilter) []riskv1.Event_Kind {
-	if len(f.GetKinds()) == 0 {
-		return kinds
-	}
-
-	var ret []riskv1.Event_Kind
-	for _, kind := range kinds {
-		if slices.Contains(f.Kinds, kind) {
-			ret = append(ret, kind)
+	case *riskv1.DetectionRule_Spec_Threshold_:
+		return spec.GetThreshold().GetGroupBy()
+	case *riskv1.DetectionRule_Spec_NewValue_:
+		return spec.GetNewValue().GetGroupBy()
+	case *riskv1.DetectionRule_Spec_Sequence_:
+		return spec.GetSequence().GetGroupBy()
+	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
+		if spec.GetRisk().GetTarget() == riskv1.EntityRisk_SESSION {
+			return []riskv1.Event_Field{riskv1.Event_USER, riskv1.Event_SESSION}
 		}
-	}
-
-	return ret
-}
-
-func GetKinds(spec *riskv1.Detection_Spec) []riskv1.Event_Kind {
-	kinds := intersectKinds(allKinds, spec.Filter)
-
-	switch spec.Type.(type) {
-	case *riskv1.Detection_Spec_ImpossibleTravel_:
-		return intersectKinds(kinds, &riskv1.EventFilter{
-			Kinds: []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
-		})
-	case *riskv1.Detection_Spec_Sequence_:
-		var ret []riskv1.Event_Kind
-		for _, kind := range kinds {
-			for _, step := range spec.GetSequence().Steps {
-				if slices.Contains(intersectKinds(kinds, step.GetFilter()), kind) {
-					ret = append(ret, kind)
-					break
-				}
-			}
-		}
-		return ret
-	default:
-		return kinds
-	}
-}
-
-func GetGroupBy(spec *riskv1.Detection_Spec) []riskv1.Event_Field {
-	switch spec.Type.(type) {
-	case *riskv1.Detection_Spec_Threshold_:
-		return spec.GetThreshold().GroupBy
-	case *riskv1.Detection_Spec_NewValue_:
-		return spec.GetNewValue().GroupBy
-	case *riskv1.Detection_Spec_Sequence_:
-		return spec.GetSequence().GroupBy
-	case *riskv1.Detection_Spec_ImpossibleTravel_:
 		return []riskv1.Event_Field{riskv1.Event_USER}
 	default:
 		return nil
 	}
 }
 
-func HasUserSubject(spec *riskv1.Detection_Spec) bool {
+func HasUser(spec *riskv1.DetectionRule_Spec) bool {
 	groupBy := GetGroupBy(spec)
 	return slices.Contains(groupBy, riskv1.Event_USER) || slices.Contains(groupBy, riskv1.Event_SESSION)
 }
 
-func HasSessionSubject(spec *riskv1.Detection_Spec) bool {
+func HasSession(spec *riskv1.DetectionRule_Spec) bool {
 	return slices.Contains(GetGroupBy(spec), riskv1.Event_SESSION)
 }
 
-func ValidateSpec(spec *riskv1.Detection_Spec) error {
+func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 	if spec == nil {
 		return errors.Errorf("Nil spec")
 	}
 
-	if spec.Severity == riskv1.Severity_SEVERITY_UNSET {
-		return errors.Errorf("Severity must be set")
+	if err := validateSeverity("severity", spec.Severity); err != nil {
+		return err
 	}
-	if _, ok := riskv1.Severity_name[int32(spec.Severity)]; !ok {
-		return errors.Errorf("Invalid severity: %d", spec.Severity)
+	if spec.Category == riskv1.DetectionRule_Spec_CATEGORY_UNSET {
+		return errors.Errorf("The category must be set")
 	}
-	if _, ok := riskv1.Detection_Spec_Category_name[int32(spec.Category)]; !ok {
+	if _, ok := riskv1.DetectionRule_Spec_Category_name[int32(spec.Category)]; !ok {
 		return errors.Errorf("Invalid category: %d", spec.Category)
 	}
-	if _, ok := riskv1.Detection_Spec_RiskTarget_name[int32(spec.RiskTarget)]; !ok {
-		return errors.Errorf("Invalid riskTarget: %d", spec.RiskTarget)
-	}
 
-	if err := validateDuration("interval", spec.Interval, MinInterval, MaxInterval); err != nil {
-		return err
-	}
-	if err := validateDuration("suppression", spec.Suppression, 0, MaxSuppression); err != nil {
-		return err
-	}
+	v := &filterValidator{}
 
-	if err := ValidateFilter(spec.Filter); err != nil {
-		return errors.Wrap(err, "filter")
+	if spec.Filter != nil {
+		if err := v.validate(spec.Filter, 1); err != nil {
+			return errors.Wrap(err, "filter")
+		}
 	}
 
 	if len(spec.Exceptions) > maxExceptions {
-		return errors.Errorf("Too many exceptions")
+		return errors.Errorf("The exceptions must not exceed %d", maxExceptions)
 	}
 	for _, exception := range spec.Exceptions {
-		if exception == nil || isEmptyFilter(exception) {
-			return errors.Errorf("Empty exception")
-		}
-		if err := ValidateFilter(exception); err != nil {
+		if err := v.validate(exception.GetFilter(), 1); err != nil {
 			return errors.Wrap(err, "exception")
+		}
+		if len(exception.Description) > maxDescription {
+			return errors.Errorf("The description of an exception must not exceed %d bytes", maxDescription)
+		}
+		if exception.ExpiresAt != nil && !exception.ExpiresAt.IsValid() {
+			return errors.Errorf("Invalid expiresAt of an exception")
 		}
 	}
 
 	var err error
 	switch spec.Type.(type) {
-	case *riskv1.Detection_Spec_Threshold_:
+	case *riskv1.DetectionRule_Spec_Threshold_:
 		err = validateThreshold(spec.GetThreshold())
-	case *riskv1.Detection_Spec_NewValue_:
+	case *riskv1.DetectionRule_Spec_NewValue_:
 		err = validateNewValue(spec.GetNewValue())
-	case *riskv1.Detection_Spec_Sequence_:
-		err = validateSequence(spec.GetSequence())
-	case *riskv1.Detection_Spec_ImpossibleTravel_:
+	case *riskv1.DetectionRule_Spec_Sequence_:
+		err = validateSequence(v, spec.GetSequence())
+	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
 		err = validateImpossibleTravel(spec.GetImpossibleTravel())
 	default:
-		err = errors.Errorf("Detection type must be set")
+		err = errors.Errorf("The DetectionRule type must be set")
 	}
 	if err != nil {
 		return err
 	}
 
+	if err := validateDuration("mergePeriod", spec.MergePeriod,
+		max(MinWindow, GetWindow(spec)), MaxMergePeriod); err != nil {
+		return err
+	}
+
+	if err := validateRisk(spec); err != nil {
+		return err
+	}
+
 	if len(GetKinds(spec)) == 0 {
-		return errors.Errorf("The Detection cannot match any Event kind")
+		return errors.Errorf("The DetectionRule can never match any Event")
 	}
 
-	switch {
-	case spec.RiskTarget == riskv1.Detection_Spec_USER && !HasUserSubject(spec):
-		return errors.Errorf("A USER riskTarget requires grouping by USER or SESSION")
-	case spec.RiskTarget == riskv1.Detection_Spec_SESSION && !HasSessionSubject(spec):
-		return errors.Errorf("A SESSION riskTarget requires grouping by SESSION")
-	}
-
-	for _, step := range spec.GetSequence().GetSteps() {
-		if len(intersectKinds(intersectKinds(allKinds, spec.Filter), step.Filter)) == 0 {
-			return errors.Errorf("A sequence step cannot match any Event kind")
+	if seq := spec.GetSequence(); seq != nil {
+		for _, step := range []*riskv1.EventFilter{seq.First, seq.Last} {
+			if getRuleKinds(spec)&getFilterKinds(step).may == 0 {
+				return errors.Errorf("A step of the sequence can never match any Event")
+			}
 		}
+	}
+
+	return nil
+}
+
+func validateRisk(spec *riskv1.DetectionRule_Spec) error {
+	if spec.Risk == nil {
+		return nil
+	}
+
+	switch spec.Risk.Target {
+	case riskv1.EntityRisk_USER:
+		if !HasUser(spec) {
+			return errors.Errorf("A USER risk target requires grouping by USER or SESSION")
+		}
+	case riskv1.EntityRisk_SESSION:
+		if !HasSession(spec) {
+			return errors.Errorf("A SESSION risk target requires grouping by SESSION")
+		}
+	default:
+		return errors.Errorf("Invalid risk target: %d", spec.Risk.Target)
+	}
+
+	return validateDuration("risk duration", spec.Risk.Duration, MinRiskDuration, MaxRiskDuration)
+}
+
+func validateSeverity(name string, arg riskv1.Severity) error {
+	if arg == riskv1.Severity_SEVERITY_UNSET {
+		return errors.Errorf("The %s must be set", name)
+	}
+	if _, ok := riskv1.Severity_name[int32(arg)]; !ok {
+		return errors.Errorf("Invalid %s: %d", name, arg)
 	}
 
 	return nil
@@ -303,9 +290,6 @@ func validateDuration(name string, d *metav1.Duration, min, max time.Duration) e
 	if secs < 0 {
 		return errors.Errorf("%s must set a unit", name)
 	}
-	if secs <= 0 && min > 0 {
-		return errors.Errorf("Invalid %s", name)
-	}
 	if secs < min.Seconds() || secs > max.Seconds() {
 		return errors.Errorf("%s must be between %s and %s", name, min, max)
 	}
@@ -313,58 +297,51 @@ func validateDuration(name string, d *metav1.Duration, min, max time.Duration) e
 	return nil
 }
 
-func validateThreshold(spec *riskv1.Detection_Spec_Threshold) error {
+func validateThreshold(spec *riskv1.DetectionRule_Spec_Threshold) error {
 	if spec == nil {
 		return errors.Errorf("Nil threshold")
 	}
 
-	if err := validateFields("groupBy", spec.GroupBy, 0, maxGroupBy); err != nil {
+	if err := validateFields("groupBy", spec.GroupBy, 1, maxGroupBy); err != nil {
+		return err
+	}
+	if err := validateDuration("window", spec.Window, MinWindow, MaxWindow); err != nil {
 		return err
 	}
 
-	if len(spec.Conditions) == 0 || len(spec.Conditions) > maxConditions {
-		return errors.Errorf("Threshold conditions must be between 1 and %d", maxConditions)
+	if spec.MinCount == 0 && len(spec.DistinctCounts) == 0 {
+		return errors.Errorf("Either minCount or distinctCounts must be set")
+	}
+	if len(spec.DistinctCounts) > maxDistinctCounts {
+		return errors.Errorf("The distinctCounts must not exceed %d", maxDistinctCounts)
 	}
 
-	for i, cond := range spec.Conditions {
-		if cond == nil {
-			return errors.Errorf("Nil condition")
+	for i, item := range spec.DistinctCounts {
+		if err := validateField(item.GetField()); err != nil {
+			return err
 		}
-		for _, other := range spec.Conditions[:i] {
-			if other.Aggregation == cond.Aggregation && other.Field == cond.Field {
-				return errors.Errorf("Duplicate threshold condition")
-			}
+		if item.Min == 0 {
+			return errors.Errorf("The min of a distinctCount must be set")
 		}
-		if cond.Min == 0 || cond.Min > maxThresholdMin {
-			return errors.Errorf("Invalid condition min: %d", cond.Min)
+		if slices.Contains(spec.GroupBy, item.Field) {
+			return errors.Errorf("The field of a distinctCount must not be in groupBy")
 		}
-
-		switch cond.Aggregation {
-		case riskv1.Detection_Spec_Threshold_Condition_COUNT:
-			if cond.Field != riskv1.Event_FIELD_UNSET {
-				return errors.Errorf("COUNT conditions must not set a field")
-			}
-		case riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT:
-			if err := validateField(cond.Field); err != nil {
-				return err
-			}
-			if slices.Contains(spec.GroupBy, cond.Field) {
-				return errors.Errorf("DISTINCT_COUNT field must not be in groupBy")
-			}
-		default:
-			return errors.Errorf("Invalid aggregation: %d", cond.Aggregation)
+		if slices.ContainsFunc(spec.DistinctCounts[:i], func(o *riskv1.DetectionRule_Spec_Threshold_DistinctCount) bool {
+			return o.Field == item.Field
+		}) {
+			return errors.Errorf("Duplicate distinctCount field: %s", item.Field)
 		}
 	}
 
 	return nil
 }
 
-func validateNewValue(spec *riskv1.Detection_Spec_NewValue) error {
+func validateNewValue(spec *riskv1.DetectionRule_Spec_NewValue) error {
 	if spec == nil {
 		return errors.Errorf("Nil newValue")
 	}
 
-	if err := validateFields("groupBy", spec.GroupBy, 0, maxGroupBy); err != nil {
+	if err := validateFields("groupBy", spec.GroupBy, 1, maxGroupBy); err != nil {
 		return err
 	}
 	if err := validateFields("fields", spec.Fields, 1, maxNewValueField); err != nil {
@@ -373,7 +350,7 @@ func validateNewValue(spec *riskv1.Detection_Spec_NewValue) error {
 
 	for _, field := range spec.Fields {
 		if slices.Contains(spec.GroupBy, field) {
-			return errors.Errorf("newValue fields must not be in groupBy")
+			return errors.Errorf("The fields of a newValue must not be in groupBy")
 		}
 	}
 
@@ -382,13 +359,13 @@ func validateNewValue(spec *riskv1.Detection_Spec_NewValue) error {
 	}
 
 	if GetMinActiveDays(spec) > int(GetLearningPeriod(spec)/(24*time.Hour)) {
-		return errors.Errorf("minActiveDays must not exceed the learningPeriod days")
+		return errors.Errorf("minActiveDays must not exceed the days of the learningPeriod")
 	}
 
 	return nil
 }
 
-func validateSequence(spec *riskv1.Detection_Spec_Sequence) error {
+func validateSequence(v *filterValidator, spec *riskv1.DetectionRule_Spec_Sequence) error {
 	if spec == nil {
 		return errors.Errorf("Nil sequence")
 	}
@@ -396,40 +373,29 @@ func validateSequence(spec *riskv1.Detection_Spec_Sequence) error {
 	if err := validateFields("groupBy", spec.GroupBy, 1, maxGroupBy); err != nil {
 		return err
 	}
-
-	if len(spec.Steps) != 2 {
-		return errors.Errorf("Sequence must have exactly 2 steps")
+	if err := v.validate(spec.First, 1); err != nil {
+		return errors.Wrap(err, "first")
+	}
+	if err := v.validate(spec.Last, 1); err != nil {
+		return errors.Wrap(err, "last")
+	}
+	if spec.MinFirstCount > maxFirstCount {
+		return errors.Errorf("minFirstCount must not exceed %d", maxFirstCount)
 	}
 
-	for _, step := range spec.Steps {
-		if step == nil || step.Filter == nil || isEmptyFilter(step.Filter) {
-			return errors.Errorf("Sequence step filter must be set")
-		}
-		if err := ValidateFilter(step.Filter); err != nil {
-			return errors.Wrap(err, "step")
-		}
-		if step.MinCount > maxStepMinCount {
-			return errors.Errorf("Invalid step minCount: %d", step.MinCount)
-		}
-	}
-
-	if spec.Steps[1].MinCount > 1 {
-		return errors.Errorf("The last step minCount must not be greater than 1")
-	}
-
-	return validateDuration("maxSpan", spec.MaxSpan, MinInterval, MaxMaxSpan)
+	return validateDuration("window", spec.Window, MinWindow, MaxWindow)
 }
 
-func validateImpossibleTravel(spec *riskv1.Detection_Spec_ImpossibleTravel) error {
+func validateImpossibleTravel(spec *riskv1.DetectionRule_Spec_ImpossibleTravel) error {
 	if spec == nil {
 		return errors.Errorf("Nil impossibleTravel")
 	}
 
-	if spec.MaxSpeedKmh != 0 && (spec.MaxSpeedKmh < 100 || spec.MaxSpeedKmh > maxSpeedKmh) {
-		return errors.Errorf("Invalid maxSpeedKmh: %d", spec.MaxSpeedKmh)
+	if spec.MaxSpeedKmh != 0 && (spec.MaxSpeedKmh < minSpeedKmh || spec.MaxSpeedKmh > maxSpeedKmh) {
+		return errors.Errorf("maxSpeedKmh must be between %d and %d", minSpeedKmh, maxSpeedKmh)
 	}
 	if spec.MinDistanceKm > maxDistanceKm {
-		return errors.Errorf("Invalid minDistanceKm: %d", spec.MinDistanceKm)
+		return errors.Errorf("minDistanceKm must not exceed %d", maxDistanceKm)
 	}
 
 	return nil
@@ -437,7 +403,7 @@ func validateImpossibleTravel(spec *riskv1.Detection_Spec_ImpossibleTravel) erro
 
 func validateField(field riskv1.Event_Field) error {
 	if field == riskv1.Event_FIELD_UNSET {
-		return errors.Errorf("Field must be set")
+		return errors.Errorf("The field must be set")
 	}
 	if _, ok := riskv1.Event_Field_name[int32(field)]; !ok {
 		return errors.Errorf("Invalid field: %d", field)
@@ -456,117 +422,9 @@ func validateFields(name string, fields []riskv1.Event_Field, min, max int) erro
 			return err
 		}
 		if slices.Contains(fields[:i], field) {
-			return errors.Errorf("Duplicate %s field: %s", name, field.String())
+			return errors.Errorf("Duplicate %s field: %s", name, field)
 		}
 	}
 
 	return nil
-}
-
-func isEmptyFilter(f *riskv1.EventFilter) bool {
-	return len(f.Kinds) == 0 && len(f.Outcomes) == 0 && len(f.Modes) == 0 &&
-		len(f.Actions) == 0 && len(f.Targets) == 0 && len(f.Reasons) == 0 &&
-		len(f.Flags) == 0 && len(f.Users) == 0 && len(f.Groups) == 0 &&
-		len(f.UserTypes) == 0 && len(f.Services) == 0 && len(f.Namespaces) == 0 &&
-		len(f.Countries) == 0 && len(f.SourceNetworks) == 0
-}
-
-func ValidateFilter(f *riskv1.EventFilter) error {
-	if f == nil {
-		return nil
-	}
-
-	if err := validateEnums("kinds", f.Kinds, riskv1.Event_Kind_name); err != nil {
-		return err
-	}
-	if err := validateEnums("outcomes", f.Outcomes, riskv1.Event_Outcome_name); err != nil {
-		return err
-	}
-	if err := validateEnums("modes", f.Modes, corev1.Service_Spec_Mode_name); err != nil {
-		return err
-	}
-	if err := validateEnums("flags", f.Flags, riskv1.Event_Flag_name); err != nil {
-		return err
-	}
-	if err := validateEnums("userTypes", f.UserTypes, corev1.User_Spec_Type_name); err != nil {
-		return err
-	}
-
-	for name, items := range map[string][]string{
-		"actions":    f.Actions,
-		"targets":    f.Targets,
-		"reasons":    f.Reasons,
-		"users":      f.Users,
-		"groups":     f.Groups,
-		"services":   f.Services,
-		"namespaces": f.Namespaces,
-	} {
-		if err := validateStrings(name, items); err != nil {
-			return err
-		}
-	}
-
-	if err := validateStrings("countries", f.Countries); err != nil {
-		return err
-	}
-	for _, country := range f.Countries {
-		if !rgxCountry.MatchString(country) {
-			return errors.Errorf("Invalid country code: %s", country)
-		}
-	}
-
-	if err := validateStrings("sourceNetworks", f.SourceNetworks); err != nil {
-		return err
-	}
-	for _, network := range f.SourceNetworks {
-		if _, err := ParseNetwork(network); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func validateEnums[T ~int32](name string, items []T, names map[int32]string) error {
-	if len(items) > maxFilterItems {
-		return errors.Errorf("Too many %s", name)
-	}
-
-	for _, item := range items {
-		if item == 0 {
-			return errors.Errorf("Unset value in %s", name)
-		}
-		if _, ok := names[int32(item)]; !ok {
-			return errors.Errorf("Invalid value in %s: %d", name, item)
-		}
-	}
-
-	return nil
-}
-
-func validateStrings(name string, items []string) error {
-	if len(items) > maxFilterItems {
-		return errors.Errorf("Too many %s", name)
-	}
-
-	for _, item := range items {
-		if item == "" || len(item) > maxFilterString {
-			return errors.Errorf("Invalid value in %s", name)
-		}
-	}
-
-	return nil
-}
-
-func ParseNetwork(arg string) (netip.Prefix, error) {
-	if prefix, err := netip.ParsePrefix(arg); err == nil {
-		return prefix.Masked(), nil
-	}
-
-	addr, err := netip.ParseAddr(arg)
-	if err != nil {
-		return netip.Prefix{}, errors.Errorf("Invalid network: %s", arg)
-	}
-
-	return netip.PrefixFrom(addr, addr.BitLen()), nil
 }

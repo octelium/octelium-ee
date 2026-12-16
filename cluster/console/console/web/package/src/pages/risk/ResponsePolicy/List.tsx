@@ -4,13 +4,13 @@ import {
   ResourceListLabelWrap,
 } from "@/components/ResourceList";
 import StatusBadge from "@/components/StatusBadge";
-import { ACTION_META, MODE_META } from "../common";
+import { EFFECT_META, MODE_META } from "../common";
 import { describeTrigger } from "./rules";
 
 export const LabelComponent = (props: { item: RiskP.ResponsePolicy }) => {
   const spec = props.item.spec;
   const mode = spec?.mode ? MODE_META[spec.mode] : undefined;
-  const kinds = [...new Set((spec?.actions ?? []).map((action) => action.type.oneofKind))];
+  const kinds = (spec?.effects ?? []).map((effect) => effect.type.oneofKind);
 
   return (
     <ResourceListLabelWrap>
@@ -19,7 +19,7 @@ export const LabelComponent = (props: { item: RiskP.ResponsePolicy }) => {
       <ResourceListLabel>{describeTrigger(spec)}</ResourceListLabel>
       {kinds.map((kind) =>
         kind ? (
-          <StatusBadge key={kind} label={ACTION_META[kind].label} icon={ACTION_META[kind].icon} compact />
+          <StatusBadge key={kind} label={EFFECT_META[kind].label} icon={EFFECT_META[kind].icon} compact />
         ) : null,
       )}
     </ResourceListLabelWrap>

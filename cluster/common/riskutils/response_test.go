@@ -21,13 +21,6 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func TestSignalLifetime(t *testing.T) {
-	assert.Equal(t, 4*time.Hour, GetSignalLifetime(riskv1.Severity_LOW))
-	assert.Equal(t, 24*time.Hour, GetSignalLifetime(riskv1.Severity_MEDIUM))
-	assert.Equal(t, 24*time.Hour, GetSignalLifetime(riskv1.Severity_HIGH))
-	assert.Equal(t, 72*time.Hour, GetSignalLifetime(riskv1.Severity_CRITICAL))
-}
-
 func TestToRiskLevel(t *testing.T) {
 	for sev, name := range riskv1.Severity_name {
 		if sev == 0 {
@@ -62,44 +55,53 @@ func TestGetEffectiveUser(t *testing.T) {
 	assert.Nil(t, GetEffectiveUser(usr, now).Status.Risk)
 }
 
-func TestValidateResponsePolicySpec(t *testing.T) {
-	valid := &riskv1.ResponsePolicy_Spec{
+func newResponsePolicySpec() *riskv1.ResponsePolicy_Spec {
+	return &riskv1.ResponsePolicy_Spec{
 		Mode: riskv1.ResponsePolicy_Spec_AUTOMATIC,
 		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
 			Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
 				RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
-					EntityKind: riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_SESSION,
-					MinLevel:   riskv1.Severity_HIGH,
+					Kind:     riskv1.EntityRisk_SESSION,
+					MinLevel: corev1.RiskState_HIGH,
 				},
 			},
 		},
-		ExcludedGroups: []string{"break-glass"},
-		Actions: []*riskv1.Action_Spec{
+		Target: riskv1.EntityRisk_SESSION,
+		Effects: []*riskv1.ResponseAction_Spec_Effect{
 			{
-				Type: &riskv1.Action_Spec_RestrictAccess_{
-					RestrictAccess: &riskv1.Action_Spec_RestrictAccess{
-						Duration: &metav1.Duration{Type: &metav1.Duration_Hours{Hours: 2}},
-						Services: []string{"db.default"},
+				Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
+					RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{
+						Duration:      &metav1.Duration{Type: &metav1.Duration_Hours{Hours: 2}},
+						ServiceRefs:   []*metav1.ObjectReference{{Name: "db.default"}},
+						NamespaceRefs: []*metav1.ObjectReference{{Name: "prod"}},
 					},
 				},
 			},
 			{
-				Type: &riskv1.Action_Spec_RevokeSession_{
-					RevokeSession: &riskv1.Action_Spec_RevokeSession{},
+				Type: &riskv1.ResponseAction_Spec_Effect_RevokeSessions_{
+					RevokeSessions: &riskv1.ResponseAction_Spec_Effect_RevokeSessions{},
 				},
 			},
 		},
 	}
+}
+
+func TestValidateResponsePolicySpec(t *testing.T) {
+	valid := newResponsePolicySpec()
 	assert.Nil(t, ValidateResponsePolicySpec(valid))
 
-	signal := pbutils.Clone(valid).(*riskv1.ResponsePolicy_Spec)
-	signal.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Signal_{
-		Signal: &riskv1.ResponsePolicy_Spec_Trigger_Signal{
-			Detections:  []string{"impossible-travel"},
-			MinSeverity: riskv1.Severity_MEDIUM,
+	detection := pbutils.Clone(valid).(*riskv1.ResponsePolicy_Spec)
+	detection.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
+		Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
+			DetectionRuleRefs: []*metav1.ObjectReference{{Name: "impossible-travel"}},
+			MinSeverity:       riskv1.Severity_MEDIUM,
 		},
 	}
-	assert.Nil(t, ValidateResponsePolicySpec(signal))
+	assert.Nil(t, ValidateResponsePolicySpec(detection))
+	detection.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
+		Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{},
+	}
+	assert.Nil(t, ValidateResponsePolicySpec(detection))
 
 	for _, tc := range []struct {
 		name   string
@@ -109,25 +111,52 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 		{"mode", func(s *riskv1.ResponsePolicy_Spec) { s.Mode = riskv1.ResponsePolicy_Spec_MODE_UNSET }},
 		{"unknown mode", func(s *riskv1.ResponsePolicy_Spec) { s.Mode = 100 }},
 		{"no trigger", func(s *riskv1.ResponsePolicy_Spec) { s.Trigger = nil }},
-		{"entity kind", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.GetRiskLevel().EntityKind = riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_ENTITY_KIND_UNSET
+		{"target", func(s *riskv1.ResponsePolicy_Spec) { s.Target = riskv1.EntityRisk_KIND_UNSET }},
+		{"session target of a user trigger", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Trigger.GetRiskLevel().Kind = riskv1.EntityRisk_USER
+		}},
+		{"trigger kind", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Trigger.GetRiskLevel().Kind = riskv1.EntityRisk_KIND_UNSET
 		}},
 		{"min level", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.GetRiskLevel().MinLevel = riskv1.Severity_SEVERITY_UNSET
+			s.Trigger.GetRiskLevel().MinLevel = corev1.RiskState_LEVEL_UNSET
 		}},
-		{"no detections", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Signal_{
-				Signal: &riskv1.ResponsePolicy_Spec_Trigger_Signal{MinSeverity: riskv1.Severity_LOW},
+		{"min severity", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
+				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{MinSeverity: 100},
 			}
 		}},
-		{"empty user", func(s *riskv1.ResponsePolicy_Spec) { s.Users = []string{""} }},
-		{"no actions", func(s *riskv1.ResponsePolicy_Spec) { s.Actions = nil }},
-		{"action target", func(s *riskv1.ResponsePolicy_Spec) { s.Actions[0].User = "alice" }},
-		{"action type", func(s *riskv1.ResponsePolicy_Spec) { s.Actions[1].Type = nil }},
+		{"detection rule", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
+				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
+					DetectionRuleRefs: []*metav1.ObjectReference{{}},
+				},
+			}
+		}},
+		{"no effects", func(s *riskv1.ResponsePolicy_Spec) { s.Effects = nil }},
+		{"effect type", func(s *riskv1.ResponsePolicy_Spec) { s.Effects[1].Type = nil }},
+		{"duplicate effect type", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Effects[1] = &riskv1.ResponseAction_Spec_Effect{
+				Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
+					RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{},
+				},
+			}
+		}},
+		{"revocation and reauthentication", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Effects[0] = &riskv1.ResponseAction_Spec_Effect{
+				Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
+					RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+				},
+			}
+		}},
+		{"service", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Effects[0].GetRestrictAccess().ServiceRefs[0].Name = ""
+		}},
 		{"long duration", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Actions[0].GetRestrictAccess().Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 8}}
+			s.Effects[0].GetRestrictAccess().Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 8}}
 		}},
 		{"max actions per hour", func(s *riskv1.ResponsePolicy_Spec) { s.MaxActionsPerHour = 100000 }},
+		{"max actions per hour below the effects", func(s *riskv1.ResponsePolicy_Spec) { s.MaxActionsPerHour = 1 }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if tc.update == nil {
@@ -141,28 +170,51 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 	}
 }
 
-func TestValidateActionSpec(t *testing.T) {
-	assert.Nil(t, ValidateActionSpec(&riskv1.Action_Spec{
-		User: "alice",
-		Type: &riskv1.Action_Spec_RestrictAccess_{RestrictAccess: &riskv1.Action_Spec_RestrictAccess{}},
-	}, false))
-	assert.Nil(t, ValidateActionSpec(&riskv1.Action_Spec{
-		Session: "alice-abc",
-		Type:    &riskv1.Action_Spec_RequireReauthentication_{RequireReauthentication: &riskv1.Action_Spec_RequireReauthentication{}},
-	}, false))
+func TestValidateResponseActionSpec(t *testing.T) {
+	restrict := &riskv1.ResponseAction_Spec_Effect{
+		Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
+			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{},
+		},
+	}
 
-	assert.NotNil(t, ValidateActionSpec(&riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{RestrictAccess: &riskv1.Action_Spec_RestrictAccess{}},
-	}, false))
-	assert.NotNil(t, ValidateActionSpec(&riskv1.Action_Spec{
-		User: "alice",
-		Type: &riskv1.Action_Spec_RevokeSession_{RevokeSession: &riskv1.Action_Spec_RevokeSession{}},
-	}, false))
-	assert.NotNil(t, ValidateActionSpec(&riskv1.Action_Spec{
-		User:   "alice",
-		Reason: string(make([]byte, MaxReason+1)),
-		Type:   &riskv1.Action_Spec_RestrictAccess_{RestrictAccess: &riskv1.Action_Spec_RestrictAccess{}},
-	}, false))
+	assert.Nil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
+		Effect:    restrict,
+	}))
+	assert.Nil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef: &metav1.ObjectReference{Kind: "Session", Name: "alice-abc"},
+		Effect: &riskv1.ResponseAction_Spec_Effect{
+			Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
+				RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+			},
+		},
+	}))
+
+	assert.NotNil(t, ValidateResponseActionSpec(nil))
+	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		Effect: restrict,
+	}))
+	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef: &metav1.ObjectReference{Name: "alice"},
+		Effect:    restrict,
+	}))
+	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef: &metav1.ObjectReference{Kind: "Device", Name: "alice"},
+		Effect:    restrict,
+	}))
+	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
+	}))
+	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
+		Effect:    restrict,
+		Reason:    string(make([]byte, MaxReason+1)),
+	}))
+	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+		EntityRef:     &metav1.ObjectReference{Kind: "User", Name: "alice"},
+		Effect:        restrict,
+		DetectionRefs: make([]*metav1.ObjectReference, MaxActionDetections+1),
+	}))
 
 	assert.Equal(t, DefaultRestrictDuration, GetRestrictDuration(nil))
 	assert.Equal(t, DefaultMaxActionsPerHour, GetMaxActionsPerHour(&riskv1.ResponsePolicy_Spec{}))
@@ -174,42 +226,66 @@ func TestValidateReason(t *testing.T) {
 	assert.NotNil(t, ValidateReason(" \t\n", true))
 	assert.Nil(t, ValidateReason(strings.Repeat("é", MaxReason), true))
 	assert.NotNil(t, ValidateReason(strings.Repeat("é", MaxReason+1), false))
-
-	assert.NotNil(t, ValidateSetEntityRisk(&riskv1.SetEntityRiskRequest{
-		Level:  riskv1.Severity_HIGH,
-		Reason: "  ",
-	}))
 }
 
-func TestValidateResponsePolicySessionActions(t *testing.T) {
-	spec := &riskv1.ResponsePolicy_Spec{
-		Mode: riskv1.ResponsePolicy_Spec_AUTOMATIC,
-		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
-				RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
-					EntityKind: riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER,
-					MinLevel:   riskv1.Severity_HIGH,
-				},
-			},
-		},
-		Actions: []*riskv1.Action_Spec{
-			{
-				Type: &riskv1.Action_Spec_RevokeSession_{
-					RevokeSession: &riskv1.Action_Spec_RevokeSession{},
-				},
-			},
-		},
+func TestValidateSetRiskOverride(t *testing.T) {
+	req := &riskv1.SetRiskOverrideRequest{
+		EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
+		Level:     corev1.RiskState_HIGH,
+		Reason:    "Investigation",
 	}
-	assert.NotNil(t, ValidateResponsePolicySpec(spec))
+	assert.Nil(t, ValidateSetRiskOverride(req))
+	assert.Equal(t, DefaultOverrideDuration, GetOverrideDuration(req))
 
-	spec.Actions = append(spec.Actions, &riskv1.Action_Spec{
-		Type: &riskv1.Action_Spec_RestrictAccess_{
-			RestrictAccess: &riskv1.Action_Spec_RestrictAccess{},
+	req.Reason = "  "
+	assert.NotNil(t, ValidateSetRiskOverride(req))
+	req.Reason = "Investigation"
+
+	req.Level = corev1.RiskState_LEVEL_UNSET
+	assert.NotNil(t, ValidateSetRiskOverride(req))
+	req.Level = corev1.RiskState_LOW
+
+	req.Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 8}}
+	assert.NotNil(t, ValidateSetRiskOverride(req))
+	req.Duration = nil
+
+	req.EntityRef.Kind = ""
+	assert.NotNil(t, ValidateSetRiskOverride(req))
+}
+
+func TestValidateReviewDetection(t *testing.T) {
+	req := &riskv1.ReviewDetectionRequest{
+		DetectionRefs: []*metav1.ObjectReference{{Uid: "a"}, {Uid: "b"}},
+		State:         riskv1.Detection_Status_Review_FALSE_POSITIVE,
+	}
+	assert.Nil(t, ValidateReviewDetection(req))
+
+	req.State = riskv1.Detection_Status_Review_STATE_UNSET
+	assert.NotNil(t, ValidateReviewDetection(req))
+	req.State = riskv1.Detection_Status_Review_OPEN
+	assert.Nil(t, ValidateReviewDetection(req))
+
+	req.DetectionRefs[1].Uid = "a"
+	assert.NotNil(t, ValidateReviewDetection(req))
+	req.DetectionRefs[1].Uid = ""
+	assert.NotNil(t, ValidateReviewDetection(req))
+	req.DetectionRefs = nil
+	assert.NotNil(t, ValidateReviewDetection(req))
+}
+
+func TestValidateClusterConfigSpec(t *testing.T) {
+	assert.Nil(t, ValidateClusterConfigSpec(&riskv1.ClusterConfig_Spec{}))
+	assert.Nil(t, ValidateClusterConfigSpec(&riskv1.ClusterConfig_Spec{
+		Response: &riskv1.ClusterConfig_Spec_Response{
+			ProtectedUserRefs:  []*metav1.ObjectReference{{Name: "root"}},
+			ProtectedGroupRefs: []*metav1.ObjectReference{{Name: "break-glass"}},
 		},
-	})
-	assert.Nil(t, ValidateResponsePolicySpec(spec))
+	}))
 
-	spec.Actions = spec.Actions[:1]
-	spec.Trigger.GetRiskLevel().EntityKind = riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_SESSION
-	assert.Nil(t, ValidateResponsePolicySpec(spec))
+	assert.NotNil(t, ValidateClusterConfigSpec(nil))
+	assert.NotNil(t, ValidateClusterConfigSpec(&riskv1.ClusterConfig_Spec{
+		Response: &riskv1.ClusterConfig_Spec_Response{
+			ProtectedGroupRefs: []*metav1.ObjectReference{{}},
+		},
+	}))
 }

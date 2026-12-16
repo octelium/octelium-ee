@@ -23,16 +23,16 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func newTestSignals(t *testing.T) (*testServer, *riskv1.Detection, *riskv1.Detection) {
+func newTestDetections(t *testing.T) (*testServer, *riskv1.DetectionRule, *riskv1.DetectionRule) {
 	ts := newTestServer(t)
 
-	failures := newTestDetection("failures", newFailureThresholdSpec(3))
-	bruteForce := newTestDetection("brute-force", newBruteForceSpec())
+	failures := newTestRule("failures", newFailureThresholdSpec(3))
+	bruteForce := newTestRule("brute-force", newBruteForceSpec())
 	bruteForce.Spec.Severity = riskv1.Severity_CRITICAL
-	ts.riskC.items = []*riskv1.Detection{failures, bruteForce}
+	ts.riskC.items = []*riskv1.DetectionRule{failures, bruteForce}
 
-	for _, det := range ts.riskC.items {
-		ts.activate(t, det, testBase)
+	for _, rule := range ts.riskC.items {
+		ts.activate(t, rule, testBase)
 	}
 
 	for _, user := range []string{"alice", "bob"} {
@@ -44,132 +44,121 @@ func newTestSignals(t *testing.T) (*testServer, *riskv1.Detection, *riskv1.Detec
 
 	ts.setWatermarks(t, testBase.Add(6*time.Minute))
 
-	for _, det := range ts.riskC.items {
-		require.Nil(t, ts.srv.runDetection(ts.ctx, det, testBase.Add(6*time.Minute)))
+	for _, rule := range ts.riskC.items {
+		ts.run(t, rule, testBase.Add(6*time.Minute))
 	}
 
 	return ts, failures, bruteForce
 }
 
-func TestListSignal(t *testing.T) {
-	ts, failures, bruteForce := newTestSignals(t)
+func TestListDetection(t *testing.T) {
+	ts, failures, bruteForce := newTestDetections(t)
 
-	list, err := ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{})
+	list, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{})
 	require.Nil(t, err)
 	assert.Len(t, list.Items, 3)
 	assert.Equal(t, uint32(3), list.ListResponseMeta.TotalCount)
 	assert.False(t, list.ListResponseMeta.HasMore)
 
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		DetectionRef: &metav1.ObjectReference{Name: failures.Metadata.Name},
+	list, err = ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{
+		DetectionRuleRef: &metav1.ObjectReference{Name: failures.Metadata.Name},
 	})
 	require.Nil(t, err)
 	assert.Len(t, list.Items, 2)
-	for _, sig := range list.Items {
-		assert.Equal(t, failures.Metadata.Uid, sig.Spec.DetectionRef.Uid)
-		assert.Equal(t, riskv1.Severity_HIGH, sig.Spec.Severity)
-		assert.Equal(t, riskv1.Detection_Spec_AUTHENTICATION, sig.Spec.Category)
-		assert.Equal(t, uint32(1), sig.Spec.MatchCount)
-		assert.Len(t, sig.Spec.Evidence, 3)
-		assert.Equal(t, riskv1.Signal_Status_ACTIVE, sig.Status.State)
-		assert.Equal(t, "count", sig.Spec.Measures[0].Name)
+	for _, det := range list.Items {
+		assert.Equal(t, failures.Metadata.Uid, det.Status.DetectionRuleRef.Uid)
+		assert.Equal(t, riskv1.Severity_HIGH, det.Status.Severity)
+		assert.Equal(t, riskv1.DetectionRule_Spec_AUTHENTICATION, det.Status.Category)
+		assert.Equal(t, uint32(3), det.Status.GetThreshold().Count)
+		assert.Equal(t, riskv1.Detection_Status_Review_OPEN, det.Status.Review.State)
+		assert.Len(t, det.Status.Events, 0)
 	}
 
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
+	list, err = ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{
 		UserRef:    &metav1.ObjectReference{Uid: "uid-alice"},
 		Severities: []riskv1.Severity{riskv1.Severity_CRITICAL},
 	})
 	require.Nil(t, err)
 	require.Len(t, list.Items, 1)
-	assert.Equal(t, bruteForce.Metadata.Uid, list.Items[0].Spec.DetectionRef.Uid)
-	assert.Equal(t, "alice", list.Items[0].Spec.UserRef.Name)
+	assert.Equal(t, bruteForce.Metadata.Uid, list.Items[0].Status.DetectionRuleRef.Uid)
+	assert.Equal(t, "alice", list.Items[0].Status.UserRef.Name)
 
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		Common: &metav1.CommonListOptions{ItemsPerPage: 2},
-	})
-	require.Nil(t, err)
-	assert.Len(t, list.Items, 2)
-	assert.True(t, list.ListResponseMeta.HasMore)
+	for _, itm := range []struct {
+		req   *riskv1.ListDetectionOptions
+		count int
+	}{
+		{req: &riskv1.ListDetectionOptions{Common: &metav1.CommonListOptions{ItemsPerPage: 2}}, count: 2},
+		{req: &riskv1.ListDetectionOptions{Common: &metav1.CommonListOptions{ItemsPerPage: 2, Page: 1}}, count: 1},
+		{req: &riskv1.ListDetectionOptions{From: pbutils.Timestamp(testBase.Add(time.Hour))}, count: 0},
+		{req: &riskv1.ListDetectionOptions{From: pbutils.Timestamp(testBase.Add(5 * time.Minute))}, count: 3},
+		{req: &riskv1.ListDetectionOptions{To: pbutils.Timestamp(testBase.Add(6 * time.Minute))}, count: 0},
+		{req: &riskv1.ListDetectionOptions{SourceIP: "203.0.113.7"}, count: 3},
+		{req: &riskv1.ListDetectionOptions{SourceIP: "203.0.113.8"}, count: 0},
+		{req: &riskv1.ListDetectionOptions{
+			Categories: []riskv1.DetectionRule_Spec_Category{riskv1.DetectionRule_Spec_ACCESS},
+		}, count: 0},
+		{req: &riskv1.ListDetectionOptions{
+			ReviewStates: []riskv1.Detection_Status_Review_State{riskv1.Detection_Status_Review_OPEN},
+		}, count: 3},
+		{req: &riskv1.ListDetectionOptions{
+			ReviewStates: []riskv1.Detection_Status_Review_State{riskv1.Detection_Status_Review_FALSE_POSITIVE},
+		}, count: 0},
+		{req: &riskv1.ListDetectionOptions{SessionRef: testRef("sess")}, count: 0},
+		{req: &riskv1.ListDetectionOptions{ServiceRef: testRef("svc")}, count: 0},
+	} {
+		list, err = ts.srv.listDetection(ts.ctx, itm.req)
+		require.Nil(t, err)
+		assert.Len(t, list.Items, itm.count, "%+v", itm.req)
+	}
 
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		Common: &metav1.CommonListOptions{ItemsPerPage: 2, Page: 1},
-	})
-	require.Nil(t, err)
-	assert.Len(t, list.Items, 1)
-	assert.False(t, list.ListResponseMeta.HasMore)
-
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		From: pbutils.Timestamp(testBase.Add(time.Hour)),
-	})
-	require.Nil(t, err)
-	assert.Len(t, list.Items, 0)
-
-	_, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		UserRef: &metav1.ObjectReference{},
-	})
-	assert.True(t, grpcerr.IsInvalidArg(err))
-
-	_, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		From: pbutils.Timestamp(testBase.Add(time.Hour)),
-		To:   pbutils.Timestamp(testBase),
-	})
-	assert.True(t, grpcerr.IsInvalidArg(err))
-
-	_, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		From: &timestamppb.Timestamp{Nanos: -1},
-	})
-	assert.True(t, grpcerr.IsInvalidArg(err))
-
-	_, err = ts.srv.db.Exec(`DELETE FROM event WHERE user_uid = 'uid-bob'`)
-	require.Nil(t, err)
-	ts.insert(t, newTestAuth(testBase, "carol", riskv1.Event_SUCCESS, ""))
-	require.Nil(t, ts.srv.runDetection(ts.ctx, failures, testBase.Add(6*time.Minute)))
-
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{})
-	require.Nil(t, err)
-	assert.Len(t, list.Items, 2)
-
-	list, err = ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{IncludeRetracted: true})
-	require.Nil(t, err)
-	assert.Len(t, list.Items, 3)
+	for _, req := range []*riskv1.ListDetectionOptions{
+		{UserRef: &metav1.ObjectReference{}},
+		{From: pbutils.Timestamp(testBase.Add(time.Hour)), To: pbutils.Timestamp(testBase)},
+		{From: &timestamppb.Timestamp{Nanos: -1}},
+	} {
+		_, err = ts.srv.listDetection(ts.ctx, req)
+		assert.True(t, grpcerr.IsInvalidArg(err))
+	}
 }
 
-func TestGetSignal(t *testing.T) {
-	ts, _, bruteForce := newTestSignals(t)
+func TestGetDetection(t *testing.T) {
+	ts, _, bruteForce := newTestDetections(t)
 
-	list, err := ts.srv.listSignal(ts.ctx, &riskv1.ListSignalOptions{
-		DetectionRef: &metav1.ObjectReference{Uid: bruteForce.Metadata.Uid},
-	})
-	require.Nil(t, err)
-	require.Len(t, list.Items, 1)
+	detections := ts.getDetections(t, bruteForce.Metadata.Uid)
+	require.Len(t, detections, 1)
+	md := detections[0].item.Metadata
 
-	sig, err := ts.srv.getSignal(ts.ctx, &metav1.GetOptions{Name: list.Items[0].Metadata.Name})
+	det, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Name: md.Name})
 	require.Nil(t, err)
-	assert.Equal(t, list.Items[0].Metadata.Uid, sig.Metadata.Uid)
-	require.Len(t, sig.Spec.Evidence, 4)
-	assert.Equal(t, riskv1.Event_SUCCESS, sig.Spec.Evidence[0].Outcome)
-	for _, ev := range sig.Spec.Evidence {
+	assert.Equal(t, md.Uid, det.Metadata.Uid)
+	require.Len(t, det.Status.Events, 4)
+	assert.Equal(t, riskv1.Event_SUCCESS, det.Status.Events[3].Outcome)
+	for _, ev := range det.Status.Events {
 		assert.Equal(t, riskv1.Event_AUTHENTICATION, ev.Kind)
 		assert.Equal(t, "alice", ev.UserRef.Name)
 		assert.Equal(t, "203.0.113.7", ev.SourceIP)
 		assert.NotNil(t, ev.CreatedAt)
 	}
 
-	sig, err = ts.srv.getSignal(ts.ctx, &metav1.GetOptions{Uid: list.Items[0].Metadata.Uid})
+	_, err = ts.srv.db.Exec(`DELETE FROM event`)
 	require.Nil(t, err)
-	assert.Equal(t, list.Items[0].Metadata.Name, sig.Metadata.Name)
 
-	_, err = ts.srv.getSignal(ts.ctx, &metav1.GetOptions{Name: "does-not-exist"})
+	det, err = ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: md.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, md.Name, det.Metadata.Name)
+	assert.Len(t, det.Status.Events, 4)
+
+	_, err = ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Name: "does-not-exist"})
 	assert.True(t, grpcerr.IsNotFound(err))
 
-	_, err = ts.srv.getSignal(ts.ctx, &metav1.GetOptions{})
+	_, err = ts.srv.getDetection(ts.ctx, &metav1.GetOptions{})
 	assert.True(t, grpcerr.IsInvalidArg(err))
 }
 
-func TestGetSignalSummary(t *testing.T) {
-	ts, failures, _ := newTestSignals(t)
+func TestGetDetectionSummary(t *testing.T) {
+	ts, failures, bruteForce := newTestDetections(t)
 
-	resp, err := ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{}, testBase.Add(time.Hour))
+	resp, err := ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{}, testBase.Add(time.Hour))
 	require.Nil(t, err)
 	assert.Equal(t, uint32(3), resp.TotalCount)
 	require.Len(t, resp.Severities, 2)
@@ -177,36 +166,66 @@ func TestGetSignalSummary(t *testing.T) {
 	assert.Equal(t, uint32(2), resp.Severities[0].Count)
 	assert.Equal(t, riskv1.Severity_CRITICAL, resp.Severities[1].Severity)
 	assert.Equal(t, uint32(1), resp.Severities[1].Count)
-	require.Len(t, resp.TopDetections, 2)
-	assert.Equal(t, failures.Metadata.Name, resp.TopDetections[0].Ref.Name)
-	assert.Equal(t, uint32(2), resp.TopDetections[0].Count)
+	require.Len(t, resp.Categories, 1)
+	assert.Equal(t, uint32(3), resp.Categories[0].Count)
+	require.Len(t, resp.ReviewStates, 1)
+	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, resp.ReviewStates[0].State)
+	assert.Equal(t, uint32(3), resp.ReviewStates[0].Count)
+	require.Len(t, resp.TopDetectionRules, 2)
+	assert.Equal(t, failures.Metadata.Name, resp.TopDetectionRules[0].Ref.Name)
+	assert.Equal(t, uint32(2), resp.TopDetectionRules[0].Count)
+	assert.Equal(t, riskv1.Severity_HIGH, resp.TopDetectionRules[0].MaxSeverity)
 	require.Len(t, resp.TopUsers, 2)
 	assert.Equal(t, "alice", resp.TopUsers[0].Ref.Name)
 	assert.Equal(t, uint32(2), resp.TopUsers[0].Count)
+	assert.Equal(t, riskv1.Severity_CRITICAL, resp.TopUsers[0].MaxSeverity)
 	require.Len(t, resp.DataPoints, 1)
 	assert.Equal(t, uint32(2), resp.DataPoints[0].High)
 	assert.Equal(t, uint32(1), resp.DataPoints[0].Critical)
+	assert.Equal(t, testBase.Truncate(24*time.Hour), resp.DataPoints[0].Timestamp.AsTime())
 
-	resp, err = ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
+	_, err = ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
+		DetectionRefs: []*metav1.ObjectReference{
+			{Uid: ts.getDetections(t, bruteForce.Metadata.Uid)[0].item.Metadata.Uid},
+		},
+		State: riskv1.Detection_Status_Review_TRUE_POSITIVE,
+	}, testBase)
+	require.Nil(t, err)
+
+	resp, err = ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{
+		ReviewStates: []riskv1.Detection_Status_Review_State{riskv1.Detection_Status_Review_OPEN},
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, uint32(2), resp.TotalCount)
+	assert.Len(t, resp.TopDetectionRules, 1)
+
+	resp, err = ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{
 		From: pbutils.Timestamp(testBase.Add(time.Hour)),
 		To:   pbutils.Timestamp(testBase.Add(2 * time.Hour)),
 	}, testBase.Add(time.Hour))
 	require.Nil(t, err)
 	assert.Equal(t, uint32(0), resp.TotalCount)
 
-	_, err = ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
-		From: pbutils.Timestamp(testBase.Add(time.Hour)),
-		To:   pbutils.Timestamp(testBase),
-	}, testBase)
-	assert.True(t, grpcerr.IsInvalidArg(err))
+	for _, req := range []*riskv1.GetDetectionSummaryRequest{
+		{From: pbutils.Timestamp(testBase.Add(time.Hour)), To: pbutils.Timestamp(testBase)},
+		{To: &timestamppb.Timestamp{Nanos: -1}},
+	} {
+		_, err = ts.srv.getDetectionSummary(ts.ctx, req, testBase)
+		assert.True(t, grpcerr.IsInvalidArg(err))
+	}
 }
 
 func TestGetStatus(t *testing.T) {
-	ts, failures, _ := newTestSignals(t)
+	ts, failures, _ := newTestDetections(t)
+
+	ts.riskC.policies = []*riskv1.ResponsePolicy{
+		{Metadata: &metav1.Metadata{Uid: "uid-policy", Name: "policy"}},
+	}
+	ts.srv.setPolicyErrors(map[string]string{"uid-policy": "invalid"})
 
 	ts.srv.setSourceError(riskv1.Event_AUDIT, assert.AnError)
 	_, err := ts.srv.db.Exec(`INSERT INTO coverage_gap (kind, reason, to_ts, detected_at) VALUES (?, ?, ?, ?)`,
-		int32(riskv1.Event_ACCESS), int32(riskv1.GetStatusResponse_Gap_RETENTION), testBase, testBase)
+		int32(riskv1.Event_ACCESS), int32(riskv1.GetStatusResponse_Source_Gap_RETENTION), testBase, testBase)
 	require.Nil(t, err)
 
 	resp, err := ts.srv.getStatus(ts.ctx)
@@ -214,61 +233,77 @@ func TestGetStatus(t *testing.T) {
 
 	require.Len(t, resp.Sources, 3)
 	for _, src := range resp.Sources {
-		assert.Equal(t, testBase.Add(6*time.Minute), src.Watermark.AsTime())
+		assert.Equal(t, testBase.Add(6*time.Minute), src.ReadThrough.AsTime())
 		assert.True(t, src.IsCaughtUp)
+		if src.Kind == riskv1.Event_AUTHENTICATION {
+			assert.Equal(t, testBase, src.OldestEventAt.AsTime())
+		} else {
+			assert.Nil(t, src.OldestEventAt)
+		}
 	}
 	assert.Equal(t, riskv1.Event_ACCESS, resp.Sources[1].Kind)
 	require.Len(t, resp.Sources[1].Gaps, 1)
-	assert.Equal(t, riskv1.GetStatusResponse_Gap_RETENTION, resp.Sources[1].Gaps[0].Reason)
+	assert.Equal(t, riskv1.GetStatusResponse_Source_Gap_RETENTION, resp.Sources[1].Gaps[0].Reason)
 	assert.Nil(t, resp.Sources[1].Gaps[0].From)
 	assert.Equal(t, assert.AnError.Error(), resp.Sources[2].LastError)
 
-	require.Len(t, resp.Detections, 2)
-	assert.Equal(t, failures.Metadata.Name, resp.Detections[0].DetectionRef.Name)
-	assert.Equal(t, testBase.Add(5*time.Minute), resp.Detections[0].EvaluatedThrough.AsTime())
-	assert.Equal(t, testBase, resp.Detections[0].ActiveFrom.AsTime())
-	assert.Equal(t, uint64(2), resp.Detections[0].ActiveSignalCount)
-	assert.Equal(t, uint64(1), resp.Detections[1].ActiveSignalCount)
-	assert.Equal(t, testBase, resp.OldestEventAt.AsTime())
+	require.Len(t, resp.DetectionRules, 2)
+	assert.Equal(t, failures.Metadata.Name, resp.DetectionRules[0].DetectionRuleRef.Name)
+	assert.Equal(t, testBase.Add(6*time.Minute), resp.DetectionRules[0].EvaluatedThrough.AsTime())
+	assert.Equal(t, testBase.Add(6*time.Minute), resp.DetectionRules[0].LastRunAt.AsTime())
+	assert.NotNil(t, resp.DetectionRules[0].LastRunDuration)
+
+	require.Len(t, resp.ResponsePolicies, 1)
+	assert.Equal(t, "invalid", resp.ResponsePolicies[0].LastError)
 }
 
-func TestPreviewDetection(t *testing.T) {
-	ts, _, _ := newTestSignals(t)
+func TestPreviewDetectionRule(t *testing.T) {
+	ts, _, _ := newTestDetections(t)
 
-	_, err := ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{}, testBase)
-	assert.True(t, grpcerr.IsInvalidArg(err))
+	for _, req := range []*riskv1.PreviewDetectionRuleRequest{
+		{},
+		{
+			Spec: newFailureThresholdSpec(3),
+			From: pbutils.Timestamp(testBase.Add(-8 * 24 * time.Hour)),
+			To:   pbutils.Timestamp(testBase),
+		},
+		{
+			Spec: newFailureThresholdSpec(3),
+			From: pbutils.Timestamp(testBase),
+			To:   pbutils.Timestamp(testBase),
+		},
+		{
+			Spec: newFailureThresholdSpec(3),
+			From: &timestamppb.Timestamp{Seconds: -62135596801},
+		},
+	} {
+		_, err := ts.srv.previewDetectionRule(ts.ctx, req, testBase)
+		assert.True(t, grpcerr.IsInvalidArg(err))
+	}
 
-	_, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
-		Spec: newFailureThresholdSpec(3),
-		From: pbutils.Timestamp(testBase.Add(-8 * 24 * time.Hour)),
-		To:   pbutils.Timestamp(testBase),
-	}, testBase)
-	assert.True(t, grpcerr.IsInvalidArg(err))
-
-	_, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
-		Spec: newFailureThresholdSpec(3),
-		From: pbutils.Timestamp(testBase),
-		To:   pbutils.Timestamp(testBase),
-	}, testBase)
-	assert.True(t, grpcerr.IsInvalidArg(err))
-
-	resp, err := ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+	resp, err := ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
 		Spec: newFailureThresholdSpec(3),
 	}, testBase.Add(5*time.Minute))
 	require.Nil(t, err)
 	assert.Equal(t, uint32(2), resp.TotalCount)
-	assert.Equal(t, uint32(2), resp.MatchCount)
 	assert.False(t, resp.IsPartial)
 	assert.Equal(t, testBase.Add(5*time.Minute), resp.To.AsTime())
 	require.Len(t, resp.Items, 2)
-	for _, sig := range resp.Items {
-		assert.Equal(t, riskv1.Signal_Status_ACTIVE, sig.Status.State)
-		require.Len(t, sig.Spec.Evidence, 3)
-		assert.Equal(t, riskv1.Event_FAILURE, sig.Spec.Evidence[0].Outcome)
-		assert.Equal(t, "preview", sig.Spec.DetectionRef.Name)
+	for _, det := range resp.Items {
+		require.Len(t, det.Status.Events, 3)
+		assert.Equal(t, riskv1.Event_FAILURE, det.Status.Events[0].Outcome)
+		assert.Nil(t, det.Status.DetectionRuleRef)
+		assert.Equal(t, testBase.Add(2*time.Minute), det.Metadata.CreatedAt.AsTime())
 	}
 
-	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+	resp, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
+		Spec: newFailureThresholdSpec(3),
+	}, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, testBase.Add(6*time.Minute), resp.To.AsTime())
+	assert.False(t, resp.IsPartial)
+
+	resp, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
 		Spec: newFailureThresholdSpec(2),
 		From: pbutils.Timestamp(testBase),
 		To:   pbutils.Timestamp(testBase.Add(time.Hour)),
@@ -277,43 +312,7 @@ func TestPreviewDetection(t *testing.T) {
 	assert.True(t, resp.IsPartial)
 	assert.Equal(t, uint32(2), resp.TotalCount)
 
-	var count int
-	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM signal`).Scan(&count))
-	assert.Equal(t, 3, count)
-}
-
-func TestPreviewDetectionBounds(t *testing.T) {
-	ts, _, _ := newTestSignals(t)
-
-	resp, err := ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
-		Spec: newFailureThresholdSpec(3),
-		From: pbutils.Timestamp(testBase.Add(2 * time.Minute)),
-		To:   pbutils.Timestamp(testBase.Add(3 * time.Minute)),
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, testBase, resp.From.AsTime())
-	assert.Equal(t, testBase.Add(5*time.Minute), resp.To.AsTime())
-	assert.False(t, resp.IsPartial)
-	assert.Equal(t, uint32(2), resp.TotalCount)
-
-	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
-		Spec: newFailureThresholdSpec(3),
-		From: pbutils.Timestamp(testBase.Add(2 * time.Minute)),
-		To:   pbutils.Timestamp(testBase.Add(6 * time.Minute)),
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, testBase.Add(10*time.Minute), resp.To.AsTime())
-	assert.True(t, resp.IsPartial)
-
-	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
-		Spec: newFailureThresholdSpec(3),
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, testBase.Add(5*time.Minute), resp.To.AsTime())
-	assert.False(t, resp.IsPartial)
-	assert.Equal(t, uint32(2), resp.TotalCount)
-
-	resp, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
+	resp, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
 		Spec: newFailureThresholdSpec(3),
 		From: pbutils.Timestamp(testBase.Add(-40 * 24 * time.Hour)),
 		To:   pbutils.Timestamp(testBase.Add(-39 * 24 * time.Hour)),
@@ -322,113 +321,126 @@ func TestPreviewDetectionBounds(t *testing.T) {
 	assert.True(t, resp.IsPartial)
 	assert.Equal(t, uint32(0), resp.TotalCount)
 
-	_, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{
-		Spec: newFailureThresholdSpec(3),
-		From: &timestamppb.Timestamp{Seconds: -62135596801},
-	}, testBase.Add(time.Hour))
-	assert.True(t, grpcerr.IsInvalidArg(err))
-
-	_, err = ts.srv.evaluate(ts.ctx, ts.srv.db, newFailureThresholdSpec(3), testBase, testBase.Add(5*time.Minute), 1)
-	assert.ErrorIs(t, err, errTooManyMatches)
+	var count int
+	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM detection`).Scan(&count))
+	assert.Equal(t, 3, count)
 }
 
-func TestGetSignalSummaryFirstEvent(t *testing.T) {
-	ts, _, _ := newTestSignals(t)
+func TestPreviewDetectionRuleMatchesRuns(t *testing.T) {
+	ts := newTestServer(t)
+	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	from := testBase.Add(-60 * time.Hour)
+	ts.activate(t, rule, from)
 
-	resp, err := ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
-		From: pbutils.Timestamp(testBase.Add(time.Minute)),
-		To:   pbutils.Timestamp(testBase.Add(time.Hour)),
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(0), resp.TotalCount)
-	assert.Len(t, resp.DataPoints, 0)
+	for i := range 720 {
+		ts.insert(t, newTestAuth(from.Add(time.Duration(i*5)*time.Minute+time.Second*time.Duration(i%7)), "alice", riskv1.Event_FAILURE, ""))
+		if i%3 == 0 {
+			ts.insert(t, newTestAuth(from.Add(time.Duration(i*5+1)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+		}
+	}
+	ts.setWatermarks(t, testBase)
 
-	resp, err = ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
-		From: pbutils.Timestamp(testBase.Add(-time.Hour)),
-		To:   pbutils.Timestamp(testBase.Add(time.Minute)),
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(3), resp.TotalCount)
-	require.Len(t, resp.DataPoints, 1)
-	assert.Equal(t, testBase, resp.DataPoints[0].Timestamp.AsTime())
+	for range 3 {
+		ts.run(t, rule, testBase)
+	}
 
-	_, err = ts.srv.getSignalSummary(ts.ctx, &riskv1.GetSignalSummaryRequest{
-		To: &timestamppb.Timestamp{Nanos: -1},
+	resp, err := ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
+		Spec: rule.Spec,
+		From: pbutils.Timestamp(from),
+		To:   pbutils.Timestamp(testBase),
 	}, testBase)
-	assert.True(t, grpcerr.IsInvalidArg(err))
+	require.Nil(t, err)
+
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Greater(t, len(detections), 10)
+	require.Len(t, resp.Items, len(detections))
+	for i, det := range detections {
+		item := resp.Items[len(detections)-1-i]
+		assert.Equal(t, det.firstMatchAt, item.Metadata.CreatedAt.AsTime())
+		assert.Equal(t, det.item.Status.LastEventAt.AsTime(), item.Status.LastEventAt.AsTime())
+		assert.Equal(t, det.item.Status.GetThreshold().Count, item.Status.GetThreshold().Count)
+	}
+}
+
+func TestPreviewDetectionRuleUsers(t *testing.T) {
+	ts := newTestServer(t)
+
+	spec := newFailureThresholdSpec(1)
+	spec.Filter = groupOf("admins")
+
+	_, err := ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{Spec: spec}, testBase)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+	_, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{Spec: spec}, testBase)
+	assert.Nil(t, err)
 }
 
 func TestInitDB(t *testing.T) {
 	ts := newTestServer(t)
 
 	ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
+	epoch := ts.srv.feedEpoch
+	assert.NotEmpty(t, epoch)
 	require.Nil(t, ts.srv.initDB(ts.ctx))
 	assert.Equal(t, 1, ts.countEvents(t))
+	assert.Equal(t, epoch, ts.srv.feedEpoch)
 
-	_, err := ts.srv.db.Exec(`UPDATE schema_meta SET value = '100' WHERE key = 'version'`)
-	require.Nil(t, err)
-	assert.NotNil(t, ts.srv.initDB(ts.ctx))
+	for _, query := range []string{
+		`UPDATE schema_meta SET value = '1' WHERE key = 'version'`,
+		`DELETE FROM schema_meta`,
+	} {
+		_, err := ts.srv.db.Exec(query)
+		require.Nil(t, err)
+		_, err = ts.srv.db.Exec(`CREATE TABLE signal (uid VARCHAR PRIMARY KEY)`)
+		require.Nil(t, err)
+		ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
 
-	_, err = ts.srv.db.Exec(`DELETE FROM schema_meta`)
-	require.Nil(t, err)
-	_, err = ts.srv.db.Exec(`DROP TABLE signal`)
-	require.Nil(t, err)
-	_, err = ts.srv.db.Exec(`CREATE TABLE signal (uid VARCHAR PRIMARY KEY, first_trigger_at TIMESTAMP)`)
-	require.Nil(t, err)
+		require.Nil(t, ts.srv.initDB(ts.ctx))
+		assert.Equal(t, 0, ts.countEvents(t))
+		assert.NotEqual(t, epoch, ts.srv.feedEpoch)
 
-	require.Nil(t, ts.srv.initDB(ts.ctx))
-	assert.Equal(t, 0, ts.countEvents(t))
-
-	var count int
-	require.Nil(t, ts.srv.db.QueryRow(`SELECT COUNT(*) FROM signal WHERE revision IS NOT NULL`).Scan(&count))
-	assert.Equal(t, 0, count)
+		var count int
+		require.Nil(t, ts.srv.db.QueryRow(
+			`SELECT COUNT(*) FROM duckdb_tables() WHERE table_name = 'signal'`).Scan(&count))
+		assert.Equal(t, 0, count)
+	}
 
 	var version string
 	require.Nil(t, ts.srv.db.QueryRow(`SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version))
 	assert.Equal(t, schemaVersion, version)
 }
 
-func TestPreviewDetectionUsers(t *testing.T) {
-	ts := newTestServer(t)
-
-	spec := newFailureThresholdSpec(1)
-	spec.Filter.Groups = []string{"admins"}
-
-	_, err := ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{Spec: spec}, testBase)
-	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
-
-	require.Nil(t, ts.srv.syncUsers(ts.ctx))
-	_, err = ts.srv.previewDetection(ts.ctx, &riskv1.PreviewDetectionRequest{Spec: spec}, testBase)
-	assert.Nil(t, err)
-}
-
-func TestLimitSignalBytes(t *testing.T) {
-	var items []*riskv1.Signal
+func TestLimitDetectionBytes(t *testing.T) {
+	var items []*riskv1.Detection
 	for range 10 {
-		items = append(items, &riskv1.Signal{
-			Spec: &riskv1.Signal_Spec{
+		items = append(items, &riskv1.Detection{
+			Status: &riskv1.Detection_Status{
 				SourceIP: strings.Repeat("a", 1000),
 			},
 		})
 	}
 
 	size := proto.Size(items[0])
-	assert.Len(t, limitSignalBytes(items, 3*size), 3)
-	assert.Len(t, limitSignalBytes(items, 3*size-1), 2)
-	assert.Len(t, limitSignalBytes(items, 100*size), 10)
-	assert.Len(t, limitSignalBytes(nil, size), 0)
+	assert.Len(t, limitDetectionBytes(items, 3*size), 3)
+	assert.Len(t, limitDetectionBytes(items, 3*size-1), 2)
+	assert.Len(t, limitDetectionBytes(items, 100*size), 10)
+	assert.Len(t, limitDetectionBytes(nil, size), 0)
 }
 
 func TestGetStatusActivation(t *testing.T) {
 	ts := newTestServer(t)
-	det := newTestDetection("failures", newFailureThresholdSpec(3))
-	ts.riskC.items = []*riskv1.Detection{det}
-	ts.activate(t, det, testBase)
+	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	ts.riskC.items = []*riskv1.DetectionRule{rule}
 
 	resp, err := ts.srv.getStatus(ts.ctx)
 	require.Nil(t, err)
-	require.Len(t, resp.Detections, 1)
-	assert.Equal(t, testBase, resp.Detections[0].ActiveFrom.AsTime())
-	assert.Nil(t, resp.Detections[0].EvaluatedThrough)
-	assert.Nil(t, resp.Detections[0].LastRunAt)
+	require.Len(t, resp.DetectionRules, 1)
+	assert.Nil(t, resp.DetectionRules[0].EvaluatedThrough)
+
+	ts.activate(t, rule, testBase)
+	resp, err = ts.srv.getStatus(ts.ctx)
+	require.Nil(t, err)
+	assert.Equal(t, testBase, resp.DetectionRules[0].EvaluatedThrough.AsTime())
+	assert.Nil(t, resp.DetectionRules[0].LastRunAt)
 }

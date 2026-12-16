@@ -4,13 +4,14 @@ import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import createRiskRouter from "@/pages/risk/router";
 import store from "@/store";
+import { queryClient } from "@/utils";
 import * as clients from "@/utils/client";
 import cssVariablesResolver from "@/utils/theme/cssVariables";
 import themeMantine from "@/utils/theme/mantine";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
 import { RpcError } from "@protobuf-ts/runtime-rpc";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
@@ -53,6 +54,10 @@ const ref = (apiVersion: string, kind: string, name: string) => ({
 const userRef = (name: string) => ref("core/v1", "User", name);
 const sessionRef = (name: string) => ref("core/v1", "Session", name);
 
+const all = (...of: object[]) => ({ all: { of } });
+const any = (...of: object[]) => ({ any: { of } });
+const authentication = (outcome: string) => all({ kind: "AUTHENTICATION" }, { outcome });
+
 const templates = [
   {
     name: "brute-force-then-success",
@@ -62,15 +67,14 @@ const templates = [
     spec: {
       severity: "HIGH",
       category: "AUTHENTICATION",
-      interval: { minutes: 5 },
       sequence: {
         groupBy: ["USER"],
-        steps: [
-          { filter: { kinds: ["AUTHENTICATION"], outcomes: ["FAILURE"] }, minCount: 5 },
-          { filter: { kinds: ["AUTHENTICATION"], outcomes: ["SUCCESS"] } },
-        ],
-        maxSpan: { minutes: 60 },
+        first: authentication("FAILURE"),
+        minFirstCount: 5,
+        last: authentication("SUCCESS"),
+        window: { minutes: 60 },
       },
+      risk: { target: "USER" },
     },
   },
   {
@@ -80,11 +84,11 @@ const templates = [
     spec: {
       severity: "HIGH",
       category: "AUTHENTICATION",
-      interval: { minutes: 10 },
-      filter: { kinds: ["AUTHENTICATION"], outcomes: ["FAILURE"] },
+      filter: authentication("FAILURE"),
       threshold: {
         groupBy: ["SOURCE_IP"],
-        conditions: [{ aggregation: "DISTINCT_COUNT", field: "USER", min: 10 }],
+        distinctCounts: [{ field: "USER", min: 10 }],
+        window: { minutes: 10 },
       },
     },
   },
@@ -96,8 +100,8 @@ const templates = [
     spec: {
       severity: "HIGH",
       category: "AUTHENTICATION",
-      interval: { minutes: 5 },
       impossibleTravel: {},
+      risk: { target: "USER" },
     },
   },
   {
@@ -108,9 +112,9 @@ const templates = [
     spec: {
       severity: "MEDIUM",
       category: "AUTHENTICATION",
-      interval: { minutes: 10 },
-      filter: { kinds: ["AUTHENTICATION"], outcomes: ["SUCCESS"] },
+      filter: authentication("SUCCESS"),
       newValue: { groupBy: ["USER"], fields: ["COUNTRY"] },
+      risk: { target: "USER" },
     },
   },
   {
@@ -121,9 +125,9 @@ const templates = [
     spec: {
       severity: "MEDIUM",
       category: "AI",
-      interval: { minutes: 60 },
-      filter: { kinds: ["ACCESS"], modes: ["LLM"], flags: ["GUARDRAIL_DENIED"] },
-      threshold: { groupBy: ["USER"], conditions: [{ aggregation: "COUNT", min: 5 }] },
+      filter: all({ mode: "LLM" }, { flag: "GUARDRAIL_DENIED" }),
+      threshold: { groupBy: ["USER"], minCount: 5, window: { minutes: 60 } },
+      risk: { target: "USER" },
     },
   },
   {
@@ -133,48 +137,70 @@ const templates = [
     spec: {
       severity: "HIGH",
       category: "ADMINISTRATION",
-      interval: { minutes: 15 },
-      filter: { kinds: ["AUDIT"], actions: ["Delete*"] },
+      filter: all({ kind: "AUDIT" }, { action: { prefix: "Delete" } }),
       threshold: {
         groupBy: ["USER"],
-        conditions: [{ aggregation: "DISTINCT_COUNT", field: "TARGET", min: 20 }],
+        distinctCounts: [{ field: "TARGET", min: 20 }],
+        window: { minutes: 15 },
       },
+      risk: { target: "USER" },
     },
   },
-].map((item) => RiskP.DetectionTemplate.fromJson(item));
+].map((item) => RiskP.DetectionRuleTemplate.fromJson(item));
 
-const detection = (name: string, displayName: string, spec: Record<string, unknown>) =>
-  RiskP.Detection.fromJson({
+const rule = (
+  name: string,
+  displayName: string,
+  template: number,
+  spec: Record<string, unknown> = {},
+) =>
+  RiskP.DetectionRule.fromJson({
     apiVersion: "risk/v1",
-    kind: "Detection",
+    kind: "DetectionRule",
     metadata: { ...metadata(name), displayName },
-    spec,
-  });
+    spec: {
+      ...(RiskP.DetectionRule_Spec.toJson(templates[template].spec!) as object),
+      ...spec,
+    },
+  } as any);
 
-const detections: Record<string, RiskP.Detection> = {
-  "brute-force-then-success": detection("brute-force-then-success", "Brute force followed by a success", {
-    ...(RiskP.Detection_Spec.toJson(templates[0].spec!) as object),
-    riskTarget: "USER",
-    exceptions: [{ sourceNetworks: ["10.20.0.0/16"], userTypes: ["WORKLOAD"] }],
+const rules: Record<string, RiskP.DetectionRule> = {
+  "brute-force-then-success": rule(
+    "brute-force-then-success",
+    "Brute force followed by a success",
+    0,
+    {
+      exceptions: [
+        {
+          filter: all({ sourceNetwork: "10.20.0.0/16" }, { userType: "WORKLOAD" }),
+          description: "The nightly login checks",
+          expiresAt: at(30 * DAY),
+        },
+      ],
+    },
+  ),
+  "bulk-deletions": rule("bulk-deletions", "Bulk resource deletions", 5, {
+    filter: all(
+      { kind: "AUDIT" },
+      any({ action: { prefix: "Delete" } }, { action: { prefix: "Remove" } }),
+      { not: any({ userRef: userRef("terraform") }, { userType: "WORKLOAD" }) },
+    ),
+    mergePeriod: { hours: 2 },
   }),
-  "bulk-deletions": detection("bulk-deletions", "Bulk resource deletions", {
-    ...(RiskP.Detection_Spec.toJson(templates[5].spec!) as object),
-    riskTarget: "USER",
-    suppression: { hours: 2 },
-  }),
-  "new-country": detection("new-country", "Authentication from a new country", {
-    ...(RiskP.Detection_Spec.toJson(templates[3].spec!) as object),
+  "new-country": rule("new-country", "Authentication from a new country", 3, {
     isDisabled: true,
+    risk: null,
   }),
-  "llm-guardrail-violations": detection("llm-guardrail-violations", "Repeated LLM guardrail violations", {
-    ...(RiskP.Detection_Spec.toJson(templates[4].spec!) as object),
-    riskTarget: "SESSION",
-    filter: { kinds: ["ACCESS"], modes: ["LLM"], flags: ["GUARDRAIL_DENIED"] },
-    threshold: { groupBy: ["SESSION"], conditions: [{ aggregation: "COUNT", min: 5 }] },
-  }),
-  "impossible-travel": detection("impossible-travel", "Impossible travel", {
-    ...(RiskP.Detection_Spec.toJson(templates[2].spec!) as object),
-    riskTarget: "USER",
+  "llm-guardrail-violations": rule(
+    "llm-guardrail-violations",
+    "Repeated LLM guardrail violations",
+    4,
+    {
+      risk: { target: "SESSION" },
+      threshold: { groupBy: ["SESSION"], minCount: 5, window: { minutes: 60 } },
+    },
+  ),
+  "impossible-travel": rule("impossible-travel", "Impossible travel", 2, {
     impossibleTravel: { maxSpeedKmh: 900, minDistanceKm: 300 },
   }),
 };
@@ -190,193 +216,154 @@ const event = (
   sessionRef: sessionRef("alice-laptop"),
   sourceIP: "203.0.113.7",
   country: "NL",
-  asn: "64500",
+  asn: 64500,
   ...fields,
 });
 
-const signal = (
+const detection = (
   name: string,
-  detectionName: string,
-  fields: Record<string, unknown>,
-  status: Record<string, unknown> = {},
+  ruleName: string,
+  status: Record<string, unknown>,
 ) =>
-  RiskP.Signal.fromJson({
+  RiskP.Detection.fromJson({
     apiVersion: "risk/v1",
-    kind: "Signal",
+    kind: "Detection",
     metadata: metadata(name, 2 * HOUR),
-    spec: {
-      detectionRef: ref("risk/v1", "Detection", detectionName),
+    spec: {},
+    status: {
+      detectionRuleRef: ref("risk/v1", "DetectionRule", ruleName),
       severity: "HIGH",
       category: "AUTHENTICATION",
+      groupBy: [{ field: "USER", value: "alice" }],
       userRef: userRef("alice"),
       sessionRef: sessionRef("alice-laptop"),
       sourceIP: "203.0.113.7",
       firstEventAt: at(-70 * MINUTE),
       lastEventAt: at(-52 * MINUTE),
-      matchCount: 1,
-      ...fields,
-    },
-    status: {
-      state: "ACTIVE",
-      coverage: "COMPLETE",
-      expiresAt: at(23 * HOUR),
-      caseRef: ref("risk/v1", "Case", "case-alice"),
+      risk: { entityRef: userRef("alice"), expiresAt: at(23 * HOUR) },
+      review: { state: "OPEN" },
       ...status,
     },
-  });
+  } as any);
 
-const signals: Record<string, RiskP.Signal> = {
-  "brute-force-then-success-7k2qd": signal("brute-force-then-success-7k2qd", "brute-force-then-success", {
-    measures: [{ name: "first_step_count", value: 9 }],
-    labels: [{ name: "user", value: "alice" }],
-    evidence: [
-      event("01JF8W2S0FAIL1", 70 * MINUTE, {
-        kind: "AUTHENTICATION",
-        outcome: "FAILURE",
-        reason: "INVALID_CREDENTIAL",
-        action: "CREDENTIAL",
-        target: "alice-password",
-      }),
-      event("01JF8W2S0FAIL2", 66 * MINUTE, {
-        kind: "AUTHENTICATION",
-        outcome: "FAILURE",
-        reason: "INVALID_CREDENTIAL",
-        action: "CREDENTIAL",
-        target: "alice-password",
-      }),
-      event("01JF8W2S0SUCC1", 52 * MINUTE, {
-        kind: "AUTHENTICATION",
-        outcome: "SUCCESS",
-        action: "IDENTITY_PROVIDER",
-        target: "github",
-      }),
-      { id: "01JF8W2S0GONE1" },
-    ],
-  }),
-  "impossible-travel-p9x3m": signal(
-    "impossible-travel-p9x3m",
-    "impossible-travel",
+const detections: Record<string, RiskP.Detection> = {
+  "brute-force-then-success-7k2qd": detection(
+    "brute-force-then-success-7k2qd",
+    "brute-force-then-success",
     {
-      sourceIP: "198.51.100.23",
-      measures: [
-        { name: "distance_km", value: 6210.4 },
-        { name: "elapsed_seconds", value: 2700 },
-        { name: "speed_kmh", value: 8280.5 },
-      ],
-      labels: [
-        { name: "user", value: "alice" },
-        { name: "fromCountry", value: "NL" },
-        { name: "toCountry", value: "SG" },
-        { name: "fromSourceIP", value: "203.0.113.7" },
-        { name: "toSourceIP", value: "198.51.100.23" },
-      ],
-      evidence: [
-        event("01JF8X1TRAVEL1", 45 * MINUTE, {
+      sequence: { firstCount: 9 },
+      events: [
+        event("01JF8W2S0FAIL1", 70 * MINUTE, {
+          kind: "AUTHENTICATION",
+          outcome: "FAILURE",
+          reason: "INVALID_CREDENTIAL",
+          action: "CREDENTIAL",
+          target: "alice-password",
+        }),
+        event("01JF8W2S0FAIL2", 66 * MINUTE, {
+          kind: "AUTHENTICATION",
+          outcome: "FAILURE",
+          reason: "INVALID_CREDENTIAL",
+          action: "CREDENTIAL",
+          target: "alice-password",
+        }),
+        event("01JF8W2S0SUCC1", 52 * MINUTE, {
           kind: "AUTHENTICATION",
           outcome: "SUCCESS",
           action: "IDENTITY_PROVIDER",
           target: "github",
-          sourceIP: "198.51.100.23",
-          country: "SG",
         }),
       ],
     },
-    { coverage: "PARTIAL" },
   ),
-  "bulk-deletions-q1w8e": signal(
-    "bulk-deletions-q1w8e",
-    "bulk-deletions",
-    {
-      category: "ADMINISTRATION",
-      userRef: userRef("bob"),
-      sessionRef: sessionRef("bob-cli"),
-      measures: [{ name: "distinct_target", value: 34 }],
-      labels: [{ name: "user", value: "bob" }],
-      matchCount: 3,
-      evidence: [
-        event("01JF8Y5AUDIT01", 3 * HOUR, {
-          kind: "AUDIT",
-          outcome: "SUCCESS",
-          action: "DeleteService",
-          target: "core/v1/Service/payments.production",
-          userRef: userRef("bob"),
-        }),
-      ],
+  "impossible-travel-p9x3m": detection("impossible-travel-p9x3m", "impossible-travel", {
+    sourceIP: "198.51.100.23",
+    isPartial: true,
+    risk: null,
+    review: {
+      state: "ACKNOWLEDGED",
+      reason: "Asking alice about the trip.",
+      userRef: userRef("root"),
+      updatedAt: at(-30 * MINUTE),
     },
-    {
-      dismissal: { createdAt: at(-HOUR), reason: "Planned cleanup of the staging Namespace." },
-      caseRef: ref("risk/v1", "Case", "case-bob"),
+    impossibleTravel: {
+      from: { createdAt: at(-90 * MINUTE), sourceIP: "203.0.113.7", country: "NL" },
+      to: {
+        createdAt: at(-45 * MINUTE),
+        sourceIP: "198.51.100.23",
+        country: "SG",
+        coordinates: { latitude: 1.35, longitude: 103.82 },
+      },
+      distanceKm: 10512,
+      speedKmh: 14016,
     },
-  ),
-  "llm-guardrail-violations-z5v6b": signal("llm-guardrail-violations-z5v6b", "llm-guardrail-violations", {
-    severity: "MEDIUM",
-    category: "AI",
-    userRef: userRef("carol"),
-    sessionRef: sessionRef("carol-cli"),
-    serviceRef: ref("core/v1", "Service", "openai.default"),
-    measures: [{ name: "count", value: 12 }],
-    labels: [{ name: "session", value: "carol-cli" }],
-    evidence: [
-      event("01JF8Z9LLM0001", 20 * MINUTE, {
-        kind: "ACCESS",
-        outcome: "DENIED",
-        reason: "GUARDRAIL_DENIED",
-        mode: "LLM",
-        action: "POST",
-        target: "gpt-4.1",
-        code: 403,
-        flags: ["GUARDRAIL_DENIED"],
-        userRef: userRef("carol"),
-        serviceRef: ref("core/v1", "Service", "openai.default"),
+    events: [
+      event("01JF8X1TRAVEL1", 45 * MINUTE, {
+        kind: "AUTHENTICATION",
+        outcome: "SUCCESS",
+        action: "IDENTITY_PROVIDER",
+        target: "github",
+        sourceIP: "198.51.100.23",
+        country: "SG",
       }),
     ],
-  }, { caseRef: ref("risk/v1", "Case", "case-carol") }),
-};
-
-const caseItem = (name: string, status: Record<string, unknown>) =>
-  RiskP.Case.fromJson({
-    apiVersion: "risk/v1",
-    kind: "Case",
-    metadata: metadata(name, 3 * HOUR),
-    status: {
-      firstEventAt: at(-70 * MINUTE),
-      lastEventAt: at(-45 * MINUTE),
-      ...status,
-    },
-  });
-
-const cases: Record<string, RiskP.Case> = {
-  "case-alice": caseItem("case-alice", {
-    state: "OPEN",
-    severity: "HIGH",
-    userRef: userRef("alice"),
-    signalCount: 2,
-    categories: ["AUTHENTICATION"],
   }),
-  "case-carol": caseItem("case-carol", {
-    state: "ACKNOWLEDGED",
-    severity: "MEDIUM",
-    userRef: userRef("carol"),
-    signalCount: 1,
-    categories: ["AI"],
-    reason: "Looking into the prompts with the AI platform team.",
-  }),
-  "case-bob": caseItem("case-bob", {
-    state: "RESOLVED",
-    disposition: "BENIGN_POSITIVE",
-    severity: "HIGH",
+  "bulk-deletions-q1w8e": detection("bulk-deletions-q1w8e", "bulk-deletions", {
+    category: "ADMINISTRATION",
+    groupBy: [{ field: "USER", value: "bob" }],
     userRef: userRef("bob"),
-    signalCount: 1,
-    categories: ["ADMINISTRATION"],
-    reason: "Planned cleanup of the staging Namespace.",
-    resolvedAt: at(-HOUR),
+    sessionRef: sessionRef("bob-cli"),
+    risk: { entityRef: userRef("bob"), expiresAt: at(23 * HOUR) },
+    threshold: { count: 36, distinctCounts: [{ field: "TARGET", count: 34 }] },
+    review: {
+      state: "BENIGN_POSITIVE",
+      reason: "Planned cleanup of the staging Namespace.",
+      userRef: userRef("root"),
+      updatedAt: at(-HOUR),
+    },
+    events: [
+      event("01JF8Y5AUDIT01", 3 * HOUR, {
+        kind: "AUDIT",
+        outcome: "SUCCESS",
+        action: "DeleteService",
+        target: "core/v1/Service/payments.production",
+        userRef: userRef("bob"),
+      }),
+    ],
   }),
-  "case-spray": caseItem("case-spray", {
-    state: "OPEN",
-    severity: "CRITICAL",
-    sourceIP: "192.0.2.44",
-    signalCount: 4,
-    categories: ["AUTHENTICATION"],
+  "llm-guardrail-violations-z5v6b": detection(
+    "llm-guardrail-violations-z5v6b",
+    "llm-guardrail-violations",
+    {
+      severity: "MEDIUM",
+      category: "AI",
+      groupBy: [{ field: "SESSION", value: "carol-cli" }],
+      userRef: userRef("carol"),
+      sessionRef: sessionRef("carol-cli"),
+      serviceRef: ref("core/v1", "Service", "openai.default"),
+      risk: { entityRef: sessionRef("carol-cli"), expiresAt: at(20 * HOUR) },
+      threshold: { count: 12 },
+      events: [
+        event("01JF8Z9LLM0001", 20 * MINUTE, {
+          kind: "ACCESS",
+          outcome: "DENIED",
+          reason: "GUARDRAIL_DENIED",
+          mode: "LLM",
+          action: "POST",
+          target: "gpt-4.1",
+          code: 403,
+          flags: ["GUARDRAIL_DENIED"],
+          userRef: userRef("carol"),
+          serviceRef: ref("core/v1", "Service", "openai.default"),
+        }),
+      ],
+    },
+  ),
+  "new-country-h4t2c": detection("new-country-h4t2c", "new-country", {
+    severity: "MEDIUM",
+    risk: null,
+    newValue: { values: [{ fields: [{ field: "COUNTRY", value: "BR" }] }] },
+    review: { state: "FALSE_POSITIVE", userRef: userRef("root"), updatedAt: at(-HOUR) },
   }),
 };
 
@@ -387,12 +374,15 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
     metadata: { ...metadata("restrict-high-risk"), displayName: "Restrict high-risk Users" },
     spec: {
       mode: "REQUIRE_APPROVAL",
-      trigger: { riskLevel: { entityKind: "USER", minLevel: "HIGH" } },
-      excludedGroups: ["sre-oncall"],
-      actions: [
+      trigger: { riskLevel: { kind: "USER", minLevel: "HIGH" } },
+      condition: { match: '!("sre-oncall" in ctx.user.spec.groups)' },
+      target: "USER",
+      effects: [
         {
-          restrictAccess: { duration: { hours: 4 }, services: ["payments.production"] },
-          reason: "High risk",
+          restrictAccess: {
+            duration: { hours: 4 },
+            serviceRefs: [ref("core/v1", "Service", "payments.production")],
+          },
         },
       ],
     },
@@ -403,29 +393,41 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
     metadata: metadata("revoke-on-travel"),
     spec: {
       mode: "AUTOMATIC",
-      trigger: { signal: { detections: ["impossible-travel"], minSeverity: "HIGH" } },
-      actions: [{ revokeSession: {} }, { restrictAccess: { duration: { hours: 1 } } }],
+      trigger: {
+        detection: {
+          detectionRuleRefs: [ref("risk/v1", "DetectionRule", "impossible-travel")],
+          minSeverity: "HIGH",
+        },
+      },
+      target: "USER",
+      effects: [{ revokeSessions: {} }, { restrictAccess: { duration: { hours: 1 } } }],
       maxActionsPerHour: 10,
     },
   }),
 };
 
 const action = (name: string, spec: Record<string, unknown>, status: Record<string, unknown>) =>
-  RiskP.Action.fromJson({
+  RiskP.ResponseAction.fromJson({
     apiVersion: "risk/v1",
-    kind: "Action",
+    kind: "ResponseAction",
     metadata: metadata(name, HOUR),
     spec,
     status,
-  });
+  } as any);
 
-const actions: Record<string, RiskP.Action> = {
+const actions: Record<string, RiskP.ResponseAction> = {
   "restrict-high-risk-alice-1": action(
     "restrict-high-risk-alice-1",
     {
-      user: "alice",
+      entityRef: userRef("alice"),
       reason: "High risk",
-      restrictAccess: { duration: { hours: 4 }, services: ["payments.production"] },
+      effect: {
+        restrictAccess: {
+          duration: { hours: 4 },
+          serviceRefs: [ref("core/v1", "Service", "payments.production")],
+        },
+      },
+      detectionRefs: [ref("risk/v1", "Detection", "brute-force-then-success-7k2qd")],
     },
     {
       state: "PENDING_APPROVAL",
@@ -436,36 +438,54 @@ const actions: Record<string, RiskP.Action> = {
   ),
   "revoke-on-travel-alice-1": action(
     "revoke-on-travel-alice-1",
-    { session: "alice-laptop", user: "alice", restrictAccess: { duration: { hours: 1 } } },
+    {
+      entityRef: sessionRef("alice-laptop"),
+      effect: { restrictAccess: { duration: { hours: 1 } } },
+    },
     {
       state: "APPLIED",
-      message: "Restricted by revoke-on-travel",
       responsePolicyRef: ref("risk/v1", "ResponsePolicy", "revoke-on-travel"),
       userRef: userRef("alice"),
-      sessionRef: sessionRef("alice-laptop"),
-      policyTriggerRef: { name: "risk-action-revoke-on-travel-alice-1" },
+      approval: {
+        userRef: userRef("root"),
+        reason: "Confirmed with alice",
+        createdAt: at(-21 * MINUTE),
+      },
       appliedAt: at(-20 * MINUTE),
       expiresAt: at(40 * MINUTE),
     },
   ),
   "manual-carol-revoke": action(
     "manual-carol-revoke",
-    { session: "carol-cli", user: "carol", revokeSession: {}, reason: "Leaked token" },
+    {
+      entityRef: sessionRef("carol-cli"),
+      effect: { revokeSessions: {} },
+      reason: "Leaked token",
+    },
     {
       state: "COMPLETED",
       userRef: userRef("carol"),
-      sessionRef: sessionRef("carol-cli"),
+      creatorRef: userRef("root"),
       appliedAt: at(-3 * HOUR),
     },
   ),
 };
+
+const contribution = (name: string, ruleName: string, level: string) => ({
+  detectionRef: ref("risk/v1", "Detection", name),
+  detectionRuleRef: ref("risk/v1", "DetectionRule", ruleName),
+  level,
+  expiresAt: at(20 * HOUR),
+});
 
 const entityRisks = [
   {
     entityRef: userRef("alice"),
     level: "HIGH",
     computedLevel: "HIGH",
-    signalRefs: [ref("risk/v1", "Signal", "brute-force-then-success-7k2qd")],
+    contributions: [
+      contribution("brute-force-then-success-7k2qd", "brute-force-then-success", "HIGH"),
+    ],
     expiresAt: at(23 * HOUR),
     updatedAt: at(-50 * MINUTE),
   },
@@ -476,6 +496,7 @@ const entityRisks = [
     override: {
       level: "CRITICAL",
       reason: "Confirmed phishing victim: keep restricted until the password reset.",
+      userRef: userRef("root"),
       createdAt: at(-2 * HOUR),
       expiresAt: at(22 * HOUR),
     },
@@ -486,7 +507,9 @@ const entityRisks = [
     userRef: userRef("carol"),
     level: "MEDIUM",
     computedLevel: "MEDIUM",
-    signalRefs: [ref("risk/v1", "Signal", "llm-guardrail-violations-z5v6b")],
+    contributions: [
+      contribution("llm-guardrail-violations-z5v6b", "llm-guardrail-violations", "MEDIUM"),
+    ],
     expiresAt: at(20 * HOUR),
     updatedAt: at(-20 * MINUTE),
   },
@@ -502,67 +525,53 @@ const dataPoints = Array.from({ length: 24 }, (_, index) => ({
 
 const status = RiskP.GetStatusResponse.fromJson({
   sources: [
-    {
-      kind: "ACCESS",
-      watermark: at(-40),
-      lastReadAt: at(-10),
-      isCaughtUp: true,
-      eventCount: "1284312",
-      lateCount: "12",
-    },
+    { kind: "ACCESS", readThrough: at(-40), isCaughtUp: true, eventCount: "1284312" },
     {
       kind: "AUTHENTICATION",
-      watermark: at(-35),
-      lastReadAt: at(-12),
+      readThrough: at(-35),
       isCaughtUp: true,
       eventCount: "48211",
-      gaps: [{ reason: "RETENTION", from: at(-3 * DAY), to: at(-3 * DAY + HOUR), detectedAt: at(-2 * DAY) }],
+      gaps: [{ reason: "RETENTION", from: at(-3 * DAY), to: at(-3 * DAY + HOUR) }],
     },
     {
       kind: "AUDIT",
-      watermark: at(-6 * MINUTE),
-      lastReadAt: at(-30),
+      readThrough: at(-6 * MINUTE),
       isCaughtUp: false,
       pendingCount: "1820",
       eventCount: "9120",
     },
   ],
-  detections: [
+  detectionRules: [
     {
-      detectionRef: ref("risk/v1", "Detection", "brute-force-then-success"),
+      detectionRuleRef: ref("risk/v1", "DetectionRule", "brute-force-then-success"),
       evaluatedThrough: at(-5 * MINUTE),
       lastRunAt: at(-40),
-      lastRunDurationMs: 84,
-      activeSignalCount: "1",
-      activeFrom: at(-20 * DAY),
+      lastRunDuration: { milliseconds: 84 },
     },
     {
-      detectionRef: ref("risk/v1", "Detection", "bulk-deletions"),
+      detectionRuleRef: ref("risk/v1", "DetectionRule", "bulk-deletions"),
       evaluatedThrough: at(-15 * MINUTE),
       lastRunAt: at(-60),
-      lastRunDurationMs: 2140,
+      lastRunDuration: { milliseconds: 2140 },
       lastError: "Binder Error: Referenced column \"target\" not found",
-      consecutiveFailures: 3,
-      activeSignalCount: "0",
-      activeFrom: at(-20 * DAY),
     },
     {
-      detectionRef: ref("risk/v1", "Detection", "impossible-travel"),
+      detectionRuleRef: ref("risk/v1", "DetectionRule", "impossible-travel"),
       evaluatedThrough: at(-5 * MINUTE),
       lastRunAt: at(-30),
-      lastRunDurationMs: 31,
-      activeSignalCount: "1",
-      activeFrom: at(-2 * DAY),
+      lastRunDuration: { milliseconds: 31 },
     },
   ],
-  oldestEventAt: at(-14 * DAY),
-});
+  responsePolicies: [
+    { responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk") },
+  ],
+} as any);
 
 let clusterConfig = RiskP.ClusterConfig.fromJson({
   apiVersion: "risk/v1",
   kind: "ClusterConfig",
   metadata: metadata("default", 60 * DAY),
-  spec: { protectedUsers: ["root"] },
+  spec: { response: { protectedUserRefs: [userRef("root")] } },
 });
 
 const list = <T,>(kind: string, items: T[], request: any) => {
@@ -589,88 +598,109 @@ const byRef = <T extends { metadata?: { name: string; uid: string } }>(
     (item) => item.metadata?.name === request?.name || item.metadata?.uid === request?.uid,
   );
 
-const filterSignals = (request: RiskP.ListSignalOptions) =>
-  Object.values(signals).filter(
+const filterDetections = (request: RiskP.ListDetectionOptions) =>
+  Object.values(detections).filter(
     (item) =>
-      (!request.detectionRef?.name || item.spec?.detectionRef?.name === request.detectionRef.name) &&
-      (!request.userRef?.name || item.spec?.userRef?.name === request.userRef.name) &&
-      (request.severities.length === 0 || request.severities.includes(item.spec!.severity)),
+      (!request.detectionRuleRef?.name ||
+        item.status?.detectionRuleRef?.name === request.detectionRuleRef.name) &&
+      (!request.userRef?.name || item.status?.userRef?.name === request.userRef.name) &&
+      (request.severities.length === 0 || request.severities.includes(item.status!.severity)) &&
+      (request.reviewStates.length === 0 ||
+        request.reviewStates.includes(item.status!.review!.state)),
   );
 
 const handlers: Record<string, (request: any) => unknown> = {
-  listDetection: (request) => list("Detection", Object.values(detections), request),
-  getDetection: (request) => byRef(detections, request),
-  createDetection: (request) => request,
-  updateDetection: (request) => request,
-  listDetectionTemplate: () => ({ apiVersion: "risk/v1", kind: "DetectionTemplateList", items: templates }),
-  previewDetection: () =>
-    RiskP.PreviewDetectionResponse.create({
-      items: [signals["brute-force-then-success-7k2qd"]],
+  listDetectionRule: (request) => list("DetectionRule", Object.values(rules), request),
+  getDetectionRule: (request) => byRef(rules, request),
+  createDetectionRule: (request) => request,
+  updateDetectionRule: (request) => request,
+  listDetectionRuleTemplate: () => ({
+    apiVersion: "risk/v1",
+    kind: "DetectionRuleTemplateList",
+    items: templates,
+  }),
+  previewDetectionRule: () =>
+    RiskP.PreviewDetectionRuleResponse.create({
+      items: [detections["brute-force-then-success-7k2qd"]],
       totalCount: 3,
-      matchCount: 5,
       from: Timestamp.fromDate(new Date(Date.now() - DAY * 1000)),
       to: Timestamp.fromDate(new Date()),
       isPartial: params.get("partial") === "true",
     }),
-  listSignal: (request) => list("Signal", filterSignals(request), request),
-  getSignal: (request) => byRef(signals, request),
-  dismissSignal: (request) => byRef(signals, request.signalRef),
-  getSignalSummary: () =>
-    RiskP.GetSignalSummaryResponse.fromJson({
-    totalCount: 41,
-    severities: [
-      { severity: "LOW", count: 22 },
-      { severity: "MEDIUM", count: 13 },
-      { severity: "HIGH", count: 5 },
-      { severity: "CRITICAL", count: 1 },
-    ],
-    categories: [
-      { category: "AUTHENTICATION", count: 26 },
-      { category: "AI", count: 9 },
-      { category: "ADMINISTRATION", count: 6 },
-    ],
-    topDetections: [
-      { ref: ref("risk/v1", "Detection", "brute-force-then-success"), count: 14 },
-      { ref: ref("risk/v1", "Detection", "llm-guardrail-violations"), count: 9 },
-      { ref: ref("risk/v1", "Detection", "impossible-travel"), count: 3 },
-    ],
-    topUsers: [
-      { ref: userRef("alice"), count: 11 },
-      { ref: userRef("carol"), count: 9 },
-    ],
-    dataPoints,
-  }),
+  listDetection: (request) => list("Detection", filterDetections(request), request),
+  getDetection: (request) => byRef(detections, request),
+  reviewDetection: (request) => {
+    const items = request.detectionRefs.map((item: any) => {
+      const found = byRef(detections, item)!;
+      found.status!.review = RiskP.Detection_Status_Review.fromJson({
+        state: RiskP.Detection_Status_Review_State[request.state],
+        reason: request.reason,
+        userRef: userRef("root"),
+        updatedAt: at(0),
+      });
+      return found;
+    });
+    return { apiVersion: "risk/v1", kind: "DetectionList", items };
+  },
+  getDetectionSummary: () =>
+    RiskP.GetDetectionSummaryResponse.fromJson({
+      totalCount: 41,
+      severities: [
+        { severity: "LOW", count: 22 },
+        { severity: "MEDIUM", count: 13 },
+        { severity: "HIGH", count: 5 },
+        { severity: "CRITICAL", count: 1 },
+      ],
+      categories: [
+        { category: "AUTHENTICATION", count: 26 },
+        { category: "AI", count: 9 },
+        { category: "ADMINISTRATION", count: 6 },
+      ],
+      topDetectionRules: [
+        { ref: ref("risk/v1", "DetectionRule", "brute-force-then-success"), count: 14 },
+        { ref: ref("risk/v1", "DetectionRule", "llm-guardrail-violations"), count: 9 },
+        { ref: ref("risk/v1", "DetectionRule", "impossible-travel"), count: 3 },
+      ],
+      topUsers: [
+        { ref: userRef("alice"), count: 11 },
+        { ref: userRef("carol"), count: 9 },
+      ],
+      dataPoints,
+    }),
   getStatus: () => status,
   listEntityRisk: (request) =>
     list(
       "EntityRisk",
       entityRisks.filter(
         (item) =>
-          (!request.entityKind ||
-            item.entityRef?.kind === (request.entityKind === 1 ? "User" : "Session")) &&
+          (!request.kind || item.entityRef?.kind === (request.kind === 1 ? "User" : "Session")) &&
           (!request.minLevel || item.level >= request.minLevel),
       ),
       request,
     ),
   getEntityRisk: (request) =>
-    entityRisks.find((item) => item.entityRef?.name === request.entityRef?.name),
-  setEntityRisk: (request) => entityRisks[0] && { ...entityRisks[0], level: request.level },
-  clearEntityRisk: () => entityRisks[0],
-  listCase: (request) => list("Case", Object.values(cases), request),
-  getCase: (request) => byRef(cases, request),
-  acknowledgeCase: (request) => byRef(cases, request.caseRef),
-  resolveCase: (request) => byRef(cases, request.caseRef),
-  reopenCase: (request) => byRef(cases, request.caseRef),
+    entityRisks.find((item) => item.entityRef?.name === request.entityRef?.name) ?? {
+      entityRef: request.entityRef,
+    },
+  setRiskOverride: (request) => ({ ...entityRisks[0], level: request.level }),
+  clearRiskOverride: () => entityRisks[0],
   listResponsePolicy: (request) => list("ResponsePolicy", Object.values(responsePolicies), request),
   getResponsePolicy: (request) => byRef(responsePolicies, request),
   createResponsePolicy: (request) => request,
   updateResponsePolicy: (request) => request,
-  listAction: (request) => list("Action", Object.values(actions), request),
-  getAction: (request) => byRef(actions, request),
-  createAction: (request) => request,
-  approveAction: (request) => byRef(actions, request.actionRef),
-  rejectAction: (request) => byRef(actions, request.actionRef),
-  revertAction: (request) => byRef(actions, request.actionRef),
+  listResponseAction: (request) =>
+    list(
+      "ResponseAction",
+      Object.values(actions).filter(
+        (item) => !request.state || item.status?.state === request.state,
+      ),
+      request,
+    ),
+  getResponseAction: (request) => byRef(actions, request),
+  createResponseAction: (request) => request,
+  approveResponseAction: (request) => byRef(actions, request.responseActionRef),
+  rejectResponseAction: (request) => byRef(actions, request.responseActionRef),
+  revertResponseAction: (request) => byRef(actions, request.responseActionRef),
   getClusterConfig: () => clusterConfig,
   updateClusterConfig: (request) => {
     clusterConfig = RiskP.ClusterConfig.clone(request);
@@ -727,8 +757,8 @@ const router = createMemoryRouter(
   { initialEntries: [params.get("path") ?? "/risk"] },
 );
 
-const queryClient = new QueryClient({
-  defaultOptions: { queries: { retry: false } },
+queryClient.setDefaultOptions({
+  queries: { ...queryClient.getDefaultOptions().queries, retry: false },
 });
 
 createRoot(document.getElementById("root")!).render(

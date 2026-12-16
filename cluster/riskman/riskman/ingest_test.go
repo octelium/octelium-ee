@@ -100,18 +100,18 @@ func (ts *testServer) getGapRanges(t *testing.T) []*gapRange {
 	return ret
 }
 
-func (ts *testServer) getGaps(t *testing.T) []riskv1.GetStatusResponse_Gap_Reason {
+func (ts *testServer) getGaps(t *testing.T) []riskv1.GetStatusResponse_Source_Gap_Reason {
 	t.Helper()
 
 	rows, err := ts.srv.db.Query(`SELECT reason FROM coverage_gap ORDER BY detected_at, reason`)
 	require.Nil(t, err)
 	defer rows.Close()
 
-	var ret []riskv1.GetStatusResponse_Gap_Reason
+	var ret []riskv1.GetStatusResponse_Source_Gap_Reason
 	for rows.Next() {
 		var reason int32
 		require.Nil(t, rows.Scan(&reason))
-		ret = append(ret, riskv1.GetStatusResponse_Gap_Reason(reason))
+		ret = append(ret, riskv1.GetStatusResponse_Source_Gap_Reason(reason))
 	}
 
 	return ret
@@ -154,7 +154,7 @@ func TestIngestSource(t *testing.T) {
 	assert.Equal(t, criskv1.ReadLogsRequest_AUTHENTICATION, lastReq.Table)
 	assert.Equal(t, uint64(0), lastReq.AfterSeq)
 	assert.Equal(t, 2, ts.countEvents(t))
-	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{riskv1.GetStatusResponse_Gap_RETENTION}, ts.getGaps(t))
+	assert.Equal(t, []riskv1.GetStatusResponse_Source_Gap_Reason{riskv1.GetStatusResponse_Source_Gap_RETENTION}, ts.getGaps(t))
 	assert.Equal(t, []*gapRange{{to: now}}, ts.getGapRanges(t))
 
 	state, err := ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
@@ -216,9 +216,9 @@ func TestIngestSource(t *testing.T) {
 	caughtUp, err = ts.srv.ingestSource(ts.ctx, src, now.Add(4*time.Minute))
 	require.Nil(t, err)
 	assert.False(t, caughtUp)
-	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{
-		riskv1.GetStatusResponse_Gap_RETENTION, riskv1.GetStatusResponse_Gap_RETENTION,
-		riskv1.GetStatusResponse_Gap_RESET,
+	assert.Equal(t, []riskv1.GetStatusResponse_Source_Gap_Reason{
+		riskv1.GetStatusResponse_Source_Gap_RETENTION, riskv1.GetStatusResponse_Source_Gap_RETENTION,
+		riskv1.GetStatusResponse_Source_Gap_RESET,
 	}, ts.getGaps(t))
 
 	state, err = ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
@@ -290,7 +290,7 @@ func TestIngestRestoredLogStore(t *testing.T) {
 
 	_, err = ts.srv.ingestSource(ts.ctx, src, now.Add(2*time.Minute))
 	require.Nil(t, err)
-	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{riskv1.GetStatusResponse_Gap_RESET}, ts.getGaps(t))
+	assert.Equal(t, []riskv1.GetStatusResponse_Source_Gap_Reason{riskv1.GetStatusResponse_Source_Gap_RESET}, ts.getGaps(t))
 
 	state, err := ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
 	require.Nil(t, err)
@@ -527,5 +527,5 @@ func TestIngestShrinkingHead(t *testing.T) {
 	state, err := ts.srv.getSourceState(ts.ctx, ts.srv.db, src.kind)
 	require.Nil(t, err)
 	assert.Equal(t, now.Add(-ts.srv.lateness), state.watermark)
-	assert.Equal(t, []riskv1.GetStatusResponse_Gap_Reason{riskv1.GetStatusResponse_Gap_RETENTION}, ts.getGaps(t))
+	assert.Equal(t, []riskv1.GetStatusResponse_Source_Gap_Reason{riskv1.GetStatusResponse_Source_Gap_RETENTION}, ts.getGaps(t))
 }

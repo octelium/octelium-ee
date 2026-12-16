@@ -28,40 +28,35 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	MainService_CreateDetection_FullMethodName       = "/octelium.api.main.risk.v1.MainService/CreateDetection"
-	MainService_GetDetection_FullMethodName          = "/octelium.api.main.risk.v1.MainService/GetDetection"
-	MainService_UpdateDetection_FullMethodName       = "/octelium.api.main.risk.v1.MainService/UpdateDetection"
-	MainService_DeleteDetection_FullMethodName       = "/octelium.api.main.risk.v1.MainService/DeleteDetection"
-	MainService_ListDetection_FullMethodName         = "/octelium.api.main.risk.v1.MainService/ListDetection"
-	MainService_ListDetectionTemplate_FullMethodName = "/octelium.api.main.risk.v1.MainService/ListDetectionTemplate"
-	MainService_PreviewDetection_FullMethodName      = "/octelium.api.main.risk.v1.MainService/PreviewDetection"
-	MainService_GetSignal_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetSignal"
-	MainService_ListSignal_FullMethodName            = "/octelium.api.main.risk.v1.MainService/ListSignal"
-	MainService_GetSignalSummary_FullMethodName      = "/octelium.api.main.risk.v1.MainService/GetSignalSummary"
-	MainService_DismissSignal_FullMethodName         = "/octelium.api.main.risk.v1.MainService/DismissSignal"
-	MainService_GetStatus_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetStatus"
-	MainService_GetEntityRisk_FullMethodName         = "/octelium.api.main.risk.v1.MainService/GetEntityRisk"
-	MainService_ListEntityRisk_FullMethodName        = "/octelium.api.main.risk.v1.MainService/ListEntityRisk"
-	MainService_SetEntityRisk_FullMethodName         = "/octelium.api.main.risk.v1.MainService/SetEntityRisk"
-	MainService_ClearEntityRisk_FullMethodName       = "/octelium.api.main.risk.v1.MainService/ClearEntityRisk"
-	MainService_GetCase_FullMethodName               = "/octelium.api.main.risk.v1.MainService/GetCase"
-	MainService_ListCase_FullMethodName              = "/octelium.api.main.risk.v1.MainService/ListCase"
-	MainService_AcknowledgeCase_FullMethodName       = "/octelium.api.main.risk.v1.MainService/AcknowledgeCase"
-	MainService_ResolveCase_FullMethodName           = "/octelium.api.main.risk.v1.MainService/ResolveCase"
-	MainService_ReopenCase_FullMethodName            = "/octelium.api.main.risk.v1.MainService/ReopenCase"
-	MainService_CreateResponsePolicy_FullMethodName  = "/octelium.api.main.risk.v1.MainService/CreateResponsePolicy"
-	MainService_GetResponsePolicy_FullMethodName     = "/octelium.api.main.risk.v1.MainService/GetResponsePolicy"
-	MainService_UpdateResponsePolicy_FullMethodName  = "/octelium.api.main.risk.v1.MainService/UpdateResponsePolicy"
-	MainService_DeleteResponsePolicy_FullMethodName  = "/octelium.api.main.risk.v1.MainService/DeleteResponsePolicy"
-	MainService_ListResponsePolicy_FullMethodName    = "/octelium.api.main.risk.v1.MainService/ListResponsePolicy"
-	MainService_CreateAction_FullMethodName          = "/octelium.api.main.risk.v1.MainService/CreateAction"
-	MainService_GetAction_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetAction"
-	MainService_ListAction_FullMethodName            = "/octelium.api.main.risk.v1.MainService/ListAction"
-	MainService_ApproveAction_FullMethodName         = "/octelium.api.main.risk.v1.MainService/ApproveAction"
-	MainService_RejectAction_FullMethodName          = "/octelium.api.main.risk.v1.MainService/RejectAction"
-	MainService_RevertAction_FullMethodName          = "/octelium.api.main.risk.v1.MainService/RevertAction"
-	MainService_GetClusterConfig_FullMethodName      = "/octelium.api.main.risk.v1.MainService/GetClusterConfig"
-	MainService_UpdateClusterConfig_FullMethodName   = "/octelium.api.main.risk.v1.MainService/UpdateClusterConfig"
+	MainService_CreateDetectionRule_FullMethodName       = "/octelium.api.main.risk.v1.MainService/CreateDetectionRule"
+	MainService_GetDetectionRule_FullMethodName          = "/octelium.api.main.risk.v1.MainService/GetDetectionRule"
+	MainService_UpdateDetectionRule_FullMethodName       = "/octelium.api.main.risk.v1.MainService/UpdateDetectionRule"
+	MainService_DeleteDetectionRule_FullMethodName       = "/octelium.api.main.risk.v1.MainService/DeleteDetectionRule"
+	MainService_ListDetectionRule_FullMethodName         = "/octelium.api.main.risk.v1.MainService/ListDetectionRule"
+	MainService_ListDetectionRuleTemplate_FullMethodName = "/octelium.api.main.risk.v1.MainService/ListDetectionRuleTemplate"
+	MainService_PreviewDetectionRule_FullMethodName      = "/octelium.api.main.risk.v1.MainService/PreviewDetectionRule"
+	MainService_GetDetection_FullMethodName              = "/octelium.api.main.risk.v1.MainService/GetDetection"
+	MainService_ListDetection_FullMethodName             = "/octelium.api.main.risk.v1.MainService/ListDetection"
+	MainService_GetDetectionSummary_FullMethodName       = "/octelium.api.main.risk.v1.MainService/GetDetectionSummary"
+	MainService_ReviewDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/ReviewDetection"
+	MainService_GetEntityRisk_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetEntityRisk"
+	MainService_ListEntityRisk_FullMethodName            = "/octelium.api.main.risk.v1.MainService/ListEntityRisk"
+	MainService_SetRiskOverride_FullMethodName           = "/octelium.api.main.risk.v1.MainService/SetRiskOverride"
+	MainService_ClearRiskOverride_FullMethodName         = "/octelium.api.main.risk.v1.MainService/ClearRiskOverride"
+	MainService_CreateResponsePolicy_FullMethodName      = "/octelium.api.main.risk.v1.MainService/CreateResponsePolicy"
+	MainService_GetResponsePolicy_FullMethodName         = "/octelium.api.main.risk.v1.MainService/GetResponsePolicy"
+	MainService_UpdateResponsePolicy_FullMethodName      = "/octelium.api.main.risk.v1.MainService/UpdateResponsePolicy"
+	MainService_DeleteResponsePolicy_FullMethodName      = "/octelium.api.main.risk.v1.MainService/DeleteResponsePolicy"
+	MainService_ListResponsePolicy_FullMethodName        = "/octelium.api.main.risk.v1.MainService/ListResponsePolicy"
+	MainService_CreateResponseAction_FullMethodName      = "/octelium.api.main.risk.v1.MainService/CreateResponseAction"
+	MainService_GetResponseAction_FullMethodName         = "/octelium.api.main.risk.v1.MainService/GetResponseAction"
+	MainService_ListResponseAction_FullMethodName        = "/octelium.api.main.risk.v1.MainService/ListResponseAction"
+	MainService_ApproveResponseAction_FullMethodName     = "/octelium.api.main.risk.v1.MainService/ApproveResponseAction"
+	MainService_RejectResponseAction_FullMethodName      = "/octelium.api.main.risk.v1.MainService/RejectResponseAction"
+	MainService_RevertResponseAction_FullMethodName      = "/octelium.api.main.risk.v1.MainService/RevertResponseAction"
+	MainService_GetStatus_FullMethodName                 = "/octelium.api.main.risk.v1.MainService/GetStatus"
+	MainService_GetClusterConfig_FullMethodName          = "/octelium.api.main.risk.v1.MainService/GetClusterConfig"
+	MainService_UpdateClusterConfig_FullMethodName       = "/octelium.api.main.risk.v1.MainService/UpdateClusterConfig"
 )
 
 // MainServiceClient is the client API for MainService service.
@@ -69,87 +64,79 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // MainService is the management API of the Octelium risk API. It provides the
-// CRUD operations over the Detections, which continuously evaluate the
-// Cluster's access, authentication and audit logs, as well as the read access
-// to the Signals that the Detections raise and to the health of the risk
-// pipeline.
+// CRUD operations over the DetectionRules, which continuously evaluate the
+// Cluster's access, authentication and audit logs, and over the
+// ResponsePolicies, which respond to what is detected. It also provides the
+// access to the Detections, to the risk of the Users and the Sessions and to
+// the ResponseActions.
 type MainServiceClient interface {
-	// CreateDetection creates a Detection
-	CreateDetection(ctx context.Context, in *Detection, opts ...grpc.CallOption) (*Detection, error)
-	// GetDetection retrieves a specific Detection
+	// CreateDetectionRule creates a DetectionRule
+	CreateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error)
+	// GetDetectionRule retrieves a specific DetectionRule
+	GetDetectionRule(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*DetectionRule, error)
+	// UpdateDetectionRule updates a DetectionRule
+	UpdateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error)
+	// DeleteDetectionRule deletes a DetectionRule. The Detections that it has
+	// already raised are kept but they no longer contribute to any risk.
+	DeleteDetectionRule(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error)
+	// ListDetectionRule lists DetectionRules
+	ListDetectionRule(ctx context.Context, in *ListDetectionRuleOptions, opts ...grpc.CallOption) (*DetectionRuleList, error)
+	// ListDetectionRuleTemplate lists the built-in templates that can be used to
+	// create DetectionRules
+	ListDetectionRuleTemplate(ctx context.Context, in *ListDetectionRuleTemplateOptions, opts ...grpc.CallOption) (*DetectionRuleTemplateList, error)
+	// PreviewDetectionRule evaluates a DetectionRule specification over a past
+	// time range exactly like the Cluster evaluates a DetectionRule, without
+	// storing anything, and returns the Detections that it would have raised
+	PreviewDetectionRule(ctx context.Context, in *PreviewDetectionRuleRequest, opts ...grpc.CallOption) (*PreviewDetectionRuleResponse, error)
+	// GetDetection retrieves a specific Detection together with its Events
 	GetDetection(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Detection, error)
-	// UpdateDetection updates a Detection
-	UpdateDetection(ctx context.Context, in *Detection, opts ...grpc.CallOption) (*Detection, error)
-	// DeleteDetection deletes a Detection. The Signals that it has already
-	// raised are kept until they expire.
-	DeleteDetection(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error)
-	// ListDetection lists Detections
+	// ListDetection lists Detections, most recent first
 	ListDetection(ctx context.Context, in *ListDetectionOptions, opts ...grpc.CallOption) (*DetectionList, error)
-	// ListDetectionTemplate lists the built-in Detection templates that can be
-	// used to create Detections.
-	ListDetectionTemplate(ctx context.Context, in *ListDetectionTemplateOptions, opts ...grpc.CallOption) (*DetectionTemplateList, error)
-	// PreviewDetection evaluates a Detection specification over a past time
-	// range like the Cluster evaluates a Detection, without storing anything,
-	// and returns the Signals that it would have raised. The matches are only
-	// merged with each other, regardless of the Signals that already exist.
-	PreviewDetection(ctx context.Context, in *PreviewDetectionRequest, opts ...grpc.CallOption) (*PreviewDetectionResponse, error)
-	// GetSignal retrieves a specific Signal
-	GetSignal(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Signal, error)
-	// ListSignal lists Signals, newest first
-	ListSignal(ctx context.Context, in *ListSignalOptions, opts ...grpc.CallOption) (*SignalList, error)
-	// GetSignalSummary returns aggregated statistics about the Signals of a
-	// time range.
-	GetSignalSummary(ctx context.Context, in *GetSignalSummaryRequest, opts ...grpc.CallOption) (*GetSignalSummaryResponse, error)
-	// DismissSignal dismisses a Signal. A dismissed Signal no longer
-	// contributes to the risk of its User or Session.
-	DismissSignal(ctx context.Context, in *DismissSignalRequest, opts ...grpc.CallOption) (*Signal, error)
-	// GetStatus returns the health of the risk pipeline: how far each log
-	// source has been read, the known gaps in the read logs and the state of
-	// the evaluation of every Detection.
-	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
-	// GetEntityRisk retrieves the current risk of a User or a Session
+	// GetDetectionSummary returns aggregated statistics about the Detections of
+	// a time range
+	GetDetectionSummary(ctx context.Context, in *GetDetectionSummaryRequest, opts ...grpc.CallOption) (*GetDetectionSummaryResponse, error)
+	// ReviewDetection sets the review of one or more Detections. Either all of
+	// the Detections are updated or none of them.
+	ReviewDetection(ctx context.Context, in *ReviewDetectionRequest, opts ...grpc.CallOption) (*DetectionList, error)
+	// GetEntityRisk retrieves the current risk of a User or a Session. Its level
+	// is unset if the User or the Session currently has no risk.
 	GetEntityRisk(ctx context.Context, in *GetEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error)
 	// ListEntityRisk lists the Users and the Sessions that currently have a
 	// risk, highest risk first
 	ListEntityRisk(ctx context.Context, in *ListEntityRiskOptions, opts ...grpc.CallOption) (*EntityRiskList, error)
-	// SetEntityRisk sets a manual risk level for a User or a Session until it
-	// expires. It replaces the risk computed from the Signals.
-	SetEntityRisk(ctx context.Context, in *SetEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error)
-	// ClearEntityRisk removes the manual risk level of a User or a Session
-	ClearEntityRisk(ctx context.Context, in *ClearEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error)
-	// GetCase retrieves a specific Case
-	GetCase(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Case, error)
-	// ListCase lists Cases
-	ListCase(ctx context.Context, in *ListCaseOptions, opts ...grpc.CallOption) (*CaseList, error)
-	// AcknowledgeCase acknowledges an OPEN Case
-	AcknowledgeCase(ctx context.Context, in *AcknowledgeCaseRequest, opts ...grpc.CallOption) (*Case, error)
-	// ResolveCase resolves an OPEN or ACKNOWLEDGED Case
-	ResolveCase(ctx context.Context, in *ResolveCaseRequest, opts ...grpc.CallOption) (*Case, error)
-	// ReopenCase reopens a RESOLVED Case
-	ReopenCase(ctx context.Context, in *ReopenCaseRequest, opts ...grpc.CallOption) (*Case, error)
+	// SetRiskOverride manually sets the risk level of a User or a Session until
+	// it expires. It replaces the current Override, if any.
+	SetRiskOverride(ctx context.Context, in *SetRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error)
+	// ClearRiskOverride removes the Override of a User or a Session, if any
+	ClearRiskOverride(ctx context.Context, in *ClearRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error)
 	// CreateResponsePolicy creates a ResponsePolicy
 	CreateResponsePolicy(ctx context.Context, in *ResponsePolicy, opts ...grpc.CallOption) (*ResponsePolicy, error)
 	// GetResponsePolicy retrieves a specific ResponsePolicy
 	GetResponsePolicy(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*ResponsePolicy, error)
 	// UpdateResponsePolicy updates a ResponsePolicy
 	UpdateResponsePolicy(ctx context.Context, in *ResponsePolicy, opts ...grpc.CallOption) (*ResponsePolicy, error)
-	// DeleteResponsePolicy deletes a ResponsePolicy. The Actions that it has
-	// already created are kept.
+	// DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
+	// has already created are kept.
 	DeleteResponsePolicy(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error)
 	// ListResponsePolicy lists ResponsePolicies
 	ListResponsePolicy(ctx context.Context, in *ListResponsePolicyOptions, opts ...grpc.CallOption) (*ResponsePolicyList, error)
-	// CreateAction creates a manual Action that is applied immediately
-	CreateAction(ctx context.Context, in *Action, opts ...grpc.CallOption) (*Action, error)
-	// GetAction retrieves a specific Action
-	GetAction(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Action, error)
-	// ListAction lists Actions
-	ListAction(ctx context.Context, in *ListActionOptions, opts ...grpc.CallOption) (*ActionList, error)
-	// ApproveAction approves a PENDING_APPROVAL Action so that it is applied
-	ApproveAction(ctx context.Context, in *ApproveActionRequest, opts ...grpc.CallOption) (*Action, error)
-	// RejectAction rejects a PENDING_APPROVAL Action
-	RejectAction(ctx context.Context, in *RejectActionRequest, opts ...grpc.CallOption) (*Action, error)
-	// RevertAction reverts an APPLIED Action before it expires
-	RevertAction(ctx context.Context, in *RevertActionRequest, opts ...grpc.CallOption) (*Action, error)
+	// CreateResponseAction creates a ResponseAction that is applied immediately
+	CreateResponseAction(ctx context.Context, in *ResponseAction, opts ...grpc.CallOption) (*ResponseAction, error)
+	// GetResponseAction retrieves a specific ResponseAction
+	GetResponseAction(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*ResponseAction, error)
+	// ListResponseAction lists ResponseActions
+	ListResponseAction(ctx context.Context, in *ListResponseActionOptions, opts ...grpc.CallOption) (*ResponseActionList, error)
+	// ApproveResponseAction approves a PENDING_APPROVAL ResponseAction so that
+	// it is applied
+	ApproveResponseAction(ctx context.Context, in *ApproveResponseActionRequest, opts ...grpc.CallOption) (*ResponseAction, error)
+	// RejectResponseAction rejects a PENDING_APPROVAL ResponseAction
+	RejectResponseAction(ctx context.Context, in *RejectResponseActionRequest, opts ...grpc.CallOption) (*ResponseAction, error)
+	// RevertResponseAction ends an APPLIED ResponseAction before it expires
+	RevertResponseAction(ctx context.Context, in *RevertResponseActionRequest, opts ...grpc.CallOption) (*ResponseAction, error)
+	// GetStatus returns the health of the risk pipeline: how far each kind of
+	// logs has been read, the known gaps in the read logs and the state of the
+	// evaluation of the DetectionRules and the ResponsePolicies
+	GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error)
 	// GetClusterConfig retrieves the risk ClusterConfig
 	GetClusterConfig(ctx context.Context, in *GetClusterConfigRequest, opts ...grpc.CallOption) (*ClusterConfig, error)
 	// UpdateClusterConfig updates the risk ClusterConfig
@@ -164,10 +151,70 @@ func NewMainServiceClient(cc grpc.ClientConnInterface) MainServiceClient {
 	return &mainServiceClient{cc}
 }
 
-func (c *mainServiceClient) CreateDetection(ctx context.Context, in *Detection, opts ...grpc.CallOption) (*Detection, error) {
+func (c *mainServiceClient) CreateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Detection)
-	err := c.cc.Invoke(ctx, MainService_CreateDetection_FullMethodName, in, out, cOpts...)
+	out := new(DetectionRule)
+	err := c.cc.Invoke(ctx, MainService_CreateDetectionRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) GetDetectionRule(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*DetectionRule, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DetectionRule)
+	err := c.cc.Invoke(ctx, MainService_GetDetectionRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) UpdateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DetectionRule)
+	err := c.cc.Invoke(ctx, MainService_UpdateDetectionRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) DeleteDetectionRule(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(metav1.OperationResult)
+	err := c.cc.Invoke(ctx, MainService_DeleteDetectionRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListDetectionRule(ctx context.Context, in *ListDetectionRuleOptions, opts ...grpc.CallOption) (*DetectionRuleList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DetectionRuleList)
+	err := c.cc.Invoke(ctx, MainService_ListDetectionRule_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListDetectionRuleTemplate(ctx context.Context, in *ListDetectionRuleTemplateOptions, opts ...grpc.CallOption) (*DetectionRuleTemplateList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DetectionRuleTemplateList)
+	err := c.cc.Invoke(ctx, MainService_ListDetectionRuleTemplate_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) PreviewDetectionRule(ctx context.Context, in *PreviewDetectionRuleRequest, opts ...grpc.CallOption) (*PreviewDetectionRuleResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(PreviewDetectionRuleResponse)
+	err := c.cc.Invoke(ctx, MainService_PreviewDetectionRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -184,26 +231,6 @@ func (c *mainServiceClient) GetDetection(ctx context.Context, in *metav1.GetOpti
 	return out, nil
 }
 
-func (c *mainServiceClient) UpdateDetection(ctx context.Context, in *Detection, opts ...grpc.CallOption) (*Detection, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Detection)
-	err := c.cc.Invoke(ctx, MainService_UpdateDetection_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) DeleteDetection(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(metav1.OperationResult)
-	err := c.cc.Invoke(ctx, MainService_DeleteDetection_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
 func (c *mainServiceClient) ListDetection(ctx context.Context, in *ListDetectionOptions, opts ...grpc.CallOption) (*DetectionList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DetectionList)
@@ -214,70 +241,20 @@ func (c *mainServiceClient) ListDetection(ctx context.Context, in *ListDetection
 	return out, nil
 }
 
-func (c *mainServiceClient) ListDetectionTemplate(ctx context.Context, in *ListDetectionTemplateOptions, opts ...grpc.CallOption) (*DetectionTemplateList, error) {
+func (c *mainServiceClient) GetDetectionSummary(ctx context.Context, in *GetDetectionSummaryRequest, opts ...grpc.CallOption) (*GetDetectionSummaryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(DetectionTemplateList)
-	err := c.cc.Invoke(ctx, MainService_ListDetectionTemplate_FullMethodName, in, out, cOpts...)
+	out := new(GetDetectionSummaryResponse)
+	err := c.cc.Invoke(ctx, MainService_GetDetectionSummary_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) PreviewDetection(ctx context.Context, in *PreviewDetectionRequest, opts ...grpc.CallOption) (*PreviewDetectionResponse, error) {
+func (c *mainServiceClient) ReviewDetection(ctx context.Context, in *ReviewDetectionRequest, opts ...grpc.CallOption) (*DetectionList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(PreviewDetectionResponse)
-	err := c.cc.Invoke(ctx, MainService_PreviewDetection_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) GetSignal(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Signal, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Signal)
-	err := c.cc.Invoke(ctx, MainService_GetSignal_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) ListSignal(ctx context.Context, in *ListSignalOptions, opts ...grpc.CallOption) (*SignalList, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(SignalList)
-	err := c.cc.Invoke(ctx, MainService_ListSignal_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) GetSignalSummary(ctx context.Context, in *GetSignalSummaryRequest, opts ...grpc.CallOption) (*GetSignalSummaryResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(GetSignalSummaryResponse)
-	err := c.cc.Invoke(ctx, MainService_GetSignalSummary_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) DismissSignal(ctx context.Context, in *DismissSignalRequest, opts ...grpc.CallOption) (*Signal, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Signal)
-	err := c.cc.Invoke(ctx, MainService_DismissSignal_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(GetStatusResponse)
-	err := c.cc.Invoke(ctx, MainService_GetStatus_FullMethodName, in, out, cOpts...)
+	out := new(DetectionList)
+	err := c.cc.Invoke(ctx, MainService_ReviewDetection_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -304,70 +281,20 @@ func (c *mainServiceClient) ListEntityRisk(ctx context.Context, in *ListEntityRi
 	return out, nil
 }
 
-func (c *mainServiceClient) SetEntityRisk(ctx context.Context, in *SetEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error) {
+func (c *mainServiceClient) SetRiskOverride(ctx context.Context, in *SetRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EntityRisk)
-	err := c.cc.Invoke(ctx, MainService_SetEntityRisk_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, MainService_SetRiskOverride_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) ClearEntityRisk(ctx context.Context, in *ClearEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error) {
+func (c *mainServiceClient) ClearRiskOverride(ctx context.Context, in *ClearRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EntityRisk)
-	err := c.cc.Invoke(ctx, MainService_ClearEntityRisk_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) GetCase(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Case, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Case)
-	err := c.cc.Invoke(ctx, MainService_GetCase_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) ListCase(ctx context.Context, in *ListCaseOptions, opts ...grpc.CallOption) (*CaseList, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(CaseList)
-	err := c.cc.Invoke(ctx, MainService_ListCase_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) AcknowledgeCase(ctx context.Context, in *AcknowledgeCaseRequest, opts ...grpc.CallOption) (*Case, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Case)
-	err := c.cc.Invoke(ctx, MainService_AcknowledgeCase_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) ResolveCase(ctx context.Context, in *ResolveCaseRequest, opts ...grpc.CallOption) (*Case, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Case)
-	err := c.cc.Invoke(ctx, MainService_ResolveCase_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) ReopenCase(ctx context.Context, in *ReopenCaseRequest, opts ...grpc.CallOption) (*Case, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Case)
-	err := c.cc.Invoke(ctx, MainService_ReopenCase_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, MainService_ClearRiskOverride_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -424,60 +351,70 @@ func (c *mainServiceClient) ListResponsePolicy(ctx context.Context, in *ListResp
 	return out, nil
 }
 
-func (c *mainServiceClient) CreateAction(ctx context.Context, in *Action, opts ...grpc.CallOption) (*Action, error) {
+func (c *mainServiceClient) CreateResponseAction(ctx context.Context, in *ResponseAction, opts ...grpc.CallOption) (*ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Action)
-	err := c.cc.Invoke(ctx, MainService_CreateAction_FullMethodName, in, out, cOpts...)
+	out := new(ResponseAction)
+	err := c.cc.Invoke(ctx, MainService_CreateResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) GetAction(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Action, error) {
+func (c *mainServiceClient) GetResponseAction(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Action)
-	err := c.cc.Invoke(ctx, MainService_GetAction_FullMethodName, in, out, cOpts...)
+	out := new(ResponseAction)
+	err := c.cc.Invoke(ctx, MainService_GetResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) ListAction(ctx context.Context, in *ListActionOptions, opts ...grpc.CallOption) (*ActionList, error) {
+func (c *mainServiceClient) ListResponseAction(ctx context.Context, in *ListResponseActionOptions, opts ...grpc.CallOption) (*ResponseActionList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(ActionList)
-	err := c.cc.Invoke(ctx, MainService_ListAction_FullMethodName, in, out, cOpts...)
+	out := new(ResponseActionList)
+	err := c.cc.Invoke(ctx, MainService_ListResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) ApproveAction(ctx context.Context, in *ApproveActionRequest, opts ...grpc.CallOption) (*Action, error) {
+func (c *mainServiceClient) ApproveResponseAction(ctx context.Context, in *ApproveResponseActionRequest, opts ...grpc.CallOption) (*ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Action)
-	err := c.cc.Invoke(ctx, MainService_ApproveAction_FullMethodName, in, out, cOpts...)
+	out := new(ResponseAction)
+	err := c.cc.Invoke(ctx, MainService_ApproveResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) RejectAction(ctx context.Context, in *RejectActionRequest, opts ...grpc.CallOption) (*Action, error) {
+func (c *mainServiceClient) RejectResponseAction(ctx context.Context, in *RejectResponseActionRequest, opts ...grpc.CallOption) (*ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Action)
-	err := c.cc.Invoke(ctx, MainService_RejectAction_FullMethodName, in, out, cOpts...)
+	out := new(ResponseAction)
+	err := c.cc.Invoke(ctx, MainService_RejectResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *mainServiceClient) RevertAction(ctx context.Context, in *RevertActionRequest, opts ...grpc.CallOption) (*Action, error) {
+func (c *mainServiceClient) RevertResponseAction(ctx context.Context, in *RevertResponseActionRequest, opts ...grpc.CallOption) (*ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(Action)
-	err := c.cc.Invoke(ctx, MainService_RevertAction_FullMethodName, in, out, cOpts...)
+	out := new(ResponseAction)
+	err := c.cc.Invoke(ctx, MainService_RevertResponseAction_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) GetStatus(ctx context.Context, in *GetStatusRequest, opts ...grpc.CallOption) (*GetStatusResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetStatusResponse)
+	err := c.cc.Invoke(ctx, MainService_GetStatus_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -509,87 +446,79 @@ func (c *mainServiceClient) UpdateClusterConfig(ctx context.Context, in *Cluster
 // for forward compatibility.
 //
 // MainService is the management API of the Octelium risk API. It provides the
-// CRUD operations over the Detections, which continuously evaluate the
-// Cluster's access, authentication and audit logs, as well as the read access
-// to the Signals that the Detections raise and to the health of the risk
-// pipeline.
+// CRUD operations over the DetectionRules, which continuously evaluate the
+// Cluster's access, authentication and audit logs, and over the
+// ResponsePolicies, which respond to what is detected. It also provides the
+// access to the Detections, to the risk of the Users and the Sessions and to
+// the ResponseActions.
 type MainServiceServer interface {
-	// CreateDetection creates a Detection
-	CreateDetection(context.Context, *Detection) (*Detection, error)
-	// GetDetection retrieves a specific Detection
+	// CreateDetectionRule creates a DetectionRule
+	CreateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error)
+	// GetDetectionRule retrieves a specific DetectionRule
+	GetDetectionRule(context.Context, *metav1.GetOptions) (*DetectionRule, error)
+	// UpdateDetectionRule updates a DetectionRule
+	UpdateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error)
+	// DeleteDetectionRule deletes a DetectionRule. The Detections that it has
+	// already raised are kept but they no longer contribute to any risk.
+	DeleteDetectionRule(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error)
+	// ListDetectionRule lists DetectionRules
+	ListDetectionRule(context.Context, *ListDetectionRuleOptions) (*DetectionRuleList, error)
+	// ListDetectionRuleTemplate lists the built-in templates that can be used to
+	// create DetectionRules
+	ListDetectionRuleTemplate(context.Context, *ListDetectionRuleTemplateOptions) (*DetectionRuleTemplateList, error)
+	// PreviewDetectionRule evaluates a DetectionRule specification over a past
+	// time range exactly like the Cluster evaluates a DetectionRule, without
+	// storing anything, and returns the Detections that it would have raised
+	PreviewDetectionRule(context.Context, *PreviewDetectionRuleRequest) (*PreviewDetectionRuleResponse, error)
+	// GetDetection retrieves a specific Detection together with its Events
 	GetDetection(context.Context, *metav1.GetOptions) (*Detection, error)
-	// UpdateDetection updates a Detection
-	UpdateDetection(context.Context, *Detection) (*Detection, error)
-	// DeleteDetection deletes a Detection. The Signals that it has already
-	// raised are kept until they expire.
-	DeleteDetection(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error)
-	// ListDetection lists Detections
+	// ListDetection lists Detections, most recent first
 	ListDetection(context.Context, *ListDetectionOptions) (*DetectionList, error)
-	// ListDetectionTemplate lists the built-in Detection templates that can be
-	// used to create Detections.
-	ListDetectionTemplate(context.Context, *ListDetectionTemplateOptions) (*DetectionTemplateList, error)
-	// PreviewDetection evaluates a Detection specification over a past time
-	// range like the Cluster evaluates a Detection, without storing anything,
-	// and returns the Signals that it would have raised. The matches are only
-	// merged with each other, regardless of the Signals that already exist.
-	PreviewDetection(context.Context, *PreviewDetectionRequest) (*PreviewDetectionResponse, error)
-	// GetSignal retrieves a specific Signal
-	GetSignal(context.Context, *metav1.GetOptions) (*Signal, error)
-	// ListSignal lists Signals, newest first
-	ListSignal(context.Context, *ListSignalOptions) (*SignalList, error)
-	// GetSignalSummary returns aggregated statistics about the Signals of a
-	// time range.
-	GetSignalSummary(context.Context, *GetSignalSummaryRequest) (*GetSignalSummaryResponse, error)
-	// DismissSignal dismisses a Signal. A dismissed Signal no longer
-	// contributes to the risk of its User or Session.
-	DismissSignal(context.Context, *DismissSignalRequest) (*Signal, error)
-	// GetStatus returns the health of the risk pipeline: how far each log
-	// source has been read, the known gaps in the read logs and the state of
-	// the evaluation of every Detection.
-	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
-	// GetEntityRisk retrieves the current risk of a User or a Session
+	// GetDetectionSummary returns aggregated statistics about the Detections of
+	// a time range
+	GetDetectionSummary(context.Context, *GetDetectionSummaryRequest) (*GetDetectionSummaryResponse, error)
+	// ReviewDetection sets the review of one or more Detections. Either all of
+	// the Detections are updated or none of them.
+	ReviewDetection(context.Context, *ReviewDetectionRequest) (*DetectionList, error)
+	// GetEntityRisk retrieves the current risk of a User or a Session. Its level
+	// is unset if the User or the Session currently has no risk.
 	GetEntityRisk(context.Context, *GetEntityRiskRequest) (*EntityRisk, error)
 	// ListEntityRisk lists the Users and the Sessions that currently have a
 	// risk, highest risk first
 	ListEntityRisk(context.Context, *ListEntityRiskOptions) (*EntityRiskList, error)
-	// SetEntityRisk sets a manual risk level for a User or a Session until it
-	// expires. It replaces the risk computed from the Signals.
-	SetEntityRisk(context.Context, *SetEntityRiskRequest) (*EntityRisk, error)
-	// ClearEntityRisk removes the manual risk level of a User or a Session
-	ClearEntityRisk(context.Context, *ClearEntityRiskRequest) (*EntityRisk, error)
-	// GetCase retrieves a specific Case
-	GetCase(context.Context, *metav1.GetOptions) (*Case, error)
-	// ListCase lists Cases
-	ListCase(context.Context, *ListCaseOptions) (*CaseList, error)
-	// AcknowledgeCase acknowledges an OPEN Case
-	AcknowledgeCase(context.Context, *AcknowledgeCaseRequest) (*Case, error)
-	// ResolveCase resolves an OPEN or ACKNOWLEDGED Case
-	ResolveCase(context.Context, *ResolveCaseRequest) (*Case, error)
-	// ReopenCase reopens a RESOLVED Case
-	ReopenCase(context.Context, *ReopenCaseRequest) (*Case, error)
+	// SetRiskOverride manually sets the risk level of a User or a Session until
+	// it expires. It replaces the current Override, if any.
+	SetRiskOverride(context.Context, *SetRiskOverrideRequest) (*EntityRisk, error)
+	// ClearRiskOverride removes the Override of a User or a Session, if any
+	ClearRiskOverride(context.Context, *ClearRiskOverrideRequest) (*EntityRisk, error)
 	// CreateResponsePolicy creates a ResponsePolicy
 	CreateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error)
 	// GetResponsePolicy retrieves a specific ResponsePolicy
 	GetResponsePolicy(context.Context, *metav1.GetOptions) (*ResponsePolicy, error)
 	// UpdateResponsePolicy updates a ResponsePolicy
 	UpdateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error)
-	// DeleteResponsePolicy deletes a ResponsePolicy. The Actions that it has
-	// already created are kept.
+	// DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
+	// has already created are kept.
 	DeleteResponsePolicy(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error)
 	// ListResponsePolicy lists ResponsePolicies
 	ListResponsePolicy(context.Context, *ListResponsePolicyOptions) (*ResponsePolicyList, error)
-	// CreateAction creates a manual Action that is applied immediately
-	CreateAction(context.Context, *Action) (*Action, error)
-	// GetAction retrieves a specific Action
-	GetAction(context.Context, *metav1.GetOptions) (*Action, error)
-	// ListAction lists Actions
-	ListAction(context.Context, *ListActionOptions) (*ActionList, error)
-	// ApproveAction approves a PENDING_APPROVAL Action so that it is applied
-	ApproveAction(context.Context, *ApproveActionRequest) (*Action, error)
-	// RejectAction rejects a PENDING_APPROVAL Action
-	RejectAction(context.Context, *RejectActionRequest) (*Action, error)
-	// RevertAction reverts an APPLIED Action before it expires
-	RevertAction(context.Context, *RevertActionRequest) (*Action, error)
+	// CreateResponseAction creates a ResponseAction that is applied immediately
+	CreateResponseAction(context.Context, *ResponseAction) (*ResponseAction, error)
+	// GetResponseAction retrieves a specific ResponseAction
+	GetResponseAction(context.Context, *metav1.GetOptions) (*ResponseAction, error)
+	// ListResponseAction lists ResponseActions
+	ListResponseAction(context.Context, *ListResponseActionOptions) (*ResponseActionList, error)
+	// ApproveResponseAction approves a PENDING_APPROVAL ResponseAction so that
+	// it is applied
+	ApproveResponseAction(context.Context, *ApproveResponseActionRequest) (*ResponseAction, error)
+	// RejectResponseAction rejects a PENDING_APPROVAL ResponseAction
+	RejectResponseAction(context.Context, *RejectResponseActionRequest) (*ResponseAction, error)
+	// RevertResponseAction ends an APPLIED ResponseAction before it expires
+	RevertResponseAction(context.Context, *RevertResponseActionRequest) (*ResponseAction, error)
+	// GetStatus returns the health of the risk pipeline: how far each kind of
+	// logs has been read, the known gaps in the read logs and the state of the
+	// evaluation of the DetectionRules and the ResponsePolicies
+	GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error)
 	// GetClusterConfig retrieves the risk ClusterConfig
 	GetClusterConfig(context.Context, *GetClusterConfigRequest) (*ClusterConfig, error)
 	// UpdateClusterConfig updates the risk ClusterConfig
@@ -604,41 +533,38 @@ type MainServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedMainServiceServer struct{}
 
-func (UnimplementedMainServiceServer) CreateDetection(context.Context, *Detection) (*Detection, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CreateDetection not implemented")
+func (UnimplementedMainServiceServer) CreateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateDetectionRule not implemented")
+}
+func (UnimplementedMainServiceServer) GetDetectionRule(context.Context, *metav1.GetOptions) (*DetectionRule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDetectionRule not implemented")
+}
+func (UnimplementedMainServiceServer) UpdateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateDetectionRule not implemented")
+}
+func (UnimplementedMainServiceServer) DeleteDetectionRule(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteDetectionRule not implemented")
+}
+func (UnimplementedMainServiceServer) ListDetectionRule(context.Context, *ListDetectionRuleOptions) (*DetectionRuleList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionRule not implemented")
+}
+func (UnimplementedMainServiceServer) ListDetectionRuleTemplate(context.Context, *ListDetectionRuleTemplateOptions) (*DetectionRuleTemplateList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionRuleTemplate not implemented")
+}
+func (UnimplementedMainServiceServer) PreviewDetectionRule(context.Context, *PreviewDetectionRuleRequest) (*PreviewDetectionRuleResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method PreviewDetectionRule not implemented")
 }
 func (UnimplementedMainServiceServer) GetDetection(context.Context, *metav1.GetOptions) (*Detection, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetDetection not implemented")
 }
-func (UnimplementedMainServiceServer) UpdateDetection(context.Context, *Detection) (*Detection, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method UpdateDetection not implemented")
-}
-func (UnimplementedMainServiceServer) DeleteDetection(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method DeleteDetection not implemented")
-}
 func (UnimplementedMainServiceServer) ListDetection(context.Context, *ListDetectionOptions) (*DetectionList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListDetection not implemented")
 }
-func (UnimplementedMainServiceServer) ListDetectionTemplate(context.Context, *ListDetectionTemplateOptions) (*DetectionTemplateList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionTemplate not implemented")
+func (UnimplementedMainServiceServer) GetDetectionSummary(context.Context, *GetDetectionSummaryRequest) (*GetDetectionSummaryResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDetectionSummary not implemented")
 }
-func (UnimplementedMainServiceServer) PreviewDetection(context.Context, *PreviewDetectionRequest) (*PreviewDetectionResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method PreviewDetection not implemented")
-}
-func (UnimplementedMainServiceServer) GetSignal(context.Context, *metav1.GetOptions) (*Signal, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetSignal not implemented")
-}
-func (UnimplementedMainServiceServer) ListSignal(context.Context, *ListSignalOptions) (*SignalList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListSignal not implemented")
-}
-func (UnimplementedMainServiceServer) GetSignalSummary(context.Context, *GetSignalSummaryRequest) (*GetSignalSummaryResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetSignalSummary not implemented")
-}
-func (UnimplementedMainServiceServer) DismissSignal(context.Context, *DismissSignalRequest) (*Signal, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method DismissSignal not implemented")
-}
-func (UnimplementedMainServiceServer) GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetStatus not implemented")
+func (UnimplementedMainServiceServer) ReviewDetection(context.Context, *ReviewDetectionRequest) (*DetectionList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ReviewDetection not implemented")
 }
 func (UnimplementedMainServiceServer) GetEntityRisk(context.Context, *GetEntityRiskRequest) (*EntityRisk, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetEntityRisk not implemented")
@@ -646,26 +572,11 @@ func (UnimplementedMainServiceServer) GetEntityRisk(context.Context, *GetEntityR
 func (UnimplementedMainServiceServer) ListEntityRisk(context.Context, *ListEntityRiskOptions) (*EntityRiskList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListEntityRisk not implemented")
 }
-func (UnimplementedMainServiceServer) SetEntityRisk(context.Context, *SetEntityRiskRequest) (*EntityRisk, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method SetEntityRisk not implemented")
+func (UnimplementedMainServiceServer) SetRiskOverride(context.Context, *SetRiskOverrideRequest) (*EntityRisk, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method SetRiskOverride not implemented")
 }
-func (UnimplementedMainServiceServer) ClearEntityRisk(context.Context, *ClearEntityRiskRequest) (*EntityRisk, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClearEntityRisk not implemented")
-}
-func (UnimplementedMainServiceServer) GetCase(context.Context, *metav1.GetOptions) (*Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetCase not implemented")
-}
-func (UnimplementedMainServiceServer) ListCase(context.Context, *ListCaseOptions) (*CaseList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListCase not implemented")
-}
-func (UnimplementedMainServiceServer) AcknowledgeCase(context.Context, *AcknowledgeCaseRequest) (*Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method AcknowledgeCase not implemented")
-}
-func (UnimplementedMainServiceServer) ResolveCase(context.Context, *ResolveCaseRequest) (*Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ResolveCase not implemented")
-}
-func (UnimplementedMainServiceServer) ReopenCase(context.Context, *ReopenCaseRequest) (*Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ReopenCase not implemented")
+func (UnimplementedMainServiceServer) ClearRiskOverride(context.Context, *ClearRiskOverrideRequest) (*EntityRisk, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ClearRiskOverride not implemented")
 }
 func (UnimplementedMainServiceServer) CreateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateResponsePolicy not implemented")
@@ -682,23 +593,26 @@ func (UnimplementedMainServiceServer) DeleteResponsePolicy(context.Context, *met
 func (UnimplementedMainServiceServer) ListResponsePolicy(context.Context, *ListResponsePolicyOptions) (*ResponsePolicyList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListResponsePolicy not implemented")
 }
-func (UnimplementedMainServiceServer) CreateAction(context.Context, *Action) (*Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CreateAction not implemented")
+func (UnimplementedMainServiceServer) CreateResponseAction(context.Context, *ResponseAction) (*ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateResponseAction not implemented")
 }
-func (UnimplementedMainServiceServer) GetAction(context.Context, *metav1.GetOptions) (*Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetAction not implemented")
+func (UnimplementedMainServiceServer) GetResponseAction(context.Context, *metav1.GetOptions) (*ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetResponseAction not implemented")
 }
-func (UnimplementedMainServiceServer) ListAction(context.Context, *ListActionOptions) (*ActionList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListAction not implemented")
+func (UnimplementedMainServiceServer) ListResponseAction(context.Context, *ListResponseActionOptions) (*ResponseActionList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListResponseAction not implemented")
 }
-func (UnimplementedMainServiceServer) ApproveAction(context.Context, *ApproveActionRequest) (*Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ApproveAction not implemented")
+func (UnimplementedMainServiceServer) ApproveResponseAction(context.Context, *ApproveResponseActionRequest) (*ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ApproveResponseAction not implemented")
 }
-func (UnimplementedMainServiceServer) RejectAction(context.Context, *RejectActionRequest) (*Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method RejectAction not implemented")
+func (UnimplementedMainServiceServer) RejectResponseAction(context.Context, *RejectResponseActionRequest) (*ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RejectResponseAction not implemented")
 }
-func (UnimplementedMainServiceServer) RevertAction(context.Context, *RevertActionRequest) (*Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method RevertAction not implemented")
+func (UnimplementedMainServiceServer) RevertResponseAction(context.Context, *RevertResponseActionRequest) (*ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method RevertResponseAction not implemented")
+}
+func (UnimplementedMainServiceServer) GetStatus(context.Context, *GetStatusRequest) (*GetStatusResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetStatus not implemented")
 }
 func (UnimplementedMainServiceServer) GetClusterConfig(context.Context, *GetClusterConfigRequest) (*ClusterConfig, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetClusterConfig not implemented")
@@ -727,20 +641,128 @@ func RegisterMainServiceServer(s grpc.ServiceRegistrar, srv MainServiceServer) {
 	s.RegisterService(&MainService_ServiceDesc, srv)
 }
 
-func _MainService_CreateDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Detection)
+func _MainService_CreateDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DetectionRule)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).CreateDetection(ctx, in)
+		return srv.(MainServiceServer).CreateDetectionRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_CreateDetection_FullMethodName,
+		FullMethod: MainService_CreateDetectionRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).CreateDetection(ctx, req.(*Detection))
+		return srv.(MainServiceServer).CreateDetectionRule(ctx, req.(*DetectionRule))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_GetDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(metav1.GetOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).GetDetectionRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_GetDetectionRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).GetDetectionRule(ctx, req.(*metav1.GetOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_UpdateDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DetectionRule)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).UpdateDetectionRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_UpdateDetectionRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).UpdateDetectionRule(ctx, req.(*DetectionRule))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_DeleteDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(metav1.DeleteOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).DeleteDetectionRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_DeleteDetectionRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).DeleteDetectionRule(ctx, req.(*metav1.DeleteOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDetectionRuleOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListDetectionRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListDetectionRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListDetectionRule(ctx, req.(*ListDetectionRuleOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListDetectionRuleTemplate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDetectionRuleTemplateOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListDetectionRuleTemplate(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListDetectionRuleTemplate_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListDetectionRuleTemplate(ctx, req.(*ListDetectionRuleTemplateOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_PreviewDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(PreviewDetectionRuleRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).PreviewDetectionRule(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_PreviewDetectionRule_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).PreviewDetectionRule(ctx, req.(*PreviewDetectionRuleRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -763,42 +785,6 @@ func _MainService_GetDetection_Handler(srv interface{}, ctx context.Context, dec
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_UpdateDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Detection)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).UpdateDetection(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_UpdateDetection_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).UpdateDetection(ctx, req.(*Detection))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_DeleteDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(metav1.DeleteOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).DeleteDetection(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_DeleteDetection_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).DeleteDetection(ctx, req.(*metav1.DeleteOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
 func _MainService_ListDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(ListDetectionOptions)
 	if err := dec(in); err != nil {
@@ -817,128 +803,38 @@ func _MainService_ListDetection_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_ListDetectionTemplate_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListDetectionTemplateOptions)
+func _MainService_GetDetectionSummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDetectionSummaryRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).ListDetectionTemplate(ctx, in)
+		return srv.(MainServiceServer).GetDetectionSummary(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_ListDetectionTemplate_FullMethodName,
+		FullMethod: MainService_GetDetectionSummary_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ListDetectionTemplate(ctx, req.(*ListDetectionTemplateOptions))
+		return srv.(MainServiceServer).GetDetectionSummary(ctx, req.(*GetDetectionSummaryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_PreviewDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(PreviewDetectionRequest)
+func _MainService_ReviewDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ReviewDetectionRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).PreviewDetection(ctx, in)
+		return srv.(MainServiceServer).ReviewDetection(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_PreviewDetection_FullMethodName,
+		FullMethod: MainService_ReviewDetection_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).PreviewDetection(ctx, req.(*PreviewDetectionRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_GetSignal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(metav1.GetOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).GetSignal(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_GetSignal_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).GetSignal(ctx, req.(*metav1.GetOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_ListSignal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListSignalOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).ListSignal(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_ListSignal_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ListSignal(ctx, req.(*ListSignalOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_GetSignalSummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(GetSignalSummaryRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).GetSignalSummary(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_GetSignalSummary_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).GetSignalSummary(ctx, req.(*GetSignalSummaryRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_DismissSignal_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(DismissSignalRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).DismissSignal(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_DismissSignal_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).DismissSignal(ctx, req.(*DismissSignalRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_GetStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(GetStatusRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).GetStatus(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_GetStatus_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).GetStatus(ctx, req.(*GetStatusRequest))
+		return srv.(MainServiceServer).ReviewDetection(ctx, req.(*ReviewDetectionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -979,128 +875,38 @@ func _MainService_ListEntityRisk_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_SetEntityRisk_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SetEntityRiskRequest)
+func _MainService_SetRiskOverride_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetRiskOverrideRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).SetEntityRisk(ctx, in)
+		return srv.(MainServiceServer).SetRiskOverride(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_SetEntityRisk_FullMethodName,
+		FullMethod: MainService_SetRiskOverride_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).SetEntityRisk(ctx, req.(*SetEntityRiskRequest))
+		return srv.(MainServiceServer).SetRiskOverride(ctx, req.(*SetRiskOverrideRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_ClearEntityRisk_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ClearEntityRiskRequest)
+func _MainService_ClearRiskOverride_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ClearRiskOverrideRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).ClearEntityRisk(ctx, in)
+		return srv.(MainServiceServer).ClearRiskOverride(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_ClearEntityRisk_FullMethodName,
+		FullMethod: MainService_ClearRiskOverride_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ClearEntityRisk(ctx, req.(*ClearEntityRiskRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_GetCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(metav1.GetOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).GetCase(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_GetCase_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).GetCase(ctx, req.(*metav1.GetOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_ListCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListCaseOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).ListCase(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_ListCase_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ListCase(ctx, req.(*ListCaseOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_AcknowledgeCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(AcknowledgeCaseRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).AcknowledgeCase(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_AcknowledgeCase_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).AcknowledgeCase(ctx, req.(*AcknowledgeCaseRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_ResolveCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ResolveCaseRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).ResolveCase(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_ResolveCase_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ResolveCase(ctx, req.(*ResolveCaseRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_ReopenCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ReopenCaseRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).ReopenCase(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_ReopenCase_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ReopenCase(ctx, req.(*ReopenCaseRequest))
+		return srv.(MainServiceServer).ClearRiskOverride(ctx, req.(*ClearRiskOverrideRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1195,110 +1001,128 @@ func _MainService_ListResponsePolicy_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_CreateAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(Action)
+func _MainService_CreateResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResponseAction)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).CreateAction(ctx, in)
+		return srv.(MainServiceServer).CreateResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_CreateAction_FullMethodName,
+		FullMethod: MainService_CreateResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).CreateAction(ctx, req.(*Action))
+		return srv.(MainServiceServer).CreateResponseAction(ctx, req.(*ResponseAction))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_GetAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _MainService_GetResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(metav1.GetOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).GetAction(ctx, in)
+		return srv.(MainServiceServer).GetResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_GetAction_FullMethodName,
+		FullMethod: MainService_GetResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).GetAction(ctx, req.(*metav1.GetOptions))
+		return srv.(MainServiceServer).GetResponseAction(ctx, req.(*metav1.GetOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_ListAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ListActionOptions)
+func _MainService_ListResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListResponseActionOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).ListAction(ctx, in)
+		return srv.(MainServiceServer).ListResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_ListAction_FullMethodName,
+		FullMethod: MainService_ListResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ListAction(ctx, req.(*ListActionOptions))
+		return srv.(MainServiceServer).ListResponseAction(ctx, req.(*ListResponseActionOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_ApproveAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ApproveActionRequest)
+func _MainService_ApproveResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ApproveResponseActionRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).ApproveAction(ctx, in)
+		return srv.(MainServiceServer).ApproveResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_ApproveAction_FullMethodName,
+		FullMethod: MainService_ApproveResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ApproveAction(ctx, req.(*ApproveActionRequest))
+		return srv.(MainServiceServer).ApproveResponseAction(ctx, req.(*ApproveResponseActionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_RejectAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RejectActionRequest)
+func _MainService_RejectResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RejectResponseActionRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).RejectAction(ctx, in)
+		return srv.(MainServiceServer).RejectResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_RejectAction_FullMethodName,
+		FullMethod: MainService_RejectResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).RejectAction(ctx, req.(*RejectActionRequest))
+		return srv.(MainServiceServer).RejectResponseAction(ctx, req.(*RejectResponseActionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_RevertAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(RevertActionRequest)
+func _MainService_RevertResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(RevertResponseActionRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).RevertAction(ctx, in)
+		return srv.(MainServiceServer).RevertResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_RevertAction_FullMethodName,
+		FullMethod: MainService_RevertResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).RevertAction(ctx, req.(*RevertActionRequest))
+		return srv.(MainServiceServer).RevertResponseAction(ctx, req.(*RevertResponseActionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_GetStatus_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetStatusRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).GetStatus(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_GetStatus_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).GetStatus(ctx, req.(*GetStatusRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1347,52 +1171,48 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*MainServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "CreateDetection",
-			Handler:    _MainService_CreateDetection_Handler,
+			MethodName: "CreateDetectionRule",
+			Handler:    _MainService_CreateDetectionRule_Handler,
+		},
+		{
+			MethodName: "GetDetectionRule",
+			Handler:    _MainService_GetDetectionRule_Handler,
+		},
+		{
+			MethodName: "UpdateDetectionRule",
+			Handler:    _MainService_UpdateDetectionRule_Handler,
+		},
+		{
+			MethodName: "DeleteDetectionRule",
+			Handler:    _MainService_DeleteDetectionRule_Handler,
+		},
+		{
+			MethodName: "ListDetectionRule",
+			Handler:    _MainService_ListDetectionRule_Handler,
+		},
+		{
+			MethodName: "ListDetectionRuleTemplate",
+			Handler:    _MainService_ListDetectionRuleTemplate_Handler,
+		},
+		{
+			MethodName: "PreviewDetectionRule",
+			Handler:    _MainService_PreviewDetectionRule_Handler,
 		},
 		{
 			MethodName: "GetDetection",
 			Handler:    _MainService_GetDetection_Handler,
 		},
 		{
-			MethodName: "UpdateDetection",
-			Handler:    _MainService_UpdateDetection_Handler,
-		},
-		{
-			MethodName: "DeleteDetection",
-			Handler:    _MainService_DeleteDetection_Handler,
-		},
-		{
 			MethodName: "ListDetection",
 			Handler:    _MainService_ListDetection_Handler,
 		},
 		{
-			MethodName: "ListDetectionTemplate",
-			Handler:    _MainService_ListDetectionTemplate_Handler,
+			MethodName: "GetDetectionSummary",
+			Handler:    _MainService_GetDetectionSummary_Handler,
 		},
 		{
-			MethodName: "PreviewDetection",
-			Handler:    _MainService_PreviewDetection_Handler,
-		},
-		{
-			MethodName: "GetSignal",
-			Handler:    _MainService_GetSignal_Handler,
-		},
-		{
-			MethodName: "ListSignal",
-			Handler:    _MainService_ListSignal_Handler,
-		},
-		{
-			MethodName: "GetSignalSummary",
-			Handler:    _MainService_GetSignalSummary_Handler,
-		},
-		{
-			MethodName: "DismissSignal",
-			Handler:    _MainService_DismissSignal_Handler,
-		},
-		{
-			MethodName: "GetStatus",
-			Handler:    _MainService_GetStatus_Handler,
+			MethodName: "ReviewDetection",
+			Handler:    _MainService_ReviewDetection_Handler,
 		},
 		{
 			MethodName: "GetEntityRisk",
@@ -1403,32 +1223,12 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _MainService_ListEntityRisk_Handler,
 		},
 		{
-			MethodName: "SetEntityRisk",
-			Handler:    _MainService_SetEntityRisk_Handler,
+			MethodName: "SetRiskOverride",
+			Handler:    _MainService_SetRiskOverride_Handler,
 		},
 		{
-			MethodName: "ClearEntityRisk",
-			Handler:    _MainService_ClearEntityRisk_Handler,
-		},
-		{
-			MethodName: "GetCase",
-			Handler:    _MainService_GetCase_Handler,
-		},
-		{
-			MethodName: "ListCase",
-			Handler:    _MainService_ListCase_Handler,
-		},
-		{
-			MethodName: "AcknowledgeCase",
-			Handler:    _MainService_AcknowledgeCase_Handler,
-		},
-		{
-			MethodName: "ResolveCase",
-			Handler:    _MainService_ResolveCase_Handler,
-		},
-		{
-			MethodName: "ReopenCase",
-			Handler:    _MainService_ReopenCase_Handler,
+			MethodName: "ClearRiskOverride",
+			Handler:    _MainService_ClearRiskOverride_Handler,
 		},
 		{
 			MethodName: "CreateResponsePolicy",
@@ -1451,28 +1251,32 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _MainService_ListResponsePolicy_Handler,
 		},
 		{
-			MethodName: "CreateAction",
-			Handler:    _MainService_CreateAction_Handler,
+			MethodName: "CreateResponseAction",
+			Handler:    _MainService_CreateResponseAction_Handler,
 		},
 		{
-			MethodName: "GetAction",
-			Handler:    _MainService_GetAction_Handler,
+			MethodName: "GetResponseAction",
+			Handler:    _MainService_GetResponseAction_Handler,
 		},
 		{
-			MethodName: "ListAction",
-			Handler:    _MainService_ListAction_Handler,
+			MethodName: "ListResponseAction",
+			Handler:    _MainService_ListResponseAction_Handler,
 		},
 		{
-			MethodName: "ApproveAction",
-			Handler:    _MainService_ApproveAction_Handler,
+			MethodName: "ApproveResponseAction",
+			Handler:    _MainService_ApproveResponseAction_Handler,
 		},
 		{
-			MethodName: "RejectAction",
-			Handler:    _MainService_RejectAction_Handler,
+			MethodName: "RejectResponseAction",
+			Handler:    _MainService_RejectResponseAction_Handler,
 		},
 		{
-			MethodName: "RevertAction",
-			Handler:    _MainService_RevertAction_Handler,
+			MethodName: "RevertResponseAction",
+			Handler:    _MainService_RevertResponseAction_Handler,
+		},
+		{
+			MethodName: "GetStatus",
+			Handler:    _MainService_GetStatus_Handler,
 		},
 		{
 			MethodName: "GetClusterConfig",

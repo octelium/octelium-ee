@@ -56,16 +56,36 @@ func NewServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Serve
 	}, nil
 }
 
-func (s *Server) GetSignal(ctx context.Context, req *metav1.GetOptions) (*riskv1.Signal, error) {
-	return s.c.GetSignal(ctx, req)
+func (s *Server) GetDetection(ctx context.Context, req *metav1.GetOptions) (*riskv1.Detection, error) {
+	return s.c.GetDetection(ctx, req)
 }
 
-func (s *Server) ListSignal(ctx context.Context, req *riskv1.ListSignalOptions) (*riskv1.SignalList, error) {
-	return s.c.ListSignal(ctx, req)
+func (s *Server) ListDetection(ctx context.Context, req *riskv1.ListDetectionOptions) (*riskv1.DetectionList, error) {
+	return s.c.ListDetection(ctx, req)
 }
 
-func (s *Server) GetSignalSummary(ctx context.Context, req *riskv1.GetSignalSummaryRequest) (*riskv1.GetSignalSummaryResponse, error) {
-	return s.c.GetSignalSummary(ctx, req)
+func (s *Server) GetDetectionSummary(ctx context.Context, req *riskv1.GetDetectionSummaryRequest) (*riskv1.GetDetectionSummaryResponse, error) {
+	return s.c.GetDetectionSummary(ctx, req)
+}
+
+func (s *Server) ReviewDetection(ctx context.Context, req *riskv1.ReviewDetectionRequest) (*riskv1.DetectionList, error) {
+	return s.c.ReviewDetection(ctx, req)
+}
+
+func (s *Server) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskRequest) (*riskv1.EntityRisk, error) {
+	return s.c.GetEntityRisk(ctx, req)
+}
+
+func (s *Server) ListEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
+	return s.c.ListEntityRisk(ctx, req)
+}
+
+func (s *Server) SetRiskOverride(ctx context.Context, req *riskv1.SetRiskOverrideRequest) (*riskv1.EntityRisk, error) {
+	return s.c.SetRiskOverride(ctx, req)
+}
+
+func (s *Server) ClearRiskOverride(ctx context.Context, req *riskv1.ClearRiskOverrideRequest) (*riskv1.EntityRisk, error) {
+	return s.c.ClearRiskOverride(ctx, req)
 }
 
 func (s *Server) GetStatus(ctx context.Context, req *riskv1.GetStatusRequest) (*riskv1.GetStatusResponse, error) {

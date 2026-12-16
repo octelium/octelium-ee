@@ -28,14 +28,14 @@ func NewRiskV1(octeliumC octeliumc.ClientInterface) *RiskV1Watcher {
 	}
 }
 
-func (c *RiskV1Watcher) Action(
+func (c *RiskV1Watcher) ResponseAction(
 	ctx context.Context,
 	opts *watchers.Opts,
-	onCreate func(ctx context.Context, item *riskv1.Action) error,
-	onUpdate func(ctx context.Context, new, old *riskv1.Action) error,
-	onDelete func(ctx context.Context, item *riskv1.Action) error,
+	onCreate func(ctx context.Context, item *riskv1.ResponseAction) error,
+	onUpdate func(ctx context.Context, new, old *riskv1.ResponseAction) error,
+	onDelete func(ctx context.Context, item *riskv1.ResponseAction) error,
 ) error {
-	return runWatcherRiskV1(ctx, c.octeliumC, opts, uriskv1.KindAction, onCreate, onUpdate, onDelete)
+	return runWatcherRiskV1(ctx, c.octeliumC, opts, uriskv1.KindResponseAction, onCreate, onUpdate, onDelete)
 }
 
 func runWatcherRiskV1[T uriskv1.ResourceObjectRefG](

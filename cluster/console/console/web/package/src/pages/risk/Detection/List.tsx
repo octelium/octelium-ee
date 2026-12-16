@@ -4,33 +4,28 @@ import {
   ResourceListLabelWrap,
 } from "@/components/ResourceList";
 import StatusBadge from "@/components/StatusBadge";
-import {
-  CATEGORY_META,
-  RISK_TARGET_META,
-  RULE_META,
-  SEVERITY_META,
-} from "../common";
-import { getRuleKind } from "./rules";
+import { CATEGORY_META, SEVERITY_META } from "../common";
+import { describeResult } from "./result";
+import { detectionRuleRef, detectionUserRef, reviewMeta } from "./shared";
 
 export const LabelComponent = (props: { item: RiskP.Detection }) => {
-  const spec = props.item.spec;
-  const kind = getRuleKind(spec);
-  const severity = spec?.severity ? SEVERITY_META[spec.severity] : undefined;
-  const category = spec?.category ? CATEGORY_META[spec.category] : undefined;
+  const { item } = props;
+  const status = item.status;
+  const severity = status?.severity ? SEVERITY_META[status.severity] : undefined;
+  const category = status?.category ? CATEGORY_META[status.category] : undefined;
+  const review = reviewMeta(item);
+  const ruleRef = detectionRuleRef(item);
+  const userRef = detectionUserRef(item);
 
   return (
     <ResourceListLabelWrap>
-      {spec?.isDisabled && <StatusBadge label="Disabled" tone="neutral" compact />}
       {severity && <StatusBadge label={severity.label} tone={severity.tone} compact />}
-      {kind && (
-        <StatusBadge label={RULE_META[kind].label} icon={RULE_META[kind].icon} compact />
-      )}
+      <StatusBadge label={review.label} tone={review.tone} compact />
+      {ruleRef && <ResourceListLabel itemRef={ruleRef} />}
+      {userRef && <ResourceListLabel itemRef={userRef} />}
+      {!userRef && status?.sourceIP && <ResourceListLabel>{status.sourceIP}</ResourceListLabel>}
       {category && <ResourceListLabel>{category.label}</ResourceListLabel>}
-      <ResourceListLabel>
-        {spec?.riskTarget
-          ? `${RISK_TARGET_META[spec.riskTarget].label} risk`
-          : "Report only"}
-      </ResourceListLabel>
+      <ResourceListLabel>{describeResult(status)}</ResourceListLabel>
     </ResourceListLabelWrap>
   );
 };

@@ -18,9 +18,11 @@ import (
 	_ "github.com/duckdb/duckdb-go/v2"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
+	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
+	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
@@ -36,10 +38,11 @@ const (
 )
 
 type Server struct {
-	octeliumC octeliumc.ClientInterface
-	db        *sql.DB
-	celEngine *celengine.CELEngine
-	now       func() time.Time
+	octeliumC  octeliumc.ClientInterface
+	detectionC criskv1.DetectionWatchServiceClient
+	db         *sql.DB
+	celEngine  *celengine.CELEngine
+	now        func() time.Time
 
 	dbMu sync.Mutex
 
@@ -66,14 +69,44 @@ type Server struct {
 	grpcDone chan struct{}
 }
 
+func newDetectionClient(ctx context.Context) (criskv1.DetectionWatchServiceClient, error) {
+	var host string
+
+	if ovutils.IsMockMode() {
+		host = "localhost:40002"
+	} else if ldflags.IsTest() {
+		host = "localhost:32126"
+	} else {
+		host = "octeliumee-riskman.octelium.svc:8080"
+	}
+
+	grpcOpts, err := oc.DefaultDialOpts(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	grpcConn, err := grpc.NewClient(host, grpcOpts...)
+	if err != nil {
+		return nil, err
+	}
+
+	return criskv1.NewDetectionWatchServiceClient(grpcConn), nil
+}
+
 func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface, db *sql.DB) (*Server, error) {
 	celEngine, err := celengine.New(ctx, &celengine.Opts{})
 	if err != nil {
 		return nil, err
 	}
 
+	detectionC, err := newDetectionClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	ret := &Server{
 		octeliumC:     octeliumC,
+		detectionC:    detectionC,
 		db:            db,
 		celEngine:     celEngine,
 		now:           time.Now,

@@ -110,11 +110,10 @@ export type ResourceCordium =
 
 export type ResourceRisk =
   | RiskP.ClusterConfig
+  | RiskP.DetectionRule
   | RiskP.Detection
-  | RiskP.Signal
-  | RiskP.Case
   | RiskP.ResponsePolicy
-  | RiskP.Action;
+  | RiskP.ResponseAction;
 
 export type ResourceCoreList =
   | CoreP.ServiceList
@@ -161,11 +160,10 @@ export type ResourceCordiumList =
   | CordiumP.RegionList;
 
 export type ResourceRiskList =
+  | RiskP.DetectionRuleList
   | RiskP.DetectionList
-  | RiskP.SignalList
-  | RiskP.CaseList
   | RiskP.ResponsePolicyList
-  | RiskP.ActionList;
+  | RiskP.ResponseActionList;
 
 export const getAPI = (arg: Resource): API | undefined =>
   getAPIFromAPIVersion(arg.apiVersion);
@@ -536,7 +534,7 @@ export const listResourcesPB = (
   api === "core" && kind === "Config"
     ? listConfigs(req as CoreP.ListConfigOptions, options)
     : api === "risk"
-      ? listRisk(kind, req as RiskP.ListDetectionOptions, options)
+      ? listRisk(kind, req as RiskP.ListDetectionRuleOptions, options)
       : api === "enterprise" && kind === "Notification"
         ? listNotifications(req as EnterpriseP.ListNotificationOptions, options)
         : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);

@@ -1,0 +1,39 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/GetDetectionSummaryRequest",
+    "definitions": {
+        "GetDetectionSummaryRequest": {
+            "properties": {
+                "from": {
+                    "type": "string",
+                    "description": "From is the start of the time range. It defaults to 7 days before To.",
+                    "format": "date-time"
+                },
+                "to": {
+                    "type": "string",
+                    "description": "To is the end of the time range. It defaults to now.",
+                    "format": "date-time"
+                },
+                "reviewStates": {
+                    "items": {
+                        "enum": [
+                            "STATE_UNSET",
+                            "OPEN",
+                            "ACKNOWLEDGED",
+                            "TRUE_POSITIVE",
+                            "BENIGN_POSITIVE",
+                            "FALSE_POSITIVE"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "State",
+                    "description": "State is the state of the review"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Get Detection Summary Request",
+            "description": "GetDetectionSummaryRequest is the request of the GetDetectionSummary method. The summary includes the Detections that were created within the time range."
+        }
+    }
+}

@@ -1,5 +1,7 @@
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
+import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import { hasRef } from "@/components/ResourceLayout/overviewItems";
 import { getClientRisk } from "@/utils/client";
 import {
   invalidateKey,
@@ -7,7 +9,7 @@ import {
   invalidateResourceList,
   Resource,
 } from "@/utils/pb";
-import { useQuery } from "@tanstack/react-query";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
 
 export const useRiskStatus = () =>
   useQuery({
@@ -19,30 +21,59 @@ export const useRiskStatus = () =>
       (await getClientRisk().getStatus({}, { abort: signal })).response,
   });
 
-export const useSignals = (options: RiskP.ListSignalOptions, enabled = true) =>
+export const useClusterConfig = () =>
   useQuery({
-    queryKey: ["risk", "signals", RiskP.ListSignalOptions.toJsonString(options)],
-    enabled,
-    staleTime: 10_000,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) =>
-      (await getClientRisk().listSignal(options, { abort: signal })).response,
+    queryKey: ["risk", "clusterconfig"],
+    queryFn: async () => getClientRisk().getClusterConfig({}),
   });
 
-export const useSignalSummary = (seconds: number) =>
+export const useDetections = (
+  options: RiskP.ListDetectionOptions,
+  extra: { enabled?: boolean; live?: boolean } = {},
+) =>
   useQuery({
-    queryKey: ["risk", "signalSummary", seconds],
+    queryKey: ["risk", "detections", RiskP.ListDetectionOptions.toJsonString(options)],
+    enabled: extra.enabled,
+    staleTime: 10_000,
+    refetchInterval: extra.live ? 30_000 : false,
+    refetchOnWindowFocus: false,
+    placeholderData: extra.live ? keepPreviousData : undefined,
+    queryFn: async ({ signal }) =>
+      (await getClientRisk().listDetection(options, { abort: signal })).response,
+  });
+
+export const useDetectionSummary = (
+  seconds: number,
+  reviewStates: RiskP.Detection_Status_Review_State[] = [],
+) =>
+  useQuery({
+    queryKey: ["risk", "detectionSummary", seconds, reviewStates],
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
       (
-        await getClientRisk().getSignalSummary(
-          RiskP.GetSignalSummaryRequest.create({
+        await getClientRisk().getDetectionSummary(
+          RiskP.GetDetectionSummaryRequest.create({
             from: Timestamp.fromDate(new Date(Date.now() - seconds * 1000)),
+            reviewStates,
           }),
           { abort: signal },
         )
       ).response,
+  });
+
+export const useResponseActions = (options: RiskP.ListResponseActionOptions) =>
+  useQuery({
+    queryKey: [
+      "risk",
+      "responseActions",
+      RiskP.ListResponseActionOptions.toJsonString(options),
+    ],
+    staleTime: 15_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) =>
+      (await getClientRisk().listResponseAction(options, { abort: signal })).response,
   });
 
 export const useEntityRisks = (options: RiskP.ListEntityRiskOptions) =>
@@ -52,6 +83,22 @@ export const useEntityRisks = (options: RiskP.ListEntityRiskOptions) =>
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
       (await getClientRisk().listEntityRisk(options, { abort: signal })).response,
+  });
+
+export const useEntityRisk = (entityRef?: ObjectReference) =>
+  useQuery({
+    queryKey: ["risk", "entityRisk", entityRef?.kind, entityRef?.uid, entityRef?.name],
+    enabled: hasRef(entityRef),
+    staleTime: 15_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    queryFn: async ({ signal }) =>
+      (
+        await getClientRisk().getEntityRisk(
+          RiskP.GetEntityRiskRequest.create({ entityRef }),
+          { abort: signal },
+        )
+      ).response,
   });
 
 export const invalidateRisk = (item?: Resource) => {

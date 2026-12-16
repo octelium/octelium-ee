@@ -20,6 +20,7 @@ import (
 	"github.com/octelium/octelium-ee/pkg/apiutils/ucordiumv1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
+	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/raccessv1"
 	"github.com/octelium/octelium/apis/rsc/rcordiumv1"
@@ -84,6 +85,7 @@ func getKinds() []*Kind {
 		{api: uenterprisev1.API, version: uenterprisev1.Version, desc: &renterprisev1.ResourceService_ServiceDesc},
 		{api: uaccessv1.API, version: uaccessv1.Version, desc: &raccessv1.ResourceService_ServiceDesc},
 		{api: uriskv1.API, version: uriskv1.Version, desc: &rriskv1.ResourceService_ServiceDesc},
+		{api: uriskv1.API, version: uriskv1.Version, desc: &criskv1.DetectionWatchService_ServiceDesc},
 		{api: ucordiumv1.API, version: ucordiumv1.Version, desc: &rcordiumv1.ResourceService_ServiceDesc},
 	} {
 		for _, stream := range svc.desc.Streams {

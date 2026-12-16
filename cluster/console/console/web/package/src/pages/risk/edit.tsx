@@ -1,10 +1,13 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
+import { ObjectReference } from "@/apis/metav1/metav1";
 import { TONE_SOFT } from "@/components/ResourceLayout/overview";
+import SelectResourceMultiple from "@/components/ResourceLayout/SelectResourceMultiple";
 import { twMerge } from "@/lib/utils";
 import { Switch } from "@mantine/core";
 import { AlertTriangle, Check, Info, LucideIcon } from "lucide-react";
 import * as React from "react";
 import { FIELD_META, SEVERITIES, SEVERITY_META, Tone } from "./common";
+import { mergeRefs } from "./refs";
 
 export const EditSection = (props: {
   icon: LucideIcon;
@@ -129,8 +132,8 @@ export const RadioCards = <T extends string | number>(props: {
 
 export const SeverityPicker = (props: {
   label?: string;
-  value?: RiskP.Severity;
-  onChange: (value: RiskP.Severity) => void;
+  value?: number;
+  onChange: (value: number) => void;
   hideDescriptions?: boolean;
 }) => (
   <RadioCards
@@ -237,6 +240,34 @@ export const FieldToggles = (props: {
       disabled: props.disabled?.includes(field),
     }))}
     onChange={props.onChange}
+  />
+);
+
+export const RefsPicker = (props: {
+  api?: "core" | "risk";
+  kind: string;
+  label?: string;
+  description?: string;
+  required?: boolean;
+  value: ObjectReference[];
+  onChange: (value: ObjectReference[]) => void;
+}) => (
+  <SelectResourceMultiple
+    api={props.api ?? "core"}
+    kind={props.kind}
+    label={props.label}
+    description={props.description}
+    required={props.required}
+    clearable
+    defaultValue={props.value.map((ref) => ref.name || ref.uid)}
+    onChange={(resources, names) =>
+      props.onChange(
+        mergeRefs(props.value, names ?? [], resources ?? [], {
+          apiVersion: `${props.api ?? "core"}/v1`,
+          kind: props.kind,
+        }),
+      )
+    }
   />
 );
 

@@ -6,12 +6,11 @@ import ResourceListPage from "@/components/ResourceLayout/ResourceList";
 import { getResourcePathFromAPIKind } from "@/utils/pb";
 import { ResourceComponentInfo } from "../utils/types";
 
-import actionRouter from "./Action/router";
-import caseRouter from "./Case/router";
 import clusterConfigRouter from "./ClusterConfig/router";
 import detectionRouter from "./Detection/router";
+import detectionRuleRouter from "./DetectionRule/router";
+import responseActionRouter from "./ResponseAction/router";
 import responsePolicyRouter from "./ResponsePolicy/router";
-import signalRouter from "./Signal/router";
 
 import ResourceItemActionsPage from "@/components/ResourceLayout/ResourceActions";
 import ResourceItemMainPage from "@/components/ResourceLayout/ResourceItemMainPage";
@@ -30,6 +29,7 @@ const ResourceItemAuditLogsPage = React.lazy(
 );
 const OverviewPage = React.lazy(() => import("./Overview"));
 const TemplatesPage = React.lazy(() => import("./Templates"));
+const InboxPage = React.lazy(() => import("./Detection/Inbox"));
 const EntitiesPage = React.lazy(() => import("./Entities"));
 
 const LazyPage = (props: { children: React.ReactNode }) => (
@@ -37,11 +37,10 @@ const LazyPage = (props: { children: React.ReactNode }) => (
 );
 
 export const resourceList = [
+  detectionRuleRouter,
   detectionRouter,
-  signalRouter,
-  caseRouter,
   responsePolicyRouter,
-  actionRouter,
+  responseActionRouter,
 ];
 
 export default (): RouteObject => {
@@ -127,7 +126,14 @@ const getResourceChildrenRouter = (arg: ResourceComponentInfo): RouteObject => {
 
   return {
     path: getResourcePathFromAPIKind({ api: arg.API, kind: arg.Kind }),
-    element: <ResourceListPage info={arg} />,
+    element:
+      arg.Kind === "Detection" ? (
+        <LazyPage>
+          <InboxPage />
+        </LazyPage>
+      ) : (
+        <ResourceListPage info={arg} />
+      ),
 
     children: [
       {

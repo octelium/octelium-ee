@@ -9,13 +9,181 @@ import { createConsoleModules } from "./helpers/consoleModules.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
-describe("Risk Detection rules", () => {
+const authentication = (outcome) => ({
+  all: { of: [{ kind: "AUTHENTICATION" }, { outcome }] },
+});
+
+describe("Risk event filters", () => {
+  let modules, risk, filters;
+  const parse = (json) => filters.parseFilter(risk.EventFilter.fromJson(json));
+  const compile = (node) => {
+    const filter = filters.compileFilter(node);
+    return filter && risk.EventFilter.toJson(filter);
+  };
+  const shape = (node) =>
+    node.kind === "group"
+      ? { [node.op]: node.children.map(shape) }
+      : {
+          [node.field]: node.values.map(filters.valueText),
+          ...(node.negate ? { not: true } : {}),
+          ...(node.op !== "exact" ? { op: node.op } : {}),
+        };
+
+  before(async () => {
+    modules = await createConsoleModules();
+    [risk, filters] = await Promise.all([
+      modules.load("apis/riskv1/riskv1.ts"),
+      modules.load("pages/risk/DetectionRule/filter.ts"),
+    ]);
+  });
+  after(async () => modules?.close());
+
+  it("shows the values of the same field as one condition", () => {
+    assert.deepEqual(
+      shape(
+        parse({
+          all: {
+            of: [
+              { kind: "ACCESS" },
+              { any: { of: [{ country: "US" }, { country: "DE" }] } },
+              { not: { any: { of: [{ action: { prefix: "Get" } }, { action: { prefix: "List" } }] } } },
+              { any: { of: [{ country: "FR" }, { outcome: "DENIED" }] } },
+              { any: { of: [{ target: { exact: "a" } }, { target: { prefix: "b" } }] } },
+            ],
+          },
+        }),
+      ),
+      {
+        all: [
+          { kind: ["Access"] },
+          { country: ["US", "DE"] },
+          { action: ["Get", "List"], not: true, op: "prefix" },
+          { any: [{ country: ["FR"] }, { outcome: ["Denied"] }] },
+          { any: [{ target: ["a"] }, { target: ["b"], op: "prefix" }] },
+        ],
+      },
+    );
+  });
+
+  for (const json of [
+    { kind: "ACCESS" },
+    { not: { kind: "ACCESS" } },
+    { any: { of: [{ userType: "HUMAN" }, { userType: "WORKLOAD" }] } },
+    { not: { any: { of: [{ country: "US" }, { outcome: "DENIED" }] } } },
+    { not: { all: { of: [{ country: "US" }, { outcome: "DENIED" }] } } },
+    {
+      all: {
+        of: [
+          { mode: "LLM" },
+          { code: { min: 500, max: 599 } },
+          { asn: "64500" },
+          { userRef: { apiVersion: "core/v1", kind: "User", name: "alice", uid: "uid-alice" } },
+          { not: { target: { contains: "/admin" } } },
+          { any: { of: [{ flag: "TOOL_ERROR" }, { all: { of: [{ kind: "AUDIT" }, { reason: { suffix: "ED" } }] } }] } },
+        ],
+      },
+    },
+  ]) {
+    it(`keeps ${JSON.stringify(json).slice(0, 60)} unchanged`, () => {
+      assert.deepEqual(compile(parse(json)), json);
+    });
+  }
+
+  it("has no filter without a condition", () => {
+    assert.equal(filters.compileFilter(filters.parseFilter(undefined)), undefined);
+  });
+
+  it("validates the values of the conditions", () => {
+    const filter = risk.EventFilter.fromJson({
+      all: {
+        of: [
+          { country: "US" },
+          { country: "de" },
+          { any: { of: [{ country: "DEU" }, { sourceNetwork: "10.0.0.300" }] } },
+          { sourceNetwork: "10.0.0.0/8" },
+          { not: { sourceNetwork: "2001:db8::/129" } },
+          { action: { exact: "" } },
+          { code: { min: 10, max: 2 } },
+          { any: {} },
+        ],
+      },
+    });
+    assert.deepEqual(filters.filterIssues(filter, "Exception 2"), [
+      "Exception 2 has a condition without a value",
+      "Exception 2 has an empty or too long action",
+      "Exception 2 needs a lowest status code below the highest one",
+      "Use two-letter country codes such as US or DE (de, DEU)",
+      "Use IP addresses or CIDRs (10.0.0.300, 2001:db8::/129)",
+    ]);
+  });
+
+  it("accepts IP addresses and CIDRs only", () => {
+    for (const value of [
+      "10.0.0.0/8",
+      "192.168.1.1",
+      "0.0.0.0/0",
+      "2001:db8::/32",
+      "::1",
+      "fe80::1/128",
+    ]) {
+      assert.equal(filters.isValidNetwork(value), true, value);
+    }
+    for (const value of [
+      "",
+      "abc",
+      "10.0.0.0/33",
+      "256.1.1.1",
+      "01.2.3.4",
+      "10.0.0.0/8/1",
+      "10.0.0.0/",
+      "2001:db8::/129",
+      "10.0.0",
+    ]) {
+      assert.equal(filters.isValidNetwork(value), false, value);
+    }
+  });
+
+  it("builds the exception of a Detection from what it was grouped by", () => {
+    const exception = (status) =>
+      risk.EventFilter.toJson(
+        filters.getExceptionFilter(risk.Detection.fromJson({ status })),
+      );
+    assert.deepEqual(
+      exception({
+        groupBy: [
+          { field: "USER", value: "alice" },
+          { field: "SOURCE_IP", value: "203.0.113.7" },
+        ],
+        userRef: { uid: "uid-alice", name: "alice" },
+        threshold: { count: 3 },
+      }),
+      {
+        all: {
+          of: [
+            { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-alice", name: "alice" } },
+            { sourceNetwork: "203.0.113.7" },
+          ],
+        },
+      },
+    );
+    assert.deepEqual(
+      exception({
+        groupBy: [{ field: "TARGET", value: "/admin" }],
+        threshold: { count: 3 },
+      }),
+      { target: { exact: "/admin" } },
+    );
+    assert.equal(filters.getExceptionFilter(risk.Detection.create()), undefined);
+  });
+});
+
+describe("Risk Detection Rules", () => {
   let modules, risk, rules;
-  const spec = (json) => risk.Detection_Spec.fromJson(json);
+  const spec = (json) => risk.DetectionRule_Spec.fromJson(json);
   const valid = (json) => ({
     severity: "HIGH",
     category: "AUTHENTICATION",
-    riskTarget: "USER",
+    risk: { target: "USER" },
     ...json,
   });
 
@@ -23,86 +191,73 @@ describe("Risk Detection rules", () => {
     modules = await createConsoleModules();
     [risk, rules] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
-      modules.load("pages/risk/Detection/rules.ts"),
+      modules.load("pages/risk/DetectionRule/rules.ts"),
     ]);
   });
   after(async () => modules?.close());
 
   it("accepts the new rule of every kind", () => {
     for (const kind of ["threshold", "newValue", "sequence", "impossibleTravel"]) {
-      const value = risk.Detection_Spec.create({
+      const value = risk.DetectionRule_Spec.create({
         severity: risk.Severity.HIGH,
-        riskTarget: risk.Detection_Spec_RiskTarget.USER,
+        category: risk.DetectionRule_Spec_Category.AUTHENTICATION,
+        risk: { target: risk.EntityRisk_Kind.USER },
         type: rules.newRule(kind),
       });
       assert.deepEqual(rules.specIssues(value), [], kind);
     }
   });
 
-  it("asks for a severity and a rule", () => {
-    assert.deepEqual(rules.specIssues(risk.Detection_Spec.create()), [
-      "Choose the severity of the Signals",
-      "Choose what the Detection detects",
+  it("asks for a severity, a category and a rule", () => {
+    assert.deepEqual(rules.specIssues(risk.DetectionRule_Spec.create()), [
+      "Choose the severity of the Detections",
+      "Choose a category",
+      "Choose what the Detection Rule detects",
     ]);
-    assert.deepEqual(rules.specIssues(undefined), ["Configure the Detection"]);
+    assert.deepEqual(rules.specIssues(undefined), ["Configure the Detection Rule"]);
   });
 
   for (const [name, json, issue] of [
     [
+      "a threshold without a minimum",
+      { threshold: { groupBy: ["USER"] } },
+      "Set how many Events or distinct values are needed",
+    ],
+    [
+      "a threshold without a group",
+      { threshold: { minCount: 3 } },
+      "Choose at least one grouping field",
+    ],
+    [
       "a distinct count of a grouping field",
-      {
-        threshold: {
-          groupBy: ["USER"],
-          conditions: [{ aggregation: "DISTINCT_COUNT", field: "USER", min: 3 }],
-        },
-      },
-      "Condition 1 cannot count a field that the Events are grouped by",
+      { threshold: { groupBy: ["USER"], distinctCounts: [{ field: "USER", min: 3 }] } },
+      "Distinct count 1 cannot count a field that the Events are grouped by",
     ],
     [
-      "a count of Events that sets a field",
+      "a repeated distinct count",
       {
         threshold: {
           groupBy: ["USER"],
-          conditions: [{ aggregation: "COUNT", field: "SERVICE", min: 3 }],
-        },
-      },
-      "Condition 1 counts Events and cannot set a field",
-    ],
-    [
-      "a repeated condition",
-      {
-        threshold: {
-          groupBy: ["USER"],
-          conditions: [
-            { aggregation: "COUNT", min: 3 },
-            { aggregation: "COUNT", min: 9 },
+          distinctCounts: [
+            { field: "SERVICE", min: 3 },
+            { field: "SERVICE", min: 9 },
           ],
         },
       },
-      "Condition 2 repeats another condition",
+      "Distinct count 2 repeats another field",
     ],
     [
-      "a last sequence step that counts several Events",
-      {
-        sequence: {
-          groupBy: ["USER"],
-          steps: [
-            { filter: { kinds: ["AUTHENTICATION"] }, minCount: 3 },
-            { filter: { kinds: ["AUTHENTICATION"] }, minCount: 2 },
-          ],
-        },
-      },
-      "The last step must match a single Event",
-    ],
-    [
-      "a sequence step without a condition",
-      {
-        sequence: {
-          groupBy: ["USER"],
-          steps: [{ filter: { kinds: ["AUTHENTICATION"] } }, {}],
-        },
-      },
+      "a sequence without a last step",
+      { sequence: { groupBy: ["USER"], first: { kind: "AUTHENTICATION" } } },
       "The last step needs at least one condition",
+    ],
+    [
+      "a sequence step that the filter excludes",
+      {
+        filter: { kind: "AUDIT" },
+        sequence: { groupBy: ["USER"], first: { kind: "ACCESS" }, last: { kind: "AUDIT" } },
+      },
+      "The first step cannot match any Event",
     ],
     [
       "a learned field that is also grouped by",
@@ -123,8 +278,8 @@ describe("Risk Detection rules", () => {
     ],
     [
       "an impossible travel limited to access logs",
-      { filter: { kinds: ["ACCESS"] }, impossibleTravel: {} },
-      "The Detection cannot match any log kind",
+      { filter: { kind: "ACCESS" }, impossibleTravel: {} },
+      "The Detection Rule can never match any Event",
     ],
     [
       "an impossible travel speed below the minimum",
@@ -133,153 +288,117 @@ describe("Risk Detection rules", () => {
     ],
     [
       "an empty exception",
-      {
-        exceptions: [{}],
-        threshold: { groupBy: ["USER"], conditions: [{ aggregation: "COUNT", min: 3 }] },
-      },
+      { exceptions: [{}], threshold: { groupBy: ["USER"], minCount: 3 } },
       "Exception 1 needs at least one condition",
     ],
     [
       "a User risk target without a User or a Session group",
-      {
-        threshold: {
-          groupBy: ["SOURCE_IP"],
-          conditions: [{ aggregation: "COUNT", min: 3 }],
-        },
-      },
+      { threshold: { groupBy: ["SOURCE_IP"], minCount: 3 } },
       "Group by User or Session to raise the risk of Users",
     ],
     [
       "a Session risk target without a Session group",
-      {
-        riskTarget: "SESSION",
-        threshold: { groupBy: ["USER"], conditions: [{ aggregation: "COUNT", min: 3 }] },
-      },
+      { risk: { target: "SESSION" }, threshold: { groupBy: ["USER"], minCount: 3 } },
       "Group by Session to raise the risk of Sessions",
+    ],
+    [
+      "a merge period shorter than the window",
+      {
+        mergePeriod: { minutes: 30 },
+        threshold: { groupBy: ["USER"], minCount: 3, window: { hours: 2 } },
+      },
+      "The merge period must be between 2h and 1d",
+    ],
+    [
+      "a risk that is raised for too long",
+      { risk: { target: "USER", duration: { days: 31 } }, impossibleTravel: {} },
+      "The risk duration must be between 5m and 30d",
     ],
   ]) {
     it(`rejects ${name}`, () => {
-      assert.ok(rules.specIssues(spec(valid(json))).includes(issue));
+      const issues = rules.specIssues(spec(valid(json)));
+      assert.ok(issues.includes(issue), JSON.stringify(issues));
     });
   }
 
-  it("rejects intervals out of range", () => {
-    const issues = rules.specIssues(
-      spec(
-        valid({
-          interval: { seconds: 30 },
-          suppression: { days: 8 },
-          impossibleTravel: {},
-        }),
-      ),
+  it("raises the risk of the Session of an impossible travel", () => {
+    assert.deepEqual(
+      rules.specIssues(spec(valid({ risk: { target: "SESSION" }, impossibleTravel: {} }))),
+      [],
     );
-    assert.equal(issues.length, 2);
-    assert.match(issues[0], /^The interval must be between /);
-    assert.match(issues[1], /^The suppression must be between 0 and /);
   });
 
-  it("validates the country codes and the networks of a filter", () => {
-    const filter = risk.EventFilter.fromJson({
-      countries: ["US", "de", "DEU"],
-      sourceNetworks: ["10.0.0.0/8", "10.0.0.300", "2001:db8::/129"],
-      actions: [""],
-    });
-    assert.deepEqual(rules.filterIssues(filter, "Exception 2"), [
-      "Exception 2 has an empty or too long value in actions",
-      "Use two-letter country codes such as US or DE (de, DEU)",
-      "Use IP addresses or CIDRs (10.0.0.300, 2001:db8::/129)",
-    ]);
-  });
-
-  it("accepts IP addresses and CIDRs only", () => {
-    for (const value of [
-      "10.0.0.0/8",
-      "192.168.1.1",
-      "0.0.0.0/0",
-      "2001:db8::/32",
-      "::1",
-      "fe80::1/128",
-    ]) {
-      assert.equal(rules.isValidNetwork(value), true, value);
-    }
-    for (const value of [
-      "",
-      "abc",
-      "10.0.0.0/33",
-      "256.1.1.1",
-      "01.2.3.4",
-      "10.0.0.0/8/1",
-      "10.0.0.0/",
-      "2001:db8::/129",
-      "10.0.0",
-    ]) {
-      assert.equal(rules.isValidNetwork(value), false, value);
-    }
+  it("derives the defaults from the window and the severity", () => {
+    const threshold = (window) =>
+      spec(valid({ threshold: { groupBy: ["USER"], minCount: 3, window } }));
+    assert.equal(rules.getDefaultMergePeriod(threshold({ minutes: 5 })), 3600);
+    assert.equal(rules.getDefaultMergePeriod(threshold({ hours: 6 })), 6 * 3600);
+    assert.deepEqual(
+      ["LOW", "MEDIUM", "HIGH", "CRITICAL"].map(
+        (severity) => rules.getDefaultRiskDuration(risk.Severity[severity]) / 3600,
+      ),
+      [4, 24, 24, 72],
+    );
   });
 
   it("reads the log kinds that a rule can match", () => {
     const kinds = (json) => rules.getKinds(spec(valid(json)));
-    assert.deepEqual(kinds({ threshold: {} }), [
-      risk.Event_Kind.ACCESS,
-      risk.Event_Kind.AUTHENTICATION,
-      risk.Event_Kind.AUDIT,
-    ]);
+    const { ACCESS, AUTHENTICATION, AUDIT } = risk.Event_Kind;
+    assert.deepEqual(kinds({ threshold: { groupBy: ["USER"] } }), [ACCESS, AUTHENTICATION, AUDIT]);
+    assert.deepEqual(kinds({ threshold: { groupBy: ["SOURCE_IP"] } }), [ACCESS, AUTHENTICATION]);
+    assert.deepEqual(kinds({ impossibleTravel: {} }), [AUTHENTICATION]);
     assert.deepEqual(
-      kinds({ filter: { kinds: ["ACCESS", "AUTHENTICATION"] }, impossibleTravel: {} }),
-      [risk.Event_Kind.AUTHENTICATION],
+      kinds({ filter: { not: { kind: "ACCESS" } }, threshold: { groupBy: ["USER"] } }),
+      [AUTHENTICATION, AUDIT],
+    );
+    assert.deepEqual(
+      kinds({ filter: { not: { mode: "SSH" } }, threshold: { groupBy: ["USER"] } }),
+      [ACCESS, AUTHENTICATION, AUDIT],
     );
     assert.deepEqual(
       kinds({
-        sequence: {
-          steps: [{ filter: { kinds: ["AUDIT"] } }, { filter: { outcomes: ["DENIED"] } }],
-        },
+        sequence: { groupBy: ["USER"], first: { kind: "AUDIT" }, last: { outcome: "DENIED" } },
       }),
-      [risk.Event_Kind.ACCESS, risk.Event_Kind.AUTHENTICATION, risk.Event_Kind.AUDIT],
+      [ACCESS, AUDIT],
     );
     assert.deepEqual(
       kinds({
-        filter: { kinds: ["AUDIT"] },
-        sequence: { steps: [{ filter: { kinds: ["ACCESS"] } }, { filter: { kinds: ["ACCESS"] } }] },
+        filter: { kind: "AUDIT" },
+        sequence: { groupBy: ["USER"], first: { kind: "ACCESS" }, last: { kind: "ACCESS" } },
       }),
       [],
     );
   });
 
-  it("describes the rules of the built-in Detections", () => {
+  it("describes the rules of the built-in Detection Rules", () => {
+    const describe = (json) => rules.describeRule(spec(valid(json)));
     assert.equal(
-      rules.describeRule(
-        spec(
-          valid({
-            sequence: {
-              groupBy: ["USER"],
-              steps: [{ filter: { kinds: ["AUTHENTICATION"] }, minCount: 5 }, { filter: { kinds: ["AUTHENTICATION"] } }],
-              maxSpan: { minutes: 60 },
-            },
-          }),
-        ),
-      ),
+      describe({
+        sequence: {
+          groupBy: ["USER"],
+          first: authentication("FAILURE"),
+          minFirstCount: 5,
+          last: authentication("SUCCESS"),
+        },
+      }),
       "5 Events of the first step, then an Event of the last step for the same User within 1h",
     );
     assert.equal(
-      rules.describeRule(
-        spec(
-          valid({
-            interval: { minutes: 10 },
-            threshold: {
-              groupBy: ["SOURCE_IP"],
-              conditions: [{ aggregation: "DISTINCT_COUNT", field: "USER", min: 10 }],
-            },
-          }),
-        ),
-      ),
+      describe({
+        threshold: {
+          groupBy: ["SOURCE_IP"],
+          distinctCounts: [{ field: "USER", min: 10 }],
+          window: { minutes: 10 },
+        },
+      }),
       "At least 10 distinct Users for the same Source IP within 10m",
     );
     assert.equal(
-      rules.describeRule(spec(valid({ impossibleTravel: {} }))),
+      describe({ impossibleTravel: {} }),
       "Two successful sign-ins of a User more than 500 km apart, faster than 1,000 km/h",
     );
     assert.equal(
-      rules.describeRule(spec(valid({ newValue: { groupBy: ["USER"], fields: ["COUNTRY"] } }))),
+      describe({ newValue: { groupBy: ["USER"], fields: ["COUNTRY"] } }),
       "A Country not seen for the same User within the last 14d, once active on 3 days",
     );
     assert.equal(rules.describeRule(undefined), "No rule is configured");
@@ -298,31 +417,123 @@ describe("Risk Detection rules", () => {
         spec(
           valid({
             threshold: {
-              conditions: [
-                { aggregation: "COUNT", min: 20 },
-                { aggregation: "DISTINCT_COUNT", field: "SERVICE", min: 5 },
-              ],
+              groupBy: ["USER"],
+              minCount: 20,
+              distinctCounts: [{ field: "SERVICE", min: 5 }],
             },
           }),
         ),
       ),
-      [{ label: "Conditions", value: "At least 20 Events and 5 distinct Services" }],
+      [
+        { label: "At least", value: "20 Events and 5 distinct Services" },
+        { label: "Within", value: "5m" },
+      ],
     );
     assert.deepEqual(rules.ruleDetails(undefined), []);
+  });
+});
+
+describe("Risk Detections", () => {
+  let modules, risk, results, filters;
+  const status = (json) => risk.Detection_Status.fromJson(json);
+
+  before(async () => {
+    modules = await createConsoleModules();
+    [risk, results, filters] = await Promise.all([
+      modules.load("apis/riskv1/riskv1.ts"),
+      modules.load("pages/risk/Detection/result.ts"),
+      modules.load("pages/risk/Detection/filters.ts"),
+    ]);
+  });
+  after(async () => modules?.close());
+
+  it("describes the result of every kind of rule", () => {
+    for (const [json, text] of [
+      [
+        { threshold: { count: 36, distinctCounts: [{ field: "TARGET", count: 34 }] } },
+        "36 Events and 34 distinct targets",
+      ],
+      [{ threshold: { count: 1 } }, "1 Event"],
+      [
+        {
+          newValue: {
+            values: [
+              { fields: [{ field: "COUNTRY", value: "BR" }] },
+              { fields: [{ field: "COUNTRY", value: "FR" }] },
+            ],
+          },
+        },
+        "First seen: Country Brazil and 1 other value",
+      ],
+      [
+        { sequence: { firstCount: 9 } },
+        "9 Events of the first step, followed by the last step",
+      ],
+      [
+        {
+          impossibleTravel: {
+            from: { createdAt: "2026-12-16T10:00:00Z", country: "NL" },
+            to: { createdAt: "2026-12-16T10:45:00Z", sourceIP: "198.51.100.23" },
+            distanceKm: 10512,
+          },
+        },
+        "Netherlands to 198.51.100.23, 10,512 km apart within 45m",
+      ],
+    ]) {
+      assert.equal(results.describeResult(status(json)), text);
+    }
+  });
+
+  it("knows which Detections raise the risk", () => {
+    const raises = (json) => results.raisesRisk(status(json), Date.UTC(2026, 11, 16));
+    const value = { expiresAt: "2026-12-17T00:00:00Z" };
+    assert.equal(raises({ risk: value }), true);
+    assert.equal(raises({ risk: value, review: { state: "TRUE_POSITIVE" } }), true);
+    assert.equal(raises({ risk: value, review: { state: "FALSE_POSITIVE" } }), false);
+    assert.equal(raises({ risk: value, isPartial: true }), false);
+    assert.equal(raises({ risk: { expiresAt: "2026-12-15T00:00:00Z" } }), false);
+    assert.equal(raises({}), false);
+  });
+
+  it("lists the open Detections unless another review is asked for", () => {
+    const options = (search) =>
+      risk.ListDetectionOptions.toJson(filters.getListOptions(new URLSearchParams(search)));
+    assert.deepEqual(options(""), {
+      common: { itemsPerPage: 25 },
+      reviewStates: ["OPEN", "ACKNOWLEDGED"],
+    });
+    assert.deepEqual(options("review=all&severities[]=HIGH&userRef.name=alice&page=2"), {
+      common: { page: 2, itemsPerPage: 25 },
+      severities: ["HIGH"],
+      userRef: { name: "alice" },
+    });
+    assert.deepEqual(options("review=TRUE_POSITIVE").reviewStates, ["TRUE_POSITIVE"]);
+  });
+
+  it("keeps the filters of the list behind an open Detection", () => {
+    const search = (arg) => filters.getListSearch({ search: "?review=all", ...arg });
+    const drawer = "/risk/detections/a";
+    assert.equal(search({ pathname: "/risk/detections" }), "?review=all");
+    assert.equal(search({ pathname: drawer, returnTo: "/risk/detections?page=2" }), "?page=2");
+    assert.equal(search({ pathname: drawer, returnTo: "/risk/rules?x=1" }), "?review=all");
+    assert.equal(search({ pathname: drawer }), "?review=all");
   });
 });
 
 describe("Risk Response Policy rules", () => {
   let modules, risk, rules, seed;
   const policy = (json) => risk.ResponsePolicy_Spec.fromJson(json);
-  const action = (json) => risk.Action_Spec.fromJson(json);
+  const action = (json) => risk.ResponseAction_Spec.fromJson(json);
+  const user = { kind: "User", name: "alice" };
+  const session = { kind: "Session", name: "alice-laptop" };
+  const riskLevel = { riskLevel: { kind: "USER", minLevel: "HIGH" } };
 
   before(async () => {
     modules = await createConsoleModules();
     [risk, rules, seed] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/ResponsePolicy/rules.ts"),
-      modules.load("pages/risk/Action/seed.ts"),
+      modules.load("pages/risk/ResponseAction/seed.ts"),
     ]);
   });
   after(async () => modules?.close());
@@ -332,9 +543,10 @@ describe("Risk Response Policy rules", () => {
       rules.responsePolicyIssues(
         policy({
           mode: "REQUIRE_APPROVAL",
-          trigger: { riskLevel: { entityKind: "USER", minLevel: "HIGH" } },
-          excludedGroups: ["sre-oncall"],
-          actions: [{ restrictAccess: { duration: { hours: 4 } } }, { revokeSession: {} }],
+          trigger: riskLevel,
+          condition: { match: '!("sre-oncall" in ctx.user.spec.groups)' },
+          target: "USER",
+          effects: [{ restrictAccess: { duration: { hours: 4 } } }, { revokeSessions: {} }],
         }),
       ),
       [],
@@ -343,8 +555,9 @@ describe("Risk Response Policy rules", () => {
       rules.responsePolicyIssues(
         policy({
           mode: "AUTOMATIC",
-          trigger: { signal: { detections: ["impossible-travel"], minSeverity: "HIGH" } },
-          actions: [{ revokeSession: {} }],
+          trigger: { detection: {} },
+          target: "SESSION",
+          effects: [{ revokeSessions: {} }],
           maxActionsPerHour: 10000,
         }),
       ),
@@ -352,132 +565,135 @@ describe("Risk Response Policy rules", () => {
     );
   });
 
-  it("asks for a mode, a trigger and an Action", () => {
+  it("asks for a mode, a trigger, a target and an effect", () => {
     assert.deepEqual(rules.responsePolicyIssues(risk.ResponsePolicy_Spec.create()), [
       "Choose a mode",
       "Choose what triggers it",
-      "Add at least one Action",
+      "Choose whether it acts on the User or only on the Session",
+      "Choose at least one effect",
     ]);
   });
 
   for (const [name, json, issue] of [
     [
-      "a Signal trigger without a Detection",
-      { trigger: { signal: { minSeverity: "HIGH" } } },
-      "Choose at least one Detection",
-    ],
-    [
-      "a Signal trigger with too many Detections",
+      "a Detection trigger with too many Detection Rules",
       {
         trigger: {
-          signal: {
-            detections: Array.from({ length: 33 }, (_, index) => `detection-${index}`),
-            minSeverity: "HIGH",
+          detection: {
+            detectionRuleRefs: Array.from({ length: 33 }, (_, index) => ({ name: `rule-${index}` })),
           },
         },
       },
-      "Choose at most 32 Detections",
+      "Choose at most 32 Detection Rules",
     ],
     [
       "a risk trigger without a level",
-      { trigger: { riskLevel: { entityKind: "SESSION" } } },
+      { trigger: { riskLevel: { kind: "SESSION" } } },
       "Choose the risk level that triggers it",
     ],
     [
-      "a User trigger with Session Actions only",
-      {
-        trigger: { riskLevel: { entityKind: "USER", minLevel: "HIGH" } },
-        actions: [{ revokeSession: {} }, { requireReauthentication: {} }],
-      },
-      "A User trigger needs an Action that applies to a User, such as restricting the access",
+      "a User trigger that acts on the Session",
+      { trigger: riskLevel, target: "SESSION" },
+      "The risk of a User can only act on the User",
     ],
     [
-      "an Action that names its target",
-      {
-        trigger: { riskLevel: { entityKind: "USER", minLevel: "HIGH" } },
-        actions: [{ user: "alice", restrictAccess: {} }],
-      },
-      "Action 1 must not set a User or a Session: they come from the match",
+      "a repeated effect",
+      { effects: [{ restrictAccess: {} }, { restrictAccess: {} }] },
+      "Use each effect only once",
     ],
     [
-      "too many Actions",
-      { actions: Array.from({ length: 9 }, () => ({ restrictAccess: {} })) },
-      "Use at most 8 Actions",
+      "effects that contradict each other",
+      { effects: [{ revokeSessions: {} }, { requireReauthentication: {} }] },
+      "Either revoke the Sessions or require a re-authentication, not both",
     ],
     [
-      "too many Actions per hour",
+      "an OPA condition",
+      { condition: { all: { of: [{ opa: { inline: "package octelium.condition" } }] } } },
+      "The condition does not support OPA policies",
+    ],
+    [
+      "an empty condition",
+      { condition: { match: "" } },
+      "Complete the condition or remove it",
+    ],
+    [
+      "too many Response Actions per hour",
       { maxActionsPerHour: 10001 },
-      "Use at most 10,000 Actions per hour",
+      "Use at most 10,000 Response Actions per hour",
     ],
     [
-      "an empty excluded User",
-      { excludedUsers: [""] },
-      "The excluded Users have an empty or too long name",
+      "an hourly limit below the effects",
+      { effects: [{ restrictAccess: {} }, { revokeSessions: {} }], maxActionsPerHour: 1 },
+      "The hourly limit cannot be lower than the number of effects",
     ],
   ]) {
     it(`rejects ${name}`, () => {
-      assert.ok(
-        rules.responsePolicyIssues(policy({ mode: "REPORT_ONLY", ...json })).includes(issue),
-      );
+      const issues = rules.responsePolicyIssues(policy({ mode: "REPORT_ONLY", ...json }));
+      assert.ok(issues.includes(issue), JSON.stringify(issues));
     });
   }
 
-  it("validates manual Actions", () => {
-    assert.deepEqual(rules.actionIssues(action({ user: "alice", restrictAccess: {} }), false), []);
-    assert.deepEqual(rules.actionIssues(action({ restrictAccess: {} }), false), [
+  it("validates manual Response Actions", () => {
+    const issues = (json) => rules.responseActionIssues(action(json));
+    assert.deepEqual(issues({ entityRef: user, effect: { restrictAccess: {} } }), []);
+    assert.deepEqual(issues({ entityRef: user, effect: { revokeSessions: {} } }), []);
+    assert.deepEqual(issues({ entityRef: { kind: "User" }, effect: { restrictAccess: {} } }), [
       "Choose a User or a Session",
     ]);
-    assert.deepEqual(rules.actionIssues(action({ user: "alice", revokeSession: {} }), false), [
-      "Revoke Session needs a Session",
-    ]);
     assert.deepEqual(
-      rules.actionIssues(
-        action({ user: "alice", restrictAccess: { duration: { seconds: 30 }, services: [""] } }),
-        false,
-      ),
+      issues({
+        entityRef: session,
+        effect: { restrictAccess: { duration: { seconds: 30 } } },
+        reason: "x".repeat(1025),
+      }),
       [
         "The restriction must be between 1m and 7d",
-        "The Services have an empty or too long name",
+        "The reason must not exceed 1024 characters",
       ],
     );
-    assert.deepEqual(
-      rules.actionIssues(action({ session: "alice-laptop", reason: "x".repeat(1025), revokeSession: {} }), false),
-      ["The reason of the action must not exceed 1024 characters"],
-    );
-    assert.deepEqual(rules.actionIssues(action({ user: "alice" }), false), [
-      "Choose what the action does",
-    ]);
+    assert.deepEqual(issues({ entityRef: user }), ["Choose what is done"]);
   });
 
-  it("describes the triggers and the Actions", () => {
+  it("describes the triggers and the Response Actions", () => {
+    const trigger = (json) => rules.describeTrigger(policy({ trigger: json }));
     assert.equal(
-      rules.describeTrigger(policy({ trigger: { riskLevel: { entityKind: "SESSION", minLevel: "CRITICAL" } } })),
+      trigger({ riskLevel: { kind: "SESSION", minLevel: "CRITICAL" } }),
       "When the risk of a Session reaches critical",
     );
     assert.equal(
-      rules.describeTrigger(policy({ trigger: { signal: { detections: ["a", "b"], minSeverity: "MEDIUM" } } })),
-      "When one of 2 Detections raises a medium or more severe Signal",
+      trigger({ detection: { detectionRuleRefs: [{ name: "a" }, { name: "b" }], minSeverity: "MEDIUM" } }),
+      "When one of 2 Detection Rules raises a medium or more severe Detection",
     );
+    assert.equal(trigger({ detection: {} }), "When any Detection Rule raises a Detection");
     assert.equal(rules.describeTrigger(policy({})), "No trigger");
+
+    const describe = (entityRef, effect) => rules.describeAction(action({ entityRef, effect }));
     assert.equal(
-      rules.describeAction(action({ restrictAccess: { duration: { hours: 4 }, services: ["payments.production"] } })),
-      "Restrict access to payments.production for 4h",
+      describe(user, {
+        restrictAccess: {
+          duration: { hours: 4 },
+          serviceRefs: [{ name: "payments.production" }],
+          namespaceRefs: [{ name: "staging" }],
+        },
+      }),
+      "Restrict access to payments.production and the Namespace staging for 4h",
     );
-    assert.equal(rules.describeAction(action({ restrictAccess: {} })), "Restrict access to every Service for 1h");
-    assert.equal(rules.describeAction(action({ revokeSession: {} })), "Revoke the Session");
+    assert.equal(describe(user, { restrictAccess: {} }), "Restrict access to every Service for 1h");
+    assert.equal(describe(user, { revokeSessions: {} }), "Revoke every Session of the User");
+    assert.equal(describe(session, { revokeSessions: {} }), "Revoke the Session");
   });
 
-  it("names manual Actions after their target", () => {
+  it("names manual Response Actions after their target", () => {
     const now = Date.UTC(2026, 11, 13, 12);
     const suffix = Math.floor(now / 1000).toString(36);
-    assert.equal(seed.manualActionName("alice", now), `alice-${suffix}`);
-    assert.equal(seed.manualActionName("Bob.Smith@corp", now), `bob-smith-corp-${suffix}`);
-    assert.equal(seed.manualActionName("--", now), `action-${suffix}`);
-    assert.equal(seed.manualActionName("a".repeat(60), now), `${"a".repeat(40)}-${suffix}`);
-    const yaml = seed.manualActionYAML({ user: "alice", reason: "Case case-alice" });
-    assert.match(yaml, /kind: Action/);
-    assert.match(yaml, /user: alice/);
-    assert.match(yaml, /reason: Case case-alice/);
+    assert.equal(seed.responseActionName("alice", now), `alice-${suffix}`);
+    assert.equal(seed.responseActionName("Bob.Smith@corp", now), `bob-smith-corp-${suffix}`);
+    assert.equal(seed.responseActionName("--", now), `response-${suffix}`);
+    assert.equal(seed.responseActionName("a".repeat(60), now), `${"a".repeat(40)}-${suffix}`);
+    const yaml = seed.responseActionYAML({ entityRef: user, reason: "Detection travel-1" });
+    assert.match(yaml, /kind: ResponseAction/);
+    assert.match(yaml, /name: alice\n/);
+    assert.match(yaml, /reason: Detection travel-1/);
     assert.match(yaml, /restrictAccess: \{\}/);
   });
 });
@@ -586,13 +802,17 @@ describe("Risk pages", () => {
         ["/risk", () => page.getByText("Raised in the last 24 hours, by severity").waitFor()],
         ["/risk/templates", () => page.getByText("Password spray from a single source").first().waitFor()],
         ["/risk/entities", () => page.getByText("Confirmed phishing victim", { exact: false }).waitFor()],
-        ["/risk/detections", () => page.getByText("llm-guardrail-violations").first().waitFor()],
-        ["/risk/detections/brute-force-then-success", overview],
-        ["/risk/detections/brute-force-then-success/edit", () => page.getByText("What it detects").waitFor()],
-        ["/risk/signals/impossible-travel-p9x3m", overview],
-        ["/risk/cases/case-alice", overview],
-        ["/risk/actions/revoke-on-travel-alice-1", overview],
-        ["/risk/responsepolicies/revoke-on-travel/edit", () => page.getByText("Automatic Actions per hour").waitFor()],
+        ["/risk/rules", () => page.getByText("llm-guardrail-violations").first().waitFor()],
+        ["/risk/rules/bulk-deletions", overview],
+        ["/risk/rules/bulk-deletions/edit", () => page.getByText("What it detects").waitFor()],
+        ["/risk/rules/brute-force-then-success/edit", () => page.getByText("What it detects").waitFor()],
+        ["/risk/detections", () => page.getByText("Top Users").waitFor()],
+        ["/risk/detections/impossible-travel-p9x3m", overview],
+        ["/risk/responses", () => page.getByText("To approve").waitFor()],
+        ["/risk/responses/revoke-on-travel-alice-1", overview],
+        ["/risk/responsepolicies/restrict-high-risk", overview],
+        ["/risk/responsepolicies/revoke-on-travel/edit", () => page.getByText("Automatic Response Actions per hour").waitFor()],
+        ["/risk/responsepolicies/restrict-high-risk/edit", () => page.getByText("Lowest severity").or(page.getByText("Reaches at least")).first().waitFor()],
         ["/risk/clusterconfig", () => page.getByText("Publish risk levels").waitFor()],
       ]) {
         await open(path, { theme });
@@ -607,65 +827,209 @@ describe("Risk pages", () => {
     });
   }
 
-  it("summarizes the Signals, the decisions and the log sources", async () => {
+  it("summarizes the Detections, the decisions and the log sources", async () => {
     await open("/risk");
     await page.getByText("Raised in the last 24 hours, by severity").waitFor();
-    const first = await waitForCall("getSignalSummary");
+    const first = await waitForCall("getDetectionSummary");
     const span = (request) => Math.round((Date.now() - Date.parse(request.from)) / 3600_000);
     assert.equal(span(first), 24);
-    await page.getByText("1 Detection is failing.").waitFor();
-    await page.getByText("The risk is not published to Policies.", { exact: false }).waitFor();
+    await page.getByText("1 Detection Rule cannot be evaluated.").waitFor();
+    assert.equal(await page.getByText("The risk is not published to Policies.").count(), 0);
     const stat = (label) =>
       page.getByRole("link", { name: new RegExp(`^${label}`, "i") }).first();
-    assert.match(await stat("Open cases").textContent(), /3/);
+    await page.getByText("Restrict access to payments.production for 4h").waitFor();
+    assert.match(await stat("To review").textContent(), /3/);
     assert.match(await stat("To approve").textContent(), /1/);
     assert.match(await stat("High-risk users").textContent(), /2/);
-    await page.getByText("Restrict access to payments.production for 4h").waitFor();
+    await page.getByText("9 Events of the first step, followed by the last step").waitFor();
     await page.getByText("~1,820 logs").waitFor();
     await page.locator('label:has-text("7 days")').click();
     await page.getByText("Raised in the last 7 days, by severity").waitFor();
-    const summaries = await calls("getSignalSummary");
+    const summaries = await calls("getDetectionSummary");
     assert.equal(span(summaries.at(-1).request), 7 * 24);
   });
 
-  it("filters the Signals with the navigation view of high and critical Signals", async () => {
-    await open("/risk/signals?severities[]=HIGH&severities[]=CRITICAL");
-    await page.getByText("impossible-travel-p9x3m").first().waitFor();
-    const request = await waitForCall("listSignal");
-    assert.deepEqual(request.severities, ["HIGH", "CRITICAL"]);
-    assert.equal(await page.getByText("llm-guardrail-violations-z5v6b").count(), 0);
+  it("lists the Detections to review and filters them", async () => {
+    await open("/risk/detections");
+    await page.getByText("9 Events of the first step, followed by the last step").waitFor();
+    const request = await waitForCall("listDetection");
+    assert.deepEqual(request.reviewStates, ["OPEN", "ACKNOWLEDGED"]);
+    assert.equal(await page.getByText("36 Events and 34 distinct targets").count(), 0);
+
+    await page.getByRole("button", { name: /^carol/ }).click();
+    await page.getByText("9 Events of the first step", { exact: false }).waitFor({ state: "detached" });
+    assert.equal(await location(), "/risk/detections?userRef.name=carol");
+    await page.getByRole("button", { name: "Remove the User filter" }).click();
+    await page.locator('label:has-text("Reviewed")').click();
+    await page.getByText("36 Events and 34 distinct targets").waitFor();
+    await page.getByText("First seen: Country Brazil").waitFor();
+    assert.equal(await location(), "/risk/detections?review=reviewed");
   });
 
-  it("searches the Detections on the client side", async () => {
-    await open("/risk/detections?common.query=travel");
+  it("keeps both of two filter changes made at once", async () => {
+    await open("/risk/detections?userRef.name=carol");
+    await page.getByRole("button", { name: "Remove the User filter" }).waitFor();
+    await page.getByText("12 Events").waitFor();
+    await page.evaluate(() => {
+      document.querySelector('button[aria-label="Remove the User filter"]').click();
+      [...document.querySelectorAll("label")].find((item) => item.textContent === "Reviewed").click();
+    });
+    await page.getByText("36 Events and 34 distinct targets").waitFor();
+    assert.equal(await location(), "/risk/detections?review=reviewed");
+  });
+
+  it("filters the Detections with the navigation view of high and critical ones", async () => {
+    await open("/risk/detections?severities[]=HIGH&severities[]=CRITICAL");
+    await page.getByText("9 Events of the first step, followed by the last step").waitFor();
+    const request = await waitForCall("listDetection");
+    assert.deepEqual(request.severities, ["HIGH", "CRITICAL"]);
+    assert.equal(await page.getByText("12 Events").count(), 0);
+  });
+
+  it("reviews several Detections at once", async () => {
+    await open("/risk/detections");
+    await page.getByRole("checkbox", { name: "Select brute-force-then-success-7k2qd" }).click();
+    await page.getByRole("checkbox", { name: "Select impossible-travel-p9x3m" }).click();
+    await page.getByText("2 Detections selected").waitFor();
+    await page.getByRole("button", { name: "Review", exact: true }).click();
+    const dialog = modal("Review 2 Detections");
+    const confirm = dialog.getByRole("button", { name: "Save review" });
+    assert.equal(await confirm.isDisabled(), true);
+    await dialog.getByRole("radio", { name: /^Benign positive/ }).click();
+    await dialog.getByText("They no longer raise any risk.").waitFor();
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
+    await confirm.click();
+    const request = await waitForCall("reviewDetection");
+    assert.deepEqual(
+      request.detectionRefs.map((item) => [item.uid, !!item.resourceVersion]),
+      [
+        ["uid-brute-force-then-success-7k2qd", true],
+        ["uid-impossible-travel-p9x3m", true],
+      ],
+    );
+    assert.equal(request.state, "BENIGN_POSITIVE");
+    assert.equal(request.reason, "Known pentest");
+    await page.getByText("9 Events of the first step", { exact: false }).waitFor({ state: "detached" });
+    assert.equal(await page.getByText("2 Detections selected").count(), 0);
+  });
+
+  it("keeps the filters of the list behind an open Detection", async () => {
+    await open("/risk/detections?userRef.name=alice");
+    await page.getByRole("link", { name: "brute-force-then-success", exact: true }).first().click();
+    await overview();
+    assert.equal(
+      await location(),
+      "/risk/detections/brute-force-then-success-7k2qd?userRef.name=alice",
+    );
+    await page.keyboard.press("Escape");
+    await page.getByRole("radiogroup", { name: "Overview content" }).waitFor({ state: "detached" });
+    assert.equal(await location(), "/risk/detections?userRef.name=alice");
+  });
+
+  it("acknowledges, reviews and reopens a Detection", async () => {
+    await open("/risk/detections/brute-force-then-success-7k2qd");
+    await overview();
+    await page.getByRole("button", { name: "Acknowledge" }).click();
+    assert.equal((await waitForCall("reviewDetection")).state, "ACKNOWLEDGED");
+    await page.getByRole("button", { name: "Acknowledge" }).waitFor({ state: "detached" });
+    await page.locator("#resource-item-drawer").getByRole("button", { name: "Review", exact: true }).click();
+    const dialog = modal("Review the Detection");
+    assert.equal(await dialog.getByRole("radio", { name: /^Acknowledged/ }).count(), 0);
+    await dialog.getByRole("radio", { name: /^True positive/ }).click();
+    await dialog.getByRole("button", { name: "Save review" }).click();
+    await page.getByRole("button", { name: "Reopen" }).click();
+    await page.getByRole("button", { name: "Acknowledge" }).waitFor();
+    assert.deepEqual(
+      (await calls("reviewDetection")).map((call) => call.request.state),
+      ["ACKNOWLEDGED", "TRUE_POSITIVE", "OPEN"],
+    );
+  });
+
+  it("explains that a partial or dismissed Detection does not raise the risk", async () => {
+    await open("/risk/detections/impossible-travel-p9x3m");
+    await overview();
+    await page
+      .getByText("Netherlands to Singapore, 10,512 km apart within 45m")
+      .first()
+      .waitFor();
+    await page.getByText("Reported only: some logs are missing, so it raises no risk.").waitFor();
+    await page.getByText("Asking alice about the trip.", { exact: false }).waitFor();
+    await page.getByText("14,016 km/h").waitFor();
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    await page.getByText("Dismissed: it no longer raises any risk.").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Respond" }).count(), 0);
+  });
+
+  it("adds an exception to the rule of a dismissed Detection", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    await page.getByRole("button", { name: "Add exception" }).click();
+    await page.getByText("What it detects").waitFor();
+    assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.deepEqual(request.spec.exceptions, [
+      {
+        filter: {
+          userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-bob", name: "bob" },
+        },
+        description: "Planned cleanup of the staging Namespace.",
+      },
+    ]);
+  });
+
+  it("responds to a Detection with the User and the reason filled in", async () => {
+    await open("/risk/detections/brute-force-then-success-7k2qd");
+    await overview();
+    await page.getByRole("button", { name: "Respond" }).click();
+    await page.getByText("Who the Response Action applies to.").waitFor();
+    assert.equal(await location(), "/risk/responses/create");
+    assert.equal(
+      await page.getByRole("textbox", { name: /^Reason/ }).inputValue(),
+      "Detection brute-force-then-success-7k2qd",
+    );
+    assert.match(await page.getByRole("textbox", { name: /^Name/ }).inputValue(), /^alice-/);
+    await page.getByRole("button", { name: "Create ResponseAction" }).click();
+    const request = await waitForCall("createResponseAction");
+    assert.equal(request.spec.entityRef.kind, "User");
+    assert.equal(request.spec.entityRef.uid, "uid-alice");
+    assert.deepEqual(request.spec.effect, { restrictAccess: {} });
+    assert.equal(request.spec.detectionRefs[0].name, "brute-force-then-success-7k2qd");
+  });
+
+  it("searches the Detection Rules on the client side", async () => {
+    await open("/risk/rules?common.query=travel");
     await page.getByText("impossible-travel").first().waitFor();
     assert.equal(await page.getByText("bulk-deletions").count(), 0);
-    const request = await waitForCall("listDetection");
+    const request = await waitForCall("listDetectionRule");
     assert.equal(request.common.itemsPerPage, 100);
   });
 
-  it("creates a Detection from a built-in template", async () => {
+  it("creates a Detection Rule from a built-in template", async () => {
     await open("/risk/templates");
     await page
-      .getByRole("button", { name: "Create Detection: Password spray from a single source" })
+      .getByRole("button", { name: "Create Detection Rule: Password spray from a single source" })
       .click();
     await page.getByText("What it detects").waitFor();
-    assert.equal(await location(), "/risk/detections/create");
+    assert.equal(await location(), "/risk/rules/create");
     assert.equal(await page.getByRole("textbox", { name: /^Name/ }).inputValue(), "password-spray");
     assert.equal(await radio("Rule", "Threshold").getAttribute("aria-checked"), "true");
-    await page.getByRole("button", { name: "Create Detection" }).click();
-    const request = await waitForCall("createDetection");
+    await page.getByRole("button", { name: "Create DetectionRule" }).click();
+    const request = await waitForCall("createDetectionRule");
     assert.equal(request.metadata.name, "password-spray");
     assert.deepEqual(request.spec.threshold, {
       groupBy: ["SOURCE_IP"],
-      conditions: [{ aggregation: "DISTINCT_COUNT", field: "USER", min: "10" }],
+      distinctCounts: [{ field: "USER", min: 10 }],
+      window: { minutes: 10 },
     });
+    assert.deepEqual(request.spec.filter, authentication("FAILURE"));
     assert.equal(request.spec.severity, "HIGH");
   });
 
-  it("marks the templates of existing Detections and filters them by category", async () => {
+  it("marks the templates of existing Detection Rules and filters them by category", async () => {
     await open("/risk/templates");
-    const card = (name) => page.getByRole("button", { name: `Create Detection: ${name}` });
+    const card = (name) => page.getByRole("button", { name: `Create Detection Rule: ${name}` });
     await card("Impossible travel").waitFor();
     assert.match(await card("Impossible travel").textContent(), /Already created/);
     assert.doesNotMatch(await card("Password spray from a single source").textContent(), /Already created/);
@@ -674,8 +1038,8 @@ describe("Risk pages", () => {
     assert.equal(await card("Impossible travel").count(), 0);
   });
 
-  it("starts a new Detection from a template or a blank rule", async () => {
-    await open("/risk/detections/create");
+  it("starts a new Detection Rule from a template or a blank rule", async () => {
+    await open("/risk/rules/create");
     await page.getByRole("button", { name: "Use: Impossible travel" }).waitFor();
     await page.getByRole("button", { name: "Sequence", exact: true }).click();
     await page.getByText("What it detects").waitFor();
@@ -684,8 +1048,44 @@ describe("Risk pages", () => {
     await page.getByText("Then this Event").waitFor();
   });
 
+  it("edits the conditions of a filter", async () => {
+    await open("/risk/rules/impossible-travel/edit");
+    await page.getByText("What it detects").waitFor();
+    const filter = page.locator("section").filter({ hasText: "Impossible travel only reads" });
+    await filter.getByRole("button", { name: "Add condition" }).click();
+    await page.getByRole("menuitem", { name: /^User type/ }).click();
+    await page.getByText("The filter has a condition without a value").first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
+    await filter.getByRole("button", { name: "Human", exact: true }).click();
+    await filter.getByRole("button", { name: "Add condition" }).click();
+    await page.getByRole("menuitem", { name: /^Source network/ }).click();
+    const networks = filter.getByPlaceholder("10.0.0.0/8, 192.0.2.10");
+    await networks.fill("10.0.0.0/8");
+    await networks.press("Enter");
+    await filter.getByLabel("Source network", { exact: true }).last().fill("192.0.2.1");
+    await page.keyboard.press("Enter");
+    await filter
+      .getByRole("radiogroup", { name: "Source network comparison" })
+      .locator("label", { hasText: "is not" })
+      .click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.deepEqual(request.spec.filter, {
+      all: {
+        of: [
+          { userType: "HUMAN" },
+          {
+            not: {
+              any: { of: [{ sourceNetwork: "10.0.0.0/8" }, { sourceNetwork: "192.0.2.1" }] },
+            },
+          },
+        ],
+      },
+    });
+  });
+
   it("blocks saving until the risk target and the grouping agree", async () => {
-    await open("/risk/detections/brute-force-then-success/edit");
+    await open("/risk/rules/brute-force-then-success/edit");
     await page.getByText("What it detects").waitFor();
     const save = page.getByRole("button", { name: "Save changes" });
     await radio("Raises the risk of", "Session").click();
@@ -697,134 +1097,81 @@ describe("Risk pages", () => {
       .click();
     await page.getByText("Group by Session to raise the risk of Sessions").first().waitFor({ state: "detached" });
     await save.click();
-    const request = await waitForCall("updateDetection");
-    assert.equal(request.spec.riskTarget, "SESSION");
+    const request = await waitForCall("updateDetectionRule");
+    assert.deepEqual(request.spec.risk, { target: "SESSION" });
     assert.deepEqual(request.spec.sequence.groupBy, ["USER", "SESSION"]);
-    assert.deepEqual(request.spec.exceptions, [
-      { sourceNetworks: ["10.20.0.0/16"], userTypes: ["WORKLOAD"] },
-    ]);
+    assert.deepEqual(request.spec.sequence.first, authentication("FAILURE"));
+    assert.deepEqual(request.spec.exceptions[0].filter, {
+      all: { of: [{ sourceNetwork: "10.20.0.0/16" }, { userType: "WORKLOAD" }] },
+    });
+    assert.equal(request.spec.exceptions[0].description, "The nightly login checks");
   });
 
   it("previews the current rule over the chosen time range", async () => {
-    await open("/risk/detections/brute-force-then-success/edit", { partial: "true" });
+    await open("/risk/rules/brute-force-then-success/edit", { partial: "true" });
     await page.getByText("What it detects").waitFor();
     await page.locator('label:has-text("7 days")').click();
     await page.getByRole("button", { name: "Run preview" }).click();
-    const request = await waitForCall("previewDetection");
+    const request = await waitForCall("previewDetectionRule");
     assert.equal(Math.round((Date.now() - Date.parse(request.from)) / 3600_000), 7 * 24);
-    assert.equal(request.spec.sequence.steps[0].minCount, 5);
-    await page.getByText("3 Signals").waitFor();
-    await page.getByText("from 5 matches", { exact: false }).waitFor();
+    assert.equal(request.spec.sequence.minFirstCount, 5);
+    await page.getByText("3 Detections", { exact: true }).waitFor();
     await page.getByText("Partial result.").waitFor();
     await radio("Severity", "Critical").click();
-    await page.getByText("The Detection has changed.").waitFor();
+    await page.getByText("The Detection Rule has changed.").waitFor();
   });
 
-  it("shows the rule, the evaluation state and the failures of a Detection", async () => {
-    await open("/risk/detections/bulk-deletions");
+  it("shows the rule, the evaluation state and the failures of a Detection Rule", async () => {
+    await open("/risk/rules/bulk-deletions");
     await overview();
     await page.getByText("The evaluation is failing").waitFor();
     await page.getByText('Binder Error: Referenced column "target" not found', { exact: false }).waitFor();
     await page.getByText("At least 20 distinct targets", { exact: false }).first().waitFor();
+    await page.getByText("None of", { exact: true }).waitFor();
     assert.equal(
-      await page.getByRole("link", { name: /View Signals/ }).getAttribute("href"),
-      "/risk/signals?detectionRef.name=bulk-deletions",
+      await page.getByRole("link", { name: /View Detections/ }).getAttribute("href"),
+      "/risk/detections?review=all&detectionRuleRef.name=bulk-deletions",
     );
   });
 
-  it("dismisses a Signal with a reason", async () => {
-    await open("/risk/signals/brute-force-then-success-7k2qd");
-    await overview();
-    await page.getByRole("button", { name: "Dismiss" }).click();
-    const dialog = modal("Dismiss the Signal");
-    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
-    await dialog.getByRole("button", { name: "Dismiss" }).click();
-    const request = await waitForCall("dismissSignal");
-    assert.equal(request.signalRef.name, "brute-force-then-success-7k2qd");
-    assert.equal(request.reason, "Known pentest");
-  });
-
-  it("explains that a partial or dismissed Signal does not raise the risk", async () => {
-    await open("/risk/signals/impossible-travel-p9x3m");
-    await overview();
-    await page.getByText("This Signal is reported, but it does not contribute to any risk.").waitFor();
-    await page.getByText("Some logs are missing.").waitFor();
-    await page.getByText("Singapore").waitFor();
-    await open("/risk/signals/bulk-deletions-q1w8e");
-    await overview();
-    await page.getByText("Dismissed: it no longer contributes to any risk.").waitFor();
-    assert.equal(await page.getByRole("button", { name: "Dismiss" }).count(), 0);
-  });
-
-  it("resolves a Case and warns that dismissing conclusions dismiss its Signals", async () => {
-    await open("/risk/cases/case-alice");
-    await overview();
-    await page.getByRole("button", { name: "Resolve", exact: true }).click();
-    const dialog = modal("Resolve the Case");
-    const confirm = dialog.getByRole("button", { name: "Resolve" });
-    assert.equal(await confirm.isDisabled(), true);
-    await dialog.getByRole("radio", { name: /^False positive/ }).click();
-    await dialog.getByText("Every Signal of the Case is dismissed", { exact: false }).waitFor();
-    await confirm.click();
-    const request = await waitForCall("resolveCase");
-    assert.equal(request.caseRef.name, "case-alice");
-    assert.equal(request.disposition, "FALSE_POSITIVE");
-  });
-
-  it("acknowledges an open Case and reopens a resolved one", async () => {
-    await open("/risk/cases/case-alice");
-    await overview();
-    await page.getByRole("button", { name: "Acknowledge" }).click();
-    await modal("Acknowledge").getByRole("button", { name: "Acknowledge" }).click();
-    assert.equal((await waitForCall("acknowledgeCase")).caseRef.name, "case-alice");
-    await open("/risk/cases/case-bob");
-    await overview();
-    assert.equal(await page.getByRole("button", { name: "Resolve", exact: true }).count(), 0);
-    await page.getByRole("button", { name: "Reopen" }).click();
-    await modal("Reopen").getByRole("button", { name: "Reopen" }).click();
-    assert.equal((await waitForCall("reopenCase")).caseRef.name, "case-bob");
-  });
-
-  it("takes an Action from a Case with the User and the reason filled in", async () => {
-    await open("/risk/cases/case-alice");
-    await overview();
-    await page.getByRole("button", { name: "Take action" }).click();
-    await page.getByText("Who the Action applies to.").waitFor();
-    assert.equal(await location(), "/risk/actions/create");
-    assert.equal(
-      await page.getByRole("textbox", { name: /^Reason/ }).inputValue(),
-      "Case case-alice",
-    );
-    assert.match(await page.getByRole("textbox", { name: /^Name/ }).inputValue(), /^alice-/);
-    await page.getByRole("button", { name: "Create Action" }).click();
-    const request = await waitForCall("createAction");
-    assert.equal(request.spec.user, "alice");
-    assert.deepEqual(request.spec.restrictAccess, {});
-  });
-
-  it("approves a pending Action and reverts an applied one", async () => {
-    await open("/risk/actions/restrict-high-risk-alice-1");
+  it("approves a pending Response Action and reverts an applied one", async () => {
+    await open("/risk/responses/restrict-high-risk-alice-1");
     await overview();
     await page.getByRole("button", { name: "Approve" }).click();
-    await modal("Approve").getByRole("button", { name: "Approve and apply" }).click();
-    assert.equal((await waitForCall("approveAction")).actionRef.name, "restrict-high-risk-alice-1");
-    await open("/risk/actions/revoke-on-travel-alice-1");
+    const approval = modal("Approve");
+    await approval.getByRole("textbox", { name: /Reason/ }).fill("Confirmed");
+    await approval.getByRole("button", { name: "Approve and apply" }).click();
+    const approved = await waitForCall("approveResponseAction");
+    assert.equal(approved.responseActionRef.name, "restrict-high-risk-alice-1");
+    assert.equal(approved.reason, "Confirmed");
+    await open("/risk/responses/revoke-on-travel-alice-1");
     await overview();
-    await page.getByText("risk-action-revoke-on-travel-alice-1").waitFor();
+    await page.getByText("Confirmed with alice", { exact: false }).waitFor();
     await page.getByRole("button", { name: "Revert" }).click();
     const dialog = modal("Revert");
     await dialog.getByRole("textbox", { name: /Reason/ }).fill("False alarm");
     await dialog.getByRole("button", { name: "Revert" }).click();
-    const request = await waitForCall("revertAction");
-    assert.equal(request.actionRef.name, "revoke-on-travel-alice-1");
+    const request = await waitForCall("revertResponseAction");
+    assert.equal(request.responseActionRef.name, "revoke-on-travel-alice-1");
     assert.equal(request.reason, "False alarm");
   });
 
+  it("lists the Response Actions to approve", async () => {
+    await open("/risk/responses?state=PENDING_APPROVAL");
+    await page.getByText("restrict-high-risk-alice-1").first().waitFor();
+    assert.equal(await page.getByText("manual-carol-revoke").count(), 0);
+    assert.ok(
+      (await calls("listResponseAction")).some(
+        (call) => call.request.state === "PENDING_APPROVAL" && call.request.common?.itemsPerPage !== 1,
+      ),
+    );
+  });
+
   it("filters the entities at risk and sets and clears manual levels", async () => {
-    await open("/risk/entities?entityKind=USER&minLevel=HIGH");
+    await open("/risk/entities?kind=USER&minLevel=HIGH");
     await page.getByText("Confirmed phishing victim", { exact: false }).waitFor();
     const list = await waitForCall("listEntityRisk");
-    assert.equal(list.entityKind, "USER");
+    assert.equal(list.kind, "USER");
     assert.equal(list.minLevel, "HIGH");
     assert.equal(await page.getByRole("link", { name: /carol-cli/ }).count(), 0);
 
@@ -835,7 +1182,7 @@ describe("Risk pages", () => {
     assert.equal(await confirm.isDisabled(), true);
     await dialog.getByRole("textbox", { name: /Reason/ }).fill("Phishing");
     await confirm.click();
-    const request = await waitForCall("setEntityRisk");
+    const request = await waitForCall("setRiskOverride");
     assert.equal(request.entityRef.kind, "User");
     assert.equal(request.entityRef.name, "alice");
     assert.equal(request.level, "CRITICAL");
@@ -843,42 +1190,49 @@ describe("Risk pages", () => {
 
     await page.getByRole("button", { name: "Clear the manual level of dave" }).click();
     await modal("Clear the manual risk level").getByRole("button", { name: "Clear" }).click();
-    assert.equal((await waitForCall("clearEntityRisk")).entityRef.name, "dave");
+    assert.equal((await waitForCall("clearRiskOverride")).entityRef.name, "dave");
   });
 
   it("creates a Response Policy from a preset", async () => {
     await open("/risk/responsepolicies/create");
     await page.getByRole("button", { name: /^Revoke critical Sessions/ }).click();
-    await page.getByText("Automatic Actions per hour").waitFor();
+    await page.getByText("Automatic Response Actions per hour").waitFor();
     await page.getByRole("textbox", { name: /^Name/ }).fill("revoke-critical");
     await page.getByRole("button", { name: "Create ResponsePolicy" }).click();
     const request = await waitForCall("createResponsePolicy");
     assert.equal(request.metadata.name, "revoke-critical");
     assert.equal(request.spec.mode, "AUTOMATIC");
     assert.deepEqual(request.spec.trigger, {
-      riskLevel: { entityKind: "SESSION", minLevel: "CRITICAL" },
+      riskLevel: { kind: "SESSION", minLevel: "CRITICAL" },
     });
-    assert.deepEqual(request.spec.actions, [{ revokeSession: {} }]);
+    assert.equal(request.spec.target, "SESSION");
+    assert.deepEqual(request.spec.effects, [{ revokeSessions: {} }]);
   });
 
-  it("asks for the Detections of a Signal trigger before saving", async () => {
-    await open("/risk/responsepolicies/create");
-    await page.getByRole("button", { name: /^React to a Detection/ }).click();
-    await page.getByRole("textbox", { name: /^Name/ }).fill("react");
-    await page.getByText("Choose at least one Detection").first().waitFor();
-    assert.equal(
-      await page.getByRole("button", { name: "Create ResponsePolicy" }).isDisabled(),
-      true,
-    );
+  it("replaces the effects that cannot be used together and asks for one", async () => {
+    await open("/risk/responsepolicies/revoke-on-travel/edit");
+    await page.getByText("Automatic Response Actions per hour").waitFor();
+    const effect = (name) => page.getByRole("checkbox", { name });
+    await effect("Require re-authentication").click();
+    assert.equal(await effect("Revoke Sessions").isChecked(), false);
+    await effect("Require re-authentication").click();
+    await effect("Restrict access").click();
+    await page.getByText("Choose at least one effect").first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
+    await effect("Revoke Sessions").click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateResponsePolicy");
+    assert.deepEqual(request.spec.effects, [{ revokeSessions: {} }]);
+    assert.equal(request.spec.trigger.detection.detectionRuleRefs[0].uid, "uid-impossible-travel");
   });
 
-  it("publishes the risk from the ClusterConfig", async () => {
+  it("stops publishing the risk from the ClusterConfig", async () => {
     await open("/risk/clusterconfig");
-    await page.getByRole("switch", { name: "Publish risk levels" }).click();
     await page.getByText("Policies can deny or step up the access", { exact: false }).waitFor();
+    await page.getByRole("switch", { name: "Publish risk levels" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateClusterConfig");
-    assert.deepEqual(request.spec.publication, { isEnabled: true });
-    assert.deepEqual(request.spec.protectedUsers, ["root"]);
+    assert.deepEqual(request.spec.publication, { isDisabled: true });
+    assert.equal(request.spec.response.protectedUserRefs[0].name, "root");
   });
 });

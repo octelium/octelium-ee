@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -21,7 +22,8 @@ import (
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
-	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -55,6 +57,14 @@ func (s *Server) CreateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 
 	if err := riskutils.ValidateResponsePolicySpec(req.Spec); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
+	}
+
+	if err := validateCondition(ctx, req.Spec.Condition); err != nil {
+		return nil, err
+	}
+
+	if err := s.resolveRefs(ctx, req.Spec, nil); err != nil {
+		return nil, err
 	}
 
 	item := &riskv1.ResponsePolicy{
@@ -141,6 +151,14 @@ func (s *Server) UpdateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 		return nil, err
 	}
 
+	if err := validateCondition(ctx, req.Spec.Condition); err != nil {
+		return nil, err
+	}
+
+	if err := s.resolveRefs(ctx, req.Spec, item.Spec); err != nil {
+		return nil, err
+	}
+
 	apisrvcommon.MetadataUpdate(item.Metadata, req.Metadata)
 	item.Spec = req.Spec
 
@@ -152,7 +170,7 @@ func (s *Server) UpdateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 	return item, nil
 }
 
-func (s *Server) CreateAction(ctx context.Context, req *riskv1.Action) (*riskv1.Action, error) {
+func (s *Server) CreateResponseAction(ctx context.Context, req *riskv1.ResponseAction) (*riskv1.ResponseAction, error) {
 	if err := apivalidation.ValidateCommon(req, &apivalidation.ValidateCommonOpts{
 		ValidateMetadataOpts: apivalidation.ValidateMetadataOpts{
 			RequireName: true,
@@ -161,46 +179,47 @@ func (s *Server) CreateAction(ctx context.Context, req *riskv1.Action) (*riskv1.
 		return nil, err
 	}
 
-	if err := riskutils.ValidateActionSpec(req.Spec, false); err != nil {
+	if err := riskutils.ValidateResponseActionSpec(req.Spec); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	_, err := s.octeliumC.RiskC().GetAction(ctx, apivalidation.ObjectToRGetOptions(req))
+	_, err := s.octeliumC.RiskC().GetResponseAction(ctx, apivalidation.ObjectToRGetOptions(req))
 	if err == nil {
-		return nil, grpcutils.AlreadyExists("The Action %s already exists", req.Metadata.Name)
+		return nil, grpcutils.AlreadyExists("The ResponseAction %s already exists", req.Metadata.Name)
 	}
 	if !grpcerr.IsNotFound(err) {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	item := &riskv1.Action{
+	if err := s.resolveRefs(ctx, req.Spec, nil); err != nil {
+		return nil, err
+	}
+
+	userRef := req.Spec.EntityRef
+	if userRef.Kind == ucorev1.KindSession {
+		sess, err := s.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: userRef.Uid})
+		if err != nil {
+			return nil, serr.K8sNotFoundOrInternalWithErr(err)
+		}
+		userRef = sess.Status.UserRef
+	}
+
+	creatorRef, err := riskutils.GetActorUserRef(ctx, s.octeliumC.CoreC())
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	item := &riskv1.ResponseAction{
 		Metadata: apisrvcommon.MetadataFrom(req.Metadata),
 		Spec:     req.Spec,
-		Status: &riskv1.Action_Status{
-			State: riskv1.Action_Status_APPROVED,
+		Status: &riskv1.ResponseAction_Status{
+			State:      riskv1.ResponseAction_Status_APPROVED,
+			UserRef:    userRef,
+			CreatorRef: creatorRef,
 		},
 	}
 
-	if req.Spec.Session != "" {
-		sess, err := s.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Name: req.Spec.Session})
-		if err != nil {
-			return nil, serr.K8sNotFoundOrInternalWithErr(err)
-		}
-		if req.Spec.User != "" && req.Spec.User != sess.Status.UserRef.GetName() {
-			return nil, grpcutils.InvalidArg("The Session does not belong to the User")
-		}
-		item.Spec.User = sess.Status.UserRef.GetName()
-		item.Status.SessionRef = umetav1.GetObjectReference(sess)
-		item.Status.UserRef = sess.Status.UserRef
-	} else {
-		usr, err := s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Name: req.Spec.User})
-		if err != nil {
-			return nil, serr.K8sNotFoundOrInternalWithErr(err)
-		}
-		item.Status.UserRef = umetav1.GetObjectReference(usr)
-	}
-
-	item, err = s.octeliumC.RiskC().CreateAction(ctx, item)
+	item, err = s.octeliumC.RiskC().CreateResponseAction(ctx, item)
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
 	}
@@ -208,12 +227,12 @@ func (s *Server) CreateAction(ctx context.Context, req *riskv1.Action) (*riskv1.
 	return item, nil
 }
 
-func (s *Server) GetAction(ctx context.Context, req *metav1.GetOptions) (*riskv1.Action, error) {
+func (s *Server) GetResponseAction(ctx context.Context, req *metav1.GetOptions) (*riskv1.ResponseAction, error) {
 	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
 		return nil, err
 	}
 
-	item, err := s.octeliumC.RiskC().GetAction(ctx, apivalidation.GetOptionsToRGetOptions(req))
+	item, err := s.octeliumC.RiskC().GetResponseAction(ctx, apivalidation.GetOptionsToRGetOptions(req))
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
 	}
@@ -221,8 +240,46 @@ func (s *Server) GetAction(ctx context.Context, req *metav1.GetOptions) (*riskv1
 	return item, nil
 }
 
-func (s *Server) ListAction(ctx context.Context, req *riskv1.ListActionOptions) (*riskv1.ActionList, error) {
-	itemList, err := s.octeliumC.RiskC().ListAction(ctx, urscsrv.GetPublicListOptions(req))
+func getRefFilter(name, field string, ref *metav1.ObjectReference, kind string) (*rmetav1.ListOptions_Filter, error) {
+	if err := riskutils.ValidateRef(name, ref, kind); err != nil {
+		return nil, grpcutils.InvalidArgWithErr(err)
+	}
+
+	if ref.Uid != "" {
+		return urscsrv.FilterFieldEQValStr(field+".uid", ref.Uid), nil
+	}
+
+	return urscsrv.FilterFieldEQValStr(field+".name", ref.Name), nil
+}
+
+func (s *Server) ListResponseAction(ctx context.Context, req *riskv1.ListResponseActionOptions) (*riskv1.ResponseActionList, error) {
+	var filters []*rmetav1.ListOptions_Filter
+
+	if req.State != riskv1.ResponseAction_Status_STATE_UNSET {
+		if _, ok := riskv1.ResponseAction_Status_State_name[int32(req.State)]; !ok {
+			return nil, grpcutils.InvalidArg("Invalid state: %d", req.State)
+		}
+		filters = append(filters, urscsrv.FilterFieldEQValStr("status.state", req.State.String()))
+	}
+
+	if req.UserRef != nil {
+		filter, err := getRefFilter("userRef", "status.userRef", req.UserRef, ucorev1.KindUser)
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, filter)
+	}
+
+	if req.ResponsePolicyRef != nil {
+		filter, err := getRefFilter("responsePolicyRef", "status.responsePolicyRef",
+			req.ResponsePolicyRef, uriskv1.KindResponsePolicy)
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, filter)
+	}
+
+	itemList, err := s.octeliumC.RiskC().ListResponseAction(ctx, urscsrv.GetPublicListOptions(req, filters...))
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
 	}
@@ -230,10 +287,10 @@ func (s *Server) ListAction(ctx context.Context, req *riskv1.ListActionOptions) 
 	return itemList, nil
 }
 
-func (s *Server) setActionState(ctx context.Context, ref *metav1.ObjectReference, reason string,
-	from riskv1.Action_Status_State, to riskv1.Action_Status_State) (*riskv1.Action, error) {
-	if ref == nil || (ref.Uid == "" && ref.Name == "") {
-		return nil, grpcutils.InvalidArg("Either the uid or the name of the Action must be set")
+func (s *Server) decideResponseAction(ctx context.Context, ref *metav1.ObjectReference, reason string,
+	from riskv1.ResponseAction_Status_State, to riskv1.ResponseAction_Status_State) (*riskv1.ResponseAction, error) {
+	if err := riskutils.ValidateRef("responseActionRef", ref, uriskv1.KindResponseAction); err != nil {
+		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 	if err := riskutils.ValidateReason(reason, false); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
@@ -244,30 +301,43 @@ func (s *Server) setActionState(ctx context.Context, ref *metav1.ObjectReference
 		opts.Name = ref.Name
 	}
 
-	item, err := s.octeliumC.RiskC().GetAction(ctx, opts)
+	item, err := s.octeliumC.RiskC().GetResponseAction(ctx, opts)
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
 	}
 
 	if ref.Name != "" && ref.Name != item.Metadata.Name {
-		return nil, grpcutils.InvalidArg("The uid and the name of the Action do not match")
+		return nil, grpcutils.InvalidArg("The uid and the name of the ResponseAction do not match")
 	}
 
 	if item.Status.State != from {
-		return nil, grpcutils.InvalidArg("The Action must be in the %s state", from)
+		return nil, grpcutils.InvalidArg("The ResponseAction must be in the %s state", from)
 	}
 
-	if from == riskv1.Action_Status_PENDING_APPROVAL && to == riskv1.Action_Status_APPROVED &&
+	if to == riskv1.ResponseAction_Status_APPROVED &&
 		(item.Status.ApprovalExpiresAt == nil || !time.Now().Before(item.Status.ApprovalExpiresAt.AsTime())) {
-		return nil, status.Error(codes.FailedPrecondition, "The approval of the Action has expired")
+		return nil, status.Error(codes.FailedPrecondition, "The approval of the ResponseAction has expired")
+	}
+
+	userRef, err := riskutils.GetActorUserRef(ctx, s.octeliumC.CoreC())
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	decision := &riskv1.ResponseAction_Status_Decision{
+		UserRef:   userRef,
+		Reason:    reason,
+		CreatedAt: pbutils.Now(),
 	}
 
 	item.Status.State = to
-	if reason != "" {
-		item.Status.Message = reason
+	if to == riskv1.ResponseAction_Status_REVERTING {
+		item.Status.Reversion = decision
+	} else {
+		item.Status.Approval = decision
 	}
 
-	item, err = s.octeliumC.RiskC().UpdateAction(ctx, item)
+	item, err = s.octeliumC.RiskC().UpdateResponseAction(ctx, item)
 	if err != nil {
 		return nil, serr.K8sInternal(err)
 	}
@@ -275,73 +345,19 @@ func (s *Server) setActionState(ctx context.Context, ref *metav1.ObjectReference
 	return item, nil
 }
 
-func (s *Server) ApproveAction(ctx context.Context, req *riskv1.ApproveActionRequest) (*riskv1.Action, error) {
-	return s.setActionState(ctx, req.ActionRef, "",
-		riskv1.Action_Status_PENDING_APPROVAL, riskv1.Action_Status_APPROVED)
+func (s *Server) ApproveResponseAction(ctx context.Context, req *riskv1.ApproveResponseActionRequest) (*riskv1.ResponseAction, error) {
+	return s.decideResponseAction(ctx, req.ResponseActionRef, req.Reason,
+		riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED)
 }
 
-func (s *Server) RejectAction(ctx context.Context, req *riskv1.RejectActionRequest) (*riskv1.Action, error) {
-	return s.setActionState(ctx, req.ActionRef, req.Reason,
-		riskv1.Action_Status_PENDING_APPROVAL, riskv1.Action_Status_REJECTED)
+func (s *Server) RejectResponseAction(ctx context.Context, req *riskv1.RejectResponseActionRequest) (*riskv1.ResponseAction, error) {
+	return s.decideResponseAction(ctx, req.ResponseActionRef, req.Reason,
+		riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_REJECTED)
 }
 
-func (s *Server) RevertAction(ctx context.Context, req *riskv1.RevertActionRequest) (*riskv1.Action, error) {
-	return s.setActionState(ctx, req.ActionRef, req.Reason,
-		riskv1.Action_Status_APPLIED, riskv1.Action_Status_REVERTING)
-}
-
-func (s *Server) GetCase(ctx context.Context, req *metav1.GetOptions) (*riskv1.Case, error) {
-	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
-		return nil, err
-	}
-
-	item, err := s.octeliumC.RiskC().GetCase(ctx, apivalidation.GetOptionsToRGetOptions(req))
-	if err != nil {
-		return nil, serr.K8sNotFoundOrInternalWithErr(err)
-	}
-
-	return item, nil
-}
-
-func (s *Server) ListCase(ctx context.Context, req *riskv1.ListCaseOptions) (*riskv1.CaseList, error) {
-	itemList, err := s.octeliumC.RiskC().ListCase(ctx, urscsrv.GetPublicListOptions(req))
-	if err != nil {
-		return nil, serr.InternalWithErr(err)
-	}
-
-	return itemList, nil
-}
-
-func (s *Server) AcknowledgeCase(ctx context.Context, req *riskv1.AcknowledgeCaseRequest) (*riskv1.Case, error) {
-	return s.c.AcknowledgeCase(ctx, req)
-}
-
-func (s *Server) ResolveCase(ctx context.Context, req *riskv1.ResolveCaseRequest) (*riskv1.Case, error) {
-	return s.c.ResolveCase(ctx, req)
-}
-
-func (s *Server) ReopenCase(ctx context.Context, req *riskv1.ReopenCaseRequest) (*riskv1.Case, error) {
-	return s.c.ReopenCase(ctx, req)
-}
-
-func (s *Server) DismissSignal(ctx context.Context, req *riskv1.DismissSignalRequest) (*riskv1.Signal, error) {
-	return s.c.DismissSignal(ctx, req)
-}
-
-func (s *Server) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskRequest) (*riskv1.EntityRisk, error) {
-	return s.c.GetEntityRisk(ctx, req)
-}
-
-func (s *Server) ListEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
-	return s.c.ListEntityRisk(ctx, req)
-}
-
-func (s *Server) SetEntityRisk(ctx context.Context, req *riskv1.SetEntityRiskRequest) (*riskv1.EntityRisk, error) {
-	return s.c.SetEntityRisk(ctx, req)
-}
-
-func (s *Server) ClearEntityRisk(ctx context.Context, req *riskv1.ClearEntityRiskRequest) (*riskv1.EntityRisk, error) {
-	return s.c.ClearEntityRisk(ctx, req)
+func (s *Server) RevertResponseAction(ctx context.Context, req *riskv1.RevertResponseActionRequest) (*riskv1.ResponseAction, error) {
+	return s.decideResponseAction(ctx, req.ResponseActionRef, req.Reason,
+		riskv1.ResponseAction_Status_APPLIED, riskv1.ResponseAction_Status_REVERTING)
 }
 
 func (s *Server) GetClusterConfig(ctx context.Context, req *riskv1.GetClusterConfigRequest) (*riskv1.ClusterConfig, error) {
@@ -376,6 +392,10 @@ func (s *Server) UpdateClusterConfig(ctx context.Context, req *riskv1.ClusterCon
 	}
 
 	if err := checkResourceVersion(req.Metadata, cc.Metadata); err != nil {
+		return nil, err
+	}
+
+	if err := s.resolveRefs(ctx, req.Spec, cc.Spec); err != nil {
 		return nil, err
 	}
 

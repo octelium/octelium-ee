@@ -1,11 +1,12 @@
-import * as RiskP from "@/apis/riskv1/riskv1";
+import { Condition } from "@/apis/corev1/corev1";
 import { Duration } from "@/apis/metav1/metav1";
-import SelectResourceMultiple from "@/components/ResourceLayout/SelectResourceMultiple";
-import { useFormIssues, useListKeys } from "@/utils/forms";
-import { ActionIcon, Button, NumberInput, SegmentedControl, Tooltip } from "@mantine/core";
+import * as RiskP from "@/apis/riskv1/riskv1";
+import Cond from "@/components/Condition";
+import { twMerge } from "@/lib/utils";
+import { useFormIssues } from "@/utils/forms";
+import { Button, Checkbox, NumberInput, SegmentedControl, Select } from "@mantine/core";
 import {
-  ArrowDown,
-  ArrowUp,
+  Code2,
   Eye,
   FilePlus2,
   Gauge,
@@ -14,52 +15,68 @@ import {
   ShieldBan,
   Siren,
   Trash2,
-  Users,
+  UserRound,
   Workflow,
   Zap,
 } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import * as React from "react";
-import { ActionSpecEdit } from "../Action/SpecEdit";
-import { MODE_META } from "../common";
+import {
+  EFFECT_KINDS,
+  EFFECT_META,
+  Effect,
+  EffectKind,
+  MODE_META,
+  newEffect,
+  RiskLevel,
+  SEVERITIES,
+  SEVERITY_META,
+} from "../common";
 import {
   EditSection,
   EnabledCard,
   InfoCallout,
-  IssueCount,
   IssuesBox,
   RadioCards,
+  RefsPicker,
   SeverityPicker,
 } from "../edit";
+import { RestrictEdit } from "../ResponseAction/EffectEdit";
 import {
   DEFAULT_MAX_ACTIONS_PER_HOUR,
   MAX_ACTIONS_PER_HOUR,
-  MAX_POLICY_ACTIONS,
-  actionIssues,
-  describeAction,
   describeTrigger,
   responsePolicyIssues,
 } from "./rules";
 
-const EntityKind = RiskP.ResponsePolicy_Spec_Trigger_RiskLevel_EntityKind;
+const EntityKind = RiskP.EntityRisk_Kind;
 const Mode = RiskP.ResponsePolicy_Spec_Mode;
 
-const restrictAction = (hours: number) =>
-  RiskP.Action_Spec.create({
+type TriggerKind = NonNullable<RiskP.ResponsePolicy_Spec_Trigger["type"]["oneofKind"]>;
+
+const EXCLUSIVE: Partial<Record<EffectKind, EffectKind>> = {
+  revokeSessions: "requireReauthentication",
+  requireReauthentication: "revokeSessions",
+};
+
+const restrictEffect = (hours: number) =>
+  RiskP.ResponseAction_Spec_Effect.create({
     type: {
       oneofKind: "restrictAccess",
-      restrictAccess: RiskP.Action_Spec_RestrictAccess.create({
+      restrictAccess: RiskP.ResponseAction_Spec_Effect_RestrictAccess.create({
         duration: Duration.create({ type: { oneofKind: "hours", hours } }),
       }),
     },
   });
 
-const riskLevelTrigger = (entityKind: RiskP.ResponsePolicy_Spec_Trigger_RiskLevel_EntityKind, minLevel: RiskP.Severity) =>
+const riskLevelTrigger = (kind: RiskP.EntityRisk_Kind, minLevel: number) =>
   RiskP.ResponsePolicy_Spec_Trigger.create({
-    type: {
-      oneofKind: "riskLevel",
-      riskLevel: RiskP.ResponsePolicy_Spec_Trigger_RiskLevel.create({ entityKind, minLevel }),
-    },
+    type: { oneofKind: "riskLevel", riskLevel: { kind, minLevel } },
+  });
+
+const detectionTrigger = (minSeverity: RiskP.Severity) =>
+  RiskP.ResponsePolicy_Spec_Trigger.create({
+    type: { oneofKind: "detection", detection: { detectionRuleRefs: [], minSeverity } },
   });
 
 type Preset = {
@@ -78,8 +95,9 @@ const PRESETS: Preset[] = [
     icon: Eye,
     build: () => ({
       mode: Mode.REPORT_ONLY,
-      trigger: riskLevelTrigger(EntityKind.USER, RiskP.Severity.HIGH),
-      actions: [restrictAction(1)],
+      trigger: riskLevelTrigger(EntityKind.USER, RiskLevel.HIGH),
+      target: EntityKind.USER,
+      effects: [restrictEffect(1)],
     }),
   },
   {
@@ -89,8 +107,9 @@ const PRESETS: Preset[] = [
     icon: ShieldBan,
     build: () => ({
       mode: Mode.REQUIRE_APPROVAL,
-      trigger: riskLevelTrigger(EntityKind.USER, RiskP.Severity.HIGH),
-      actions: [restrictAction(4)],
+      trigger: riskLevelTrigger(EntityKind.USER, RiskLevel.HIGH),
+      target: EntityKind.USER,
+      effects: [restrictEffect(4)],
     }),
   },
   {
@@ -100,28 +119,21 @@ const PRESETS: Preset[] = [
     icon: LogOut,
     build: () => ({
       mode: Mode.AUTOMATIC,
-      trigger: riskLevelTrigger(EntityKind.SESSION, RiskP.Severity.CRITICAL),
-      actions: [
-        RiskP.Action_Spec.create({
-          type: { oneofKind: "revokeSession", revokeSession: RiskP.Action_Spec_RevokeSession.create() },
-        }),
-      ],
+      trigger: riskLevelTrigger(EntityKind.SESSION, RiskLevel.CRITICAL),
+      target: EntityKind.SESSION,
+      effects: [newEffect("revokeSessions")],
     }),
   },
   {
-    id: "signal",
-    label: "React to a Detection",
-    description: "Act on the Signals of chosen Detections",
+    id: "detection",
+    label: "React to Detections",
+    description: "Act on the Detections of chosen rules",
     icon: Siren,
     build: () => ({
       mode: Mode.REQUIRE_APPROVAL,
-      trigger: RiskP.ResponsePolicy_Spec_Trigger.create({
-        type: {
-          oneofKind: "signal",
-          signal: RiskP.ResponsePolicy_Spec_Trigger_Signal.create({ minSeverity: RiskP.Severity.HIGH }),
-        },
-      }),
-      actions: [restrictAction(1)],
+      trigger: detectionTrigger(RiskP.Severity.HIGH),
+      target: EntityKind.USER,
+      effects: [restrictEffect(1)],
     }),
   },
   {
@@ -129,7 +141,7 @@ const PRESETS: Preset[] = [
     label: "Blank",
     description: "Start from scratch",
     icon: FilePlus2,
-    build: () => ({ mode: Mode.REPORT_ONLY }),
+    build: () => ({ mode: Mode.REPORT_ONLY, target: EntityKind.USER }),
   },
 ];
 
@@ -155,65 +167,31 @@ const PresetGrid = (props: { onPick: (preset: Preset) => void }) => (
   </div>
 );
 
-const NamesPicker = (props: {
-  kind: "User" | "Group";
-  label: string;
-  description: string;
-  value: string[];
-  onChange: (value: string[]) => void;
-}) => (
-  <SelectResourceMultiple
-    api="core"
-    kind={props.kind}
-    label={props.label}
-    description={props.description}
-    clearable
-    defaultValue={props.value}
-    onChange={(resources) =>
-      props.onChange(resources?.map((resource) => resource.metadata!.name) ?? [])
-    }
-  />
-);
-
-const ActionCard = (props: {
-  action: RiskP.Action_Spec;
-  index: number;
-  count: number;
+const EffectCard = (props: {
+  kind: EffectKind;
+  effect?: Effect;
+  onToggle: () => void;
   onUpdate: () => void;
-  onMove: (delta: number) => void;
-  onRemove: () => void;
 }) => {
-  const { action, index } = props;
-  const issues = actionIssues(action, true, `Action ${index + 1}`);
+  const { effect } = props;
+  const meta = EFFECT_META[props.kind];
   return (
-    <li className="flex min-w-0 flex-col gap-3 rounded-xl border border-slate-200 bg-white p-3.5 shadow-card">
-      <div className="flex min-w-0 items-start gap-3">
-        <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-slate-100 text-micro font-bold text-slate-600">
-          {index + 1}
-        </span>
-        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-2 pt-0.5">
-          <span className="text-body font-semibold text-slate-900">{describeAction(action)}</span>
-          <IssueCount count={issues.length} />
-        </span>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <Tooltip label="Move up" withArrow>
-            <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Move Action up" disabled={index === 0} onClick={() => props.onMove(-1)}>
-              <ArrowUp size={13} />
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label="Move down" withArrow>
-            <ActionIcon variant="subtle" color="gray" size="sm" aria-label="Move Action down" disabled={index === props.count - 1} onClick={() => props.onMove(1)}>
-              <ArrowDown size={13} />
-            </ActionIcon>
-          </Tooltip>
-          <Tooltip label="Remove Action" withArrow>
-            <ActionIcon variant="subtle" color="red" size="sm" aria-label={`Remove Action ${index + 1}`} onClick={props.onRemove}>
-              <Trash2 size={13} />
-            </ActionIcon>
-          </Tooltip>
-        </div>
-      </div>
-      <ActionSpecEdit action={action} isPolicy onUpdate={props.onUpdate} />
+    <li
+      className={twMerge(
+        "flex min-w-0 flex-col gap-3 rounded-xl border px-3.5 py-3",
+        effect ? "border-slate-300 bg-white shadow-card" : "border-slate-200 bg-slate-50/40",
+      )}
+    >
+      <Checkbox
+        size="sm"
+        checked={!!effect}
+        label={meta.label}
+        description={meta.description}
+        onChange={props.onToggle}
+      />
+      {effect?.type.oneofKind === "restrictAccess" && (
+        <RestrictEdit restrict={effect.type.restrictAccess} onUpdate={props.onUpdate} />
+      )}
     </li>
   );
 };
@@ -224,7 +202,6 @@ const Edit = (props: {
 }) => {
   const { item, onUpdate } = props;
   const [req, setReq] = React.useState(() => RiskP.ResponsePolicy.clone(item));
-  const rows = useListKeys();
 
   const updateReq = () => {
     const next = RiskP.ResponsePolicy.clone(req);
@@ -237,6 +214,8 @@ const Edit = (props: {
   const issues = responsePolicyIssues(spec);
   useFormIssues(issues);
   const trigger = spec.trigger?.type;
+  const isUserRisk =
+    trigger?.oneofKind === "riskLevel" && trigger.riskLevel.kind === EntityKind.USER;
 
   if (!trigger?.oneofKind && !spec.mode && !item.metadata?.uid) {
     return (
@@ -258,18 +237,14 @@ const Edit = (props: {
     );
   }
 
-  const setTriggerKind = (kind: "riskLevel" | "signal") => {
-    spec.trigger =
-      kind === "riskLevel"
-        ? riskLevelTrigger(EntityKind.USER, RiskP.Severity.HIGH)
-        : RiskP.ResponsePolicy_Spec_Trigger.create({
-            type: {
-              oneofKind: "signal",
-              signal: RiskP.ResponsePolicy_Spec_Trigger_Signal.create({
-                minSeverity: RiskP.Severity.HIGH,
-              }),
-            },
-          });
+  const toggleEffect = (kind: EffectKind) => {
+    const exists = spec.effects.some((effect) => effect.type.oneofKind === kind);
+    spec.effects = exists
+      ? spec.effects.filter((effect) => effect.type.oneofKind !== kind)
+      : [
+          ...spec.effects.filter((effect) => effect.type.oneofKind !== EXCLUSIVE[kind]),
+          newEffect(kind),
+        ];
     updateReq();
   };
 
@@ -278,8 +253,8 @@ const Edit = (props: {
       <EnabledCard
         label="Response Policy enabled"
         disabled={spec.isDisabled}
-        enabledText="Matching Users and Sessions get its Actions."
-        disabledText="No Action is created. The existing Actions are kept."
+        enabledText="Matching Users and Sessions get its Response Actions."
+        disabledText="No Response Action is created. The existing ones are kept."
         onChange={(disabled) => {
           spec.isDisabled = disabled;
           updateReq();
@@ -287,12 +262,16 @@ const Edit = (props: {
       />
 
       <InfoCallout>
-        {describeTrigger(spec)}, this Response Policy creates its Actions for
-        the matching User or Session. Users and Groups protected in the risk
+        {describeTrigger(spec)}, this Response Policy creates a Response Action
+        for each of its effects. The Users and Groups protected in the risk
         ClusterConfig are never acted upon.
       </InfoCallout>
 
-      <EditSection icon={Gauge} title="Mode" hint="Whether the Actions are applied, approved first or only recorded.">
+      <EditSection
+        icon={Gauge}
+        title="Mode"
+        hint="Whether the Response Actions are applied, approved first or only recorded."
+      >
         <RadioCards
           label="Mode"
           className="@3xl:grid-cols-3"
@@ -311,8 +290,8 @@ const Edit = (props: {
         {spec.mode === Mode.AUTOMATIC && (
           <NumberInput
             className="max-w-xs"
-            label="Automatic Actions per hour"
-            description="Beyond it, the Actions wait for an approval instead, which limits the damage of a false positive."
+            label="Automatic Response Actions per hour"
+            description="Beyond it, they wait for an approval instead, which limits the damage of a false positive."
             placeholder={`Default: ${DEFAULT_MAX_ACTIONS_PER_HOUR}`}
             min={0}
             max={MAX_ACTIONS_PER_HOUR}
@@ -335,15 +314,21 @@ const Edit = (props: {
           value={trigger?.oneofKind ?? ""}
           data={[
             { value: "riskLevel", label: "Risk level" },
-            { value: "signal", label: "Signals of Detections" },
+            { value: "detection", label: "Detections" },
           ]}
-          onChange={(value) => setTriggerKind(value as "riskLevel" | "signal")}
+          onChange={(value) => {
+            spec.trigger =
+              (value as TriggerKind) === "riskLevel"
+                ? riskLevelTrigger(spec.target || EntityKind.USER, RiskLevel.HIGH)
+                : detectionTrigger(RiskP.Severity.HIGH);
+            updateReq();
+          }}
         />
         {trigger?.oneofKind === "riskLevel" && (
           <>
             <p className="text-xs leading-5 text-slate-600">
-              The Actions are created once when a User or a Session reaches
-              the level, and again only after its risk drops and rises again.
+              It matches once when a User or a Session reaches the level, and
+              again only after its risk drops and rises again.
             </p>
             <div className="flex flex-col gap-1.5">
               <span className="text-xs font-semibold text-slate-800">Risk of</span>
@@ -351,13 +336,14 @@ const Edit = (props: {
                 className="w-fit"
                 size="xs"
                 aria-label="Risk of"
-                value={`${trigger.riskLevel.entityKind}`}
+                value={`${trigger.riskLevel.kind}`}
                 data={[
                   { value: `${EntityKind.USER}`, label: "Users" },
                   { value: `${EntityKind.SESSION}`, label: "Sessions" },
                 ]}
                 onChange={(value) => {
-                  trigger.riskLevel.entityKind = Number(value);
+                  trigger.riskLevel.kind = Number(value);
+                  if (trigger.riskLevel.kind === EntityKind.USER) spec.target = EntityKind.USER;
                   updateReq();
                 }}
               />
@@ -376,34 +362,37 @@ const Edit = (props: {
             </div>
           </>
         )}
-        {trigger?.oneofKind === "signal" && (
+        {trigger?.oneofKind === "detection" && (
           <>
             <p className="text-xs leading-5 text-slate-600">
-              The Actions are created once for every matching Signal, for its
-              User or Session.
+              It matches once for every new Detection.
             </p>
-            <SelectResourceMultiple
-              api="risk"
-              kind="Detection"
-              label="Detections"
-              description="Up to 32."
-              required
-              clearable
-              defaultValue={trigger.signal.detections}
-              onChange={(resources) => {
-                trigger.signal.detections =
-                  resources?.map((resource) => resource.metadata!.name) ?? [];
-                updateReq();
-              }}
-            />
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-slate-800">Signals of at least</span>
-              <SeverityPicker
-                label="Minimum severity"
-                hideDescriptions
-                value={trigger.signal.minSeverity || undefined}
+            <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+              <RefsPicker
+                api="risk"
+                kind="DetectionRule"
+                label="Detection Rules"
+                description="Leave empty to match the Detections of every Detection Rule."
+                value={trigger.detection.detectionRuleRefs}
+                onChange={(refs) => {
+                  trigger.detection.detectionRuleRefs = refs;
+                  updateReq();
+                }}
+              />
+              <Select
+                label="Lowest severity"
+                description="Less severe Detections are ignored."
+                placeholder="Any severity"
+                clearable
+                data={SEVERITIES.map((severity) => ({
+                  value: `${severity}`,
+                  label: SEVERITY_META[severity].label,
+                }))}
+                value={
+                  trigger.detection.minSeverity ? `${trigger.detection.minSeverity}` : null
+                }
                 onChange={(value) => {
-                  trigger.signal.minSeverity = value;
+                  trigger.detection.minSeverity = Number(value ?? 0);
                   updateReq();
                 }}
               />
@@ -413,100 +402,95 @@ const Edit = (props: {
       </EditSection>
 
       <EditSection
-        icon={Users}
-        title="Scope"
-        hint="Leave the Users and Groups empty to act on everyone."
-      >
-        <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-          <NamesPicker
-            kind="User"
-            label="Only these Users"
-            description="Restrict the Response Policy to these Users."
-            value={spec.users}
-            onChange={(value) => {
-              spec.users = value;
-              updateReq();
-            }}
-          />
-          <NamesPicker
-            kind="Group"
-            label="Only members of"
-            description="Restrict the Response Policy to the members of these Groups."
-            value={spec.groups}
-            onChange={(value) => {
-              spec.groups = value;
-              updateReq();
-            }}
-          />
-          <NamesPicker
-            kind="User"
-            label="Except these Users"
-            description="Never acted upon, such as break-glass accounts."
-            value={spec.excludedUsers}
-            onChange={(value) => {
-              spec.excludedUsers = value;
-              updateReq();
-            }}
-          />
-          <NamesPicker
-            kind="Group"
-            label="Except members of"
-            description="Their members are never acted upon."
-            value={spec.excludedGroups}
-            onChange={(value) => {
-              spec.excludedGroups = value;
-              updateReq();
-            }}
-          />
-        </div>
-      </EditSection>
-
-      <EditSection
-        icon={Workflow}
-        title="Actions"
-        hint="Created together for every match. Actions that need a Session are skipped for Users without one."
-      >
-        {spec.actions.length === 0 && (
-          <p className="text-xs text-slate-500">No Action yet.</p>
-        )}
-        <ul className="flex min-w-0 flex-col gap-2">
-          {spec.actions.map((action, index) => (
-            <ActionCard
-              key={rows.keyAt("actions", index)}
-              action={action}
-              index={index}
-              count={spec.actions.length}
-              onUpdate={updateReq}
-              onMove={(delta) => {
-                const target = index + delta;
-                if (target < 0 || target >= spec.actions.length) return;
-                const [moved] = spec.actions.splice(index, 1);
-                spec.actions.splice(target, 0, moved);
-                rows.move("actions", index, target);
+        icon={Code2}
+        title="Condition"
+        hint="Optional. Restrict it further, for instance to the members of a Group or to some hours."
+        aside={
+          spec.condition && (
+            <Button
+              variant="subtle"
+              color="gray"
+              size="compact-xs"
+              leftSection={<Trash2 size={12} />}
+              onClick={() => {
+                spec.condition = undefined;
                 updateReq();
               }}
-              onRemove={() => {
-                spec.actions.splice(index, 1);
-                rows.removeAt("actions", index);
-                updateReq();
-              }}
-            />
-          ))}
-        </ul>
-        {spec.actions.length < MAX_POLICY_ACTIONS && (
+            >
+              Remove
+            </Button>
+          )
+        }
+      >
+        {spec.condition ? (
+          <Cond
+            item={spec.condition}
+            context="responsePolicy"
+            onChange={(condition) => {
+              spec.condition = condition;
+              updateReq();
+            }}
+          />
+        ) : (
           <Button
             variant="default"
             size="compact-sm"
             className="w-fit"
             leftSection={<Plus size={13} />}
             onClick={() => {
-              spec.actions.push(restrictAction(1));
+              spec.condition = Condition.create({ type: { oneofKind: "match", match: "" } });
               updateReq();
             }}
           >
-            Add Action
+            Add condition
           </Button>
         )}
+      </EditSection>
+
+      <EditSection icon={UserRound} title="Acts on" hint="Who the effects are applied to.">
+        <RadioCards
+          label="Acts on"
+          value={spec.target || undefined}
+          options={[
+            {
+              value: EntityKind.USER,
+              label: "The User",
+              description: "Every Session of the User is affected.",
+            },
+            ...(isUserRisk
+              ? []
+              : [
+                  {
+                    value: EntityKind.SESSION,
+                    label: "Only the Session",
+                    description:
+                      "The other Sessions of the User are kept. Ignored when there is no Session.",
+                  },
+                ]),
+          ]}
+          onChange={(value) => {
+            spec.target = value;
+            updateReq();
+          }}
+        />
+      </EditSection>
+
+      <EditSection
+        icon={Workflow}
+        title="Effects"
+        hint="A Response Action is created for each of them."
+      >
+        <ul className="flex min-w-0 flex-col gap-2">
+          {EFFECT_KINDS.map((kind) => (
+            <EffectCard
+              key={kind}
+              kind={kind}
+              effect={spec.effects.find((effect) => effect.type.oneofKind === kind)}
+              onToggle={() => toggleEffect(kind)}
+              onUpdate={updateReq}
+            />
+          ))}
+        </ul>
       </EditSection>
 
       <IssuesBox issues={issues} />

@@ -14,13 +14,14 @@ import (
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
-	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
+	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
+	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
@@ -29,17 +30,23 @@ import (
 )
 
 const (
-	publishInterval     = 10 * time.Second
-	publishLease        = 5 * time.Minute
-	publishRenewBefore  = 2 * time.Minute
-	maxPublishesPerTick = 200
-	publishPageSize     = 500
+	publishInterval        = 10 * time.Second
+	publishSyncInterval    = time.Hour
+	publishExpiryTolerance = time.Minute
+	maxPublishesPerTick    = 200
+	publishPageSize        = 500
 )
 
 type Publisher struct {
 	octeliumC octeliumc.ClientInterface
 	c         riskv1.MainServiceClient
-	published map[string]*metav1.ObjectReference
+	published map[string]*publishedRisk
+	syncedAt  time.Time
+}
+
+type publishedRisk struct {
+	ref  *metav1.ObjectReference
+	risk *corev1.RiskState
 }
 
 func NewPublisher(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Publisher, error) {
@@ -70,7 +77,7 @@ func newPublisher(octeliumC octeliumc.ClientInterface, c riskv1.MainServiceClien
 	return &Publisher{
 		octeliumC: octeliumC,
 		c:         c,
-		published: make(map[string]*metav1.ObjectReference),
+		published: make(map[string]*publishedRisk),
 	}
 }
 
@@ -99,7 +106,7 @@ func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRi
 	}
 
 	ret := make(map[string]*riskv1.EntityRisk)
-	if !cc.Spec.GetPublication().GetIsEnabled() {
+	if cc.Spec.GetPublication().GetIsDisabled() {
 		return ret, false, nil
 	}
 
@@ -115,7 +122,9 @@ func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRi
 		}
 
 		for _, itm := range itemList.Items {
-			ret[getKey(itm.EntityRef)] = itm
+			if itm.Level != corev1.RiskState_LEVEL_UNSET && itm.ExpiresAt != nil {
+				ret[getKey(itm.EntityRef)] = itm
+			}
 		}
 
 		if !itemList.ListResponseMeta.GetHasMore() {
@@ -128,15 +137,89 @@ func getKey(ref *metav1.ObjectReference) string {
 	return ref.Kind + ":" + ref.Uid
 }
 
+func (p *Publisher) syncPublished(ctx context.Context, now time.Time) error {
+	if !p.syncedAt.IsZero() && now.Sub(p.syncedAt) < publishSyncInterval {
+		return nil
+	}
+
+	published := make(map[string]*publishedRisk)
+	for level := range corev1.RiskState_Level_name {
+		if level == int32(corev1.RiskState_LEVEL_UNSET) {
+			continue
+		}
+
+		opts := &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.risk.level", corev1.RiskState_Level(level).String()),
+			},
+		}
+
+		usrList, err := p.octeliumC.CoreC().ListUser(ctx, opts)
+		if err != nil {
+			return err
+		}
+		for _, usr := range usrList.Items {
+			ref := umetav1.GetObjectReference(usr)
+			published[getKey(ref)] = &publishedRisk{ref: ref, risk: usr.Status.Risk}
+		}
+
+		sessList, err := p.octeliumC.CoreC().ListSession(ctx, opts)
+		if err != nil {
+			return err
+		}
+		for _, sess := range sessList.Items {
+			ref := umetav1.GetObjectReference(sess)
+			published[getKey(ref)] = &publishedRisk{ref: ref, risk: sess.Status.Risk}
+		}
+	}
+
+	p.published = published
+	p.syncedAt = now
+
+	return nil
+}
+
 func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 	desired, isEnabled, err := p.getDesired(ctx)
 	if err != nil {
 		return err
 	}
 
+	if err := p.syncPublished(ctx, now); err != nil {
+		return err
+	}
+
 	writes := 0
 
-	for key, ref := range p.published {
+	for key, itm := range desired {
+		if writes >= maxPublishesPerTick {
+			return nil
+		}
+
+		risk := &corev1.RiskState{
+			Level:     itm.Level,
+			UpdatedAt: pbutils.Timestamp(now),
+			ExpiresAt: itm.ExpiresAt,
+		}
+
+		if cur := p.published[key]; cur != nil && !needsRiskUpdate(cur.risk, risk, now) {
+			continue
+		}
+
+		cur, isWritten, err := p.setRisk(ctx, itm.EntityRef, risk, now)
+		if err != nil {
+			zap.L().Warn("Could not publish risk", zap.String("key", key), zap.Error(err))
+			continue
+		}
+		if isWritten {
+			writes++
+		}
+		if cur != nil {
+			p.published[key] = &publishedRisk{ref: itm.EntityRef, risk: cur}
+		}
+	}
+
+	for key, itm := range p.published {
 		if _, ok := desired[key]; ok {
 			continue
 		}
@@ -145,17 +228,19 @@ func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 		}
 
 		if isEnabled {
-			_, err := p.c.GetEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: ref})
+			risk, err := p.c.GetEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: itm.ref})
 			switch {
 			case err == nil:
-				continue
+				if risk.Level != corev1.RiskState_LEVEL_UNSET {
+					continue
+				}
 			case !grpcerr.IsNotFound(err):
 				zap.L().Warn("Could not get entity risk", zap.String("key", key), zap.Error(err))
 				continue
 			}
 		}
 
-		isWritten, err := p.setRisk(ctx, ref, nil, now)
+		_, isWritten, err := p.setRisk(ctx, itm.ref, nil, now)
 		if err != nil {
 			zap.L().Warn("Could not clear risk", zap.String("key", key), zap.Error(err))
 			continue
@@ -164,31 +249,6 @@ func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 			writes++
 		}
 		delete(p.published, key)
-	}
-
-	for key, itm := range desired {
-		if writes >= maxPublishesPerTick {
-			return nil
-		}
-
-		expiresAt := now.Add(publishLease)
-		if itm.ExpiresAt != nil && itm.ExpiresAt.AsTime().Before(expiresAt) {
-			expiresAt = itm.ExpiresAt.AsTime()
-		}
-
-		isWritten, err := p.setRisk(ctx, itm.EntityRef, &corev1.RiskState{
-			Level:     riskutils.ToRiskLevel(itm.Level),
-			UpdatedAt: pbutils.Timestamp(now),
-			ExpiresAt: pbutils.Timestamp(expiresAt),
-		}, now)
-		if err != nil {
-			zap.L().Warn("Could not publish risk", zap.String("key", key), zap.Error(err))
-			continue
-		}
-		if isWritten {
-			writes++
-		}
-		p.published[key] = itm.EntityRef
 	}
 
 	return nil
@@ -203,12 +263,15 @@ func needsRiskUpdate(cur, desired *corev1.RiskState, now time.Time) bool {
 	}
 
 	curAt, desiredAt := cur.ExpiresAt.AsTime(), desired.ExpiresAt.AsTime()
+	if desiredAt.Before(curAt) {
+		return curAt.Sub(desiredAt) > publishExpiryTolerance
+	}
 
-	return desiredAt.Before(curAt) || (desiredAt.After(curAt) && curAt.Sub(now) < publishRenewBefore)
+	return curAt.Sub(now) < desiredAt.Sub(now)/2
 }
 
 func (p *Publisher) setRisk(ctx context.Context,
-	ref *metav1.ObjectReference, risk *corev1.RiskState, now time.Time) (bool, error) {
+	ref *metav1.ObjectReference, risk *corev1.RiskState, now time.Time) (*corev1.RiskState, bool, error) {
 	opts := &rmetav1.GetOptions{Uid: ref.Uid}
 
 	switch ref.Kind {
@@ -216,31 +279,31 @@ func (p *Publisher) setRisk(ctx context.Context,
 		usr, err := p.octeliumC.CoreC().GetUser(ctx, opts)
 		if err != nil {
 			if grpcerr.IsNotFound(err) {
-				return false, nil
+				return nil, false, nil
 			}
-			return false, err
+			return nil, false, err
 		}
 		if !needsRiskUpdate(usr.Status.Risk, risk, now) {
-			return false, nil
+			return usr.Status.Risk, false, nil
 		}
 		usr.Status.Risk = risk
 		_, err = p.octeliumC.CoreC().UpdateUser(ctx, usr)
-		return err == nil, err
+		return risk, err == nil, err
 	case ucorev1.KindSession:
 		sess, err := p.octeliumC.CoreC().GetSession(ctx, opts)
 		if err != nil {
 			if grpcerr.IsNotFound(err) {
-				return false, nil
+				return nil, false, nil
 			}
-			return false, err
+			return nil, false, err
 		}
 		if !needsRiskUpdate(sess.Status.Risk, risk, now) {
-			return false, nil
+			return sess.Status.Risk, false, nil
 		}
 		sess.Status.Risk = risk
 		_, err = p.octeliumC.CoreC().UpdateSession(ctx, sess)
-		return err == nil, err
+		return risk, err == nil, err
 	default:
-		return false, nil
+		return nil, false, nil
 	}
 }

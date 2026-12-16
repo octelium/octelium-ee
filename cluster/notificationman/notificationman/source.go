@@ -378,8 +378,8 @@ func (r *sourceReader) flushCursor(ctx context.Context) {
 	r.flushedAt = time.Now()
 }
 
-func (s *Server) getResourceClient(api string) (any, error) {
-	switch api {
+func (s *Server) getResourceClient(kind *notificationutils.Kind) (any, error) {
+	switch kind.API {
 	case ucorev1.API:
 		return s.octeliumC.CoreC(), nil
 	case uenterprisev1.API:
@@ -387,17 +387,20 @@ func (s *Server) getResourceClient(api string) (any, error) {
 	case uaccessv1.API:
 		return s.octeliumC.AccessC(), nil
 	case uriskv1.API:
+		if kind.Kind == uriskv1.KindDetection {
+			return s.detectionC, nil
+		}
 		return s.octeliumC.RiskC(), nil
 	case ucordiumv1.API:
 		return s.octeliumC.CordiumC(), nil
 	default:
-		return nil, errors.Errorf("Unknown API: %s", api)
+		return nil, errors.Errorf("Unknown API: %s", kind.API)
 	}
 }
 
 func (s *Server) openWatch(ctx context.Context,
 	kind *notificationutils.Kind, opts *rmetav1.WatchOptions) (grpc.ClientStream, error) {
-	client, err := s.getResourceClient(kind.API)
+	client, err := s.getResourceClient(kind)
 	if err != nil {
 		return nil, err
 	}

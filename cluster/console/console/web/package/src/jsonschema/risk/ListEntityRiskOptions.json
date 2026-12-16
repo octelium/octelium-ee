@@ -9,32 +9,32 @@
                     "additionalProperties": false,
                     "description": "Common is the common list options. Only the pagination is used."
                 },
-                "entityKind": {
+                "kind": {
                     "enum": [
-                        "ENTITY_KIND_UNSET",
+                        "KIND_UNSET",
                         "USER",
                         "SESSION"
                     ],
                     "type": "string",
-                    "title": "Entity Kind",
-                    "description": "EntityKind is the kind of the listed entities"
+                    "title": "Kind",
+                    "description": "Kind is the kind of an entity that has a risk"
                 },
                 "minLevel": {
                     "enum": [
-                        "SEVERITY_UNSET",
+                        "LEVEL_UNSET",
                         "LOW",
                         "MEDIUM",
                         "HIGH",
                         "CRITICAL"
                     ],
                     "type": "string",
-                    "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
+                    "title": "Level",
+                    "description": "Level is a risk level"
                 },
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef filters by the User, including the User's Sessions."
+                    "description": "UserRef filters by the User. The Sessions of the User are included."
                 }
             },
             "additionalProperties": false,

@@ -30,6 +30,9 @@ import { WireType } from "@protobuf-ts/runtime";
 import type { PartialMessage } from "@protobuf-ts/runtime";
 import { reflectionMergePartial } from "@protobuf-ts/runtime";
 import { MessageType } from "@protobuf-ts/runtime";
+import { Condition } from "../corev1/corev1";
+import { RiskState_Level } from "../corev1/corev1";
+import { GeoIP_Coordinates } from "../corev1/corev1";
 import { CommonListOptions } from "../metav1/metav1";
 import { ListResponseMeta } from "../metav1/metav1";
 import { Duration } from "../metav1/metav1";
@@ -40,7 +43,7 @@ import { Service_Spec_Mode } from "../corev1/corev1";
 import { Timestamp } from "../google/protobuf/timestamp";
 /**
  * Event is the normalized form of an AccessLog, an AuthenticationLog or an
- * AuditLog that the Detections are evaluated against.
+ * AuditLog that the DetectionRules are evaluated against
  *
  * @generated from protobuf message octelium.api.main.risk.v1.Event
  */
@@ -105,11 +108,11 @@ export interface Event {
     target: string;
     /**
      * Code is the mode-specific status code (e.g. the HTTP status code, the
-     * gRPC status code or the DNS rcode), if any.
+     * gRPC status code or the DNS rcode) of the ACCESS Events, if any.
      *
-     * @generated from protobuf field: int32 code = 9
+     * @generated from protobuf field: optional int32 code = 9
      */
-    code: number;
+    code?: number;
     /**
      * UserRef is the reference of the User.
      *
@@ -298,8 +301,8 @@ export enum Event_Flag {
     TOOL_ERROR = 7
 }
 /**
- * Field is a field of an Event that the Detections can group by, count or
- * learn the values of
+ * Field is a field of an Event that the DetectionRules can group by, count
+ * or learn the values of
  *
  * @generated from protobuf enum octelium.api.main.risk.v1.Event.Field
  */
@@ -378,114 +381,288 @@ export enum Event_Field {
     REASON = 11
 }
 /**
- * EventFilter matches Events. An Event matches the EventFilter when it
- * matches every one of its non-empty lists, and it matches a list when it
- * matches at least one of the list's items. An empty EventFilter matches
- * every Event.
+ * EventFilter matches Events. A type that checks a field that an Event does
+ * not have (e.g. the country of an AUDIT Event) does not match the Event.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.EventFilter
  */
 export interface EventFilter {
     /**
-     * Kinds matches the kinds of the Events.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Kind kinds = 1
+     * @generated from protobuf oneof: type
      */
-    kinds: Event_Kind[];
-    /**
-     * Outcomes matches the outcomes of the Events.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Outcome outcomes = 2
-     */
-    outcomes: Event_Outcome[];
-    /**
-     * Modes matches the Service modes of the ACCESS Events.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.core.v1.Service.Spec.Mode modes = 3
-     */
-    modes: Service_Spec_Mode[];
-    /**
-     * Actions matches the actions of the Events. Every item is a glob pattern
-     * where `*` matches any sequence of characters, `?` matches any single
-     * character and `[...]` matches a character class.
-     *
-     * @generated from protobuf field: repeated string actions = 4
-     */
-    actions: string[];
-    /**
-     * Targets matches the targets of the Events. Every item is a glob pattern
-     * where `*` matches any sequence of characters, `?` matches any single
-     * character and `[...]` matches a character class.
-     *
-     * @generated from protobuf field: repeated string targets = 5
-     */
-    targets: string[];
-    /**
-     * Reasons matches the reasons of the Events exactly.
-     *
-     * @generated from protobuf field: repeated string reasons = 6
-     */
-    reasons: string[];
-    /**
-     * Flags matches the Events that have at least one of the flags.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Flag flags = 7
-     */
-    flags: Event_Flag[];
-    /**
-     * Users matches the Events of the Users of the given names.
-     *
-     * @generated from protobuf field: repeated string users = 8
-     */
-    users: string[];
-    /**
-     * Groups matches the Events of the Users that belong to one of the Groups
-     * of the given names. The current Groups of the Users are used, including
-     * for past Events.
-     *
-     * @generated from protobuf field: repeated string groups = 9
-     */
-    groups: string[];
-    /**
-     * UserTypes matches the Events of the Users of the given types.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.core.v1.User.Spec.Type userTypes = 10
-     */
-    userTypes: User_Spec_Type[];
-    /**
-     * Services matches the Events of the Services of the given names.
-     *
-     * @generated from protobuf field: repeated string services = 11
-     */
-    services: string[];
-    /**
-     * Namespaces matches the Events of the Services that belong to one of the
-     * Namespaces of the given names.
-     *
-     * @generated from protobuf field: repeated string namespaces = 12
-     */
-    namespaces: string[];
-    /**
-     * Countries matches the country codes of the downstream IP addresses.
-     *
-     * @generated from protobuf field: repeated string countries = 13
-     */
-    countries: string[];
-    /**
-     * SourceNetworks matches the downstream IP addresses that belong to one of
-     * the given CIDRs (e.g. `10.0.0.0/8`).
-     *
-     * @generated from protobuf field: repeated string sourceNetworks = 14
-     */
-    sourceNetworks: string[];
+    type: {
+        oneofKind: "all";
+        /**
+         * All matches if all of its EventFilters match.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter.All all = 1
+         */
+        all: EventFilter_All;
+    } | {
+        oneofKind: "any";
+        /**
+         * Any matches if at least one of its EventFilters matches.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter.Any any = 2
+         */
+        any: EventFilter_Any;
+    } | {
+        oneofKind: "not";
+        /**
+         * Not matches if its EventFilter does not match.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter not = 3
+         */
+        not: EventFilter;
+    } | {
+        oneofKind: "kind";
+        /**
+         * Kind matches the kind of the log that the Event comes from.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Event.Kind kind = 4
+         */
+        kind: Event_Kind;
+    } | {
+        oneofKind: "outcome";
+        /**
+         * Outcome matches the outcome of the logged operation.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Event.Outcome outcome = 5
+         */
+        outcome: Event_Outcome;
+    } | {
+        oneofKind: "reason";
+        /**
+         * Reason matches the reason of the outcome.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter.StringMatch reason = 6
+         */
+        reason: EventFilter_StringMatch;
+    } | {
+        oneofKind: "mode";
+        /**
+         * Mode matches the mode of the Service.
+         *
+         * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Mode mode = 7
+         */
+        mode: Service_Spec_Mode;
+    } | {
+        oneofKind: "action";
+        /**
+         * Action matches the action.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter.StringMatch action = 8
+         */
+        action: EventFilter_StringMatch;
+    } | {
+        oneofKind: "target";
+        /**
+         * Target matches the target.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter.StringMatch target = 9
+         */
+        target: EventFilter_StringMatch;
+    } | {
+        oneofKind: "code";
+        /**
+         * Code matches the mode-specific status code (e.g. the HTTP status codes
+         * from 400 to 499).
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter.CodeRange code = 10
+         */
+        code: EventFilter_CodeRange;
+    } | {
+        oneofKind: "flag";
+        /**
+         * Flag matches the Events that have this flag.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Event.Flag flag = 11
+         */
+        flag: Event_Flag;
+    } | {
+        oneofKind: "userRef";
+        /**
+         * UserRef matches the Events of a User.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 12
+         */
+        userRef: ObjectReference;
+    } | {
+        oneofKind: "userType";
+        /**
+         * UserType matches the Events of the Users of a type.
+         *
+         * @generated from protobuf field: octelium.api.main.core.v1.User.Spec.Type userType = 13
+         */
+        userType: User_Spec_Type;
+    } | {
+        oneofKind: "groupRef";
+        /**
+         * GroupRef matches the Events of the Users that belong to a Group. The
+         * current Groups of the Users are used, including for past Events.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference groupRef = 14
+         */
+        groupRef: ObjectReference;
+    } | {
+        oneofKind: "sessionRef";
+        /**
+         * SessionRef matches the Events of a Session.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 15
+         */
+        sessionRef: ObjectReference;
+    } | {
+        oneofKind: "deviceRef";
+        /**
+         * DeviceRef matches the Events of a Device.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference deviceRef = 16
+         */
+        deviceRef: ObjectReference;
+    } | {
+        oneofKind: "serviceRef";
+        /**
+         * ServiceRef matches the Events of a Service.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference serviceRef = 17
+         */
+        serviceRef: ObjectReference;
+    } | {
+        oneofKind: "namespaceRef";
+        /**
+         * NamespaceRef matches the Events of the Services of a Namespace.
+         *
+         * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference namespaceRef = 18
+         */
+        namespaceRef: ObjectReference;
+    } | {
+        oneofKind: "sourceNetwork";
+        /**
+         * SourceNetwork matches the downstream IP addresses that belong to a CIDR
+         * (e.g. `10.0.0.0/8`). A single IP address is also valid.
+         *
+         * @generated from protobuf field: string sourceNetwork = 19
+         */
+        sourceNetwork: string;
+    } | {
+        oneofKind: "country";
+        /**
+         * Country matches the country code of the downstream IP address (e.g.
+         * `US`).
+         *
+         * @generated from protobuf field: string country = 20
+         */
+        country: string;
+    } | {
+        oneofKind: "asn";
+        /**
+         * ASN matches the autonomous system number of the downstream IP address.
+         *
+         * @generated from protobuf field: int64 asn = 21
+         */
+        asn: number;
+    } | {
+        oneofKind: undefined;
+    };
 }
 /**
- * Detection continuously evaluates the Events of the Cluster and raises a
- * Signal whenever they match its rule.
+ * All matches if all of its EventFilters match
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection
+ * @generated from protobuf message octelium.api.main.risk.v1.EventFilter.All
  */
-export interface Detection {
+export interface EventFilter_All {
+    /**
+     * Of is the list of EventFilters.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.EventFilter of = 1
+     */
+    of: EventFilter[];
+}
+/**
+ * Any matches if at least one of its EventFilters matches
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.EventFilter.Any
+ */
+export interface EventFilter_Any {
+    /**
+     * Of is the list of EventFilters.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.EventFilter of = 1
+     */
+    of: EventFilter[];
+}
+/**
+ * StringMatch matches a string. It is case-sensitive.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.EventFilter.StringMatch
+ */
+export interface EventFilter_StringMatch {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "exact";
+        /**
+         * Exact matches when the string is equal to this value.
+         *
+         * @generated from protobuf field: string exact = 1
+         */
+        exact: string;
+    } | {
+        oneofKind: "prefix";
+        /**
+         * Prefix matches when the string starts with this value.
+         *
+         * @generated from protobuf field: string prefix = 2
+         */
+        prefix: string;
+    } | {
+        oneofKind: "suffix";
+        /**
+         * Suffix matches when the string ends with this value.
+         *
+         * @generated from protobuf field: string suffix = 3
+         */
+        suffix: string;
+    } | {
+        oneofKind: "contains";
+        /**
+         * Contains matches when the string contains this value.
+         *
+         * @generated from protobuf field: string contains = 4
+         */
+        contains: string;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * CodeRange matches a range of status codes
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.EventFilter.CodeRange
+ */
+export interface EventFilter_CodeRange {
+    /**
+     * Min is the lowest matched code.
+     *
+     * @generated from protobuf field: int32 min = 1
+     */
+    min: number;
+    /**
+     * Max is the highest matched code. It must not be lower than Min.
+     *
+     * @generated from protobuf field: int32 max = 2
+     */
+    max: number;
+}
+/**
+ * DetectionRule continuously evaluates the Events of the Cluster and raises a
+ * Detection whenever they match it
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule
+ */
+export interface DetectionRule {
     /**
      * APIVersion is the API version (i.e. "risk/v1")
      *
@@ -493,7 +670,7 @@ export interface Detection {
      */
     apiVersion: string;
     /**
-     * Kind is the resource name (i.e. `Detection`).
+     * Kind is the resource name (i.e. `DetectionRule`).
      *
      * @generated from protobuf field: string kind = 2
      */
@@ -505,213 +682,242 @@ export interface Detection {
      */
     metadata?: Metadata;
     /**
-     * Spec is the Detection specification.
+     * Spec is the DetectionRule specification.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec spec = 4
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec spec = 4
      */
-    spec?: Detection_Spec;
+    spec?: DetectionRule_Spec;
     /**
-     * Status is the current status of the Detection.
+     * Status is the current status of the DetectionRule.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status status = 5
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Status status = 5
      */
-    status?: Detection_Status;
+    status?: DetectionRule_Status;
 }
 /**
- * Spec is the Detection specification
+ * Spec is the DetectionRule specification
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec
  */
-export interface Detection_Spec {
+export interface DetectionRule_Spec {
     /**
-     * Severity is the severity of the raised Signals.
+     * IsDisabled disables the DetectionRule. The Detections that it has
+     * already raised no longer contribute to any risk while it is disabled.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity severity = 1
-     */
-    severity: Severity;
-    /**
-     * Category is the kind of threat that the Detection detects.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.Category category = 2
-     */
-    category: Detection_Spec_Category;
-    /**
-     * IsDisabled disables the Detection.
-     *
-     * @generated from protobuf field: bool isDisabled = 3
+     * @generated from protobuf field: bool isDisabled = 1
      */
     isDisabled: boolean;
     /**
-     * Interval is the size of the time buckets over which the Detection is
-     * evaluated. A Threshold aggregates the Events of each bucket. It
-     * defaults to 5 minutes, it cannot be shorter than 1 minute and it cannot
-     * be longer than 24 hours.
+     * Severity is the severity of the raised Detections. Required.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.Duration interval = 4
+     * @generated from protobuf field: octelium.api.main.risk.v1.Severity severity = 2
      */
-    interval?: Duration;
+    severity: Severity;
     /**
-     * Suppression merges the consecutive matches of the same group into the
-     * same Signal as long as each one starts within the suppression duration
-     * after the end of the previous one. It defaults to 1 hour. A change of
-     * the Detection's specification starts new Signals.
+     * Category is the kind of threat that the DetectionRule detects. Required.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.Duration suppression = 5
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Category category = 3
      */
-    suppression?: Duration;
+    category: DetectionRule_Spec_Category;
     /**
-     * Filter restricts the Events that the Detection evaluates.
+     * Filter selects the Events that are evaluated. All the Events are
+     * evaluated if unset.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter filter = 6
+     * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter filter = 4
      */
     filter?: EventFilter;
     /**
-     * Exceptions is the list of the EventFilters whose matching Events are
-     * ignored by the Detection.
+     * Exceptions is the list of the Exceptions.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.EventFilter exceptions = 7
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Exception exceptions = 5
      */
-    exceptions: EventFilter[];
+    exceptions: DetectionRule_Spec_Exception[];
+    /**
+     * MergePeriod is how long, starting from the first match of a Detection,
+     * the next matches of the same group are merged into the Detection instead
+     * of raising another one. It defaults to 1 hour, or to the window of the
+     * DetectionRule if it is longer. It cannot be shorter than the window and
+     * it cannot be longer than 24 hours. The matches are never merged into a
+     * Detection whose review is TRUE_POSITIVE, BENIGN_POSITIVE or
+     * FALSE_POSITIVE.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration mergePeriod = 6
+     */
+    mergePeriod?: Duration;
+    /**
+     * Risk sets how the Detections raise the risk of a User or a Session. The
+     * Detections do not affect any risk if unset.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Risk risk = 7
+     */
+    risk?: DetectionRule_Spec_Risk;
     /**
      * @generated from protobuf oneof: type
      */
     type: {
         oneofKind: "threshold";
         /**
-         * Threshold is a threshold rule.
+         * Threshold matches a number of Events or of distinct values.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.Threshold threshold = 8
+         * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Threshold threshold = 8
          */
-        threshold: Detection_Spec_Threshold;
+        threshold: DetectionRule_Spec_Threshold;
     } | {
         oneofKind: "newValue";
         /**
-         * NewValue is a new value rule.
+         * NewValue matches the values that are seen for the first time.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.NewValue newValue = 9
+         * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.NewValue newValue = 9
          */
-        newValue: Detection_Spec_NewValue;
+        newValue: DetectionRule_Spec_NewValue;
     } | {
         oneofKind: "sequence";
         /**
-         * Sequence is a sequence rule.
+         * Sequence matches some Events that are followed by another Event.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.Sequence sequence = 10
+         * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Sequence sequence = 10
          */
-        sequence: Detection_Spec_Sequence;
+        sequence: DetectionRule_Spec_Sequence;
     } | {
         oneofKind: "impossibleTravel";
         /**
-         * ImpossibleTravel is an impossible travel rule.
+         * ImpossibleTravel matches the authentications that imply an implausible
+         * travel speed.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel impossibleTravel = 11
+         * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel impossibleTravel = 11
          */
-        impossibleTravel: Detection_Spec_ImpossibleTravel;
+        impossibleTravel: DetectionRule_Spec_ImpossibleTravel;
     } | {
         oneofKind: undefined;
     };
-    /**
-     * RiskTarget is the entity whose risk the Signals of the Detection
-     * contribute to. Only the ACTIVE Signals with a COMPLETE coverage that
-     * are neither dismissed nor expired contribute. A change of the
-     * RiskTarget applies to the existing Signals.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.RiskTarget riskTarget = 12
-     */
-    riskTarget: Detection_Spec_RiskTarget;
 }
 /**
- * Threshold raises a Signal for every group of Events whose aggregations
- * within an interval satisfy all of its conditions.
+ * Exception excludes Events that are known to be harmless
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.Threshold
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Exception
  */
-export interface Detection_Spec_Threshold {
+export interface DetectionRule_Spec_Exception {
     /**
-     * GroupBy is the list of the fields that the Events are grouped by.
-     * The Events whose group fields are empty are ignored.
+     * Filter matches the Events that are ignored. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter filter = 1
+     */
+    filter?: EventFilter;
+    /**
+     * Description explains why the Events are ignored.
+     *
+     * @generated from protobuf field: string description = 2
+     */
+    description: string;
+    /**
+     * ExpiresAt is the time at which the Exception ends. The Events that
+     * occur after it are no longer ignored. The Exception never ends if
+     * unset.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 3
+     */
+    expiresAt?: Timestamp;
+}
+/**
+ * Risk sets how the Detections raise the risk of a User or a Session. A
+ * Detection raises the risk to at least the level that corresponds to its
+ * severity.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Risk
+ */
+export interface DetectionRule_Spec_Risk {
+    /**
+     * Target is whether the risk of the User or of the Session is raised. The
+     * groups of the DetectionRule must identify it (e.g. a DetectionRule that
+     * only groups by `SOURCE_IP` cannot raise any risk). Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Kind target = 1
+     */
+    target: EntityRisk_Kind;
+    /**
+     * Duration is how long a Detection raises the risk after its last
+     * Event. By default, it is 4 hours for the LOW Detections, 24 hours for
+     * the MEDIUM and the HIGH Detections and 72 hours for the CRITICAL
+     * Detections. It cannot be longer than 30 days.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration duration = 2
+     */
+    duration?: Duration;
+}
+/**
+ * Threshold matches a group whenever its Events, within any period as
+ * long as the window, reach all of the set minimums
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold
+ */
+export interface DetectionRule_Spec_Threshold {
+    /**
+     * GroupBy is the list of the fields that identify a group. The Events
+     * that do not have all of these fields are ignored. Required.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Field groupBy = 1
      */
     groupBy: Event_Field[];
     /**
-     * Conditions is the list of the conditions that must all be satisfied.
+     * Window is the length of the period. It defaults to 5 minutes, it
+     * cannot be shorter than 1 minute and it cannot be longer than 24 hours.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition conditions = 2
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration window = 2
      */
-    conditions: Detection_Spec_Threshold_Condition[];
+    window?: Duration;
+    /**
+     * MinCount is the minimum number of the Events. Required unless
+     * DistinctCounts is set.
+     *
+     * @generated from protobuf field: uint32 minCount = 3
+     */
+    minCount: number;
+    /**
+     * DistinctCounts is the list of the minimum numbers of distinct values.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount distinctCounts = 4
+     */
+    distinctCounts: DetectionRule_Spec_Threshold_DistinctCount[];
 }
 /**
- * Condition is a lower bound of an aggregation of the Events of a group
+ * DistinctCount is a minimum number of the distinct values of a field
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount
  */
-export interface Detection_Spec_Threshold_Condition {
+export interface DetectionRule_Spec_Threshold_DistinctCount {
     /**
-     * Aggregation is how the Events of the group are aggregated.
+     * Field is the field whose distinct values are counted. Required.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition.Aggregation aggregation = 1
-     */
-    aggregation: Detection_Spec_Threshold_Condition_Aggregation;
-    /**
-     * Field is the field whose distinct values are counted. It is
-     * required for DISTINCT_COUNT.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Field field = 2
+     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Field field = 1
      */
     field: Event_Field;
     /**
-     * Min is the minimum value of the aggregation for the condition to be
-     * satisfied.
+     * Min is the minimum number of the distinct values. Required.
      *
-     * @generated from protobuf field: uint64 min = 3
+     * @generated from protobuf field: uint32 min = 2
      */
     min: number;
 }
 /**
- * Aggregation is how the Events of a group are aggregated
+ * NewValue matches a group whenever an Event has a value that has not been
+ * seen for the group within the learning period. The groups that were
+ * active on too few days within the learning period are still learning and
+ * never match.
  *
- * @generated from protobuf enum octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition.Aggregation
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.NewValue
  */
-export enum Detection_Spec_Threshold_Condition_Aggregation {
+export interface DetectionRule_Spec_NewValue {
     /**
-     * AGGREGATION_UNSET is the default unset value.
-     *
-     * @generated from protobuf enum value: AGGREGATION_UNSET = 0;
-     */
-    AGGREGATION_UNSET = 0,
-    /**
-     * COUNT is the number of the Events.
-     *
-     * @generated from protobuf enum value: COUNT = 1;
-     */
-    COUNT = 1,
-    /**
-     * DISTINCT_COUNT is the number of the distinct non-empty values of
-     * a field of the Events.
-     *
-     * @generated from protobuf enum value: DISTINCT_COUNT = 2;
-     */
-    DISTINCT_COUNT = 2
-}
-/**
- * NewValue raises a Signal whenever a value of a set of fields is seen
- * for a group for the first time within the learning period. The groups
- * that have not been active on enough distinct days within the learning
- * period are still learning and do not raise Signals.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.NewValue
- */
-export interface Detection_Spec_NewValue {
-    /**
-     * GroupBy is the list of the fields that identify a group.
+     * GroupBy is the list of the fields that identify a group. The Events
+     * that do not have all of these fields are ignored. Required.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Field groupBy = 1
      */
     groupBy: Event_Field[];
     /**
-     * Fields is the list of the fields whose combined value is learned. It
-     * can include up to 3 fields.
+     * Fields is the list of the fields whose combined value is learned (e.g.
+     * `COUNTRY`). The Events that do not have all of these fields are
+     * ignored. Required.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Field fields = 2
      */
@@ -725,74 +931,65 @@ export interface Detection_Spec_NewValue {
     learningPeriod?: Duration;
     /**
      * MinActiveDays is the minimum number of the distinct days within the
-     * learning period on which a group must have been seen before it can
-     * raise Signals. It defaults to 3.
+     * learning period on which a group must have been active before it can
+     * match. It defaults to 3.
      *
      * @generated from protobuf field: uint32 minActiveDays = 4
      */
     minActiveDays: number;
 }
 /**
- * Sequence raises a Signal whenever, for a group, an Event matching its
- * last Step occurs after at least the minimum count of Events matching
- * its first Step within the maximum span. Only the Events of the first
- * Step that occur after the previous Event of the last Step are counted.
+ * Sequence matches a group whenever enough Events of the first step are
+ * followed by an Event of the last step. Only the Events of the first step
+ * that occur after the previous Event of the last step are counted.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.Sequence
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Sequence
  */
-export interface Detection_Spec_Sequence {
+export interface DetectionRule_Spec_Sequence {
     /**
-     * GroupBy is the list of the fields that identify a group.
+     * GroupBy is the list of the fields that identify a group. The Events
+     * that do not have all of these fields are ignored. Required.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Field groupBy = 1
      */
     groupBy: Event_Field[];
     /**
-     * Steps is the ordered list of the Steps. It currently must include
-     * exactly 2 Steps.
+     * First matches the Events of the first step. Required.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Spec.Sequence.Step steps = 2
+     * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter first = 2
      */
-    steps: Detection_Spec_Sequence_Step[];
+    first?: EventFilter;
     /**
-     * MaxSpan is the maximum duration between the first counted Event and
-     * the Event of the last Step.
+     * MinFirstCount is the minimum number of the Events of the first step.
+     * It defaults to 1.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.Duration maxSpan = 3
+     * @generated from protobuf field: uint32 minFirstCount = 3
      */
-    maxSpan?: Duration;
+    minFirstCount: number;
+    /**
+     * Last matches the Event of the last step. An Event that matches both
+     * steps is only an Event of the last step. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter last = 4
+     */
+    last?: EventFilter;
+    /**
+     * Window is the maximum duration between the first counted Event and the
+     * Event of the last step. It defaults to 1 hour and it cannot be longer
+     * than 24 hours.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration window = 5
+     */
+    window?: Duration;
 }
 /**
- * Step is a step of the Sequence
+ * ImpossibleTravel matches a User whenever two consecutive successful
+ * authentications with known locations imply an implausible travel speed.
+ * The accuracy radii of both locations are subtracted from the distance.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.Sequence.Step
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel
  */
-export interface Detection_Spec_Sequence_Step {
-    /**
-     * Filter matches the Events of the Step. It is combined with the
-     * Detection's filter.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.EventFilter filter = 1
-     */
-    filter?: EventFilter;
-    /**
-     * MinCount is the minimum number of the Events of the Step. It
-     * defaults to 1. It cannot be greater than 1 for the last Step.
-     *
-     * @generated from protobuf field: uint32 minCount = 2
-     */
-    minCount: number;
-}
-/**
- * ImpossibleTravel raises a Signal whenever two consecutive successful
- * AUTHENTICATION Events of a User with known geolocations imply a travel
- * speed higher than the maximum speed. The accuracy radii of both
- * geolocations are subtracted from the distance. Two Events that occur
- * at the same time are matched whenever they are far enough apart.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel
- */
-export interface Detection_Spec_ImpossibleTravel {
+export interface DetectionRule_Spec_ImpossibleTravel {
     /**
      * MaxSpeedKmh is the maximum plausible travel speed in kilometers per
      * hour. It defaults to 1000.
@@ -802,48 +999,18 @@ export interface Detection_Spec_ImpossibleTravel {
     maxSpeedKmh: number;
     /**
      * MinDistanceKm is the minimum distance in kilometers between the two
-     * geolocations. It defaults to 500.
+     * locations. It defaults to 500.
      *
      * @generated from protobuf field: uint32 minDistanceKm = 2
      */
     minDistanceKm: number;
 }
 /**
- * RiskTarget is the entity whose risk the Signals of the Detection
- * contribute to
+ * Category is the kind of threat that the DetectionRule detects
  *
- * @generated from protobuf enum octelium.api.main.risk.v1.Detection.Spec.RiskTarget
+ * @generated from protobuf enum octelium.api.main.risk.v1.DetectionRule.Spec.Category
  */
-export enum Detection_Spec_RiskTarget {
-    /**
-     * RISK_TARGET_UNSET means that the Signals do not contribute to any
-     * risk. They are only reported.
-     *
-     * @generated from protobuf enum value: RISK_TARGET_UNSET = 0;
-     */
-    RISK_TARGET_UNSET = 0,
-    /**
-     * USER means that a Signal contributes its severity to the risk of
-     * its User.
-     *
-     * @generated from protobuf enum value: USER = 1;
-     */
-    USER = 1,
-    /**
-     * SESSION means that a Signal contributes its severity to the risk of
-     * its Session and the severity lowered by one level (i.e. none for a
-     * LOW Signal) to the risk of the Session's User.
-     *
-     * @generated from protobuf enum value: SESSION = 2;
-     */
-    SESSION = 2
-}
-/**
- * Category is the kind of threat that the Detection detects
- *
- * @generated from protobuf enum octelium.api.main.risk.v1.Detection.Spec.Category
- */
-export enum Detection_Spec_Category {
+export enum DetectionRule_Spec_Category {
     /**
      * CATEGORY_UNSET is the default unset value.
      *
@@ -888,11 +1055,646 @@ export enum Detection_Spec_Category {
     NETWORK = 6
 }
 /**
+ * Status is the current status of the DetectionRule
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Status
+ */
+export interface DetectionRule_Status {
+}
+/**
+ * DetectionRuleList is the list of DetectionRules returned by the
+ * ListDetectionRule method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRuleList
+ */
+export interface DetectionRuleList {
+    /**
+     * APIVersion is the API version (i.e. "risk/v1")
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `DetectionRuleList`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Items is the list of DetectionRules.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule items = 3
+     */
+    items: DetectionRule[];
+    /**
+     * ListResponseMeta is common information about the list.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
+     */
+    listResponseMeta?: ListResponseMeta;
+}
+/**
+ * ListDetectionRuleOptions is the list options of the ListDetectionRule
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ListDetectionRuleOptions
+ */
+export interface ListDetectionRuleOptions {
+    /**
+     * Common is the common list options.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
+     */
+    common?: CommonListOptions;
+}
+/**
+ * DetectionRuleTemplate is a built-in DetectionRule specification
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRuleTemplate
+ */
+export interface DetectionRuleTemplate {
+    /**
+     * Name is the unique name of the template. It is also the suggested name of
+     * the DetectionRules created from it.
+     *
+     * @generated from protobuf field: string name = 1
+     */
+    name: string;
+    /**
+     * DisplayName is the human-friendly name of the template.
+     *
+     * @generated from protobuf field: string displayName = 2
+     */
+    displayName: string;
+    /**
+     * Description describes what the template detects and its known false
+     * positives.
+     *
+     * @generated from protobuf field: string description = 3
+     */
+    description: string;
+    /**
+     * Spec is the DetectionRule specification of the template.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec spec = 4
+     */
+    spec?: DetectionRule_Spec;
+}
+/**
+ * DetectionRuleTemplateList is the list of DetectionRuleTemplates returned by
+ * the ListDetectionRuleTemplate method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRuleTemplateList
+ */
+export interface DetectionRuleTemplateList {
+    /**
+     * APIVersion is the API version (i.e. "risk/v1")
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `DetectionRuleTemplateList`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Items is the list of DetectionRuleTemplates.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRuleTemplate items = 3
+     */
+    items: DetectionRuleTemplate[];
+    /**
+     * ListResponseMeta is common information about the list.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
+     */
+    listResponseMeta?: ListResponseMeta;
+}
+/**
+ * ListDetectionRuleTemplateOptions is the list options of the
+ * ListDetectionRuleTemplate method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ListDetectionRuleTemplateOptions
+ */
+export interface ListDetectionRuleTemplateOptions {
+}
+/**
+ * PreviewDetectionRuleRequest is the request of the PreviewDetectionRule
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.PreviewDetectionRuleRequest
+ */
+export interface PreviewDetectionRuleRequest {
+    /**
+     * Spec is the DetectionRule specification to be evaluated. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec spec = 1
+     */
+    spec?: DetectionRule_Spec;
+    /**
+     * From is the start of the time range. It defaults to 24 hours before To.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp from = 2
+     */
+    from?: Timestamp;
+    /**
+     * To is the end of the time range. It defaults to the time before which all
+     * the logs that the DetectionRule depends on have been read. The time range
+     * cannot be longer than 7 days.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp to = 3
+     */
+    to?: Timestamp;
+}
+/**
+ * PreviewDetectionRuleResponse is the response of the PreviewDetectionRule
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.PreviewDetectionRuleResponse
+ */
+export interface PreviewDetectionRuleResponse {
+    /**
+     * Items is the list of the Detections that would have been raised, most
+     * recent first. At most 100 Detections are returned.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection items = 1
+     */
+    items: Detection[];
+    /**
+     * TotalCount is the total number of the Detections that would have been
+     * raised.
+     *
+     * @generated from protobuf field: uint32 totalCount = 2
+     */
+    totalCount: number;
+    /**
+     * From is the start of the evaluated time range.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp from = 3
+     */
+    from?: Timestamp;
+    /**
+     * To is the end of the evaluated time range.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp to = 4
+     */
+    to?: Timestamp;
+    /**
+     * IsPartial is true if some of the logs of the evaluated time range are
+     * missing or have not been read yet.
+     *
+     * @generated from protobuf field: bool isPartial = 5
+     */
+    isPartial: boolean;
+}
+/**
+ * Detection is raised by a DetectionRule whenever the Events match it
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection
+ */
+export interface Detection {
+    /**
+     * APIVersion is the API version (i.e. "risk/v1")
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `Detection`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Metadata is the object's metadata.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Metadata metadata = 3
+     */
+    metadata?: Metadata;
+    /**
+     * Spec is the Detection specification.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec spec = 4
+     */
+    spec?: Detection_Spec;
+    /**
+     * Status is the current status of the Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status status = 5
+     */
+    status?: Detection_Status;
+}
+/**
+ * Spec is the Detection specification
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Spec
+ */
+export interface Detection_Spec {
+}
+/**
  * Status is the current status of the Detection
  *
  * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status
  */
 export interface Detection_Status {
+    /**
+     * DetectionRuleRef is the reference of the DetectionRule that raised the
+     * Detection. Its resourceVersion is the version of the DetectionRule that
+     * was evaluated.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 1
+     */
+    detectionRuleRef?: ObjectReference;
+    /**
+     * Severity is the severity of the Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Severity severity = 2
+     */
+    severity: Severity;
+    /**
+     * Category is the kind of threat that the Detection is about.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Category category = 3
+     */
+    category: DetectionRule_Spec_Category;
+    /**
+     * GroupBy is the list of the values that identify the group that matched
+     * the DetectionRule.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.FieldValue groupBy = 4
+     */
+    groupBy: Detection_Status_FieldValue[];
+    /**
+     * UserRef is the reference of the User, if the Detection is about a single
+     * User.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 5
+     */
+    userRef?: ObjectReference;
+    /**
+     * SessionRef is the reference of the Session of the first match, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 6
+     */
+    sessionRef?: ObjectReference;
+    /**
+     * DeviceRef is the reference of the Device of the first match, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference deviceRef = 7
+     */
+    deviceRef?: ObjectReference;
+    /**
+     * ServiceRef is the reference of the Service of the first match, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference serviceRef = 8
+     */
+    serviceRef?: ObjectReference;
+    /**
+     * SourceIP is the downstream IP address of the first match, if any.
+     *
+     * @generated from protobuf field: string sourceIP = 9
+     */
+    sourceIP: string;
+    /**
+     * FirstEventAt is the creation time of the first Event.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp firstEventAt = 10
+     */
+    firstEventAt?: Timestamp;
+    /**
+     * LastEventAt is the creation time of the last Event.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp lastEventAt = 11
+     */
+    lastEventAt?: Timestamp;
+    /**
+     * Events is the list of the earliest Events of the Detection. At most 20
+     * Events are included. It is not set by the ListDetection method.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event events = 12
+     */
+    events: Event[];
+    /**
+     * IsPartial is true if some missing logs make the Detection less certain
+     * (e.g. a new value whose learning period has a gap). A partial Detection
+     * never raises any risk and never triggers a ResponsePolicy.
+     *
+     * @generated from protobuf field: bool isPartial = 13
+     */
+    isPartial: boolean;
+    /**
+     * Risk is the risk that the Detection raises, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Risk risk = 14
+     */
+    risk?: Detection_Status_Risk;
+    /**
+     * Review is the conclusion of a human about the Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Review review = 15
+     */
+    review?: Detection_Status_Review;
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "threshold";
+        /**
+         * Threshold is the result of a Threshold DetectionRule.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Threshold threshold = 16
+         */
+        threshold: Detection_Status_Threshold;
+    } | {
+        oneofKind: "newValue";
+        /**
+         * NewValue is the result of a NewValue DetectionRule.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.NewValue newValue = 17
+         */
+        newValue: Detection_Status_NewValue;
+    } | {
+        oneofKind: "sequence";
+        /**
+         * Sequence is the result of a Sequence DetectionRule.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Sequence sequence = 18
+         */
+        sequence: Detection_Status_Sequence;
+    } | {
+        oneofKind: "impossibleTravel";
+        /**
+         * ImpossibleTravel is the result of an ImpossibleTravel DetectionRule.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 19
+         */
+        impossibleTravel: Detection_Status_ImpossibleTravel;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * FieldValue is the value of a field of the Events
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.FieldValue
+ */
+export interface Detection_Status_FieldValue {
+    /**
+     * Field is the field.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Field field = 1
+     */
+    field: Event_Field;
+    /**
+     * Value is the value of the field. It is the name of the resource for
+     * the fields that are resources (e.g. `USER`).
+     *
+     * @generated from protobuf field: string value = 2
+     */
+    value: string;
+}
+/**
+ * Threshold is the result of a Threshold DetectionRule
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold
+ */
+export interface Detection_Status_Threshold {
+    /**
+     * Count is the highest number of the Events within a window.
+     *
+     * @generated from protobuf field: uint32 count = 1
+     */
+    count: number;
+    /**
+     * DistinctCounts is the list of the numbers of distinct values that the
+     * DetectionRule has a minimum for.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount distinctCounts = 2
+     */
+    distinctCounts: Detection_Status_Threshold_DistinctCount[];
+}
+/**
+ * DistinctCount is the number of the distinct values of a field
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount
+ */
+export interface Detection_Status_Threshold_DistinctCount {
+    /**
+     * Field is the field whose distinct values are counted.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Field field = 1
+     */
+    field: Event_Field;
+    /**
+     * Count is the highest number of the distinct values within a window.
+     *
+     * @generated from protobuf field: uint32 count = 2
+     */
+    count: number;
+}
+/**
+ * NewValue is the result of a NewValue DetectionRule
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.NewValue
+ */
+export interface Detection_Status_NewValue {
+    /**
+     * Values is the list of the new values, earliest first. At most 20
+     * values are included.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.NewValue.Value values = 1
+     */
+    values: Detection_Status_NewValue_Value[];
+}
+/**
+ * Value is a combined value that was seen for the first time
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.NewValue.Value
+ */
+export interface Detection_Status_NewValue_Value {
+    /**
+     * Fields is the list of the values of the learned fields.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.FieldValue fields = 1
+     */
+    fields: Detection_Status_FieldValue[];
+}
+/**
+ * Sequence is the result of a Sequence DetectionRule
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Sequence
+ */
+export interface Detection_Status_Sequence {
+    /**
+     * FirstCount is the highest number of the Events of the first step that
+     * were followed by an Event of the last step.
+     *
+     * @generated from protobuf field: uint32 firstCount = 1
+     */
+    firstCount: number;
+}
+/**
+ * ImpossibleTravel is the result of an ImpossibleTravel DetectionRule
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel
+ */
+export interface Detection_Status_ImpossibleTravel {
+    /**
+     * From is the location of the earlier authentication.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location from = 1
+     */
+    from?: Detection_Status_ImpossibleTravel_Location;
+    /**
+     * To is the location of the later authentication.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location to = 2
+     */
+    to?: Detection_Status_ImpossibleTravel_Location;
+    /**
+     * DistanceKm is the distance in kilometers between the two locations.
+     *
+     * @generated from protobuf field: uint32 distanceKm = 3
+     */
+    distanceKm: number;
+    /**
+     * SpeedKmh is the implied travel speed in kilometers per hour. It is
+     * unset if both authentications occurred at the same time.
+     *
+     * @generated from protobuf field: uint32 speedKmh = 4
+     */
+    speedKmh: number;
+}
+/**
+ * Location is the location of an authentication
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location
+ */
+export interface Detection_Status_ImpossibleTravel_Location {
+    /**
+     * CreatedAt is the time of the authentication.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 1
+     */
+    createdAt?: Timestamp;
+    /**
+     * SourceIP is the IP address of the downstream.
+     *
+     * @generated from protobuf field: string sourceIP = 2
+     */
+    sourceIP: string;
+    /**
+     * Country is the country code of the IP address, if known.
+     *
+     * @generated from protobuf field: string country = 3
+     */
+    country: string;
+    /**
+     * Coordinates is the approximate location of the IP address.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.GeoIP.Coordinates coordinates = 4
+     */
+    coordinates?: GeoIP_Coordinates;
+}
+/**
+ * Review is the conclusion of a human about the Detection
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Review
+ */
+export interface Detection_Status_Review {
+    /**
+     * State is the state of the review.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Review.State state = 1
+     */
+    state: Detection_Status_Review_State;
+    /**
+     * Reason explains the State.
+     *
+     * @generated from protobuf field: string reason = 2
+     */
+    reason: string;
+    /**
+     * UserRef is the reference of the User that set the State. It is unset
+     * for the Detections that have not been reviewed yet.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
+     */
+    userRef?: ObjectReference;
+    /**
+     * UpdatedAt is the time of the last change of the State.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp updatedAt = 4
+     */
+    updatedAt?: Timestamp;
+}
+/**
+ * State is the state of the review
+ *
+ * @generated from protobuf enum octelium.api.main.risk.v1.Detection.Status.Review.State
+ */
+export enum Detection_Status_Review_State {
+    /**
+     * STATE_UNSET is the default unset value.
+     *
+     * @generated from protobuf enum value: STATE_UNSET = 0;
+     */
+    STATE_UNSET = 0,
+    /**
+     * OPEN means that the Detection has not been reviewed yet.
+     *
+     * @generated from protobuf enum value: OPEN = 1;
+     */
+    OPEN = 1,
+    /**
+     * ACKNOWLEDGED means that the Detection is being investigated.
+     *
+     * @generated from protobuf enum value: ACKNOWLEDGED = 2;
+     */
+    ACKNOWLEDGED = 2,
+    /**
+     * TRUE_POSITIVE means that the Detection is a real threat. It keeps
+     * raising the risk until it expires.
+     *
+     * @generated from protobuf enum value: TRUE_POSITIVE = 3;
+     */
+    TRUE_POSITIVE = 3,
+    /**
+     * BENIGN_POSITIVE means that the Detection is correct but expected
+     * (e.g. a penetration test). It no longer raises any risk.
+     *
+     * @generated from protobuf enum value: BENIGN_POSITIVE = 4;
+     */
+    BENIGN_POSITIVE = 4,
+    /**
+     * FALSE_POSITIVE means that the Detection is wrong. It no longer
+     * raises any risk.
+     *
+     * @generated from protobuf enum value: FALSE_POSITIVE = 5;
+     */
+    FALSE_POSITIVE = 5
+}
+/**
+ * Risk is the risk that the Detection raises
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Risk
+ */
+export interface Detection_Status_Risk {
+    /**
+     * EntityRef is the reference of the User or the Session.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 1
+     */
+    entityRef?: ObjectReference;
+    /**
+     * ExpiresAt is the time after which the Detection no longer raises the
+     * risk.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 2
+     */
+    expiresAt?: Timestamp;
 }
 /**
  * DetectionList is the list of Detections returned by the ListDetection
@@ -933,498 +1735,17 @@ export interface DetectionList {
  */
 export interface ListDetectionOptions {
     /**
-     * Common is the common list options.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
-     */
-    common?: CommonListOptions;
-}
-/**
- * DetectionTemplate is a built-in Detection specification
- *
- * @generated from protobuf message octelium.api.main.risk.v1.DetectionTemplate
- */
-export interface DetectionTemplate {
-    /**
-     * Name is the unique name of the template. It is also the suggested name
-     * of the Detections created from it.
-     *
-     * @generated from protobuf field: string name = 1
-     */
-    name: string;
-    /**
-     * DisplayName is the human-friendly name of the template.
-     *
-     * @generated from protobuf field: string displayName = 2
-     */
-    displayName: string;
-    /**
-     * Description describes what the template detects and its known false
-     * positives.
-     *
-     * @generated from protobuf field: string description = 3
-     */
-    description: string;
-    /**
-     * Spec is the Detection specification of the template.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec spec = 4
-     */
-    spec?: Detection_Spec;
-}
-/**
- * DetectionTemplateList is the list of DetectionTemplates returned by the
- * ListDetectionTemplate method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.DetectionTemplateList
- */
-export interface DetectionTemplateList {
-    /**
-     * APIVersion is the API version (i.e. "risk/v1")
-     *
-     * @generated from protobuf field: string apiVersion = 1
-     */
-    apiVersion: string;
-    /**
-     * Kind is the resource name (i.e. `DetectionTemplateList`).
-     *
-     * @generated from protobuf field: string kind = 2
-     */
-    kind: string;
-    /**
-     * Items is the list of DetectionTemplates.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionTemplate items = 3
-     */
-    items: DetectionTemplate[];
-    /**
-     * ListResponseMeta is common information about the list.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
-     */
-    listResponseMeta?: ListResponseMeta;
-}
-/**
- * ListDetectionTemplateOptions is the list options of the
- * ListDetectionTemplate method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ListDetectionTemplateOptions
- */
-export interface ListDetectionTemplateOptions {
-}
-/**
- * PreviewDetectionRequest is the request of the PreviewDetection method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.PreviewDetectionRequest
- */
-export interface PreviewDetectionRequest {
-    /**
-     * Spec is the Detection specification to be evaluated.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec spec = 1
-     */
-    spec?: Detection_Spec;
-    /**
-     * From is the start of the time range. It defaults to 24 hours before To.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp from = 2
-     */
-    from?: Timestamp;
-    /**
-     * To is the end of the time range. It defaults to the time before which
-     * every log that the Detection depends on has been read. The time range
-     * cannot be longer than 7 days.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp to = 3
-     */
-    to?: Timestamp;
-}
-/**
- * PreviewDetectionResponse is the response of the PreviewDetection method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.PreviewDetectionResponse
- */
-export interface PreviewDetectionResponse {
-    /**
-     * Items is the list of the Signals that would have been raised, newest
-     * first. At most 100 Signals are returned.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Signal items = 1
-     */
-    items: Signal[];
-    /**
-     * TotalCount is the total number of the Signals that would have been
-     * raised.
-     *
-     * @generated from protobuf field: uint32 totalCount = 2
-     */
-    totalCount: number;
-    /**
-     * MatchCount is the total number of the matches of the Detection.
-     *
-     * @generated from protobuf field: uint32 matchCount = 3
-     */
-    matchCount: number;
-    /**
-     * From is the start of the evaluated time range. It is the requested start
-     * aligned down to the interval.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp from = 4
-     */
-    from?: Timestamp;
-    /**
-     * To is the end of the evaluated time range. It is the requested end
-     * aligned up to the interval.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp to = 5
-     */
-    to?: Timestamp;
-    /**
-     * IsPartial is true when some of the logs that the evaluated time range
-     * depends on are missing or have not been read yet.
-     *
-     * @generated from protobuf field: bool isPartial = 6
-     */
-    isPartial: boolean;
-}
-/**
- * Signal is raised by a Detection whenever the Events match its rule
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Signal
- */
-export interface Signal {
-    /**
-     * APIVersion is the API version (i.e. "risk/v1")
-     *
-     * @generated from protobuf field: string apiVersion = 1
-     */
-    apiVersion: string;
-    /**
-     * Kind is the resource name (i.e. `Signal`).
-     *
-     * @generated from protobuf field: string kind = 2
-     */
-    kind: string;
-    /**
-     * Metadata is the object's metadata.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.Metadata metadata = 3
-     */
-    metadata?: Metadata;
-    /**
-     * Spec is what has been detected.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Signal.Spec spec = 4
-     */
-    spec?: Signal_Spec;
-    /**
-     * Status is the current status of the Signal.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Signal.Status status = 5
-     */
-    status?: Signal_Status;
-}
-/**
- * Spec is what has been detected
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Signal.Spec
- */
-export interface Signal_Spec {
-    /**
-     * DetectionRef is the reference of the Detection that raised the Signal.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 1
-     */
-    detectionRef?: ObjectReference;
-    /**
-     * Severity is the severity of the Signal.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity severity = 2
-     */
-    severity: Severity;
-    /**
-     * Category is the kind of threat that the Signal is about.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.Category category = 3
-     */
-    category: Detection_Spec_Category;
-    /**
-     * UserRef is the reference of the User of the first match of the Signal,
-     * if any.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 4
-     */
-    userRef?: ObjectReference;
-    /**
-     * SessionRef is the reference of the Session of the first match of the
-     * Signal, if any.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 5
-     */
-    sessionRef?: ObjectReference;
-    /**
-     * DeviceRef is the reference of the Device of the first match of the
-     * Signal, if any.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference deviceRef = 6
-     */
-    deviceRef?: ObjectReference;
-    /**
-     * ServiceRef is the reference of the Service of the first match of the
-     * Signal, if any.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference serviceRef = 7
-     */
-    serviceRef?: ObjectReference;
-    /**
-     * SourceIP is the downstream IP address of the first match of the Signal,
-     * if any.
-     *
-     * @generated from protobuf field: string sourceIP = 8
-     */
-    sourceIP: string;
-    /**
-     * FirstEventAt is the creation time of the first Event of the Signal.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp firstEventAt = 9
-     */
-    firstEventAt?: Timestamp;
-    /**
-     * LastEventAt is the creation time of the last Event of the Signal.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp lastEventAt = 10
-     */
-    lastEventAt?: Timestamp;
-    /**
-     * Measures is the list of the numeric values of the Signal. For each
-     * name, it is the highest value of every merged match.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Signal.Spec.Measure measures = 11
-     */
-    measures: Signal_Spec_Measure[];
-    /**
-     * Labels is the list of the distinct named values of the merged matches,
-     * earliest first. At most 20 Labels are included.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Signal.Spec.Label labels = 12
-     */
-    labels: Signal_Spec_Label[];
-    /**
-     * Evidence is the list of the Events of the earliest matches of the
-     * Signal. At most 20 Events are included. The Events that are no longer
-     * stored only include their ID.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event evidence = 13
-     */
-    evidence: Event[];
-    /**
-     * MatchCount is the number of the matches merged into the Signal.
-     *
-     * @generated from protobuf field: uint32 matchCount = 14
-     */
-    matchCount: number;
-}
-/**
- * Measure is a named numeric value of the match
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Signal.Spec.Measure
- */
-export interface Signal_Spec_Measure {
-    /**
-     * Name is the name of the Measure (e.g. `count` or `speedKmh`).
-     *
-     * @generated from protobuf field: string name = 1
-     */
-    name: string;
-    /**
-     * Value is the value of the Measure.
-     *
-     * @generated from protobuf field: double value = 2
-     */
-    value: number;
-}
-/**
- * Label is a named value of the match
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Signal.Spec.Label
- */
-export interface Signal_Spec_Label {
-    /**
-     * Name is the name of the Label (e.g. `country`).
-     *
-     * @generated from protobuf field: string name = 1
-     */
-    name: string;
-    /**
-     * Value is the value of the Label.
-     *
-     * @generated from protobuf field: string value = 2
-     */
-    value: string;
-}
-/**
- * Status is the current status of the Signal
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Signal.Status
- */
-export interface Signal_Status {
-    /**
-     * State is the state of the Signal.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Signal.Status.State state = 1
-     */
-    state: Signal_Status_State;
-    /**
-     * Coverage is whether every log that the Signal depends on has been
-     * read.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Signal.Status.Coverage coverage = 2
-     */
-    coverage: Signal_Status_Coverage;
-    /**
-     * ExpiresAt is the time after which the Signal no longer contributes to
-     * any risk. It is 4 hours after the last Event of a LOW Signal, 24 hours
-     * after the last Event of a MEDIUM or a HIGH Signal and 72 hours after
-     * the last Event of a CRITICAL Signal.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 3
-     */
-    expiresAt?: Timestamp;
-    /**
-     * Dismissal is set when the Signal is dismissed.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Signal.Status.Dismissal dismissal = 4
-     */
-    dismissal?: Signal_Status_Dismissal;
-    /**
-     * CaseRef is the reference of the Case that the Signal belongs to, if
-     * any.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference caseRef = 5
-     */
-    caseRef?: ObjectReference;
-}
-/**
- * Dismissal is the dismissal of a Signal
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Signal.Status.Dismissal
- */
-export interface Signal_Status_Dismissal {
-    /**
-     * CreatedAt is when the Signal was dismissed.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 1
-     */
-    createdAt?: Timestamp;
-    /**
-     * Reason is why the Signal was dismissed.
-     *
-     * @generated from protobuf field: string reason = 2
-     */
-    reason: string;
-}
-/**
- * State is the state of the Signal
- *
- * @generated from protobuf enum octelium.api.main.risk.v1.Signal.Status.State
- */
-export enum Signal_Status_State {
-    /**
-     * STATE_UNSET is the default unset value.
-     *
-     * @generated from protobuf enum value: STATE_UNSET = 0;
-     */
-    STATE_UNSET = 0,
-    /**
-     * ACTIVE is a raised Signal.
-     *
-     * @generated from protobuf enum value: ACTIVE = 1;
-     */
-    ACTIVE = 1,
-    /**
-     * RETRACTED is a Signal whose matches have all disappeared after a
-     * re-evaluation that included late logs. It keeps the details that it
-     * had before it was retracted, except for its MatchCount.
-     *
-     * @generated from protobuf enum value: RETRACTED = 2;
-     */
-    RETRACTED = 2
-}
-/**
- * Coverage is whether every log that the Signal depends on has been
- * read
- *
- * @generated from protobuf enum octelium.api.main.risk.v1.Signal.Status.Coverage
- */
-export enum Signal_Status_Coverage {
-    /**
-     * COVERAGE_UNSET is the default unset value.
-     *
-     * @generated from protobuf enum value: COVERAGE_UNSET = 0;
-     */
-    COVERAGE_UNSET = 0,
-    /**
-     * COMPLETE means that no log is known to be missing.
-     *
-     * @generated from protobuf enum value: COMPLETE = 1;
-     */
-    COMPLETE = 1,
-    /**
-     * PARTIAL means that some logs are known to be missing.
-     *
-     * @generated from protobuf enum value: PARTIAL = 2;
-     */
-    PARTIAL = 2
-}
-/**
- * SignalList is the list of Signals returned by the ListSignal method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.SignalList
- */
-export interface SignalList {
-    /**
-     * APIVersion is the API version (i.e. "risk/v1")
-     *
-     * @generated from protobuf field: string apiVersion = 1
-     */
-    apiVersion: string;
-    /**
-     * Kind is the resource name (i.e. `SignalList`).
-     *
-     * @generated from protobuf field: string kind = 2
-     */
-    kind: string;
-    /**
-     * Items is the list of Signals.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Signal items = 3
-     */
-    items: Signal[];
-    /**
-     * ListResponseMeta is common information about the list.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
-     */
-    listResponseMeta?: ListResponseMeta;
-}
-/**
- * ListSignalOptions is the list options of the ListSignal method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ListSignalOptions
- */
-export interface ListSignalOptions {
-    /**
      * Common is the common list options. Only the pagination is used.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
      */
     common?: CommonListOptions;
     /**
-     * DetectionRef filters by the Detection.
+     * DetectionRuleRef filters by the DetectionRule.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 2
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 2
      */
-    detectionRef?: ObjectReference;
+    detectionRuleRef?: ObjectReference;
     /**
      * UserRef filters by the User.
      *
@@ -1444,63 +1765,80 @@ export interface ListSignalOptions {
      */
     serviceRef?: ObjectReference;
     /**
-     * Severities filters by the severities.
+     * SourceIP filters by the downstream IP address.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Severity severities = 6
+     * @generated from protobuf field: string sourceIP = 6
+     */
+    sourceIP: string;
+    /**
+     * Severities filters by the severities. All the severities are listed if
+     * unset.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Severity severities = 7
      */
     severities: Severity[];
     /**
-     * Categories filters by the categories.
+     * Categories filters by the categories. All the categories are listed if
+     * unset.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Spec.Category categories = 7
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Category categories = 8
      */
-    categories: Detection_Spec_Category[];
+    categories: DetectionRule_Spec_Category[];
     /**
-     * From filters the Signals whose last Event is at or after the given time.
-     * It must be before To.
+     * ReviewStates filters by the states of the reviews. All the states are
+     * listed if unset.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp from = 8
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Review.State reviewStates = 9
+     */
+    reviewStates: Detection_Status_Review_State[];
+    /**
+     * From filters the Detections that were created at or after this time.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp from = 10
      */
     from?: Timestamp;
     /**
-     * To filters the Signals whose first Event is before the given time.
+     * To filters the Detections that were created before this time.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp to = 9
+     * @generated from protobuf field: google.protobuf.Timestamp to = 11
      */
     to?: Timestamp;
-    /**
-     * IncludeRetracted includes the RETRACTED Signals.
-     *
-     * @generated from protobuf field: bool includeRetracted = 10
-     */
-    includeRetracted: boolean;
 }
 /**
- * DismissSignalRequest is the request of the DismissSignal method.
+ * ReviewDetectionRequest is the request of the ReviewDetection method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.DismissSignalRequest
+ * @generated from protobuf message octelium.api.main.risk.v1.ReviewDetectionRequest
  */
-export interface DismissSignalRequest {
+export interface ReviewDetectionRequest {
     /**
-     * SignalRef is the reference of the Signal.
+     * DetectionRefs is the list of the references of the Detections. It can
+     * include up to 100 Detections. The request fails if the resourceVersion of a
+     * reference is set and the Detection has changed since then. Required.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference signalRef = 1
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 1
      */
-    signalRef?: ObjectReference;
+    detectionRefs: ObjectReference[];
     /**
-     * Reason is why the Signal is dismissed.
+     * State is the new state of the reviews. OPEN reopens the Detections.
+     * Required.
      *
-     * @generated from protobuf field: string reason = 2
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Review.State state = 2
+     */
+    state: Detection_Status_Review_State;
+    /**
+     * Reason explains the State.
+     *
+     * @generated from protobuf field: string reason = 3
      */
     reason: string;
 }
 /**
- * GetSignalSummaryRequest is the request of the GetSignalSummary method. The
- * summary includes the Signals whose first Event is within the time range.
+ * GetDetectionSummaryRequest is the request of the GetDetectionSummary method.
+ * The summary includes the Detections that were created within the time range.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryRequest
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryRequest
  */
-export interface GetSignalSummaryRequest {
+export interface GetDetectionSummaryRequest {
     /**
      * From is the start of the time range. It defaults to 7 days before To.
      *
@@ -1513,58 +1851,71 @@ export interface GetSignalSummaryRequest {
      * @generated from protobuf field: google.protobuf.Timestamp to = 2
      */
     to?: Timestamp;
+    /**
+     * ReviewStates filters by the states of the reviews. All the states are
+     * included if unset.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Review.State reviewStates = 3
+     */
+    reviewStates: Detection_Status_Review_State[];
 }
 /**
- * GetSignalSummaryResponse is the response of the GetSignalSummary method.
+ * GetDetectionSummaryResponse is the response of the GetDetectionSummary
+ * method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse
  */
-export interface GetSignalSummaryResponse {
+export interface GetDetectionSummaryResponse {
     /**
-     * TotalCount is the total number of the ACTIVE Signals whose first Event is
-     * within the time range.
+     * TotalCount is the total number of the Detections.
      *
      * @generated from protobuf field: uint32 totalCount = 1
      */
     totalCount: number;
     /**
-     * Severities is the number of the Signals per severity.
+     * Severities is the number of the Detections per severity.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount severities = 2
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount severities = 2
      */
-    severities: GetSignalSummaryResponse_SeverityCount[];
+    severities: GetDetectionSummaryResponse_SeverityCount[];
     /**
-     * Categories is the number of the Signals per category.
+     * Categories is the number of the Detections per category.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount categories = 3
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount categories = 3
      */
-    categories: GetSignalSummaryResponse_CategoryCount[];
+    categories: GetDetectionSummaryResponse_CategoryCount[];
     /**
-     * TopDetections is the list of the Detections with the most Signals.
+     * ReviewStates is the number of the Detections per review state.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount topDetections = 4
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount reviewStates = 4
      */
-    topDetections: GetSignalSummaryResponse_RefCount[];
+    reviewStates: GetDetectionSummaryResponse_ReviewStateCount[];
     /**
-     * TopUsers is the list of the Users with the most Signals.
+     * TopDetectionRules is the list of the DetectionRules with the most
+     * Detections.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount topUsers = 5
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount topDetectionRules = 5
      */
-    topUsers: GetSignalSummaryResponse_RefCount[];
+    topDetectionRules: GetDetectionSummaryResponse_RefCount[];
     /**
-     * DataPoints is the number of the Signals per severity over time,
-     * according to the first Event of every Signal.
+     * TopUsers is the list of the Users with the most Detections.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint dataPoints = 6
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount topUsers = 6
      */
-    dataPoints: GetSignalSummaryResponse_DataPoint[];
+    topUsers: GetDetectionSummaryResponse_RefCount[];
+    /**
+     * DataPoints is the number of the Detections per severity over time.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint dataPoints = 7
+     */
+    dataPoints: GetDetectionSummaryResponse_DataPoint[];
 }
 /**
- * SeverityCount is the number of the Signals of a severity
+ * SeverityCount is the number of the Detections of a severity
  *
- * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount
  */
-export interface GetSignalSummaryResponse_SeverityCount {
+export interface GetDetectionSummaryResponse_SeverityCount {
     /**
      * Severity is the severity.
      *
@@ -1572,37 +1923,56 @@ export interface GetSignalSummaryResponse_SeverityCount {
      */
     severity: Severity;
     /**
-     * Count is the number of the Signals.
+     * Count is the number of the Detections.
      *
      * @generated from protobuf field: uint32 count = 2
      */
     count: number;
 }
 /**
- * CategoryCount is the number of the Signals of a category
+ * CategoryCount is the number of the Detections of a category
  *
- * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount
  */
-export interface GetSignalSummaryResponse_CategoryCount {
+export interface GetDetectionSummaryResponse_CategoryCount {
     /**
      * Category is the category.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Spec.Category category = 1
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Category category = 1
      */
-    category: Detection_Spec_Category;
+    category: DetectionRule_Spec_Category;
     /**
-     * Count is the number of the Signals.
+     * Count is the number of the Detections.
      *
      * @generated from protobuf field: uint32 count = 2
      */
     count: number;
 }
 /**
- * RefCount is the number of the Signals of a resource
+ * ReviewStateCount is the number of the Detections of a review state
  *
- * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount
  */
-export interface GetSignalSummaryResponse_RefCount {
+export interface GetDetectionSummaryResponse_ReviewStateCount {
+    /**
+     * State is the state of the reviews.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Review.State state = 1
+     */
+    state: Detection_Status_Review_State;
+    /**
+     * Count is the number of the Detections.
+     *
+     * @generated from protobuf field: uint32 count = 2
+     */
+    count: number;
+}
+/**
+ * RefCount is the number of the Detections of a resource
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount
+ */
+export interface GetDetectionSummaryResponse_RefCount {
     /**
      * Ref is the reference of the resource.
      *
@@ -1610,18 +1980,24 @@ export interface GetSignalSummaryResponse_RefCount {
      */
     ref?: ObjectReference;
     /**
-     * Count is the number of the Signals.
+     * Count is the number of the Detections.
      *
      * @generated from protobuf field: uint32 count = 2
      */
     count: number;
+    /**
+     * MaxSeverity is the highest severity of the Detections.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Severity maxSeverity = 3
+     */
+    maxSeverity: Severity;
 }
 /**
- * DataPoint is the number of the Signals per severity of a time bucket
+ * DataPoint is the number of the Detections per severity of a time bucket
  *
- * @generated from protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint
+ * @generated from protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint
  */
-export interface GetSignalSummaryResponse_DataPoint {
+export interface GetDetectionSummaryResponse_DataPoint {
     /**
      * Timestamp is the start of the time bucket.
      *
@@ -1629,243 +2005,29 @@ export interface GetSignalSummaryResponse_DataPoint {
      */
     timestamp?: Timestamp;
     /**
-     * Low is the number of the LOW Signals.
+     * Low is the number of the LOW Detections.
      *
      * @generated from protobuf field: uint32 low = 2
      */
     low: number;
     /**
-     * Medium is the number of the MEDIUM Signals.
+     * Medium is the number of the MEDIUM Detections.
      *
      * @generated from protobuf field: uint32 medium = 3
      */
     medium: number;
     /**
-     * High is the number of the HIGH Signals.
+     * High is the number of the HIGH Detections.
      *
      * @generated from protobuf field: uint32 high = 4
      */
     high: number;
     /**
-     * Critical is the number of the CRITICAL Signals.
+     * Critical is the number of the CRITICAL Detections.
      *
      * @generated from protobuf field: uint32 critical = 5
      */
     critical: number;
-}
-/**
- * GetStatusRequest is the request of the GetStatus method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.GetStatusRequest
- */
-export interface GetStatusRequest {
-}
-/**
- * GetStatusResponse is the response of the GetStatus method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse
- */
-export interface GetStatusResponse {
-    /**
-     * Sources is the read state of every log source.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.Source sources = 1
-     */
-    sources: GetStatusResponse_Source[];
-    /**
-     * Detections is the evaluation state of every Detection.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.DetectionState detections = 2
-     */
-    detections: GetStatusResponse_DetectionState[];
-    /**
-     * OldestEventAt is the creation time of the oldest stored Event.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp oldestEventAt = 3
-     */
-    oldestEventAt?: Timestamp;
-}
-/**
- * Gap is a time range of a log source whose logs are known to be missing
- *
- * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.Gap
- */
-export interface GetStatusResponse_Gap {
-    /**
-     * Reason is why the logs are missing.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.GetStatusResponse.Gap.Reason reason = 1
-     */
-    reason: GetStatusResponse_Gap_Reason;
-    /**
-     * From is the start of the gap, if known.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp from = 2
-     */
-    from?: Timestamp;
-    /**
-     * To is the end of the gap.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp to = 3
-     */
-    to?: Timestamp;
-    /**
-     * DetectedAt is when the gap was detected.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp detectedAt = 4
-     */
-    detectedAt?: Timestamp;
-}
-/**
- * Reason is why the logs are missing
- *
- * @generated from protobuf enum octelium.api.main.risk.v1.GetStatusResponse.Gap.Reason
- */
-export enum GetStatusResponse_Gap_Reason {
-    /**
-     * REASON_UNSET is the default unset value.
-     *
-     * @generated from protobuf enum value: REASON_UNSET = 0;
-     */
-    REASON_UNSET = 0,
-    /**
-     * RETENTION means that the logs were removed by the log retention
-     * before they could be read.
-     *
-     * @generated from protobuf enum value: RETENTION = 1;
-     */
-    RETENTION = 1,
-    /**
-     * RESET means that the log storage was reset or replaced.
-     *
-     * @generated from protobuf enum value: RESET = 2;
-     */
-    RESET = 2
-}
-/**
- * Source is the read state of a log source
- *
- * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.Source
- */
-export interface GetStatusResponse_Source {
-    /**
-     * Kind is the kind of the logs of the source.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Kind kind = 1
-     */
-    kind: Event_Kind;
-    /**
-     * Watermark is the time before which every log of the source is
-     * considered to have been read.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp watermark = 2
-     */
-    watermark?: Timestamp;
-    /**
-     * LastReadAt is the last time the source was successfully read.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp lastReadAt = 3
-     */
-    lastReadAt?: Timestamp;
-    /**
-     * IsCaughtUp is true when the last read reached the newest log.
-     *
-     * @generated from protobuf field: bool isCaughtUp = 4
-     */
-    isCaughtUp: boolean;
-    /**
-     * PendingCount is an estimate of the number of the logs that remain to be
-     * read.
-     *
-     * @generated from protobuf field: uint64 pendingCount = 5
-     */
-    pendingCount: number;
-    /**
-     * EventCount is the number of the distinct Events that have been read
-     * from the source, including the ones that have since expired.
-     *
-     * @generated from protobuf field: uint64 eventCount = 6
-     */
-    eventCount: number;
-    /**
-     * LateCount is the number of the logs that have been read after the
-     * watermark had passed their creation time.
-     *
-     * @generated from protobuf field: uint64 lateCount = 7
-     */
-    lateCount: number;
-    /**
-     * Gaps is the list of the most recent gaps of the source.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.Gap gaps = 8
-     */
-    gaps: GetStatusResponse_Gap[];
-    /**
-     * LastError is the error of the last failed read, if the source is not
-     * being read.
-     *
-     * @generated from protobuf field: string lastError = 9
-     */
-    lastError: string;
-}
-/**
- * DetectionState is the evaluation state of a Detection
- *
- * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.DetectionState
- */
-export interface GetStatusResponse_DetectionState {
-    /**
-     * DetectionRef is the reference of the Detection.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 1
-     */
-    detectionRef?: ObjectReference;
-    /**
-     * EvaluatedThrough is the time before which the Detection has been
-     * evaluated.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp evaluatedThrough = 2
-     */
-    evaluatedThrough?: Timestamp;
-    /**
-     * LastRunAt is the time of the last evaluation.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp lastRunAt = 3
-     */
-    lastRunAt?: Timestamp;
-    /**
-     * LastRunDurationMs is the duration of the last evaluation in
-     * milliseconds.
-     *
-     * @generated from protobuf field: uint32 lastRunDurationMs = 4
-     */
-    lastRunDurationMs: number;
-    /**
-     * LastError is the error of the last evaluation, if it failed.
-     *
-     * @generated from protobuf field: string lastError = 5
-     */
-    lastError: string;
-    /**
-     * ConsecutiveFailures is the number of the consecutive failed
-     * evaluations.
-     *
-     * @generated from protobuf field: uint32 consecutiveFailures = 6
-     */
-    consecutiveFailures: number;
-    /**
-     * ActiveSignalCount is the number of the ACTIVE Signals of the Detection.
-     *
-     * @generated from protobuf field: uint64 activeSignalCount = 7
-     */
-    activeSignalCount: number;
-    /**
-     * ActiveFrom is the time from which the current specification of the
-     * Detection is evaluated. The Events before it are only used as history.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp activeFrom = 8
-     */
-    activeFrom?: Timestamp;
 }
 /**
  * EntityRisk is the current risk of a User or a Session
@@ -1880,80 +2042,148 @@ export interface EntityRisk {
      */
     entityRef?: ObjectReference;
     /**
-     * UserRef is the reference of the User of the Session, if known.
+     * UserRef is the reference of the User. It is the User of the Session if the
+     * entity is a Session.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 2
      */
     userRef?: ObjectReference;
     /**
-     * Level is the current risk level. It is the Override's level when set,
-     * otherwise the ComputedLevel.
+     * Level is the current risk level. It is the highest level of the
+     * Contributions unless an Override is set. An Override replaces the level of
+     * the Detections that were raised before it. The Detections that are raised
+     * after it can still raise the level above it.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity level = 3
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 3
      */
-    level: Severity;
+    level: RiskState_Level;
     /**
-     * ComputedLevel is the highest contribution of the Signals.
+     * ComputedLevel is the highest level of the Contributions regardless of the
+     * Override.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity computedLevel = 4
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level computedLevel = 4
      */
-    computedLevel: Severity;
+    computedLevel: RiskState_Level;
     /**
-     * Override is the manual risk level, if any.
+     * Override is the risk level that is manually set, if any.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Override override = 5
      */
     override?: EntityRisk_Override;
     /**
-     * SignalRefs is the list of the contributing Signals, highest severity
-     * first. At most 20 Signals are included.
+     * Contributions is the list of the Detections that currently raise the risk,
+     * highest level first. At most 20 Contributions are included.
      *
-     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference signalRefs = 6
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.EntityRisk.Contribution contributions = 6
      */
-    signalRefs: ObjectReference[];
+    contributions: EntityRisk_Contribution[];
     /**
-     * ExpiresAt is when the Level ends unless new Signals are raised.
+     * ExpiresAt is the time at which the Level ends unless other Detections are
+     * raised.
      *
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 7
      */
     expiresAt?: Timestamp;
     /**
-     * UpdatedAt is when the Level last changed.
+     * UpdatedAt is the time of the last change of the Level.
      *
      * @generated from protobuf field: google.protobuf.Timestamp updatedAt = 8
      */
     updatedAt?: Timestamp;
 }
 /**
- * Override is a manual risk level
+ * Override is a risk level that is manually set
  *
  * @generated from protobuf message octelium.api.main.risk.v1.EntityRisk.Override
  */
 export interface EntityRisk_Override {
     /**
-     * Level is the manual risk level.
+     * Level is the risk level.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity level = 1
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 1
      */
-    level: Severity;
+    level: RiskState_Level;
     /**
-     * Reason is why the manual risk level was set.
+     * Reason is why the risk level was set.
      *
      * @generated from protobuf field: string reason = 2
      */
     reason: string;
     /**
-     * CreatedAt is when the manual risk level was set.
+     * UserRef is the reference of the User that set the risk level.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 3
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
+     */
+    userRef?: ObjectReference;
+    /**
+     * CreatedAt is the time at which the risk level was set.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 4
      */
     createdAt?: Timestamp;
     /**
-     * ExpiresAt is when the manual risk level expires.
+     * ExpiresAt is the time at which the Override expires.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 5
+     */
+    expiresAt?: Timestamp;
+}
+/**
+ * Contribution is a Detection that currently raises the risk
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.EntityRisk.Contribution
+ */
+export interface EntityRisk_Contribution {
+    /**
+     * DetectionRef is the reference of the Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 1
+     */
+    detectionRef?: ObjectReference;
+    /**
+     * DetectionRuleRef is the reference of the DetectionRule of the Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 2
+     */
+    detectionRuleRef?: ObjectReference;
+    /**
+     * Level is the risk level that the Detection raises the risk to.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 3
+     */
+    level: RiskState_Level;
+    /**
+     * ExpiresAt is the time after which the Detection no longer raises the
+     * risk.
      *
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 4
      */
     expiresAt?: Timestamp;
+}
+/**
+ * Kind is the kind of an entity that has a risk
+ *
+ * @generated from protobuf enum octelium.api.main.risk.v1.EntityRisk.Kind
+ */
+export enum EntityRisk_Kind {
+    /**
+     * KIND_UNSET is the default unset value.
+     *
+     * @generated from protobuf enum value: KIND_UNSET = 0;
+     */
+    KIND_UNSET = 0,
+    /**
+     * USER is a User.
+     *
+     * @generated from protobuf enum value: USER = 1;
+     */
+    USER = 1,
+    /**
+     * SESSION is a Session.
+     *
+     * @generated from protobuf enum value: SESSION = 2;
+     */
+    SESSION = 2
 }
 /**
  * EntityRiskList is the list of EntityRisks returned by the ListEntityRisk
@@ -1994,8 +2224,8 @@ export interface EntityRiskList {
  */
 export interface GetEntityRiskRequest {
     /**
-     * EntityRef is the reference of the User or the Session. Its kind and
-     * either its uid or its name must be set.
+     * EntityRef is the reference of the User or the Session. Its kind must be
+     * set. Required.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 1
      */
@@ -2014,396 +2244,75 @@ export interface ListEntityRiskOptions {
      */
     common?: CommonListOptions;
     /**
-     * EntityKind filters by the kind of the entities.
+     * Kind filters by the kind of the entities. Both the Users and the Sessions
+     * are listed if unset.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.ListEntityRiskOptions.EntityKind entityKind = 2
+     * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Kind kind = 2
      */
-    entityKind: ListEntityRiskOptions_EntityKind;
+    kind: EntityRisk_Kind;
     /**
-     * MinLevel filters the entities whose level is at least the given level.
+     * MinLevel filters the entities whose level is at least this level.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity minLevel = 3
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level minLevel = 3
      */
-    minLevel: Severity;
+    minLevel: RiskState_Level;
     /**
-     * UserRef filters by the User, including the User's Sessions.
+     * UserRef filters by the User. The Sessions of the User are included.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 4
      */
     userRef?: ObjectReference;
 }
 /**
- * EntityKind is the kind of the listed entities
+ * SetRiskOverrideRequest is the request of the SetRiskOverride method.
  *
- * @generated from protobuf enum octelium.api.main.risk.v1.ListEntityRiskOptions.EntityKind
+ * @generated from protobuf message octelium.api.main.risk.v1.SetRiskOverrideRequest
  */
-export enum ListEntityRiskOptions_EntityKind {
+export interface SetRiskOverrideRequest {
     /**
-     * ENTITY_KIND_UNSET lists both the Users and the Sessions.
-     *
-     * @generated from protobuf enum value: ENTITY_KIND_UNSET = 0;
-     */
-    ENTITY_KIND_UNSET = 0,
-    /**
-     * USER lists the Users.
-     *
-     * @generated from protobuf enum value: USER = 1;
-     */
-    USER = 1,
-    /**
-     * SESSION lists the Sessions.
-     *
-     * @generated from protobuf enum value: SESSION = 2;
-     */
-    SESSION = 2
-}
-/**
- * SetEntityRiskRequest is the request of the SetEntityRisk method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.SetEntityRiskRequest
- */
-export interface SetEntityRiskRequest {
-    /**
-     * EntityRef is the reference of the User or the Session. Its kind and
-     * either its uid or its name must be set.
+     * EntityRef is the reference of the User or the Session. Its kind must be
+     * set. Required.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 1
      */
     entityRef?: ObjectReference;
     /**
-     * Level is the manual risk level.
+     * Level is the risk level. Required.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity level = 2
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 2
      */
-    level: Severity;
+    level: RiskState_Level;
     /**
-     * Duration is how long the manual risk level lasts. It defaults to 24
-     * hours and it cannot be longer than 7 days.
+     * Duration is how long the Override lasts. It defaults to 24 hours and it
+     * cannot be longer than 7 days.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.Duration duration = 3
      */
     duration?: Duration;
     /**
-     * Reason is why the manual risk level is set. It is required.
+     * Reason is why the risk level is set. Required.
      *
      * @generated from protobuf field: string reason = 4
      */
     reason: string;
 }
 /**
- * ClearEntityRiskRequest is the request of the ClearEntityRisk method.
+ * ClearRiskOverrideRequest is the request of the ClearRiskOverride method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.ClearEntityRiskRequest
+ * @generated from protobuf message octelium.api.main.risk.v1.ClearRiskOverrideRequest
  */
-export interface ClearEntityRiskRequest {
+export interface ClearRiskOverrideRequest {
     /**
-     * EntityRef is the reference of the User or the Session. Its kind and
-     * either its uid or its name must be set.
+     * EntityRef is the reference of the User or the Session. Its kind must be
+     * set. Required.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 1
      */
     entityRef?: ObjectReference;
 }
 /**
- * Case groups the Signals of a User, or of a source IP address for the
- * Signals that have no User, that need a human decision
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Case
- */
-export interface Case {
-    /**
-     * APIVersion is the API version (i.e. "risk/v1")
-     *
-     * @generated from protobuf field: string apiVersion = 1
-     */
-    apiVersion: string;
-    /**
-     * Kind is the resource name (i.e. `Case`).
-     *
-     * @generated from protobuf field: string kind = 2
-     */
-    kind: string;
-    /**
-     * Metadata is the object's metadata.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.Metadata metadata = 3
-     */
-    metadata?: Metadata;
-    /**
-     * Spec is the Case specification.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Case.Spec spec = 4
-     */
-    spec?: Case_Spec;
-    /**
-     * Status is the current status of the Case.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Case.Status status = 5
-     */
-    status?: Case_Status;
-}
-/**
- * Spec is the Case specification
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Case.Spec
- */
-export interface Case_Spec {
-}
-/**
- * Status is the current status of the Case
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Case.Status
- */
-export interface Case_Status {
-    /**
-     * State is the state of the Case.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Case.Status.State state = 1
-     */
-    state: Case_Status_State;
-    /**
-     * Disposition is the conclusion of the Case when it is RESOLVED.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Case.Status.Disposition disposition = 2
-     */
-    disposition: Case_Status_Disposition;
-    /**
-     * Reason is the explanation of the last change of the State.
-     *
-     * @generated from protobuf field: string reason = 3
-     */
-    reason: string;
-    /**
-     * Severity is the highest severity of the Signals of the Case.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity severity = 4
-     */
-    severity: Severity;
-    /**
-     * UserRef is the reference of the User of the Signals, if any.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 5
-     */
-    userRef?: ObjectReference;
-    /**
-     * SourceIP is the source IP address of the Signals when they have no
-     * User.
-     *
-     * @generated from protobuf field: string sourceIP = 6
-     */
-    sourceIP: string;
-    /**
-     * SignalCount is the number of the Signals of the Case.
-     *
-     * @generated from protobuf field: uint32 signalCount = 7
-     */
-    signalCount: number;
-    /**
-     * Categories is the list of the distinct categories of the Signals.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Spec.Category categories = 8
-     */
-    categories: Detection_Spec_Category[];
-    /**
-     * FirstEventAt is the creation time of the first Event of the Signals.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp firstEventAt = 9
-     */
-    firstEventAt?: Timestamp;
-    /**
-     * LastEventAt is the creation time of the last Event of the Signals.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp lastEventAt = 10
-     */
-    lastEventAt?: Timestamp;
-    /**
-     * ResolvedAt is when the Case was resolved.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp resolvedAt = 11
-     */
-    resolvedAt?: Timestamp;
-}
-/**
- * State is the state of the Case
- *
- * @generated from protobuf enum octelium.api.main.risk.v1.Case.Status.State
- */
-export enum Case_Status_State {
-    /**
-     * STATE_UNSET is the default unset value.
-     *
-     * @generated from protobuf enum value: STATE_UNSET = 0;
-     */
-    STATE_UNSET = 0,
-    /**
-     * OPEN is a new Case.
-     *
-     * @generated from protobuf enum value: OPEN = 1;
-     */
-    OPEN = 1,
-    /**
-     * ACKNOWLEDGED is a Case that is being investigated.
-     *
-     * @generated from protobuf enum value: ACKNOWLEDGED = 2;
-     */
-    ACKNOWLEDGED = 2,
-    /**
-     * RESOLVED is a resolved Case. A new Signal of the same subject opens a
-     * new Case.
-     *
-     * @generated from protobuf enum value: RESOLVED = 3;
-     */
-    RESOLVED = 3
-}
-/**
- * Disposition is the conclusion of a RESOLVED Case
- *
- * @generated from protobuf enum octelium.api.main.risk.v1.Case.Status.Disposition
- */
-export enum Case_Status_Disposition {
-    /**
-     * DISPOSITION_UNSET is the default unset value.
-     *
-     * @generated from protobuf enum value: DISPOSITION_UNSET = 0;
-     */
-    DISPOSITION_UNSET = 0,
-    /**
-     * TRUE_POSITIVE means that the Signals are real threats.
-     *
-     * @generated from protobuf enum value: TRUE_POSITIVE = 1;
-     */
-    TRUE_POSITIVE = 1,
-    /**
-     * BENIGN_POSITIVE means that the Signals are real but expected (e.g. a
-     * penetration test). The Signals are dismissed.
-     *
-     * @generated from protobuf enum value: BENIGN_POSITIVE = 2;
-     */
-    BENIGN_POSITIVE = 2,
-    /**
-     * FALSE_POSITIVE means that the Signals are wrong. The Signals are
-     * dismissed.
-     *
-     * @generated from protobuf enum value: FALSE_POSITIVE = 3;
-     */
-    FALSE_POSITIVE = 3,
-    /**
-     * DUPLICATE means that the Case duplicates another Case.
-     *
-     * @generated from protobuf enum value: DUPLICATE = 4;
-     */
-    DUPLICATE = 4
-}
-/**
- * CaseList is the list of Cases returned by the ListCase method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.CaseList
- */
-export interface CaseList {
-    /**
-     * APIVersion is the API version (i.e. "risk/v1")
-     *
-     * @generated from protobuf field: string apiVersion = 1
-     */
-    apiVersion: string;
-    /**
-     * Kind is the resource name (i.e. `CaseList`).
-     *
-     * @generated from protobuf field: string kind = 2
-     */
-    kind: string;
-    /**
-     * Items is the list of Cases.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Case items = 3
-     */
-    items: Case[];
-    /**
-     * ListResponseMeta is common information about the list.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
-     */
-    listResponseMeta?: ListResponseMeta;
-}
-/**
- * ListCaseOptions is the list options of the ListCase method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ListCaseOptions
- */
-export interface ListCaseOptions {
-    /**
-     * Common is the common list options.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
-     */
-    common?: CommonListOptions;
-}
-/**
- * AcknowledgeCaseRequest is the request of the AcknowledgeCase method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.AcknowledgeCaseRequest
- */
-export interface AcknowledgeCaseRequest {
-    /**
-     * CaseRef is the reference of the Case.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference caseRef = 1
-     */
-    caseRef?: ObjectReference;
-    /**
-     * Reason is an optional explanation.
-     *
-     * @generated from protobuf field: string reason = 2
-     */
-    reason: string;
-}
-/**
- * ResolveCaseRequest is the request of the ResolveCase method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ResolveCaseRequest
- */
-export interface ResolveCaseRequest {
-    /**
-     * CaseRef is the reference of the Case.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference caseRef = 1
-     */
-    caseRef?: ObjectReference;
-    /**
-     * Disposition is the conclusion of the Case. It is required.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Case.Status.Disposition disposition = 2
-     */
-    disposition: Case_Status_Disposition;
-    /**
-     * Reason is an optional explanation.
-     *
-     * @generated from protobuf field: string reason = 3
-     */
-    reason: string;
-}
-/**
- * ReopenCaseRequest is the request of the ReopenCase method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ReopenCaseRequest
- */
-export interface ReopenCaseRequest {
-    /**
-     * CaseRef is the reference of the Case.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference caseRef = 1
-     */
-    caseRef?: ObjectReference;
-    /**
-     * Reason is an optional explanation.
-     *
-     * @generated from protobuf field: string reason = 2
-     */
-    reason: string;
-}
-/**
- * ResponsePolicy creates Actions whenever the risk of a User or a Session
- * reaches a level or whenever a Signal of some Detections is raised
+ * ResponsePolicy creates ResponseActions whenever the risk of a User or a
+ * Session reaches a level or whenever a Detection is raised
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy
  */
@@ -2446,69 +2355,57 @@ export interface ResponsePolicy {
  */
 export interface ResponsePolicy_Spec {
     /**
-     * Mode is how the Actions are created.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode mode = 1
-     */
-    mode: ResponsePolicy_Spec_Mode;
-    /**
      * IsDisabled disables the ResponsePolicy.
      *
-     * @generated from protobuf field: bool isDisabled = 2
+     * @generated from protobuf field: bool isDisabled = 1
      */
     isDisabled: boolean;
     /**
-     * Trigger is when the ResponsePolicy creates Actions.
+     * Mode is how the ResponseActions are created. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode mode = 2
+     */
+    mode: ResponsePolicy_Spec_Mode;
+    /**
+     * Trigger is when the ResponsePolicy creates its ResponseActions. Required.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger trigger = 3
      */
     trigger?: ResponsePolicy_Spec_Trigger;
     /**
-     * Users restricts the ResponsePolicy to the Users of the given names.
+     * Condition restricts the ResponsePolicy. It is evaluated with `ctx.user`
+     * (the User), `ctx.session` (the Session, if any), `ctx.entityRisk` (the
+     * EntityRisk of a RiskLevel Trigger) and `ctx.detection` (the Detection of
+     * a Detection Trigger). The ResponsePolicy always applies if unset.
      *
-     * @generated from protobuf field: repeated string users = 4
+     * @generated from protobuf field: octelium.api.main.core.v1.Condition condition = 4
      */
-    users: string[];
+    condition?: Condition;
     /**
-     * Groups restricts the ResponsePolicy to the Users that belong to one of
-     * the Groups of the given names.
+     * Target is whether the ResponseActions are applied to the User or only to
+     * the Session. The triggers that have no such entity are ignored. Required.
      *
-     * @generated from protobuf field: repeated string groups = 5
+     * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Kind target = 5
      */
-    groups: string[];
+    target: EntityRisk_Kind;
     /**
-     * ExcludedUsers is the list of the names of the Users that are never
-     * acted upon.
+     * Effects is the list of the effects. A ResponseAction is created for each
+     * one of them. Required.
      *
-     * @generated from protobuf field: repeated string excludedUsers = 6
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.ResponseAction.Spec.Effect effects = 6
      */
-    excludedUsers: string[];
+    effects: ResponseAction_Spec_Effect[];
     /**
-     * ExcludedGroups is the list of the names of the Groups whose Users are
-     * never acted upon.
+     * MaxActionsPerHour is the maximum number of the ResponseActions that the
+     * ResponsePolicy can apply automatically per hour. The ResponseActions
+     * beyond it are created as PENDING_APPROVAL. It defaults to 20.
      *
-     * @generated from protobuf field: repeated string excludedGroups = 7
-     */
-    excludedGroups: string[];
-    /**
-     * Actions is the list of the Actions to create. Their User and Session
-     * must be empty since they are set to the matching entity. The Actions
-     * that require a Session are skipped for the entities that have none.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Action.Spec actions = 8
-     */
-    actions: Action_Spec[];
-    /**
-     * MaxActionsPerHour is the maximum number of the times per hour that the
-     * ResponsePolicy creates its Actions as AUTOMATIC. Beyond it, they are
-     * created as PENDING_APPROVAL. It defaults to 20.
-     *
-     * @generated from protobuf field: uint32 maxActionsPerHour = 9
+     * @generated from protobuf field: uint32 maxActionsPerHour = 7
      */
     maxActionsPerHour: number;
 }
 /**
- * Trigger is when the ResponsePolicy creates Actions
+ * Trigger is when the ResponsePolicy creates its ResponseActions
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger
  */
@@ -2519,117 +2416,93 @@ export interface ResponsePolicy_Spec_Trigger {
     type: {
         oneofKind: "riskLevel";
         /**
-         * RiskLevel is a risk level trigger.
+         * RiskLevel matches whenever the risk of a User or a Session reaches a
+         * level.
          *
          * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel riskLevel = 1
          */
         riskLevel: ResponsePolicy_Spec_Trigger_RiskLevel;
     } | {
-        oneofKind: "signal";
+        oneofKind: "detection";
         /**
-         * Signal is a Signal trigger.
+         * Detection matches whenever a Detection is raised.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal signal = 2
+         * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection detection = 2
          */
-        signal: ResponsePolicy_Spec_Trigger_Signal;
+        detection: ResponsePolicy_Spec_Trigger_Detection;
     } | {
         oneofKind: undefined;
     };
 }
 /**
- * RiskLevel matches the Users or the Sessions whose risk is at least a
- * level. The Actions are created once when an entity starts matching.
- * They are created again only after the entity stops matching and
- * matches again.
+ * RiskLevel matches whenever the risk of a User or a Session reaches a
+ * level. It matches again only after the risk falls below the level.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel
  */
 export interface ResponsePolicy_Spec_Trigger_RiskLevel {
     /**
-     * EntityKind is the kind of the matched entities.
+     * Kind is whether the risk of the Users or of the Sessions is matched.
+     * Required.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel.EntityKind entityKind = 1
+     * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Kind kind = 1
      */
-    entityKind: ResponsePolicy_Spec_Trigger_RiskLevel_EntityKind;
+    kind: EntityRisk_Kind;
     /**
-     * MinLevel is the minimum risk level.
+     * MinLevel is the minimum risk level. Required.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Severity minLevel = 2
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level minLevel = 2
      */
-    minLevel: Severity;
+    minLevel: RiskState_Level;
 }
 /**
- * EntityKind is the kind of the matched entities
+ * Detection matches whenever a Detection is raised
  *
- * @generated from protobuf enum octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel.EntityKind
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection
  */
-export enum ResponsePolicy_Spec_Trigger_RiskLevel_EntityKind {
+export interface ResponsePolicy_Spec_Trigger_Detection {
     /**
-     * ENTITY_KIND_UNSET is the default unset value. It is invalid.
+     * DetectionRuleRefs is the list of the references of the
+     * DetectionRules whose Detections are matched. The Detections of all
+     * the DetectionRules are matched if unset.
      *
-     * @generated from protobuf enum value: ENTITY_KIND_UNSET = 0;
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRuleRefs = 1
      */
-    ENTITY_KIND_UNSET = 0,
+    detectionRuleRefs: ObjectReference[];
     /**
-     * USER matches the Users.
-     *
-     * @generated from protobuf enum value: USER = 1;
-     */
-    USER = 1,
-    /**
-     * SESSION matches the Sessions.
-     *
-     * @generated from protobuf enum value: SESSION = 2;
-     */
-    SESSION = 2
-}
-/**
- * Signal matches the Signals of some Detections. The Actions are
- * created once for every matching Signal.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal
- */
-export interface ResponsePolicy_Spec_Trigger_Signal {
-    /**
-     * Detections is the list of the names of the Detections.
-     *
-     * @generated from protobuf field: repeated string detections = 1
-     */
-    detections: string[];
-    /**
-     * MinSeverity is the minimum severity of the Signals.
+     * MinSeverity is the minimum severity of the Detections.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.Severity minSeverity = 2
      */
     minSeverity: Severity;
 }
 /**
- * Mode is how the Actions are created
+ * Mode is how the ResponseActions are created
  *
  * @generated from protobuf enum octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode
  */
 export enum ResponsePolicy_Spec_Mode {
     /**
-     * MODE_UNSET is the default unset value. It is invalid.
+     * MODE_UNSET is the default unset value which is not valid.
      *
      * @generated from protobuf enum value: MODE_UNSET = 0;
      */
     MODE_UNSET = 0,
     /**
-     * REPORT_ONLY creates SIMULATED Actions that are never applied.
+     * REPORT_ONLY creates SIMULATED ResponseActions that are never applied.
      *
      * @generated from protobuf enum value: REPORT_ONLY = 1;
      */
     REPORT_ONLY = 1,
     /**
-     * REQUIRE_APPROVAL creates PENDING_APPROVAL Actions that are only
-     * applied once approved.
+     * REQUIRE_APPROVAL creates PENDING_APPROVAL ResponseActions that are
+     * only applied once they are approved.
      *
      * @generated from protobuf enum value: REQUIRE_APPROVAL = 2;
      */
     REQUIRE_APPROVAL = 2,
     /**
-     * AUTOMATIC creates Actions that are applied immediately.
+     * AUTOMATIC creates ResponseActions that are applied immediately.
      *
      * @generated from protobuf enum value: AUTOMATIC = 3;
      */
@@ -2689,11 +2562,11 @@ export interface ListResponsePolicyOptions {
     common?: CommonListOptions;
 }
 /**
- * Action is a response applied to a User or a Session
+ * ResponseAction is an effect that is applied to a User or a Session
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Action
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction
  */
-export interface Action {
+export interface ResponseAction {
     /**
      * APIVersion is the API version (i.e. "risk/v1")
      *
@@ -2701,7 +2574,7 @@ export interface Action {
      */
     apiVersion: string;
     /**
-     * Kind is the resource name (i.e. `Action`).
+     * Kind is the resource name (i.e. `ResponseAction`).
      *
      * @generated from protobuf field: string kind = 2
      */
@@ -2713,83 +2586,96 @@ export interface Action {
      */
     metadata?: Metadata;
     /**
-     * Spec is the Action specification.
+     * Spec is the ResponseAction specification.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Action.Spec spec = 4
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec spec = 4
      */
-    spec?: Action_Spec;
+    spec?: ResponseAction_Spec;
     /**
-     * Status is the current status of the Action.
+     * Status is the current status of the ResponseAction.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Action.Status status = 5
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status status = 5
      */
-    status?: Action_Status;
+    status?: ResponseAction_Status;
 }
 /**
- * Spec is the Action specification
+ * Spec is the ResponseAction specification
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Action.Spec
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec
  */
-export interface Action_Spec {
+export interface ResponseAction_Spec {
     /**
-     * User is the name of the target User. It is required unless Session is
-     * set.
+     * EntityRef is the reference of the User or the Session that the effect is
+     * applied to. Its kind must be set. Required.
      *
-     * @generated from protobuf field: string user = 1
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 1
      */
-    user: string;
+    entityRef?: ObjectReference;
     /**
-     * Session is the name of the target Session. RestrictAccess restricts
-     * only the Session when it is set, otherwise every Session of the User.
+     * Effect is what is done to the User or the Session. Required.
      *
-     * @generated from protobuf field: string session = 2
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec.Effect effect = 2
      */
-    session: string;
+    effect?: ResponseAction_Spec_Effect;
     /**
-     * Reason is why the Action is taken.
+     * Reason is why the ResponseAction is created.
      *
      * @generated from protobuf field: string reason = 3
      */
     reason: string;
+    /**
+     * DetectionRefs is the list of the references of the Detections that the
+     * ResponseAction responds to. It can include up to 20 Detections.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 4
+     */
+    detectionRefs: ObjectReference[];
+}
+/**
+ * Effect is what is done to the User or the Session
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect
+ */
+export interface ResponseAction_Spec_Effect {
     /**
      * @generated from protobuf oneof: type
      */
     type: {
         oneofKind: "restrictAccess";
         /**
-         * RestrictAccess restricts the access.
+         * RestrictAccess denies the access to the Services until it expires.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Action.Spec.RestrictAccess restrictAccess = 4
+         * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess restrictAccess = 1
          */
-        restrictAccess: Action_Spec_RestrictAccess;
+        restrictAccess: ResponseAction_Spec_Effect_RestrictAccess;
     } | {
-        oneofKind: "revokeSession";
+        oneofKind: "revokeSessions";
         /**
-         * RevokeSession revokes the Session.
+         * RevokeSessions deletes the Session, or all the Sessions of the User.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Action.Spec.RevokeSession revokeSession = 5
+         * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions revokeSessions = 2
          */
-        revokeSession: Action_Spec_RevokeSession;
+        revokeSessions: ResponseAction_Spec_Effect_RevokeSessions;
     } | {
         oneofKind: "requireReauthentication";
         /**
-         * RequireReauthentication requires a re-authentication.
+         * RequireReauthentication requires an authentication with an
+         * Authenticator.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Action.Spec.RequireReauthentication requireReauthentication = 6
+         * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication requireReauthentication = 3
          */
-        requireReauthentication: Action_Spec_RequireReauthentication;
+        requireReauthentication: ResponseAction_Spec_Effect_RequireReauthentication;
     } | {
         oneofKind: undefined;
     };
 }
 /**
- * RestrictAccess denies the access of the User or of the Session to
- * Services with a PolicyTrigger until it expires. The deny rule has the
- * priority -4 so that it takes precedence over any allow rule.
+ * RestrictAccess denies the access to the Services until it expires. It
+ * takes precedence over the Policies.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.Action.Spec.RestrictAccess
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess
  */
-export interface Action_Spec_RestrictAccess {
+export interface ResponseAction_Spec_Effect_RestrictAccess {
     /**
      * Duration is how long the access is restricted. It defaults to 1 hour
      * and it cannot be longer than 7 days.
@@ -2798,100 +2684,142 @@ export interface Action_Spec_RestrictAccess {
      */
     duration?: Duration;
     /**
-     * Services is the list of the names of the restricted Services. All
-     * the Services are restricted if it is empty.
+     * ServiceRefs is the list of the references of the restricted Services.
      *
-     * @generated from protobuf field: repeated string services = 2
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference serviceRefs = 2
      */
-    services: string[];
-}
-/**
- * RevokeSession deletes the Session, which must authenticate again. It
- * cannot be reverted.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Action.Spec.RevokeSession
- */
-export interface Action_Spec_RevokeSession {
-}
-/**
- * RequireReauthentication requires the Session to authenticate again
- * with an Authenticator before any further access. It only applies to
- * the Sessions of HUMAN Users that have at least one Authenticator. It
- * cannot be reverted and it ends when the Session authenticates.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Action.Spec.RequireReauthentication
- */
-export interface Action_Spec_RequireReauthentication {
-}
-/**
- * Status is the current status of the Action
- *
- * @generated from protobuf message octelium.api.main.risk.v1.Action.Status
- */
-export interface Action_Status {
+    serviceRefs: ObjectReference[];
     /**
-     * State is the state of the Action.
+     * NamespaceRefs is the list of the references of the Namespaces whose
+     * Services are restricted. All the Services of the Cluster are
+     * restricted if both ServiceRefs and NamespaceRefs are unset.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Action.Status.State state = 1
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs = 3
      */
-    state: Action_Status_State;
+    namespaceRefs: ObjectReference[];
+}
+/**
+ * RevokeSessions deletes the Session, or all the Sessions of the User.
+ * It cannot be reverted.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions
+ */
+export interface ResponseAction_Spec_Effect_RevokeSessions {
+}
+/**
+ * RequireReauthentication requires the Session, or all the Sessions of
+ * the User, to authenticate again with an Authenticator before any
+ * further access. It only applies to the HUMAN Users that have at least
+ * one Authenticator. It cannot be reverted.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication
+ */
+export interface ResponseAction_Spec_Effect_RequireReauthentication {
+}
+/**
+ * Status is the current status of the ResponseAction
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Status
+ */
+export interface ResponseAction_Status {
     /**
-     * Message explains the State.
+     * State is the state of the ResponseAction.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status.State state = 1
+     */
+    state: ResponseAction_Status_State;
+    /**
+     * Message explains the State (e.g. why the effect could not be applied).
      *
      * @generated from protobuf field: string message = 2
      */
     message: string;
     /**
-     * ResponsePolicyRef is the reference of the ResponsePolicy that created
-     * the Action, if any.
+     * UserRef is the reference of the User. It is the User of the Session if
+     * the entity is a Session.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 3
-     */
-    responsePolicyRef?: ObjectReference;
-    /**
-     * UserRef is the reference of the target User.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 4
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
      */
     userRef?: ObjectReference;
     /**
-     * SessionRef is the reference of the target Session, if any.
+     * ResponsePolicyRef is the reference of the ResponsePolicy that created
+     * the ResponseAction. It is unset if it was created by a User.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 5
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4
      */
-    sessionRef?: ObjectReference;
+    responsePolicyRef?: ObjectReference;
     /**
-     * PolicyTriggerRef is the reference of the PolicyTrigger of an applied
-     * RestrictAccess Action.
+     * CreatorRef is the reference of the User that created the ResponseAction,
+     * if any.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference policyTriggerRef = 6
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference creatorRef = 5
      */
-    policyTriggerRef?: ObjectReference;
+    creatorRef?: ObjectReference;
     /**
-     * ApprovalExpiresAt is when a PENDING_APPROVAL Action expires.
+     * ApprovalExpiresAt is the time at which a PENDING_APPROVAL ResponseAction
+     * expires.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp approvalExpiresAt = 7
+     * @generated from protobuf field: google.protobuf.Timestamp approvalExpiresAt = 6
      */
     approvalExpiresAt?: Timestamp;
     /**
-     * AppliedAt is when the Action was applied.
+     * Approval is the decision that approved or rejected the ResponseAction,
+     * if any.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status.Decision approval = 7
+     */
+    approval?: ResponseAction_Status_Decision;
+    /**
+     * AppliedAt is the time at which the effect was applied.
      *
      * @generated from protobuf field: google.protobuf.Timestamp appliedAt = 8
      */
     appliedAt?: Timestamp;
     /**
-     * ExpiresAt is when an applied RestrictAccess Action expires.
+     * ExpiresAt is the time at which the effect of an APPLIED ResponseAction
+     * ends.
      *
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 9
      */
     expiresAt?: Timestamp;
+    /**
+     * Reversion is the decision that reverted the ResponseAction, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status.Decision reversion = 10
+     */
+    reversion?: ResponseAction_Status_Decision;
 }
 /**
- * State is the state of the Action
+ * Decision is a decision that is made by a User
  *
- * @generated from protobuf enum octelium.api.main.risk.v1.Action.Status.State
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Status.Decision
  */
-export enum Action_Status_State {
+export interface ResponseAction_Status_Decision {
+    /**
+     * UserRef is the reference of the User.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 1
+     */
+    userRef?: ObjectReference;
+    /**
+     * Reason explains the decision.
+     *
+     * @generated from protobuf field: string reason = 2
+     */
+    reason: string;
+    /**
+     * CreatedAt is the time of the decision.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 3
+     */
+    createdAt?: Timestamp;
+}
+/**
+ * State is the state of the ResponseAction
+ *
+ * @generated from protobuf enum octelium.api.main.risk.v1.ResponseAction.Status.State
+ */
+export enum ResponseAction_Status_State {
     /**
      * STATE_UNSET is the default unset value.
      *
@@ -2899,73 +2827,74 @@ export enum Action_Status_State {
      */
     STATE_UNSET = 0,
     /**
-     * SIMULATED is an Action of a REPORT_ONLY ResponsePolicy. It is never
-     * applied.
+     * SIMULATED means that the ResponseAction was created by a REPORT_ONLY
+     * ResponsePolicy. It is never applied.
      *
      * @generated from protobuf enum value: SIMULATED = 1;
      */
     SIMULATED = 1,
     /**
-     * PENDING_APPROVAL is an Action that waits for its approval.
+     * PENDING_APPROVAL means that the ResponseAction waits for its approval.
      *
      * @generated from protobuf enum value: PENDING_APPROVAL = 2;
      */
     PENDING_APPROVAL = 2,
     /**
-     * APPROVED is an Action that is being applied.
+     * APPROVED means that the ResponseAction is about to be applied.
      *
      * @generated from protobuf enum value: APPROVED = 3;
      */
     APPROVED = 3,
     /**
-     * APPLIED is an applied RestrictAccess Action that has not expired.
+     * APPLIED means that the effect is currently active.
      *
      * @generated from protobuf enum value: APPLIED = 4;
      */
     APPLIED = 4,
     /**
-     * COMPLETED is an applied Action that has no duration.
+     * COMPLETED means that the effect was applied and that it has ended.
      *
      * @generated from protobuf enum value: COMPLETED = 5;
      */
     COMPLETED = 5,
     /**
-     * REJECTED is a rejected Action.
+     * REJECTED means that the ResponseAction was rejected.
      *
      * @generated from protobuf enum value: REJECTED = 6;
      */
     REJECTED = 6,
     /**
-     * REVERTING is an APPLIED Action that is being reverted.
+     * EXPIRED means that the ResponseAction was not approved in time.
      *
-     * @generated from protobuf enum value: REVERTING = 7;
+     * @generated from protobuf enum value: EXPIRED = 7;
      */
-    REVERTING = 7,
+    EXPIRED = 7,
     /**
-     * REVERTED is a reverted Action.
+     * REVERTING means that the effect is about to be reverted.
      *
-     * @generated from protobuf enum value: REVERTED = 8;
+     * @generated from protobuf enum value: REVERTING = 8;
      */
-    REVERTED = 8,
+    REVERTING = 8,
     /**
-     * EXPIRED is an Action that expired, or that was not approved in time.
+     * REVERTED means that the effect was reverted before it ended.
      *
-     * @generated from protobuf enum value: EXPIRED = 9;
+     * @generated from protobuf enum value: REVERTED = 9;
      */
-    EXPIRED = 9,
+    REVERTED = 9,
     /**
-     * FAILED is an Action that could not be applied.
+     * FAILED means that the effect could not be applied.
      *
      * @generated from protobuf enum value: FAILED = 10;
      */
     FAILED = 10
 }
 /**
- * ActionList is the list of Actions returned by the ListAction method.
+ * ResponseActionList is the list of ResponseActions returned by the
+ * ListResponseAction method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.ActionList
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseActionList
  */
-export interface ActionList {
+export interface ResponseActionList {
     /**
      * APIVersion is the API version (i.e. "risk/v1")
      *
@@ -2973,17 +2902,17 @@ export interface ActionList {
      */
     apiVersion: string;
     /**
-     * Kind is the resource name (i.e. `ActionList`).
+     * Kind is the resource name (i.e. `ResponseActionList`).
      *
      * @generated from protobuf field: string kind = 2
      */
     kind: string;
     /**
-     * Items is the list of Actions.
+     * Items is the list of ResponseActions.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Action items = 3
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.ResponseAction items = 3
      */
-    items: Action[];
+    items: ResponseAction[];
     /**
      * ListResponseMeta is common information about the list.
      *
@@ -2992,68 +2921,295 @@ export interface ActionList {
     listResponseMeta?: ListResponseMeta;
 }
 /**
- * ListActionOptions is the list options of the ListAction method.
+ * ListResponseActionOptions is the list options of the ListResponseAction
+ * method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.ListActionOptions
+ * @generated from protobuf message octelium.api.main.risk.v1.ListResponseActionOptions
  */
-export interface ListActionOptions {
+export interface ListResponseActionOptions {
     /**
      * Common is the common list options.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
      */
     common?: CommonListOptions;
+    /**
+     * State filters by the state.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status.State state = 2
+     */
+    state: ResponseAction_Status_State;
+    /**
+     * UserRef filters by the User. The ResponseActions of the User's Sessions
+     * are included.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
+     */
+    userRef?: ObjectReference;
+    /**
+     * ResponsePolicyRef filters by the ResponsePolicy.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4
+     */
+    responsePolicyRef?: ObjectReference;
 }
 /**
- * ApproveActionRequest is the request of the ApproveAction method.
+ * ApproveResponseActionRequest is the request of the ApproveResponseAction
+ * method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.ApproveActionRequest
+ * @generated from protobuf message octelium.api.main.risk.v1.ApproveResponseActionRequest
  */
-export interface ApproveActionRequest {
+export interface ApproveResponseActionRequest {
     /**
-     * ActionRef is the reference of the Action.
+     * ResponseActionRef is the reference of the ResponseAction. Required.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference actionRef = 1
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responseActionRef = 1
      */
-    actionRef?: ObjectReference;
-}
-/**
- * RejectActionRequest is the request of the RejectAction method.
- *
- * @generated from protobuf message octelium.api.main.risk.v1.RejectActionRequest
- */
-export interface RejectActionRequest {
+    responseActionRef?: ObjectReference;
     /**
-     * ActionRef is the reference of the Action.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference actionRef = 1
-     */
-    actionRef?: ObjectReference;
-    /**
-     * Reason is an optional explanation.
+     * Reason explains the decision.
      *
      * @generated from protobuf field: string reason = 2
      */
     reason: string;
 }
 /**
- * RevertActionRequest is the request of the RevertAction method.
+ * RejectResponseActionRequest is the request of the RejectResponseAction
+ * method.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.RevertActionRequest
+ * @generated from protobuf message octelium.api.main.risk.v1.RejectResponseActionRequest
  */
-export interface RevertActionRequest {
+export interface RejectResponseActionRequest {
     /**
-     * ActionRef is the reference of the Action.
+     * ResponseActionRef is the reference of the ResponseAction. Required.
      *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference actionRef = 1
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responseActionRef = 1
      */
-    actionRef?: ObjectReference;
+    responseActionRef?: ObjectReference;
     /**
-     * Reason is an optional explanation.
+     * Reason explains the decision.
      *
      * @generated from protobuf field: string reason = 2
      */
     reason: string;
+}
+/**
+ * RevertResponseActionRequest is the request of the RevertResponseAction
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.RevertResponseActionRequest
+ */
+export interface RevertResponseActionRequest {
+    /**
+     * ResponseActionRef is the reference of the ResponseAction. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responseActionRef = 1
+     */
+    responseActionRef?: ObjectReference;
+    /**
+     * Reason explains the decision.
+     *
+     * @generated from protobuf field: string reason = 2
+     */
+    reason: string;
+}
+/**
+ * GetStatusRequest is the request of the GetStatus method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetStatusRequest
+ */
+export interface GetStatusRequest {
+}
+/**
+ * GetStatusResponse is the response of the GetStatus method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse
+ */
+export interface GetStatusResponse {
+    /**
+     * Sources is the state of the reading of every kind of logs.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.Source sources = 1
+     */
+    sources: GetStatusResponse_Source[];
+    /**
+     * DetectionRules is the state of the evaluation of every DetectionRule.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState detectionRules = 2
+     */
+    detectionRules: GetStatusResponse_DetectionRuleState[];
+    /**
+     * ResponsePolicies is the state of the evaluation of every ResponsePolicy.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState responsePolicies = 3
+     */
+    responsePolicies: GetStatusResponse_ResponsePolicyState[];
+}
+/**
+ * Source is the state of the reading of a kind of logs
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.Source
+ */
+export interface GetStatusResponse_Source {
+    /**
+     * Kind is the kind of the logs.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Kind kind = 1
+     */
+    kind: Event_Kind;
+    /**
+     * ReadThrough is the time before which all the logs are considered to have
+     * been read.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp readThrough = 2
+     */
+    readThrough?: Timestamp;
+    /**
+     * IsCaughtUp is true if the last read reached the most recent log.
+     *
+     * @generated from protobuf field: bool isCaughtUp = 3
+     */
+    isCaughtUp: boolean;
+    /**
+     * PendingCount is an estimate of the number of the logs that remain to be
+     * read.
+     *
+     * @generated from protobuf field: uint64 pendingCount = 4
+     */
+    pendingCount: number;
+    /**
+     * EventCount is the number of the Events that are currently stored.
+     *
+     * @generated from protobuf field: uint64 eventCount = 5
+     */
+    eventCount: number;
+    /**
+     * OldestEventAt is the creation time of the oldest stored Event.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp oldestEventAt = 6
+     */
+    oldestEventAt?: Timestamp;
+    /**
+     * Gaps is the list of the most recent gaps.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.GetStatusResponse.Source.Gap gaps = 7
+     */
+    gaps: GetStatusResponse_Source_Gap[];
+    /**
+     * LastError is the error of the last read, if it failed.
+     *
+     * @generated from protobuf field: string lastError = 8
+     */
+    lastError: string;
+}
+/**
+ * Gap is a time range whose logs are known to be missing
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.Source.Gap
+ */
+export interface GetStatusResponse_Source_Gap {
+    /**
+     * Reason is why the logs are missing.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.GetStatusResponse.Source.Gap.Reason reason = 1
+     */
+    reason: GetStatusResponse_Source_Gap_Reason;
+    /**
+     * From is the start of the gap, if known.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp from = 2
+     */
+    from?: Timestamp;
+    /**
+     * To is the end of the gap.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp to = 3
+     */
+    to?: Timestamp;
+}
+/**
+ * Reason is why the logs are missing
+ *
+ * @generated from protobuf enum octelium.api.main.risk.v1.GetStatusResponse.Source.Gap.Reason
+ */
+export enum GetStatusResponse_Source_Gap_Reason {
+    /**
+     * REASON_UNSET is the default unset value.
+     *
+     * @generated from protobuf enum value: REASON_UNSET = 0;
+     */
+    REASON_UNSET = 0,
+    /**
+     * RETENTION means that the logs were removed by the log retention
+     * before they could be read.
+     *
+     * @generated from protobuf enum value: RETENTION = 1;
+     */
+    RETENTION = 1,
+    /**
+     * RESET means that the log storage was reset or replaced.
+     *
+     * @generated from protobuf enum value: RESET = 2;
+     */
+    RESET = 2
+}
+/**
+ * DetectionRuleState is the state of the evaluation of a DetectionRule
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState
+ */
+export interface GetStatusResponse_DetectionRuleState {
+    /**
+     * DetectionRuleRef is the reference of the DetectionRule.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 1
+     */
+    detectionRuleRef?: ObjectReference;
+    /**
+     * EvaluatedThrough is the time before which the DetectionRule has been
+     * evaluated.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp evaluatedThrough = 2
+     */
+    evaluatedThrough?: Timestamp;
+    /**
+     * LastRunAt is the time of the last evaluation.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp lastRunAt = 3
+     */
+    lastRunAt?: Timestamp;
+    /**
+     * LastRunDuration is the duration of the last evaluation.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration lastRunDuration = 4
+     */
+    lastRunDuration?: Duration;
+    /**
+     * LastError is the error of the last evaluation, if it failed.
+     *
+     * @generated from protobuf field: string lastError = 5
+     */
+    lastError: string;
+}
+/**
+ * ResponsePolicyState is the state of the evaluation of a ResponsePolicy
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState
+ */
+export interface GetStatusResponse_ResponsePolicyState {
+    /**
+     * ResponsePolicyRef is the reference of the ResponsePolicy.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 1
+     */
+    responsePolicyRef?: ObjectReference;
+    /**
+     * LastError is the error of the last evaluation, if it failed (e.g. an
+     * error of its Condition).
+     *
+     * @generated from protobuf field: string lastError = 2
+     */
+    lastError: string;
 }
 /**
  * ClusterConfig is the Cluster-wide configuration of the risk API. There is
@@ -3100,63 +3256,64 @@ export interface ClusterConfig {
  */
 export interface ClusterConfig_Spec {
     /**
-     * Publication sets whether the risk is published to the Users and the
-     * Sessions.
+     * Publication sets the publication of the risk levels.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.ClusterConfig.Spec.Publication publication = 1
      */
     publication?: ClusterConfig_Spec_Publication;
     /**
-     * Responses sets the Cluster-wide options of the ResponsePolicies.
+     * Response sets the Cluster-wide options of the ResponsePolicies and the
+     * ResponseActions.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.ClusterConfig.Spec.Responses responses = 2
+     * @generated from protobuf field: octelium.api.main.risk.v1.ClusterConfig.Spec.Response response = 2
      */
-    responses?: ClusterConfig_Spec_Responses;
-    /**
-     * ProtectedUsers is the list of the names of the Users that no Action is
-     * ever applied to.
-     *
-     * @generated from protobuf field: repeated string protectedUsers = 3
-     */
-    protectedUsers: string[];
-    /**
-     * ProtectedGroups is the list of the names of the Groups whose Users no
-     * Action is ever applied to.
-     *
-     * @generated from protobuf field: repeated string protectedGroups = 4
-     */
-    protectedGroups: string[];
+    response?: ClusterConfig_Spec_Response;
 }
 /**
- * Publication sets whether the risk is published to the Users and the
- * Sessions
+ * Publication sets the publication of the risk levels to the
+ * `status.risk` field of the Users and the Sessions where the Policies can
+ * use them (e.g. `ctx.user.status.risk.level in ["HIGH", "CRITICAL"]`)
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Publication
  */
 export interface ClusterConfig_Spec_Publication {
     /**
-     * IsEnabled publishes the risk levels to the `status.risk` field of
-     * the Users and the Sessions, where the Policies can use them (e.g.
-     * `ctx.session.status.risk.level in ["HIGH", "CRITICAL"]`). A published
-     * risk level expires within 5 minutes unless it is renewed.
-     *
-     * @generated from protobuf field: bool isEnabled = 1
-     */
-    isEnabled: boolean;
-}
-/**
- * Responses sets the Cluster-wide options of the ResponsePolicies
- *
- * @generated from protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Responses
- */
-export interface ClusterConfig_Spec_Responses {
-    /**
-     * IsDisabled stops every ResponsePolicy from creating Actions. The
-     * existing Actions are kept until they expire.
+     * IsDisabled stops publishing the risk levels. The published risk levels
+     * are removed.
      *
      * @generated from protobuf field: bool isDisabled = 1
      */
     isDisabled: boolean;
+}
+/**
+ * Response sets the Cluster-wide options of the ResponsePolicies and the
+ * ResponseActions
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Response
+ */
+export interface ClusterConfig_Spec_Response {
+    /**
+     * IsDisabled stops all the ResponsePolicies from creating
+     * ResponseActions. The existing ResponseActions are not affected.
+     *
+     * @generated from protobuf field: bool isDisabled = 1
+     */
+    isDisabled: boolean;
+    /**
+     * ProtectedUserRefs is the list of the references of the Users that no
+     * ResponseAction can ever be applied to (e.g. the emergency access
+     * Users).
+     *
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference protectedUserRefs = 2
+     */
+    protectedUserRefs: ObjectReference[];
+    /**
+     * ProtectedGroupRefs is the list of the references of the Groups whose
+     * Users no ResponseAction can ever be applied to.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference protectedGroupRefs = 3
+     */
+    protectedGroupRefs: ObjectReference[];
 }
 /**
  * Status is the current status of the ClusterConfig
@@ -3173,7 +3330,7 @@ export interface ClusterConfig_Status {
 export interface GetClusterConfigRequest {
 }
 /**
- * Severity is the impact of a Signal if it is a true positive
+ * Severity is the impact of a Detection if it is a real threat
  *
  * @generated from protobuf enum octelium.api.main.risk.v1.Severity
  */
@@ -3221,7 +3378,7 @@ class Event$Type extends MessageType<Event> {
             { no: 6, name: "mode", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Mode", Service_Spec_Mode] },
             { no: 7, name: "action", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 8, name: "target", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 9, name: "code", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 9, name: "code", kind: "scalar", opt: true, T: 5 /*ScalarType.INT32*/ },
             { no: 10, name: "userRef", kind: "message", T: () => ObjectReference },
             { no: 11, name: "sessionRef", kind: "message", T: () => ObjectReference },
             { no: 12, name: "deviceRef", kind: "message", T: () => ObjectReference },
@@ -3242,7 +3399,6 @@ class Event$Type extends MessageType<Event> {
         message.mode = 0;
         message.action = "";
         message.target = "";
-        message.code = 0;
         message.sourceIP = "";
         message.country = "";
         message.asn = 0;
@@ -3280,7 +3436,7 @@ class Event$Type extends MessageType<Event> {
                 case /* string target */ 8:
                     message.target = reader.string();
                     break;
-                case /* int32 code */ 9:
+                case /* optional int32 code */ 9:
                     message.code = reader.int32();
                     break;
                 case /* octelium.api.main.meta.v1.ObjectReference userRef */ 10:
@@ -3350,8 +3506,8 @@ class Event$Type extends MessageType<Event> {
         /* string target = 8; */
         if (message.target !== "")
             writer.tag(8, WireType.LengthDelimited).string(message.target);
-        /* int32 code = 9; */
-        if (message.code !== 0)
+        /* optional int32 code = 9; */
+        if (message.code !== undefined)
             writer.tag(9, WireType.Varint).int32(message.code);
         /* octelium.api.main.meta.v1.ObjectReference userRef = 10; */
         if (message.userRef)
@@ -3398,38 +3554,32 @@ export const Event = new Event$Type();
 class EventFilter$Type extends MessageType<EventFilter> {
     constructor() {
         super("octelium.api.main.risk.v1.EventFilter", [
-            { no: 1, name: "kinds", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Kind", Event_Kind] },
-            { no: 2, name: "outcomes", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Outcome", Event_Outcome] },
-            { no: 3, name: "modes", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.core.v1.Service.Spec.Mode", Service_Spec_Mode] },
-            { no: 4, name: "actions", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 5, name: "targets", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 6, name: "reasons", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 7, name: "flags", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Flag", Event_Flag] },
-            { no: 8, name: "users", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 9, name: "groups", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 10, name: "userTypes", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.core.v1.User.Spec.Type", User_Spec_Type] },
-            { no: 11, name: "services", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 12, name: "namespaces", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 13, name: "countries", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 14, name: "sourceNetworks", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
+            { no: 1, name: "all", kind: "message", oneof: "type", T: () => EventFilter_All },
+            { no: 2, name: "any", kind: "message", oneof: "type", T: () => EventFilter_Any },
+            { no: 3, name: "not", kind: "message", oneof: "type", T: () => EventFilter },
+            { no: 4, name: "kind", kind: "enum", oneof: "type", T: () => ["octelium.api.main.risk.v1.Event.Kind", Event_Kind] },
+            { no: 5, name: "outcome", kind: "enum", oneof: "type", T: () => ["octelium.api.main.risk.v1.Event.Outcome", Event_Outcome] },
+            { no: 6, name: "reason", kind: "message", oneof: "type", T: () => EventFilter_StringMatch },
+            { no: 7, name: "mode", kind: "enum", oneof: "type", T: () => ["octelium.api.main.core.v1.Service.Spec.Mode", Service_Spec_Mode] },
+            { no: 8, name: "action", kind: "message", oneof: "type", T: () => EventFilter_StringMatch },
+            { no: 9, name: "target", kind: "message", oneof: "type", T: () => EventFilter_StringMatch },
+            { no: 10, name: "code", kind: "message", oneof: "type", T: () => EventFilter_CodeRange },
+            { no: 11, name: "flag", kind: "enum", oneof: "type", T: () => ["octelium.api.main.risk.v1.Event.Flag", Event_Flag] },
+            { no: 12, name: "userRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 13, name: "userType", kind: "enum", oneof: "type", T: () => ["octelium.api.main.core.v1.User.Spec.Type", User_Spec_Type] },
+            { no: 14, name: "groupRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 15, name: "sessionRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 16, name: "deviceRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 17, name: "serviceRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 18, name: "namespaceRef", kind: "message", oneof: "type", T: () => ObjectReference },
+            { no: 19, name: "sourceNetwork", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 20, name: "country", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 21, name: "asn", kind: "scalar", oneof: "type", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ }
         ]);
     }
     create(value?: PartialMessage<EventFilter>): EventFilter {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.kinds = [];
-        message.outcomes = [];
-        message.modes = [];
-        message.actions = [];
-        message.targets = [];
-        message.reasons = [];
-        message.flags = [];
-        message.users = [];
-        message.groups = [];
-        message.userTypes = [];
-        message.services = [];
-        message.namespaces = [];
-        message.countries = [];
-        message.sourceNetworks = [];
+        message.type = { oneofKind: undefined };
         if (value !== undefined)
             reflectionMergePartial<EventFilter>(this, message, value);
         return message;
@@ -3439,67 +3589,131 @@ class EventFilter$Type extends MessageType<EventFilter> {
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* repeated octelium.api.main.risk.v1.Event.Kind kinds */ 1:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.kinds.push(reader.int32());
-                    else
-                        message.kinds.push(reader.int32());
+                case /* octelium.api.main.risk.v1.EventFilter.All all */ 1:
+                    message.type = {
+                        oneofKind: "all",
+                        all: EventFilter_All.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).all)
+                    };
                     break;
-                case /* repeated octelium.api.main.risk.v1.Event.Outcome outcomes */ 2:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.outcomes.push(reader.int32());
-                    else
-                        message.outcomes.push(reader.int32());
+                case /* octelium.api.main.risk.v1.EventFilter.Any any */ 2:
+                    message.type = {
+                        oneofKind: "any",
+                        any: EventFilter_Any.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).any)
+                    };
                     break;
-                case /* repeated octelium.api.main.core.v1.Service.Spec.Mode modes */ 3:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.modes.push(reader.int32());
-                    else
-                        message.modes.push(reader.int32());
+                case /* octelium.api.main.risk.v1.EventFilter not */ 3:
+                    message.type = {
+                        oneofKind: "not",
+                        not: EventFilter.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).not)
+                    };
                     break;
-                case /* repeated string actions */ 4:
-                    message.actions.push(reader.string());
+                case /* octelium.api.main.risk.v1.Event.Kind kind */ 4:
+                    message.type = {
+                        oneofKind: "kind",
+                        kind: reader.int32()
+                    };
                     break;
-                case /* repeated string targets */ 5:
-                    message.targets.push(reader.string());
+                case /* octelium.api.main.risk.v1.Event.Outcome outcome */ 5:
+                    message.type = {
+                        oneofKind: "outcome",
+                        outcome: reader.int32()
+                    };
                     break;
-                case /* repeated string reasons */ 6:
-                    message.reasons.push(reader.string());
+                case /* octelium.api.main.risk.v1.EventFilter.StringMatch reason */ 6:
+                    message.type = {
+                        oneofKind: "reason",
+                        reason: EventFilter_StringMatch.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).reason)
+                    };
                     break;
-                case /* repeated octelium.api.main.risk.v1.Event.Flag flags */ 7:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.flags.push(reader.int32());
-                    else
-                        message.flags.push(reader.int32());
+                case /* octelium.api.main.core.v1.Service.Spec.Mode mode */ 7:
+                    message.type = {
+                        oneofKind: "mode",
+                        mode: reader.int32()
+                    };
                     break;
-                case /* repeated string users */ 8:
-                    message.users.push(reader.string());
+                case /* octelium.api.main.risk.v1.EventFilter.StringMatch action */ 8:
+                    message.type = {
+                        oneofKind: "action",
+                        action: EventFilter_StringMatch.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).action)
+                    };
                     break;
-                case /* repeated string groups */ 9:
-                    message.groups.push(reader.string());
+                case /* octelium.api.main.risk.v1.EventFilter.StringMatch target */ 9:
+                    message.type = {
+                        oneofKind: "target",
+                        target: EventFilter_StringMatch.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).target)
+                    };
                     break;
-                case /* repeated octelium.api.main.core.v1.User.Spec.Type userTypes */ 10:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.userTypes.push(reader.int32());
-                    else
-                        message.userTypes.push(reader.int32());
+                case /* octelium.api.main.risk.v1.EventFilter.CodeRange code */ 10:
+                    message.type = {
+                        oneofKind: "code",
+                        code: EventFilter_CodeRange.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).code)
+                    };
                     break;
-                case /* repeated string services */ 11:
-                    message.services.push(reader.string());
+                case /* octelium.api.main.risk.v1.Event.Flag flag */ 11:
+                    message.type = {
+                        oneofKind: "flag",
+                        flag: reader.int32()
+                    };
                     break;
-                case /* repeated string namespaces */ 12:
-                    message.namespaces.push(reader.string());
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 12:
+                    message.type = {
+                        oneofKind: "userRef",
+                        userRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).userRef)
+                    };
                     break;
-                case /* repeated string countries */ 13:
-                    message.countries.push(reader.string());
+                case /* octelium.api.main.core.v1.User.Spec.Type userType */ 13:
+                    message.type = {
+                        oneofKind: "userType",
+                        userType: reader.int32()
+                    };
                     break;
-                case /* repeated string sourceNetworks */ 14:
-                    message.sourceNetworks.push(reader.string());
+                case /* octelium.api.main.meta.v1.ObjectReference groupRef */ 14:
+                    message.type = {
+                        oneofKind: "groupRef",
+                        groupRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).groupRef)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 15:
+                    message.type = {
+                        oneofKind: "sessionRef",
+                        sessionRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).sessionRef)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference deviceRef */ 16:
+                    message.type = {
+                        oneofKind: "deviceRef",
+                        deviceRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).deviceRef)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 17:
+                    message.type = {
+                        oneofKind: "serviceRef",
+                        serviceRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).serviceRef)
+                    };
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference namespaceRef */ 18:
+                    message.type = {
+                        oneofKind: "namespaceRef",
+                        namespaceRef: ObjectReference.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).namespaceRef)
+                    };
+                    break;
+                case /* string sourceNetwork */ 19:
+                    message.type = {
+                        oneofKind: "sourceNetwork",
+                        sourceNetwork: reader.string()
+                    };
+                    break;
+                case /* string country */ 20:
+                    message.type = {
+                        oneofKind: "country",
+                        country: reader.string()
+                    };
+                    break;
+                case /* int64 asn */ 21:
+                    message.type = {
+                        oneofKind: "asn",
+                        asn: reader.int64().toNumber()
+                    };
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -3513,68 +3727,69 @@ class EventFilter$Type extends MessageType<EventFilter> {
         return message;
     }
     internalBinaryWrite(message: EventFilter, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.risk.v1.Event.Kind kinds = 1; */
-        if (message.kinds.length) {
-            writer.tag(1, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.kinds.length; i++)
-                writer.int32(message.kinds[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Event.Outcome outcomes = 2; */
-        if (message.outcomes.length) {
-            writer.tag(2, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.outcomes.length; i++)
-                writer.int32(message.outcomes[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.core.v1.Service.Spec.Mode modes = 3; */
-        if (message.modes.length) {
-            writer.tag(3, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.modes.length; i++)
-                writer.int32(message.modes[i]);
-            writer.join();
-        }
-        /* repeated string actions = 4; */
-        for (let i = 0; i < message.actions.length; i++)
-            writer.tag(4, WireType.LengthDelimited).string(message.actions[i]);
-        /* repeated string targets = 5; */
-        for (let i = 0; i < message.targets.length; i++)
-            writer.tag(5, WireType.LengthDelimited).string(message.targets[i]);
-        /* repeated string reasons = 6; */
-        for (let i = 0; i < message.reasons.length; i++)
-            writer.tag(6, WireType.LengthDelimited).string(message.reasons[i]);
-        /* repeated octelium.api.main.risk.v1.Event.Flag flags = 7; */
-        if (message.flags.length) {
-            writer.tag(7, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.flags.length; i++)
-                writer.int32(message.flags[i]);
-            writer.join();
-        }
-        /* repeated string users = 8; */
-        for (let i = 0; i < message.users.length; i++)
-            writer.tag(8, WireType.LengthDelimited).string(message.users[i]);
-        /* repeated string groups = 9; */
-        for (let i = 0; i < message.groups.length; i++)
-            writer.tag(9, WireType.LengthDelimited).string(message.groups[i]);
-        /* repeated octelium.api.main.core.v1.User.Spec.Type userTypes = 10; */
-        if (message.userTypes.length) {
-            writer.tag(10, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.userTypes.length; i++)
-                writer.int32(message.userTypes[i]);
-            writer.join();
-        }
-        /* repeated string services = 11; */
-        for (let i = 0; i < message.services.length; i++)
-            writer.tag(11, WireType.LengthDelimited).string(message.services[i]);
-        /* repeated string namespaces = 12; */
-        for (let i = 0; i < message.namespaces.length; i++)
-            writer.tag(12, WireType.LengthDelimited).string(message.namespaces[i]);
-        /* repeated string countries = 13; */
-        for (let i = 0; i < message.countries.length; i++)
-            writer.tag(13, WireType.LengthDelimited).string(message.countries[i]);
-        /* repeated string sourceNetworks = 14; */
-        for (let i = 0; i < message.sourceNetworks.length; i++)
-            writer.tag(14, WireType.LengthDelimited).string(message.sourceNetworks[i]);
+        /* octelium.api.main.risk.v1.EventFilter.All all = 1; */
+        if (message.type.oneofKind === "all")
+            EventFilter_All.internalBinaryWrite(message.type.all, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.EventFilter.Any any = 2; */
+        if (message.type.oneofKind === "any")
+            EventFilter_Any.internalBinaryWrite(message.type.any, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.EventFilter not = 3; */
+        if (message.type.oneofKind === "not")
+            EventFilter.internalBinaryWrite(message.type.not, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Event.Kind kind = 4; */
+        if (message.type.oneofKind === "kind")
+            writer.tag(4, WireType.Varint).int32(message.type.kind);
+        /* octelium.api.main.risk.v1.Event.Outcome outcome = 5; */
+        if (message.type.oneofKind === "outcome")
+            writer.tag(5, WireType.Varint).int32(message.type.outcome);
+        /* octelium.api.main.risk.v1.EventFilter.StringMatch reason = 6; */
+        if (message.type.oneofKind === "reason")
+            EventFilter_StringMatch.internalBinaryWrite(message.type.reason, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Mode mode = 7; */
+        if (message.type.oneofKind === "mode")
+            writer.tag(7, WireType.Varint).int32(message.type.mode);
+        /* octelium.api.main.risk.v1.EventFilter.StringMatch action = 8; */
+        if (message.type.oneofKind === "action")
+            EventFilter_StringMatch.internalBinaryWrite(message.type.action, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.EventFilter.StringMatch target = 9; */
+        if (message.type.oneofKind === "target")
+            EventFilter_StringMatch.internalBinaryWrite(message.type.target, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.EventFilter.CodeRange code = 10; */
+        if (message.type.oneofKind === "code")
+            EventFilter_CodeRange.internalBinaryWrite(message.type.code, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Event.Flag flag = 11; */
+        if (message.type.oneofKind === "flag")
+            writer.tag(11, WireType.Varint).int32(message.type.flag);
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 12; */
+        if (message.type.oneofKind === "userRef")
+            ObjectReference.internalBinaryWrite(message.type.userRef, writer.tag(12, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.User.Spec.Type userType = 13; */
+        if (message.type.oneofKind === "userType")
+            writer.tag(13, WireType.Varint).int32(message.type.userType);
+        /* octelium.api.main.meta.v1.ObjectReference groupRef = 14; */
+        if (message.type.oneofKind === "groupRef")
+            ObjectReference.internalBinaryWrite(message.type.groupRef, writer.tag(14, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 15; */
+        if (message.type.oneofKind === "sessionRef")
+            ObjectReference.internalBinaryWrite(message.type.sessionRef, writer.tag(15, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference deviceRef = 16; */
+        if (message.type.oneofKind === "deviceRef")
+            ObjectReference.internalBinaryWrite(message.type.deviceRef, writer.tag(16, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 17; */
+        if (message.type.oneofKind === "serviceRef")
+            ObjectReference.internalBinaryWrite(message.type.serviceRef, writer.tag(17, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference namespaceRef = 18; */
+        if (message.type.oneofKind === "namespaceRef")
+            ObjectReference.internalBinaryWrite(message.type.namespaceRef, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
+        /* string sourceNetwork = 19; */
+        if (message.type.oneofKind === "sourceNetwork")
+            writer.tag(19, WireType.LengthDelimited).string(message.type.sourceNetwork);
+        /* string country = 20; */
+        if (message.type.oneofKind === "country")
+            writer.tag(20, WireType.LengthDelimited).string(message.type.country);
+        /* int64 asn = 21; */
+        if (message.type.oneofKind === "asn")
+            writer.tag(21, WireType.Varint).int64(message.type.asn);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -3585,6 +3800,1386 @@ class EventFilter$Type extends MessageType<EventFilter> {
  * @generated MessageType for protobuf message octelium.api.main.risk.v1.EventFilter
  */
 export const EventFilter = new EventFilter$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class EventFilter_All$Type extends MessageType<EventFilter_All> {
+    constructor() {
+        super("octelium.api.main.risk.v1.EventFilter.All", [
+            { no: 1, name: "of", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => EventFilter }
+        ]);
+    }
+    create(value?: PartialMessage<EventFilter_All>): EventFilter_All {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.of = [];
+        if (value !== undefined)
+            reflectionMergePartial<EventFilter_All>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: EventFilter_All): EventFilter_All {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.EventFilter of */ 1:
+                    message.of.push(EventFilter.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: EventFilter_All, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.EventFilter of = 1; */
+        for (let i = 0; i < message.of.length; i++)
+            EventFilter.internalBinaryWrite(message.of[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.EventFilter.All
+ */
+export const EventFilter_All = new EventFilter_All$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class EventFilter_Any$Type extends MessageType<EventFilter_Any> {
+    constructor() {
+        super("octelium.api.main.risk.v1.EventFilter.Any", [
+            { no: 1, name: "of", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => EventFilter }
+        ]);
+    }
+    create(value?: PartialMessage<EventFilter_Any>): EventFilter_Any {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.of = [];
+        if (value !== undefined)
+            reflectionMergePartial<EventFilter_Any>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: EventFilter_Any): EventFilter_Any {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.EventFilter of */ 1:
+                    message.of.push(EventFilter.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: EventFilter_Any, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.EventFilter of = 1; */
+        for (let i = 0; i < message.of.length; i++)
+            EventFilter.internalBinaryWrite(message.of[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.EventFilter.Any
+ */
+export const EventFilter_Any = new EventFilter_Any$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class EventFilter_StringMatch$Type extends MessageType<EventFilter_StringMatch> {
+    constructor() {
+        super("octelium.api.main.risk.v1.EventFilter.StringMatch", [
+            { no: 1, name: "exact", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "prefix", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "suffix", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "contains", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<EventFilter_StringMatch>): EventFilter_StringMatch {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<EventFilter_StringMatch>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: EventFilter_StringMatch): EventFilter_StringMatch {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string exact */ 1:
+                    message.type = {
+                        oneofKind: "exact",
+                        exact: reader.string()
+                    };
+                    break;
+                case /* string prefix */ 2:
+                    message.type = {
+                        oneofKind: "prefix",
+                        prefix: reader.string()
+                    };
+                    break;
+                case /* string suffix */ 3:
+                    message.type = {
+                        oneofKind: "suffix",
+                        suffix: reader.string()
+                    };
+                    break;
+                case /* string contains */ 4:
+                    message.type = {
+                        oneofKind: "contains",
+                        contains: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: EventFilter_StringMatch, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string exact = 1; */
+        if (message.type.oneofKind === "exact")
+            writer.tag(1, WireType.LengthDelimited).string(message.type.exact);
+        /* string prefix = 2; */
+        if (message.type.oneofKind === "prefix")
+            writer.tag(2, WireType.LengthDelimited).string(message.type.prefix);
+        /* string suffix = 3; */
+        if (message.type.oneofKind === "suffix")
+            writer.tag(3, WireType.LengthDelimited).string(message.type.suffix);
+        /* string contains = 4; */
+        if (message.type.oneofKind === "contains")
+            writer.tag(4, WireType.LengthDelimited).string(message.type.contains);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.EventFilter.StringMatch
+ */
+export const EventFilter_StringMatch = new EventFilter_StringMatch$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class EventFilter_CodeRange$Type extends MessageType<EventFilter_CodeRange> {
+    constructor() {
+        super("octelium.api.main.risk.v1.EventFilter.CodeRange", [
+            { no: 1, name: "min", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 2, name: "max", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<EventFilter_CodeRange>): EventFilter_CodeRange {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.min = 0;
+        message.max = 0;
+        if (value !== undefined)
+            reflectionMergePartial<EventFilter_CodeRange>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: EventFilter_CodeRange): EventFilter_CodeRange {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* int32 min */ 1:
+                    message.min = reader.int32();
+                    break;
+                case /* int32 max */ 2:
+                    message.max = reader.int32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: EventFilter_CodeRange, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* int32 min = 1; */
+        if (message.min !== 0)
+            writer.tag(1, WireType.Varint).int32(message.min);
+        /* int32 max = 2; */
+        if (message.max !== 0)
+            writer.tag(2, WireType.Varint).int32(message.max);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.EventFilter.CodeRange
+ */
+export const EventFilter_CodeRange = new EventFilter_CodeRange$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule$Type extends MessageType<DetectionRule> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "metadata", kind: "message", T: () => Metadata },
+            { no: 4, name: "spec", kind: "message", T: () => DetectionRule_Spec },
+            { no: 5, name: "status", kind: "message", T: () => DetectionRule_Status }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule>): DetectionRule {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule): DetectionRule {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
+                    message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec spec */ 4:
+                    message.spec = DetectionRule_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Status status */ 5:
+                    message.status = DetectionRule_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* octelium.api.main.meta.v1.Metadata metadata = 3; */
+        if (message.metadata)
+            Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Spec spec = 4; */
+        if (message.spec)
+            DetectionRule_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Status status = 5; */
+        if (message.status)
+            DetectionRule_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule
+ */
+export const DetectionRule = new DetectionRule$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec$Type extends MessageType<DetectionRule_Spec> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec", [
+            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "severity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 3, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.DetectionRule.Spec.Category", DetectionRule_Spec_Category] },
+            { no: 4, name: "filter", kind: "message", T: () => EventFilter },
+            { no: 5, name: "exceptions", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule_Spec_Exception },
+            { no: 6, name: "mergePeriod", kind: "message", T: () => Duration },
+            { no: 7, name: "risk", kind: "message", T: () => DetectionRule_Spec_Risk },
+            { no: 8, name: "threshold", kind: "message", oneof: "type", T: () => DetectionRule_Spec_Threshold },
+            { no: 9, name: "newValue", kind: "message", oneof: "type", T: () => DetectionRule_Spec_NewValue },
+            { no: 10, name: "sequence", kind: "message", oneof: "type", T: () => DetectionRule_Spec_Sequence },
+            { no: 11, name: "impossibleTravel", kind: "message", oneof: "type", T: () => DetectionRule_Spec_ImpossibleTravel }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec>): DetectionRule_Spec {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.isDisabled = false;
+        message.severity = 0;
+        message.category = 0;
+        message.exceptions = [];
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec): DetectionRule_Spec {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* bool isDisabled */ 1:
+                    message.isDisabled = reader.bool();
+                    break;
+                case /* octelium.api.main.risk.v1.Severity severity */ 2:
+                    message.severity = reader.int32();
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Category category */ 3:
+                    message.category = reader.int32();
+                    break;
+                case /* octelium.api.main.risk.v1.EventFilter filter */ 4:
+                    message.filter = EventFilter.internalBinaryRead(reader, reader.uint32(), options, message.filter);
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Exception exceptions */ 5:
+                    message.exceptions.push(DetectionRule_Spec_Exception.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.Duration mergePeriod */ 6:
+                    message.mergePeriod = Duration.internalBinaryRead(reader, reader.uint32(), options, message.mergePeriod);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Risk risk */ 7:
+                    message.risk = DetectionRule_Spec_Risk.internalBinaryRead(reader, reader.uint32(), options, message.risk);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Threshold threshold */ 8:
+                    message.type = {
+                        oneofKind: "threshold",
+                        threshold: DetectionRule_Spec_Threshold.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).threshold)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.NewValue newValue */ 9:
+                    message.type = {
+                        oneofKind: "newValue",
+                        newValue: DetectionRule_Spec_NewValue.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).newValue)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Sequence sequence */ 10:
+                    message.type = {
+                        oneofKind: "sequence",
+                        sequence: DetectionRule_Spec_Sequence.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).sequence)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel impossibleTravel */ 11:
+                    message.type = {
+                        oneofKind: "impossibleTravel",
+                        impossibleTravel: DetectionRule_Spec_ImpossibleTravel.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).impossibleTravel)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool isDisabled = 1; */
+        if (message.isDisabled !== false)
+            writer.tag(1, WireType.Varint).bool(message.isDisabled);
+        /* octelium.api.main.risk.v1.Severity severity = 2; */
+        if (message.severity !== 0)
+            writer.tag(2, WireType.Varint).int32(message.severity);
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Category category = 3; */
+        if (message.category !== 0)
+            writer.tag(3, WireType.Varint).int32(message.category);
+        /* octelium.api.main.risk.v1.EventFilter filter = 4; */
+        if (message.filter)
+            EventFilter.internalBinaryWrite(message.filter, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Exception exceptions = 5; */
+        for (let i = 0; i < message.exceptions.length; i++)
+            DetectionRule_Spec_Exception.internalBinaryWrite(message.exceptions[i], writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.Duration mergePeriod = 6; */
+        if (message.mergePeriod)
+            Duration.internalBinaryWrite(message.mergePeriod, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Risk risk = 7; */
+        if (message.risk)
+            DetectionRule_Spec_Risk.internalBinaryWrite(message.risk, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Threshold threshold = 8; */
+        if (message.type.oneofKind === "threshold")
+            DetectionRule_Spec_Threshold.internalBinaryWrite(message.type.threshold, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.NewValue newValue = 9; */
+        if (message.type.oneofKind === "newValue")
+            DetectionRule_Spec_NewValue.internalBinaryWrite(message.type.newValue, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Sequence sequence = 10; */
+        if (message.type.oneofKind === "sequence")
+            DetectionRule_Spec_Sequence.internalBinaryWrite(message.type.sequence, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel impossibleTravel = 11; */
+        if (message.type.oneofKind === "impossibleTravel")
+            DetectionRule_Spec_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec
+ */
+export const DetectionRule_Spec = new DetectionRule_Spec$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Exception$Type extends MessageType<DetectionRule_Spec_Exception> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Exception", [
+            { no: 1, name: "filter", kind: "message", T: () => EventFilter },
+            { no: 2, name: "description", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Exception>): DetectionRule_Spec_Exception {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.description = "";
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Exception>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Exception): DetectionRule_Spec_Exception {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.EventFilter filter */ 1:
+                    message.filter = EventFilter.internalBinaryRead(reader, reader.uint32(), options, message.filter);
+                    break;
+                case /* string description */ 2:
+                    message.description = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp expiresAt */ 3:
+                    message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Exception, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.EventFilter filter = 1; */
+        if (message.filter)
+            EventFilter.internalBinaryWrite(message.filter, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string description = 2; */
+        if (message.description !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.description);
+        /* google.protobuf.Timestamp expiresAt = 3; */
+        if (message.expiresAt)
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Exception
+ */
+export const DetectionRule_Spec_Exception = new DetectionRule_Spec_Exception$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Risk$Type extends MessageType<DetectionRule_Spec_Risk> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Risk", [
+            { no: 1, name: "target", kind: "enum", T: () => ["octelium.api.main.risk.v1.EntityRisk.Kind", EntityRisk_Kind] },
+            { no: 2, name: "duration", kind: "message", T: () => Duration }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Risk>): DetectionRule_Spec_Risk {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.target = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Risk>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Risk): DetectionRule_Spec_Risk {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.EntityRisk.Kind target */ 1:
+                    message.target = reader.int32();
+                    break;
+                case /* octelium.api.main.meta.v1.Duration duration */ 2:
+                    message.duration = Duration.internalBinaryRead(reader, reader.uint32(), options, message.duration);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Risk, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.EntityRisk.Kind target = 1; */
+        if (message.target !== 0)
+            writer.tag(1, WireType.Varint).int32(message.target);
+        /* octelium.api.main.meta.v1.Duration duration = 2; */
+        if (message.duration)
+            Duration.internalBinaryWrite(message.duration, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Risk
+ */
+export const DetectionRule_Spec_Risk = new DetectionRule_Spec_Risk$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Threshold$Type extends MessageType<DetectionRule_Spec_Threshold> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Threshold", [
+            { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 2, name: "window", kind: "message", T: () => Duration },
+            { no: 3, name: "minCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 4, name: "distinctCounts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule_Spec_Threshold_DistinctCount }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Threshold>): DetectionRule_Spec_Threshold {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.groupBy = [];
+        message.minCount = 0;
+        message.distinctCounts = [];
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Threshold>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Threshold): DetectionRule_Spec_Threshold {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.Event.Field groupBy */ 1:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.groupBy.push(reader.int32());
+                    else
+                        message.groupBy.push(reader.int32());
+                    break;
+                case /* octelium.api.main.meta.v1.Duration window */ 2:
+                    message.window = Duration.internalBinaryRead(reader, reader.uint32(), options, message.window);
+                    break;
+                case /* uint32 minCount */ 3:
+                    message.minCount = reader.uint32();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount distinctCounts */ 4:
+                    message.distinctCounts.push(DetectionRule_Spec_Threshold_DistinctCount.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Threshold, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.Event.Field groupBy = 1; */
+        if (message.groupBy.length) {
+            writer.tag(1, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.groupBy.length; i++)
+                writer.int32(message.groupBy[i]);
+            writer.join();
+        }
+        /* octelium.api.main.meta.v1.Duration window = 2; */
+        if (message.window)
+            Duration.internalBinaryWrite(message.window, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 minCount = 3; */
+        if (message.minCount !== 0)
+            writer.tag(3, WireType.Varint).uint32(message.minCount);
+        /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount distinctCounts = 4; */
+        for (let i = 0; i < message.distinctCounts.length; i++)
+            DetectionRule_Spec_Threshold_DistinctCount.internalBinaryWrite(message.distinctCounts[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold
+ */
+export const DetectionRule_Spec_Threshold = new DetectionRule_Spec_Threshold$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Threshold_DistinctCount$Type extends MessageType<DetectionRule_Spec_Threshold_DistinctCount> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount", [
+            { no: 1, name: "field", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 2, name: "min", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Threshold_DistinctCount>): DetectionRule_Spec_Threshold_DistinctCount {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.field = 0;
+        message.min = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Threshold_DistinctCount>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Threshold_DistinctCount): DetectionRule_Spec_Threshold_DistinctCount {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Event.Field field */ 1:
+                    message.field = reader.int32();
+                    break;
+                case /* uint32 min */ 2:
+                    message.min = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Threshold_DistinctCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Event.Field field = 1; */
+        if (message.field !== 0)
+            writer.tag(1, WireType.Varint).int32(message.field);
+        /* uint32 min = 2; */
+        if (message.min !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.min);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount
+ */
+export const DetectionRule_Spec_Threshold_DistinctCount = new DetectionRule_Spec_Threshold_DistinctCount$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_NewValue$Type extends MessageType<DetectionRule_Spec_NewValue> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.NewValue", [
+            { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 2, name: "fields", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 3, name: "learningPeriod", kind: "message", T: () => Duration },
+            { no: 4, name: "minActiveDays", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_NewValue>): DetectionRule_Spec_NewValue {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.groupBy = [];
+        message.fields = [];
+        message.minActiveDays = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_NewValue>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_NewValue): DetectionRule_Spec_NewValue {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.Event.Field groupBy */ 1:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.groupBy.push(reader.int32());
+                    else
+                        message.groupBy.push(reader.int32());
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Event.Field fields */ 2:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.fields.push(reader.int32());
+                    else
+                        message.fields.push(reader.int32());
+                    break;
+                case /* octelium.api.main.meta.v1.Duration learningPeriod */ 3:
+                    message.learningPeriod = Duration.internalBinaryRead(reader, reader.uint32(), options, message.learningPeriod);
+                    break;
+                case /* uint32 minActiveDays */ 4:
+                    message.minActiveDays = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_NewValue, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.Event.Field groupBy = 1; */
+        if (message.groupBy.length) {
+            writer.tag(1, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.groupBy.length; i++)
+                writer.int32(message.groupBy[i]);
+            writer.join();
+        }
+        /* repeated octelium.api.main.risk.v1.Event.Field fields = 2; */
+        if (message.fields.length) {
+            writer.tag(2, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.fields.length; i++)
+                writer.int32(message.fields[i]);
+            writer.join();
+        }
+        /* octelium.api.main.meta.v1.Duration learningPeriod = 3; */
+        if (message.learningPeriod)
+            Duration.internalBinaryWrite(message.learningPeriod, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 minActiveDays = 4; */
+        if (message.minActiveDays !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.minActiveDays);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.NewValue
+ */
+export const DetectionRule_Spec_NewValue = new DetectionRule_Spec_NewValue$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Sequence$Type extends MessageType<DetectionRule_Spec_Sequence> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Sequence", [
+            { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 2, name: "first", kind: "message", T: () => EventFilter },
+            { no: 3, name: "minFirstCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 4, name: "last", kind: "message", T: () => EventFilter },
+            { no: 5, name: "window", kind: "message", T: () => Duration }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Sequence>): DetectionRule_Spec_Sequence {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.groupBy = [];
+        message.minFirstCount = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Sequence>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Sequence): DetectionRule_Spec_Sequence {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.Event.Field groupBy */ 1:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.groupBy.push(reader.int32());
+                    else
+                        message.groupBy.push(reader.int32());
+                    break;
+                case /* octelium.api.main.risk.v1.EventFilter first */ 2:
+                    message.first = EventFilter.internalBinaryRead(reader, reader.uint32(), options, message.first);
+                    break;
+                case /* uint32 minFirstCount */ 3:
+                    message.minFirstCount = reader.uint32();
+                    break;
+                case /* octelium.api.main.risk.v1.EventFilter last */ 4:
+                    message.last = EventFilter.internalBinaryRead(reader, reader.uint32(), options, message.last);
+                    break;
+                case /* octelium.api.main.meta.v1.Duration window */ 5:
+                    message.window = Duration.internalBinaryRead(reader, reader.uint32(), options, message.window);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Sequence, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.Event.Field groupBy = 1; */
+        if (message.groupBy.length) {
+            writer.tag(1, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.groupBy.length; i++)
+                writer.int32(message.groupBy[i]);
+            writer.join();
+        }
+        /* octelium.api.main.risk.v1.EventFilter first = 2; */
+        if (message.first)
+            EventFilter.internalBinaryWrite(message.first, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 minFirstCount = 3; */
+        if (message.minFirstCount !== 0)
+            writer.tag(3, WireType.Varint).uint32(message.minFirstCount);
+        /* octelium.api.main.risk.v1.EventFilter last = 4; */
+        if (message.last)
+            EventFilter.internalBinaryWrite(message.last, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.Duration window = 5; */
+        if (message.window)
+            Duration.internalBinaryWrite(message.window, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Sequence
+ */
+export const DetectionRule_Spec_Sequence = new DetectionRule_Spec_Sequence$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_ImpossibleTravel$Type extends MessageType<DetectionRule_Spec_ImpossibleTravel> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel", [
+            { no: 1, name: "maxSpeedKmh", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 2, name: "minDistanceKm", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_ImpossibleTravel>): DetectionRule_Spec_ImpossibleTravel {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.maxSpeedKmh = 0;
+        message.minDistanceKm = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_ImpossibleTravel>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_ImpossibleTravel): DetectionRule_Spec_ImpossibleTravel {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 maxSpeedKmh */ 1:
+                    message.maxSpeedKmh = reader.uint32();
+                    break;
+                case /* uint32 minDistanceKm */ 2:
+                    message.minDistanceKm = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_ImpossibleTravel, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 maxSpeedKmh = 1; */
+        if (message.maxSpeedKmh !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.maxSpeedKmh);
+        /* uint32 minDistanceKm = 2; */
+        if (message.minDistanceKm !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.minDistanceKm);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel
+ */
+export const DetectionRule_Spec_ImpossibleTravel = new DetectionRule_Spec_ImpossibleTravel$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Status$Type extends MessageType<DetectionRule_Status> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Status", []);
+    }
+    create(value?: PartialMessage<DetectionRule_Status>): DetectionRule_Status {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Status>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Status): DetectionRule_Status {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Status
+ */
+export const DetectionRule_Status = new DetectionRule_Status$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRuleList$Type extends MessageType<DetectionRuleList> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRuleList", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule },
+            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRuleList>): DetectionRuleList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRuleList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRuleList): DetectionRuleList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRule items */ 3:
+                    message.items.push(DetectionRule.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
+                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRuleList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* repeated octelium.api.main.risk.v1.DetectionRule items = 3; */
+        for (let i = 0; i < message.items.length; i++)
+            DetectionRule.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
+        if (message.listResponseMeta)
+            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRuleList
+ */
+export const DetectionRuleList = new DetectionRuleList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListDetectionRuleOptions$Type extends MessageType<ListDetectionRuleOptions> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ListDetectionRuleOptions", [
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
+        ]);
+    }
+    create(value?: PartialMessage<ListDetectionRuleOptions>): ListDetectionRuleOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ListDetectionRuleOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListDetectionRuleOptions): ListDetectionRuleOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
+                    message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListDetectionRuleOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
+        if (message.common)
+            CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListDetectionRuleOptions
+ */
+export const ListDetectionRuleOptions = new ListDetectionRuleOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRuleTemplate$Type extends MessageType<DetectionRuleTemplate> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRuleTemplate", [
+            { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "displayName", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "description", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "spec", kind: "message", T: () => DetectionRule_Spec }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRuleTemplate>): DetectionRuleTemplate {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.name = "";
+        message.displayName = "";
+        message.description = "";
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRuleTemplate>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRuleTemplate): DetectionRuleTemplate {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string name */ 1:
+                    message.name = reader.string();
+                    break;
+                case /* string displayName */ 2:
+                    message.displayName = reader.string();
+                    break;
+                case /* string description */ 3:
+                    message.description = reader.string();
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec spec */ 4:
+                    message.spec = DetectionRule_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRuleTemplate, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string name = 1; */
+        if (message.name !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.name);
+        /* string displayName = 2; */
+        if (message.displayName !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.displayName);
+        /* string description = 3; */
+        if (message.description !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.description);
+        /* octelium.api.main.risk.v1.DetectionRule.Spec spec = 4; */
+        if (message.spec)
+            DetectionRule_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRuleTemplate
+ */
+export const DetectionRuleTemplate = new DetectionRuleTemplate$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRuleTemplateList$Type extends MessageType<DetectionRuleTemplateList> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRuleTemplateList", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRuleTemplate },
+            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRuleTemplateList>): DetectionRuleTemplateList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRuleTemplateList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRuleTemplateList): DetectionRuleTemplateList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRuleTemplate items */ 3:
+                    message.items.push(DetectionRuleTemplate.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
+                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRuleTemplateList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* repeated octelium.api.main.risk.v1.DetectionRuleTemplate items = 3; */
+        for (let i = 0; i < message.items.length; i++)
+            DetectionRuleTemplate.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
+        if (message.listResponseMeta)
+            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRuleTemplateList
+ */
+export const DetectionRuleTemplateList = new DetectionRuleTemplateList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListDetectionRuleTemplateOptions$Type extends MessageType<ListDetectionRuleTemplateOptions> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ListDetectionRuleTemplateOptions", []);
+    }
+    create(value?: PartialMessage<ListDetectionRuleTemplateOptions>): ListDetectionRuleTemplateOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ListDetectionRuleTemplateOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListDetectionRuleTemplateOptions): ListDetectionRuleTemplateOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListDetectionRuleTemplateOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListDetectionRuleTemplateOptions
+ */
+export const ListDetectionRuleTemplateOptions = new ListDetectionRuleTemplateOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class PreviewDetectionRuleRequest$Type extends MessageType<PreviewDetectionRuleRequest> {
+    constructor() {
+        super("octelium.api.main.risk.v1.PreviewDetectionRuleRequest", [
+            { no: 1, name: "spec", kind: "message", T: () => DetectionRule_Spec },
+            { no: 2, name: "from", kind: "message", T: () => Timestamp },
+            { no: 3, name: "to", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<PreviewDetectionRuleRequest>): PreviewDetectionRuleRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<PreviewDetectionRuleRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: PreviewDetectionRuleRequest): PreviewDetectionRuleRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec spec */ 1:
+                    message.spec = DetectionRule_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                case /* google.protobuf.Timestamp from */ 2:
+                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
+                    break;
+                case /* google.protobuf.Timestamp to */ 3:
+                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: PreviewDetectionRuleRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.DetectionRule.Spec spec = 1; */
+        if (message.spec)
+            DetectionRule_Spec.internalBinaryWrite(message.spec, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp from = 2; */
+        if (message.from)
+            Timestamp.internalBinaryWrite(message.from, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp to = 3; */
+        if (message.to)
+            Timestamp.internalBinaryWrite(message.to, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.PreviewDetectionRuleRequest
+ */
+export const PreviewDetectionRuleRequest = new PreviewDetectionRuleRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class PreviewDetectionRuleResponse$Type extends MessageType<PreviewDetectionRuleResponse> {
+    constructor() {
+        super("octelium.api.main.risk.v1.PreviewDetectionRuleResponse", [
+            { no: 1, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection },
+            { no: 2, name: "totalCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 3, name: "from", kind: "message", T: () => Timestamp },
+            { no: 4, name: "to", kind: "message", T: () => Timestamp },
+            { no: 5, name: "isPartial", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<PreviewDetectionRuleResponse>): PreviewDetectionRuleResponse {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.items = [];
+        message.totalCount = 0;
+        message.isPartial = false;
+        if (value !== undefined)
+            reflectionMergePartial<PreviewDetectionRuleResponse>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: PreviewDetectionRuleResponse): PreviewDetectionRuleResponse {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.Detection items */ 1:
+                    message.items.push(Detection.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* uint32 totalCount */ 2:
+                    message.totalCount = reader.uint32();
+                    break;
+                case /* google.protobuf.Timestamp from */ 3:
+                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
+                    break;
+                case /* google.protobuf.Timestamp to */ 4:
+                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
+                    break;
+                case /* bool isPartial */ 5:
+                    message.isPartial = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: PreviewDetectionRuleResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.Detection items = 1; */
+        for (let i = 0; i < message.items.length; i++)
+            Detection.internalBinaryWrite(message.items[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 totalCount = 2; */
+        if (message.totalCount !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.totalCount);
+        /* google.protobuf.Timestamp from = 3; */
+        if (message.from)
+            Timestamp.internalBinaryWrite(message.from, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp to = 4; */
+        if (message.to)
+            Timestamp.internalBinaryWrite(message.to, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* bool isPartial = 5; */
+        if (message.isPartial !== false)
+            writer.tag(5, WireType.Varint).bool(message.isPartial);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.PreviewDetectionRuleResponse
+ */
+export const PreviewDetectionRuleResponse = new PreviewDetectionRuleResponse$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Detection$Type extends MessageType<Detection> {
     constructor() {
@@ -3664,29 +5259,10 @@ export const Detection = new Detection$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Detection_Spec$Type extends MessageType<Detection_Spec> {
     constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec", [
-            { no: 1, name: "severity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
-            { no: 2, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Spec.Category", Detection_Spec_Category] },
-            { no: 3, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 4, name: "interval", kind: "message", T: () => Duration },
-            { no: 5, name: "suppression", kind: "message", T: () => Duration },
-            { no: 6, name: "filter", kind: "message", T: () => EventFilter },
-            { no: 7, name: "exceptions", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => EventFilter },
-            { no: 8, name: "threshold", kind: "message", oneof: "type", T: () => Detection_Spec_Threshold },
-            { no: 9, name: "newValue", kind: "message", oneof: "type", T: () => Detection_Spec_NewValue },
-            { no: 10, name: "sequence", kind: "message", oneof: "type", T: () => Detection_Spec_Sequence },
-            { no: 11, name: "impossibleTravel", kind: "message", oneof: "type", T: () => Detection_Spec_ImpossibleTravel },
-            { no: 12, name: "riskTarget", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Spec.RiskTarget", Detection_Spec_RiskTarget] }
-        ]);
+        super("octelium.api.main.risk.v1.Detection.Spec", []);
     }
     create(value?: PartialMessage<Detection_Spec>): Detection_Spec {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.severity = 0;
-        message.category = 0;
-        message.isDisabled = false;
-        message.exceptions = [];
-        message.type = { oneofKind: undefined };
-        message.riskTarget = 0;
         if (value !== undefined)
             reflectionMergePartial<Detection_Spec>(this, message, value);
         return message;
@@ -3696,54 +5272,6 @@ class Detection_Spec$Type extends MessageType<Detection_Spec> {
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Severity severity */ 1:
-                    message.severity = reader.int32();
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.Category category */ 2:
-                    message.category = reader.int32();
-                    break;
-                case /* bool isDisabled */ 3:
-                    message.isDisabled = reader.bool();
-                    break;
-                case /* octelium.api.main.meta.v1.Duration interval */ 4:
-                    message.interval = Duration.internalBinaryRead(reader, reader.uint32(), options, message.interval);
-                    break;
-                case /* octelium.api.main.meta.v1.Duration suppression */ 5:
-                    message.suppression = Duration.internalBinaryRead(reader, reader.uint32(), options, message.suppression);
-                    break;
-                case /* octelium.api.main.risk.v1.EventFilter filter */ 6:
-                    message.filter = EventFilter.internalBinaryRead(reader, reader.uint32(), options, message.filter);
-                    break;
-                case /* repeated octelium.api.main.risk.v1.EventFilter exceptions */ 7:
-                    message.exceptions.push(EventFilter.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.Threshold threshold */ 8:
-                    message.type = {
-                        oneofKind: "threshold",
-                        threshold: Detection_Spec_Threshold.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).threshold)
-                    };
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.NewValue newValue */ 9:
-                    message.type = {
-                        oneofKind: "newValue",
-                        newValue: Detection_Spec_NewValue.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).newValue)
-                    };
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.Sequence sequence */ 10:
-                    message.type = {
-                        oneofKind: "sequence",
-                        sequence: Detection_Spec_Sequence.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).sequence)
-                    };
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel impossibleTravel */ 11:
-                    message.type = {
-                        oneofKind: "impossibleTravel",
-                        impossibleTravel: Detection_Spec_ImpossibleTravel.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).impossibleTravel)
-                    };
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.RiskTarget riskTarget */ 12:
-                    message.riskTarget = reader.int32();
-                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -3756,42 +5284,6 @@ class Detection_Spec$Type extends MessageType<Detection_Spec> {
         return message;
     }
     internalBinaryWrite(message: Detection_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Severity severity = 1; */
-        if (message.severity !== 0)
-            writer.tag(1, WireType.Varint).int32(message.severity);
-        /* octelium.api.main.risk.v1.Detection.Spec.Category category = 2; */
-        if (message.category !== 0)
-            writer.tag(2, WireType.Varint).int32(message.category);
-        /* bool isDisabled = 3; */
-        if (message.isDisabled !== false)
-            writer.tag(3, WireType.Varint).bool(message.isDisabled);
-        /* octelium.api.main.meta.v1.Duration interval = 4; */
-        if (message.interval)
-            Duration.internalBinaryWrite(message.interval, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.Duration suppression = 5; */
-        if (message.suppression)
-            Duration.internalBinaryWrite(message.suppression, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.EventFilter filter = 6; */
-        if (message.filter)
-            EventFilter.internalBinaryWrite(message.filter, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.EventFilter exceptions = 7; */
-        for (let i = 0; i < message.exceptions.length; i++)
-            EventFilter.internalBinaryWrite(message.exceptions[i], writer.tag(7, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Spec.Threshold threshold = 8; */
-        if (message.type.oneofKind === "threshold")
-            Detection_Spec_Threshold.internalBinaryWrite(message.type.threshold, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Spec.NewValue newValue = 9; */
-        if (message.type.oneofKind === "newValue")
-            Detection_Spec_NewValue.internalBinaryWrite(message.type.newValue, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Spec.Sequence sequence = 10; */
-        if (message.type.oneofKind === "sequence")
-            Detection_Spec_Sequence.internalBinaryWrite(message.type.sequence, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel impossibleTravel = 11; */
-        if (message.type.oneofKind === "impossibleTravel")
-            Detection_Spec_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Spec.RiskTarget riskTarget = 12; */
-        if (message.riskTarget !== 0)
-            writer.tag(12, WireType.Varint).int32(message.riskTarget);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -3803,403 +5295,39 @@ class Detection_Spec$Type extends MessageType<Detection_Spec> {
  */
 export const Detection_Spec = new Detection_Spec$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Detection_Spec_Threshold$Type extends MessageType<Detection_Spec_Threshold> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec.Threshold", [
-            { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
-            { no: 2, name: "conditions", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Spec_Threshold_Condition }
-        ]);
-    }
-    create(value?: PartialMessage<Detection_Spec_Threshold>): Detection_Spec_Threshold {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.groupBy = [];
-        message.conditions = [];
-        if (value !== undefined)
-            reflectionMergePartial<Detection_Spec_Threshold>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Spec_Threshold): Detection_Spec_Threshold {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* repeated octelium.api.main.risk.v1.Event.Field groupBy */ 1:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.groupBy.push(reader.int32());
-                    else
-                        message.groupBy.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition conditions */ 2:
-                    message.conditions.push(Detection_Spec_Threshold_Condition.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Detection_Spec_Threshold, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.risk.v1.Event.Field groupBy = 1; */
-        if (message.groupBy.length) {
-            writer.tag(1, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.groupBy.length; i++)
-                writer.int32(message.groupBy[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition conditions = 2; */
-        for (let i = 0; i < message.conditions.length; i++)
-            Detection_Spec_Threshold_Condition.internalBinaryWrite(message.conditions[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Spec.Threshold
- */
-export const Detection_Spec_Threshold = new Detection_Spec_Threshold$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Detection_Spec_Threshold_Condition$Type extends MessageType<Detection_Spec_Threshold_Condition> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition", [
-            { no: 1, name: "aggregation", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition.Aggregation", Detection_Spec_Threshold_Condition_Aggregation] },
-            { no: 2, name: "field", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
-            { no: 3, name: "min", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Detection_Spec_Threshold_Condition>): Detection_Spec_Threshold_Condition {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.aggregation = 0;
-        message.field = 0;
-        message.min = 0;
-        if (value !== undefined)
-            reflectionMergePartial<Detection_Spec_Threshold_Condition>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Spec_Threshold_Condition): Detection_Spec_Threshold_Condition {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition.Aggregation aggregation */ 1:
-                    message.aggregation = reader.int32();
-                    break;
-                case /* octelium.api.main.risk.v1.Event.Field field */ 2:
-                    message.field = reader.int32();
-                    break;
-                case /* uint64 min */ 3:
-                    message.min = reader.uint64().toNumber();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Detection_Spec_Threshold_Condition, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition.Aggregation aggregation = 1; */
-        if (message.aggregation !== 0)
-            writer.tag(1, WireType.Varint).int32(message.aggregation);
-        /* octelium.api.main.risk.v1.Event.Field field = 2; */
-        if (message.field !== 0)
-            writer.tag(2, WireType.Varint).int32(message.field);
-        /* uint64 min = 3; */
-        if (message.min !== 0)
-            writer.tag(3, WireType.Varint).uint64(message.min);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition
- */
-export const Detection_Spec_Threshold_Condition = new Detection_Spec_Threshold_Condition$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Detection_Spec_NewValue$Type extends MessageType<Detection_Spec_NewValue> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec.NewValue", [
-            { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
-            { no: 2, name: "fields", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
-            { no: 3, name: "learningPeriod", kind: "message", T: () => Duration },
-            { no: 4, name: "minActiveDays", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Detection_Spec_NewValue>): Detection_Spec_NewValue {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.groupBy = [];
-        message.fields = [];
-        message.minActiveDays = 0;
-        if (value !== undefined)
-            reflectionMergePartial<Detection_Spec_NewValue>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Spec_NewValue): Detection_Spec_NewValue {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* repeated octelium.api.main.risk.v1.Event.Field groupBy */ 1:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.groupBy.push(reader.int32());
-                    else
-                        message.groupBy.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Event.Field fields */ 2:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.fields.push(reader.int32());
-                    else
-                        message.fields.push(reader.int32());
-                    break;
-                case /* octelium.api.main.meta.v1.Duration learningPeriod */ 3:
-                    message.learningPeriod = Duration.internalBinaryRead(reader, reader.uint32(), options, message.learningPeriod);
-                    break;
-                case /* uint32 minActiveDays */ 4:
-                    message.minActiveDays = reader.uint32();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Detection_Spec_NewValue, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.risk.v1.Event.Field groupBy = 1; */
-        if (message.groupBy.length) {
-            writer.tag(1, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.groupBy.length; i++)
-                writer.int32(message.groupBy[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Event.Field fields = 2; */
-        if (message.fields.length) {
-            writer.tag(2, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.fields.length; i++)
-                writer.int32(message.fields[i]);
-            writer.join();
-        }
-        /* octelium.api.main.meta.v1.Duration learningPeriod = 3; */
-        if (message.learningPeriod)
-            Duration.internalBinaryWrite(message.learningPeriod, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* uint32 minActiveDays = 4; */
-        if (message.minActiveDays !== 0)
-            writer.tag(4, WireType.Varint).uint32(message.minActiveDays);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Spec.NewValue
- */
-export const Detection_Spec_NewValue = new Detection_Spec_NewValue$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Detection_Spec_Sequence$Type extends MessageType<Detection_Spec_Sequence> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec.Sequence", [
-            { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
-            { no: 2, name: "steps", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Spec_Sequence_Step },
-            { no: 3, name: "maxSpan", kind: "message", T: () => Duration }
-        ]);
-    }
-    create(value?: PartialMessage<Detection_Spec_Sequence>): Detection_Spec_Sequence {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.groupBy = [];
-        message.steps = [];
-        if (value !== undefined)
-            reflectionMergePartial<Detection_Spec_Sequence>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Spec_Sequence): Detection_Spec_Sequence {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* repeated octelium.api.main.risk.v1.Event.Field groupBy */ 1:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.groupBy.push(reader.int32());
-                    else
-                        message.groupBy.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Spec.Sequence.Step steps */ 2:
-                    message.steps.push(Detection_Spec_Sequence_Step.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* octelium.api.main.meta.v1.Duration maxSpan */ 3:
-                    message.maxSpan = Duration.internalBinaryRead(reader, reader.uint32(), options, message.maxSpan);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Detection_Spec_Sequence, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.risk.v1.Event.Field groupBy = 1; */
-        if (message.groupBy.length) {
-            writer.tag(1, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.groupBy.length; i++)
-                writer.int32(message.groupBy[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Detection.Spec.Sequence.Step steps = 2; */
-        for (let i = 0; i < message.steps.length; i++)
-            Detection_Spec_Sequence_Step.internalBinaryWrite(message.steps[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.Duration maxSpan = 3; */
-        if (message.maxSpan)
-            Duration.internalBinaryWrite(message.maxSpan, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Spec.Sequence
- */
-export const Detection_Spec_Sequence = new Detection_Spec_Sequence$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Detection_Spec_Sequence_Step$Type extends MessageType<Detection_Spec_Sequence_Step> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec.Sequence.Step", [
-            { no: 1, name: "filter", kind: "message", T: () => EventFilter },
-            { no: 2, name: "minCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Detection_Spec_Sequence_Step>): Detection_Spec_Sequence_Step {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.minCount = 0;
-        if (value !== undefined)
-            reflectionMergePartial<Detection_Spec_Sequence_Step>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Spec_Sequence_Step): Detection_Spec_Sequence_Step {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.EventFilter filter */ 1:
-                    message.filter = EventFilter.internalBinaryRead(reader, reader.uint32(), options, message.filter);
-                    break;
-                case /* uint32 minCount */ 2:
-                    message.minCount = reader.uint32();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Detection_Spec_Sequence_Step, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.EventFilter filter = 1; */
-        if (message.filter)
-            EventFilter.internalBinaryWrite(message.filter, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* uint32 minCount = 2; */
-        if (message.minCount !== 0)
-            writer.tag(2, WireType.Varint).uint32(message.minCount);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Spec.Sequence.Step
- */
-export const Detection_Spec_Sequence_Step = new Detection_Spec_Sequence_Step$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Detection_Spec_ImpossibleTravel$Type extends MessageType<Detection_Spec_ImpossibleTravel> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel", [
-            { no: 1, name: "maxSpeedKmh", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 2, name: "minDistanceKm", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Detection_Spec_ImpossibleTravel>): Detection_Spec_ImpossibleTravel {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.maxSpeedKmh = 0;
-        message.minDistanceKm = 0;
-        if (value !== undefined)
-            reflectionMergePartial<Detection_Spec_ImpossibleTravel>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Spec_ImpossibleTravel): Detection_Spec_ImpossibleTravel {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* uint32 maxSpeedKmh */ 1:
-                    message.maxSpeedKmh = reader.uint32();
-                    break;
-                case /* uint32 minDistanceKm */ 2:
-                    message.minDistanceKm = reader.uint32();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Detection_Spec_ImpossibleTravel, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* uint32 maxSpeedKmh = 1; */
-        if (message.maxSpeedKmh !== 0)
-            writer.tag(1, WireType.Varint).uint32(message.maxSpeedKmh);
-        /* uint32 minDistanceKm = 2; */
-        if (message.minDistanceKm !== 0)
-            writer.tag(2, WireType.Varint).uint32(message.minDistanceKm);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel
- */
-export const Detection_Spec_ImpossibleTravel = new Detection_Spec_ImpossibleTravel$Type();
-// @generated message type with reflection information, may provide speed optimized methods
 class Detection_Status$Type extends MessageType<Detection_Status> {
     constructor() {
-        super("octelium.api.main.risk.v1.Detection.Status", []);
+        super("octelium.api.main.risk.v1.Detection.Status", [
+            { no: 1, name: "detectionRuleRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "severity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 3, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.DetectionRule.Spec.Category", DetectionRule_Spec_Category] },
+            { no: 4, name: "groupBy", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_FieldValue },
+            { no: 5, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 6, name: "sessionRef", kind: "message", T: () => ObjectReference },
+            { no: 7, name: "deviceRef", kind: "message", T: () => ObjectReference },
+            { no: 8, name: "serviceRef", kind: "message", T: () => ObjectReference },
+            { no: 9, name: "sourceIP", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 10, name: "firstEventAt", kind: "message", T: () => Timestamp },
+            { no: 11, name: "lastEventAt", kind: "message", T: () => Timestamp },
+            { no: 12, name: "events", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Event },
+            { no: 13, name: "isPartial", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 14, name: "risk", kind: "message", T: () => Detection_Status_Risk },
+            { no: 15, name: "review", kind: "message", T: () => Detection_Status_Review },
+            { no: 16, name: "threshold", kind: "message", oneof: "type", T: () => Detection_Status_Threshold },
+            { no: 17, name: "newValue", kind: "message", oneof: "type", T: () => Detection_Status_NewValue },
+            { no: 18, name: "sequence", kind: "message", oneof: "type", T: () => Detection_Status_Sequence },
+            { no: 19, name: "impossibleTravel", kind: "message", oneof: "type", T: () => Detection_Status_ImpossibleTravel }
+        ]);
     }
     create(value?: PartialMessage<Detection_Status>): Detection_Status {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.severity = 0;
+        message.category = 0;
+        message.groupBy = [];
+        message.sourceIP = "";
+        message.events = [];
+        message.isPartial = false;
+        message.type = { oneofKind: undefined };
         if (value !== undefined)
             reflectionMergePartial<Detection_Status>(this, message, value);
         return message;
@@ -4209,6 +5337,75 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef */ 1:
+                    message.detectionRuleRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRuleRef);
+                    break;
+                case /* octelium.api.main.risk.v1.Severity severity */ 2:
+                    message.severity = reader.int32();
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Category category */ 3:
+                    message.category = reader.int32();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.FieldValue groupBy */ 4:
+                    message.groupBy.push(Detection_Status_FieldValue.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 5:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 6:
+                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference deviceRef */ 7:
+                    message.deviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.deviceRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 8:
+                    message.serviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.serviceRef);
+                    break;
+                case /* string sourceIP */ 9:
+                    message.sourceIP = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp firstEventAt */ 10:
+                    message.firstEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.firstEventAt);
+                    break;
+                case /* google.protobuf.Timestamp lastEventAt */ 11:
+                    message.lastEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastEventAt);
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Event events */ 12:
+                    message.events.push(Event.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* bool isPartial */ 13:
+                    message.isPartial = reader.bool();
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.Risk risk */ 14:
+                    message.risk = Detection_Status_Risk.internalBinaryRead(reader, reader.uint32(), options, message.risk);
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.Review review */ 15:
+                    message.review = Detection_Status_Review.internalBinaryRead(reader, reader.uint32(), options, message.review);
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.Threshold threshold */ 16:
+                    message.type = {
+                        oneofKind: "threshold",
+                        threshold: Detection_Status_Threshold.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).threshold)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.NewValue newValue */ 17:
+                    message.type = {
+                        oneofKind: "newValue",
+                        newValue: Detection_Status_NewValue.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).newValue)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.Sequence sequence */ 18:
+                    message.type = {
+                        oneofKind: "sequence",
+                        sequence: Detection_Status_Sequence.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).sequence)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel */ 19:
+                    message.type = {
+                        oneofKind: "impossibleTravel",
+                        impossibleTravel: Detection_Status_ImpossibleTravel.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).impossibleTravel)
+                    };
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -4221,6 +5418,63 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
         return message;
     }
     internalBinaryWrite(message: Detection_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 1; */
+        if (message.detectionRuleRef)
+            ObjectReference.internalBinaryWrite(message.detectionRuleRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Severity severity = 2; */
+        if (message.severity !== 0)
+            writer.tag(2, WireType.Varint).int32(message.severity);
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Category category = 3; */
+        if (message.category !== 0)
+            writer.tag(3, WireType.Varint).int32(message.category);
+        /* repeated octelium.api.main.risk.v1.Detection.Status.FieldValue groupBy = 4; */
+        for (let i = 0; i < message.groupBy.length; i++)
+            Detection_Status_FieldValue.internalBinaryWrite(message.groupBy[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 5; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 6; */
+        if (message.sessionRef)
+            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference deviceRef = 7; */
+        if (message.deviceRef)
+            ObjectReference.internalBinaryWrite(message.deviceRef, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 8; */
+        if (message.serviceRef)
+            ObjectReference.internalBinaryWrite(message.serviceRef, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
+        /* string sourceIP = 9; */
+        if (message.sourceIP !== "")
+            writer.tag(9, WireType.LengthDelimited).string(message.sourceIP);
+        /* google.protobuf.Timestamp firstEventAt = 10; */
+        if (message.firstEventAt)
+            Timestamp.internalBinaryWrite(message.firstEventAt, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp lastEventAt = 11; */
+        if (message.lastEventAt)
+            Timestamp.internalBinaryWrite(message.lastEventAt, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.Event events = 12; */
+        for (let i = 0; i < message.events.length; i++)
+            Event.internalBinaryWrite(message.events[i], writer.tag(12, WireType.LengthDelimited).fork(), options).join();
+        /* bool isPartial = 13; */
+        if (message.isPartial !== false)
+            writer.tag(13, WireType.Varint).bool(message.isPartial);
+        /* octelium.api.main.risk.v1.Detection.Status.Risk risk = 14; */
+        if (message.risk)
+            Detection_Status_Risk.internalBinaryWrite(message.risk, writer.tag(14, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Review review = 15; */
+        if (message.review)
+            Detection_Status_Review.internalBinaryWrite(message.review, writer.tag(15, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Threshold threshold = 16; */
+        if (message.type.oneofKind === "threshold")
+            Detection_Status_Threshold.internalBinaryWrite(message.type.threshold, writer.tag(16, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.NewValue newValue = 17; */
+        if (message.type.oneofKind === "newValue")
+            Detection_Status_NewValue.internalBinaryWrite(message.type.newValue, writer.tag(17, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Sequence sequence = 18; */
+        if (message.type.oneofKind === "sequence")
+            Detection_Status_Sequence.internalBinaryWrite(message.type.sequence, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 19; */
+        if (message.type.oneofKind === "impossibleTravel")
+            Detection_Status_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4231,6 +5485,572 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
  * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status
  */
 export const Detection_Status = new Detection_Status$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_FieldValue$Type extends MessageType<Detection_Status_FieldValue> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.FieldValue", [
+            { no: 1, name: "field", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 2, name: "value", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_FieldValue>): Detection_Status_FieldValue {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.field = 0;
+        message.value = "";
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_FieldValue>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_FieldValue): Detection_Status_FieldValue {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Event.Field field */ 1:
+                    message.field = reader.int32();
+                    break;
+                case /* string value */ 2:
+                    message.value = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_FieldValue, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Event.Field field = 1; */
+        if (message.field !== 0)
+            writer.tag(1, WireType.Varint).int32(message.field);
+        /* string value = 2; */
+        if (message.value !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.value);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.FieldValue
+ */
+export const Detection_Status_FieldValue = new Detection_Status_FieldValue$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_Threshold$Type extends MessageType<Detection_Status_Threshold> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.Threshold", [
+            { no: 1, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 2, name: "distinctCounts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_Threshold_DistinctCount }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_Threshold>): Detection_Status_Threshold {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.count = 0;
+        message.distinctCounts = [];
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_Threshold>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_Threshold): Detection_Status_Threshold {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 count */ 1:
+                    message.count = reader.uint32();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount distinctCounts */ 2:
+                    message.distinctCounts.push(Detection_Status_Threshold_DistinctCount.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_Threshold, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 count = 1; */
+        if (message.count !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.count);
+        /* repeated octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount distinctCounts = 2; */
+        for (let i = 0; i < message.distinctCounts.length; i++)
+            Detection_Status_Threshold_DistinctCount.internalBinaryWrite(message.distinctCounts[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold
+ */
+export const Detection_Status_Threshold = new Detection_Status_Threshold$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_Threshold_DistinctCount$Type extends MessageType<Detection_Status_Threshold_DistinctCount> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount", [
+            { no: 1, name: "field", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
+            { no: 2, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_Threshold_DistinctCount>): Detection_Status_Threshold_DistinctCount {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.field = 0;
+        message.count = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_Threshold_DistinctCount>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_Threshold_DistinctCount): Detection_Status_Threshold_DistinctCount {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Event.Field field */ 1:
+                    message.field = reader.int32();
+                    break;
+                case /* uint32 count */ 2:
+                    message.count = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_Threshold_DistinctCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Event.Field field = 1; */
+        if (message.field !== 0)
+            writer.tag(1, WireType.Varint).int32(message.field);
+        /* uint32 count = 2; */
+        if (message.count !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.count);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount
+ */
+export const Detection_Status_Threshold_DistinctCount = new Detection_Status_Threshold_DistinctCount$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_NewValue$Type extends MessageType<Detection_Status_NewValue> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.NewValue", [
+            { no: 1, name: "values", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_NewValue_Value }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_NewValue>): Detection_Status_NewValue {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.values = [];
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_NewValue>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_NewValue): Detection_Status_NewValue {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.NewValue.Value values */ 1:
+                    message.values.push(Detection_Status_NewValue_Value.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_NewValue, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.Detection.Status.NewValue.Value values = 1; */
+        for (let i = 0; i < message.values.length; i++)
+            Detection_Status_NewValue_Value.internalBinaryWrite(message.values[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.NewValue
+ */
+export const Detection_Status_NewValue = new Detection_Status_NewValue$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_NewValue_Value$Type extends MessageType<Detection_Status_NewValue_Value> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.NewValue.Value", [
+            { no: 1, name: "fields", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_FieldValue }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_NewValue_Value>): Detection_Status_NewValue_Value {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.fields = [];
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_NewValue_Value>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_NewValue_Value): Detection_Status_NewValue_Value {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.FieldValue fields */ 1:
+                    message.fields.push(Detection_Status_FieldValue.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_NewValue_Value, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.Detection.Status.FieldValue fields = 1; */
+        for (let i = 0; i < message.fields.length; i++)
+            Detection_Status_FieldValue.internalBinaryWrite(message.fields[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.NewValue.Value
+ */
+export const Detection_Status_NewValue_Value = new Detection_Status_NewValue_Value$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_Sequence$Type extends MessageType<Detection_Status_Sequence> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.Sequence", [
+            { no: 1, name: "firstCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_Sequence>): Detection_Status_Sequence {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.firstCount = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_Sequence>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_Sequence): Detection_Status_Sequence {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 firstCount */ 1:
+                    message.firstCount = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_Sequence, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 firstCount = 1; */
+        if (message.firstCount !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.firstCount);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Sequence
+ */
+export const Detection_Status_Sequence = new Detection_Status_Sequence$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_ImpossibleTravel$Type extends MessageType<Detection_Status_ImpossibleTravel> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel", [
+            { no: 1, name: "from", kind: "message", T: () => Detection_Status_ImpossibleTravel_Location },
+            { no: 2, name: "to", kind: "message", T: () => Detection_Status_ImpossibleTravel_Location },
+            { no: 3, name: "distanceKm", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 4, name: "speedKmh", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_ImpossibleTravel>): Detection_Status_ImpossibleTravel {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.distanceKm = 0;
+        message.speedKmh = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_ImpossibleTravel>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_ImpossibleTravel): Detection_Status_ImpossibleTravel {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location from */ 1:
+                    message.from = Detection_Status_ImpossibleTravel_Location.internalBinaryRead(reader, reader.uint32(), options, message.from);
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location to */ 2:
+                    message.to = Detection_Status_ImpossibleTravel_Location.internalBinaryRead(reader, reader.uint32(), options, message.to);
+                    break;
+                case /* uint32 distanceKm */ 3:
+                    message.distanceKm = reader.uint32();
+                    break;
+                case /* uint32 speedKmh */ 4:
+                    message.speedKmh = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_ImpossibleTravel, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location from = 1; */
+        if (message.from)
+            Detection_Status_ImpossibleTravel_Location.internalBinaryWrite(message.from, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location to = 2; */
+        if (message.to)
+            Detection_Status_ImpossibleTravel_Location.internalBinaryWrite(message.to, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 distanceKm = 3; */
+        if (message.distanceKm !== 0)
+            writer.tag(3, WireType.Varint).uint32(message.distanceKm);
+        /* uint32 speedKmh = 4; */
+        if (message.speedKmh !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.speedKmh);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel
+ */
+export const Detection_Status_ImpossibleTravel = new Detection_Status_ImpossibleTravel$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_ImpossibleTravel_Location$Type extends MessageType<Detection_Status_ImpossibleTravel_Location> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location", [
+            { no: 1, name: "createdAt", kind: "message", T: () => Timestamp },
+            { no: 2, name: "sourceIP", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "country", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "coordinates", kind: "message", T: () => GeoIP_Coordinates }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_ImpossibleTravel_Location>): Detection_Status_ImpossibleTravel_Location {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.sourceIP = "";
+        message.country = "";
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_ImpossibleTravel_Location>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_ImpossibleTravel_Location): Detection_Status_ImpossibleTravel_Location {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* google.protobuf.Timestamp createdAt */ 1:
+                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                case /* string sourceIP */ 2:
+                    message.sourceIP = reader.string();
+                    break;
+                case /* string country */ 3:
+                    message.country = reader.string();
+                    break;
+                case /* octelium.api.main.core.v1.GeoIP.Coordinates coordinates */ 4:
+                    message.coordinates = GeoIP_Coordinates.internalBinaryRead(reader, reader.uint32(), options, message.coordinates);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_ImpossibleTravel_Location, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* google.protobuf.Timestamp createdAt = 1; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string sourceIP = 2; */
+        if (message.sourceIP !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.sourceIP);
+        /* string country = 3; */
+        if (message.country !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.country);
+        /* octelium.api.main.core.v1.GeoIP.Coordinates coordinates = 4; */
+        if (message.coordinates)
+            GeoIP_Coordinates.internalBinaryWrite(message.coordinates, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location
+ */
+export const Detection_Status_ImpossibleTravel_Location = new Detection_Status_ImpossibleTravel_Location$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_Review$Type extends MessageType<Detection_Status_Review> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.Review", [
+            { no: 1, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Status.Review.State", Detection_Status_Review_State] },
+            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "updatedAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_Review>): Detection_Status_Review {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.state = 0;
+        message.reason = "";
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_Review>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_Review): Detection_Status_Review {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Detection.Status.Review.State state */ 1:
+                    message.state = reader.int32();
+                    break;
+                case /* string reason */ 2:
+                    message.reason = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* google.protobuf.Timestamp updatedAt */ 4:
+                    message.updatedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.updatedAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_Review, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Detection.Status.Review.State state = 1; */
+        if (message.state !== 0)
+            writer.tag(1, WireType.Varint).int32(message.state);
+        /* string reason = 2; */
+        if (message.reason !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.reason);
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp updatedAt = 4; */
+        if (message.updatedAt)
+            Timestamp.internalBinaryWrite(message.updatedAt, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Review
+ */
+export const Detection_Status_Review = new Detection_Status_Review$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_Risk$Type extends MessageType<Detection_Status_Risk> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.Risk", [
+            { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "expiresAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_Risk>): Detection_Status_Risk {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_Risk>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_Risk): Detection_Status_Risk {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference entityRef */ 1:
+                    message.entityRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.entityRef);
+                    break;
+                case /* google.protobuf.Timestamp expiresAt */ 2:
+                    message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_Risk, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference entityRef = 1; */
+        if (message.entityRef)
+            ObjectReference.internalBinaryWrite(message.entityRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp expiresAt = 2; */
+        if (message.expiresAt)
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Risk
+ */
+export const Detection_Status_Risk = new Detection_Status_Risk$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class DetectionList$Type extends MessageType<DetectionList> {
     constructor() {
@@ -4305,11 +6125,25 @@ export const DetectionList = new DetectionList$Type();
 class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
     constructor() {
         super("octelium.api.main.risk.v1.ListDetectionOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
+            { no: 2, name: "detectionRuleRef", kind: "message", T: () => ObjectReference },
+            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "sessionRef", kind: "message", T: () => ObjectReference },
+            { no: 5, name: "serviceRef", kind: "message", T: () => ObjectReference },
+            { no: 6, name: "sourceIP", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 7, name: "severities", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 8, name: "categories", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.DetectionRule.Spec.Category", DetectionRule_Spec_Category] },
+            { no: 9, name: "reviewStates", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Status.Review.State", Detection_Status_Review_State] },
+            { no: 10, name: "from", kind: "message", T: () => Timestamp },
+            { no: 11, name: "to", kind: "message", T: () => Timestamp }
         ]);
     }
     create(value?: PartialMessage<ListDetectionOptions>): ListDetectionOptions {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.sourceIP = "";
+        message.severities = [];
+        message.categories = [];
+        message.reviewStates = [];
         if (value !== undefined)
             reflectionMergePartial<ListDetectionOptions>(this, message, value);
         return message;
@@ -4321,6 +6155,48 @@ class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
             switch (fieldNo) {
                 case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
                     message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef */ 2:
+                    message.detectionRuleRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRuleRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 4:
+                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 5:
+                    message.serviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.serviceRef);
+                    break;
+                case /* string sourceIP */ 6:
+                    message.sourceIP = reader.string();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Severity severities */ 7:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.severities.push(reader.int32());
+                    else
+                        message.severities.push(reader.int32());
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Category categories */ 8:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.categories.push(reader.int32());
+                    else
+                        message.categories.push(reader.int32());
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.Review.State reviewStates */ 9:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.reviewStates.push(reader.int32());
+                    else
+                        message.reviewStates.push(reader.int32());
+                    break;
+                case /* google.protobuf.Timestamp from */ 10:
+                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
+                    break;
+                case /* google.protobuf.Timestamp to */ 11:
+                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -4337,6 +6213,48 @@ class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
         /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
         if (message.common)
             CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 2; */
+        if (message.detectionRuleRef)
+            ObjectReference.internalBinaryWrite(message.detectionRuleRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 4; */
+        if (message.sessionRef)
+            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 5; */
+        if (message.serviceRef)
+            ObjectReference.internalBinaryWrite(message.serviceRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* string sourceIP = 6; */
+        if (message.sourceIP !== "")
+            writer.tag(6, WireType.LengthDelimited).string(message.sourceIP);
+        /* repeated octelium.api.main.risk.v1.Severity severities = 7; */
+        if (message.severities.length) {
+            writer.tag(7, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.severities.length; i++)
+                writer.int32(message.severities[i]);
+            writer.join();
+        }
+        /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Category categories = 8; */
+        if (message.categories.length) {
+            writer.tag(8, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.categories.length; i++)
+                writer.int32(message.categories[i]);
+            writer.join();
+        }
+        /* repeated octelium.api.main.risk.v1.Detection.Status.Review.State reviewStates = 9; */
+        if (message.reviewStates.length) {
+            writer.tag(9, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.reviewStates.length; i++)
+                writer.int32(message.reviewStates[i]);
+            writer.join();
+        }
+        /* google.protobuf.Timestamp from = 10; */
+        if (message.from)
+            Timestamp.internalBinaryWrite(message.from, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp to = 11; */
+        if (message.to)
+            Timestamp.internalBinaryWrite(message.to, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4348,696 +6266,36 @@ class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
  */
 export const ListDetectionOptions = new ListDetectionOptions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class DetectionTemplate$Type extends MessageType<DetectionTemplate> {
+class ReviewDetectionRequest$Type extends MessageType<ReviewDetectionRequest> {
     constructor() {
-        super("octelium.api.main.risk.v1.DetectionTemplate", [
-            { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "displayName", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "description", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 4, name: "spec", kind: "message", T: () => Detection_Spec }
+        super("octelium.api.main.risk.v1.ReviewDetectionRequest", [
+            { no: 1, name: "detectionRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 2, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Status.Review.State", Detection_Status_Review_State] },
+            { no: 3, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
-    create(value?: PartialMessage<DetectionTemplate>): DetectionTemplate {
+    create(value?: PartialMessage<ReviewDetectionRequest>): ReviewDetectionRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.name = "";
-        message.displayName = "";
-        message.description = "";
-        if (value !== undefined)
-            reflectionMergePartial<DetectionTemplate>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionTemplate): DetectionTemplate {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string name */ 1:
-                    message.name = reader.string();
-                    break;
-                case /* string displayName */ 2:
-                    message.displayName = reader.string();
-                    break;
-                case /* string description */ 3:
-                    message.description = reader.string();
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec spec */ 4:
-                    message.spec = Detection_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: DetectionTemplate, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string name = 1; */
-        if (message.name !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.name);
-        /* string displayName = 2; */
-        if (message.displayName !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.displayName);
-        /* string description = 3; */
-        if (message.description !== "")
-            writer.tag(3, WireType.LengthDelimited).string(message.description);
-        /* octelium.api.main.risk.v1.Detection.Spec spec = 4; */
-        if (message.spec)
-            Detection_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionTemplate
- */
-export const DetectionTemplate = new DetectionTemplate$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class DetectionTemplateList$Type extends MessageType<DetectionTemplateList> {
-    constructor() {
-        super("octelium.api.main.risk.v1.DetectionTemplateList", [
-            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionTemplate },
-            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
-        ]);
-    }
-    create(value?: PartialMessage<DetectionTemplateList>): DetectionTemplateList {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.apiVersion = "";
-        message.kind = "";
-        message.items = [];
-        if (value !== undefined)
-            reflectionMergePartial<DetectionTemplateList>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionTemplateList): DetectionTemplateList {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string apiVersion */ 1:
-                    message.apiVersion = reader.string();
-                    break;
-                case /* string kind */ 2:
-                    message.kind = reader.string();
-                    break;
-                case /* repeated octelium.api.main.risk.v1.DetectionTemplate items */ 3:
-                    message.items.push(DetectionTemplate.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
-                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: DetectionTemplateList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string apiVersion = 1; */
-        if (message.apiVersion !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
-        /* string kind = 2; */
-        if (message.kind !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.kind);
-        /* repeated octelium.api.main.risk.v1.DetectionTemplate items = 3; */
-        for (let i = 0; i < message.items.length; i++)
-            DetectionTemplate.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
-        if (message.listResponseMeta)
-            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionTemplateList
- */
-export const DetectionTemplateList = new DetectionTemplateList$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class ListDetectionTemplateOptions$Type extends MessageType<ListDetectionTemplateOptions> {
-    constructor() {
-        super("octelium.api.main.risk.v1.ListDetectionTemplateOptions", []);
-    }
-    create(value?: PartialMessage<ListDetectionTemplateOptions>): ListDetectionTemplateOptions {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        if (value !== undefined)
-            reflectionMergePartial<ListDetectionTemplateOptions>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListDetectionTemplateOptions): ListDetectionTemplateOptions {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ListDetectionTemplateOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListDetectionTemplateOptions
- */
-export const ListDetectionTemplateOptions = new ListDetectionTemplateOptions$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class PreviewDetectionRequest$Type extends MessageType<PreviewDetectionRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.PreviewDetectionRequest", [
-            { no: 1, name: "spec", kind: "message", T: () => Detection_Spec },
-            { no: 2, name: "from", kind: "message", T: () => Timestamp },
-            { no: 3, name: "to", kind: "message", T: () => Timestamp }
-        ]);
-    }
-    create(value?: PartialMessage<PreviewDetectionRequest>): PreviewDetectionRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        if (value !== undefined)
-            reflectionMergePartial<PreviewDetectionRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: PreviewDetectionRequest): PreviewDetectionRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Detection.Spec spec */ 1:
-                    message.spec = Detection_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
-                    break;
-                case /* google.protobuf.Timestamp from */ 2:
-                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
-                    break;
-                case /* google.protobuf.Timestamp to */ 3:
-                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: PreviewDetectionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Detection.Spec spec = 1; */
-        if (message.spec)
-            Detection_Spec.internalBinaryWrite(message.spec, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp from = 2; */
-        if (message.from)
-            Timestamp.internalBinaryWrite(message.from, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp to = 3; */
-        if (message.to)
-            Timestamp.internalBinaryWrite(message.to, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.PreviewDetectionRequest
- */
-export const PreviewDetectionRequest = new PreviewDetectionRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class PreviewDetectionResponse$Type extends MessageType<PreviewDetectionResponse> {
-    constructor() {
-        super("octelium.api.main.risk.v1.PreviewDetectionResponse", [
-            { no: 1, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Signal },
-            { no: 2, name: "totalCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 3, name: "matchCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 4, name: "from", kind: "message", T: () => Timestamp },
-            { no: 5, name: "to", kind: "message", T: () => Timestamp },
-            { no: 6, name: "isPartial", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
-        ]);
-    }
-    create(value?: PartialMessage<PreviewDetectionResponse>): PreviewDetectionResponse {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.items = [];
-        message.totalCount = 0;
-        message.matchCount = 0;
-        message.isPartial = false;
-        if (value !== undefined)
-            reflectionMergePartial<PreviewDetectionResponse>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: PreviewDetectionResponse): PreviewDetectionResponse {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* repeated octelium.api.main.risk.v1.Signal items */ 1:
-                    message.items.push(Signal.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* uint32 totalCount */ 2:
-                    message.totalCount = reader.uint32();
-                    break;
-                case /* uint32 matchCount */ 3:
-                    message.matchCount = reader.uint32();
-                    break;
-                case /* google.protobuf.Timestamp from */ 4:
-                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
-                    break;
-                case /* google.protobuf.Timestamp to */ 5:
-                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
-                    break;
-                case /* bool isPartial */ 6:
-                    message.isPartial = reader.bool();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: PreviewDetectionResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.risk.v1.Signal items = 1; */
-        for (let i = 0; i < message.items.length; i++)
-            Signal.internalBinaryWrite(message.items[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* uint32 totalCount = 2; */
-        if (message.totalCount !== 0)
-            writer.tag(2, WireType.Varint).uint32(message.totalCount);
-        /* uint32 matchCount = 3; */
-        if (message.matchCount !== 0)
-            writer.tag(3, WireType.Varint).uint32(message.matchCount);
-        /* google.protobuf.Timestamp from = 4; */
-        if (message.from)
-            Timestamp.internalBinaryWrite(message.from, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp to = 5; */
-        if (message.to)
-            Timestamp.internalBinaryWrite(message.to, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* bool isPartial = 6; */
-        if (message.isPartial !== false)
-            writer.tag(6, WireType.Varint).bool(message.isPartial);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.PreviewDetectionResponse
- */
-export const PreviewDetectionResponse = new PreviewDetectionResponse$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Signal$Type extends MessageType<Signal> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Signal", [
-            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "metadata", kind: "message", T: () => Metadata },
-            { no: 4, name: "spec", kind: "message", T: () => Signal_Spec },
-            { no: 5, name: "status", kind: "message", T: () => Signal_Status }
-        ]);
-    }
-    create(value?: PartialMessage<Signal>): Signal {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.apiVersion = "";
-        message.kind = "";
-        if (value !== undefined)
-            reflectionMergePartial<Signal>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Signal): Signal {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string apiVersion */ 1:
-                    message.apiVersion = reader.string();
-                    break;
-                case /* string kind */ 2:
-                    message.kind = reader.string();
-                    break;
-                case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
-                    message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
-                    break;
-                case /* octelium.api.main.risk.v1.Signal.Spec spec */ 4:
-                    message.spec = Signal_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
-                    break;
-                case /* octelium.api.main.risk.v1.Signal.Status status */ 5:
-                    message.status = Signal_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Signal, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string apiVersion = 1; */
-        if (message.apiVersion !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
-        /* string kind = 2; */
-        if (message.kind !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.kind);
-        /* octelium.api.main.meta.v1.Metadata metadata = 3; */
-        if (message.metadata)
-            Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Signal.Spec spec = 4; */
-        if (message.spec)
-            Signal_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Signal.Status status = 5; */
-        if (message.status)
-            Signal_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Signal
- */
-export const Signal = new Signal$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Signal_Spec$Type extends MessageType<Signal_Spec> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Signal.Spec", [
-            { no: 1, name: "detectionRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "severity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
-            { no: 3, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Spec.Category", Detection_Spec_Category] },
-            { no: 4, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 5, name: "sessionRef", kind: "message", T: () => ObjectReference },
-            { no: 6, name: "deviceRef", kind: "message", T: () => ObjectReference },
-            { no: 7, name: "serviceRef", kind: "message", T: () => ObjectReference },
-            { no: 8, name: "sourceIP", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 9, name: "firstEventAt", kind: "message", T: () => Timestamp },
-            { no: 10, name: "lastEventAt", kind: "message", T: () => Timestamp },
-            { no: 11, name: "measures", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Signal_Spec_Measure },
-            { no: 12, name: "labels", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Signal_Spec_Label },
-            { no: 13, name: "evidence", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Event },
-            { no: 14, name: "matchCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Signal_Spec>): Signal_Spec {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.severity = 0;
-        message.category = 0;
-        message.sourceIP = "";
-        message.measures = [];
-        message.labels = [];
-        message.evidence = [];
-        message.matchCount = 0;
-        if (value !== undefined)
-            reflectionMergePartial<Signal_Spec>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Signal_Spec): Signal_Spec {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 1:
-                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
-                    break;
-                case /* octelium.api.main.risk.v1.Severity severity */ 2:
-                    message.severity = reader.int32();
-                    break;
-                case /* octelium.api.main.risk.v1.Detection.Spec.Category category */ 3:
-                    message.category = reader.int32();
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 4:
-                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 5:
-                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference deviceRef */ 6:
-                    message.deviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.deviceRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 7:
-                    message.serviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.serviceRef);
-                    break;
-                case /* string sourceIP */ 8:
-                    message.sourceIP = reader.string();
-                    break;
-                case /* google.protobuf.Timestamp firstEventAt */ 9:
-                    message.firstEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.firstEventAt);
-                    break;
-                case /* google.protobuf.Timestamp lastEventAt */ 10:
-                    message.lastEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastEventAt);
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Signal.Spec.Measure measures */ 11:
-                    message.measures.push(Signal_Spec_Measure.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Signal.Spec.Label labels */ 12:
-                    message.labels.push(Signal_Spec_Label.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Event evidence */ 13:
-                    message.evidence.push(Event.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* uint32 matchCount */ 14:
-                    message.matchCount = reader.uint32();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Signal_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 1; */
-        if (message.detectionRef)
-            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Severity severity = 2; */
-        if (message.severity !== 0)
-            writer.tag(2, WireType.Varint).int32(message.severity);
-        /* octelium.api.main.risk.v1.Detection.Spec.Category category = 3; */
-        if (message.category !== 0)
-            writer.tag(3, WireType.Varint).int32(message.category);
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 4; */
-        if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 5; */
-        if (message.sessionRef)
-            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference deviceRef = 6; */
-        if (message.deviceRef)
-            ObjectReference.internalBinaryWrite(message.deviceRef, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 7; */
-        if (message.serviceRef)
-            ObjectReference.internalBinaryWrite(message.serviceRef, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
-        /* string sourceIP = 8; */
-        if (message.sourceIP !== "")
-            writer.tag(8, WireType.LengthDelimited).string(message.sourceIP);
-        /* google.protobuf.Timestamp firstEventAt = 9; */
-        if (message.firstEventAt)
-            Timestamp.internalBinaryWrite(message.firstEventAt, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp lastEventAt = 10; */
-        if (message.lastEventAt)
-            Timestamp.internalBinaryWrite(message.lastEventAt, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.Signal.Spec.Measure measures = 11; */
-        for (let i = 0; i < message.measures.length; i++)
-            Signal_Spec_Measure.internalBinaryWrite(message.measures[i], writer.tag(11, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.Signal.Spec.Label labels = 12; */
-        for (let i = 0; i < message.labels.length; i++)
-            Signal_Spec_Label.internalBinaryWrite(message.labels[i], writer.tag(12, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.Event evidence = 13; */
-        for (let i = 0; i < message.evidence.length; i++)
-            Event.internalBinaryWrite(message.evidence[i], writer.tag(13, WireType.LengthDelimited).fork(), options).join();
-        /* uint32 matchCount = 14; */
-        if (message.matchCount !== 0)
-            writer.tag(14, WireType.Varint).uint32(message.matchCount);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Signal.Spec
- */
-export const Signal_Spec = new Signal_Spec$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Signal_Spec_Measure$Type extends MessageType<Signal_Spec_Measure> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Signal.Spec.Measure", [
-            { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "value", kind: "scalar", T: 1 /*ScalarType.DOUBLE*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Signal_Spec_Measure>): Signal_Spec_Measure {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.name = "";
-        message.value = 0;
-        if (value !== undefined)
-            reflectionMergePartial<Signal_Spec_Measure>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Signal_Spec_Measure): Signal_Spec_Measure {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string name */ 1:
-                    message.name = reader.string();
-                    break;
-                case /* double value */ 2:
-                    message.value = reader.double();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Signal_Spec_Measure, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string name = 1; */
-        if (message.name !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.name);
-        /* double value = 2; */
-        if (message.value !== 0)
-            writer.tag(2, WireType.Bit64).double(message.value);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Signal.Spec.Measure
- */
-export const Signal_Spec_Measure = new Signal_Spec_Measure$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Signal_Spec_Label$Type extends MessageType<Signal_Spec_Label> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Signal.Spec.Label", [
-            { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "value", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Signal_Spec_Label>): Signal_Spec_Label {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.name = "";
-        message.value = "";
-        if (value !== undefined)
-            reflectionMergePartial<Signal_Spec_Label>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Signal_Spec_Label): Signal_Spec_Label {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string name */ 1:
-                    message.name = reader.string();
-                    break;
-                case /* string value */ 2:
-                    message.value = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Signal_Spec_Label, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string name = 1; */
-        if (message.name !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.name);
-        /* string value = 2; */
-        if (message.value !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.value);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Signal.Spec.Label
- */
-export const Signal_Spec_Label = new Signal_Spec_Label$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Signal_Status$Type extends MessageType<Signal_Status> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Signal.Status", [
-            { no: 1, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.Signal.Status.State", Signal_Status_State] },
-            { no: 2, name: "coverage", kind: "enum", T: () => ["octelium.api.main.risk.v1.Signal.Status.Coverage", Signal_Status_Coverage] },
-            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp },
-            { no: 4, name: "dismissal", kind: "message", T: () => Signal_Status_Dismissal },
-            { no: 5, name: "caseRef", kind: "message", T: () => ObjectReference }
-        ]);
-    }
-    create(value?: PartialMessage<Signal_Status>): Signal_Status {
-        const message = globalThis.Object.create((this.messagePrototype!));
+        message.detectionRefs = [];
         message.state = 0;
-        message.coverage = 0;
+        message.reason = "";
         if (value !== undefined)
-            reflectionMergePartial<Signal_Status>(this, message, value);
+            reflectionMergePartial<ReviewDetectionRequest>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Signal_Status): Signal_Status {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ReviewDetectionRequest): ReviewDetectionRequest {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Signal.Status.State state */ 1:
+                case /* repeated octelium.api.main.meta.v1.ObjectReference detectionRefs */ 1:
+                    message.detectionRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.Review.State state */ 2:
                     message.state = reader.int32();
                     break;
-                case /* octelium.api.main.risk.v1.Signal.Status.Coverage coverage */ 2:
-                    message.coverage = reader.int32();
-                    break;
-                case /* google.protobuf.Timestamp expiresAt */ 3:
-                    message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
-                    break;
-                case /* octelium.api.main.risk.v1.Signal.Status.Dismissal dismissal */ 4:
-                    message.dismissal = Signal_Status_Dismissal.internalBinaryRead(reader, reader.uint32(), options, message.dismissal);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference caseRef */ 5:
-                    message.caseRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.caseRef);
+                case /* string reason */ 3:
+                    message.reason = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -5050,76 +6308,16 @@ class Signal_Status$Type extends MessageType<Signal_Status> {
         }
         return message;
     }
-    internalBinaryWrite(message: Signal_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Signal.Status.State state = 1; */
+    internalBinaryWrite(message: ReviewDetectionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 1; */
+        for (let i = 0; i < message.detectionRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.detectionRefs[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Review.State state = 2; */
         if (message.state !== 0)
-            writer.tag(1, WireType.Varint).int32(message.state);
-        /* octelium.api.main.risk.v1.Signal.Status.Coverage coverage = 2; */
-        if (message.coverage !== 0)
-            writer.tag(2, WireType.Varint).int32(message.coverage);
-        /* google.protobuf.Timestamp expiresAt = 3; */
-        if (message.expiresAt)
-            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Signal.Status.Dismissal dismissal = 4; */
-        if (message.dismissal)
-            Signal_Status_Dismissal.internalBinaryWrite(message.dismissal, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference caseRef = 5; */
-        if (message.caseRef)
-            ObjectReference.internalBinaryWrite(message.caseRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Signal.Status
- */
-export const Signal_Status = new Signal_Status$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Signal_Status_Dismissal$Type extends MessageType<Signal_Status_Dismissal> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Signal.Status.Dismissal", [
-            { no: 1, name: "createdAt", kind: "message", T: () => Timestamp },
-            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<Signal_Status_Dismissal>): Signal_Status_Dismissal {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.reason = "";
-        if (value !== undefined)
-            reflectionMergePartial<Signal_Status_Dismissal>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Signal_Status_Dismissal): Signal_Status_Dismissal {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* google.protobuf.Timestamp createdAt */ 1:
-                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
-                    break;
-                case /* string reason */ 2:
-                    message.reason = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Signal_Status_Dismissal, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* google.protobuf.Timestamp createdAt = 1; */
-        if (message.createdAt)
-            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* string reason = 2; */
+            writer.tag(2, WireType.Varint).int32(message.state);
+        /* string reason = 3; */
         if (message.reason !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.reason);
+            writer.tag(3, WireType.LengthDelimited).string(message.reason);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -5127,276 +6325,26 @@ class Signal_Status_Dismissal$Type extends MessageType<Signal_Status_Dismissal> 
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Signal.Status.Dismissal
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ReviewDetectionRequest
  */
-export const Signal_Status_Dismissal = new Signal_Status_Dismissal$Type();
+export const ReviewDetectionRequest = new ReviewDetectionRequest$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class SignalList$Type extends MessageType<SignalList> {
+class GetDetectionSummaryRequest$Type extends MessageType<GetDetectionSummaryRequest> {
     constructor() {
-        super("octelium.api.main.risk.v1.SignalList", [
-            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Signal },
-            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
-        ]);
-    }
-    create(value?: PartialMessage<SignalList>): SignalList {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.apiVersion = "";
-        message.kind = "";
-        message.items = [];
-        if (value !== undefined)
-            reflectionMergePartial<SignalList>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: SignalList): SignalList {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string apiVersion */ 1:
-                    message.apiVersion = reader.string();
-                    break;
-                case /* string kind */ 2:
-                    message.kind = reader.string();
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Signal items */ 3:
-                    message.items.push(Signal.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
-                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: SignalList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string apiVersion = 1; */
-        if (message.apiVersion !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
-        /* string kind = 2; */
-        if (message.kind !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.kind);
-        /* repeated octelium.api.main.risk.v1.Signal items = 3; */
-        for (let i = 0; i < message.items.length; i++)
-            Signal.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
-        if (message.listResponseMeta)
-            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.SignalList
- */
-export const SignalList = new SignalList$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class ListSignalOptions$Type extends MessageType<ListSignalOptions> {
-    constructor() {
-        super("octelium.api.main.risk.v1.ListSignalOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "detectionRef", kind: "message", T: () => ObjectReference },
-            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 4, name: "sessionRef", kind: "message", T: () => ObjectReference },
-            { no: 5, name: "serviceRef", kind: "message", T: () => ObjectReference },
-            { no: 6, name: "severities", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
-            { no: 7, name: "categories", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Spec.Category", Detection_Spec_Category] },
-            { no: 8, name: "from", kind: "message", T: () => Timestamp },
-            { no: 9, name: "to", kind: "message", T: () => Timestamp },
-            { no: 10, name: "includeRetracted", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
-        ]);
-    }
-    create(value?: PartialMessage<ListSignalOptions>): ListSignalOptions {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.severities = [];
-        message.categories = [];
-        message.includeRetracted = false;
-        if (value !== undefined)
-            reflectionMergePartial<ListSignalOptions>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListSignalOptions): ListSignalOptions {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
-                    message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 2:
-                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
-                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 4:
-                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 5:
-                    message.serviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.serviceRef);
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Severity severities */ 6:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.severities.push(reader.int32());
-                    else
-                        message.severities.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Spec.Category categories */ 7:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.categories.push(reader.int32());
-                    else
-                        message.categories.push(reader.int32());
-                    break;
-                case /* google.protobuf.Timestamp from */ 8:
-                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
-                    break;
-                case /* google.protobuf.Timestamp to */ 9:
-                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
-                    break;
-                case /* bool includeRetracted */ 10:
-                    message.includeRetracted = reader.bool();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ListSignalOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
-        if (message.common)
-            CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 2; */
-        if (message.detectionRef)
-            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
-        if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 4; */
-        if (message.sessionRef)
-            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 5; */
-        if (message.serviceRef)
-            ObjectReference.internalBinaryWrite(message.serviceRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.Severity severities = 6; */
-        if (message.severities.length) {
-            writer.tag(6, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.severities.length; i++)
-                writer.int32(message.severities[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Detection.Spec.Category categories = 7; */
-        if (message.categories.length) {
-            writer.tag(7, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.categories.length; i++)
-                writer.int32(message.categories[i]);
-            writer.join();
-        }
-        /* google.protobuf.Timestamp from = 8; */
-        if (message.from)
-            Timestamp.internalBinaryWrite(message.from, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp to = 9; */
-        if (message.to)
-            Timestamp.internalBinaryWrite(message.to, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
-        /* bool includeRetracted = 10; */
-        if (message.includeRetracted !== false)
-            writer.tag(10, WireType.Varint).bool(message.includeRetracted);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListSignalOptions
- */
-export const ListSignalOptions = new ListSignalOptions$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class DismissSignalRequest$Type extends MessageType<DismissSignalRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.DismissSignalRequest", [
-            { no: 1, name: "signalRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<DismissSignalRequest>): DismissSignalRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.reason = "";
-        if (value !== undefined)
-            reflectionMergePartial<DismissSignalRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DismissSignalRequest): DismissSignalRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference signalRef */ 1:
-                    message.signalRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.signalRef);
-                    break;
-                case /* string reason */ 2:
-                    message.reason = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: DismissSignalRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference signalRef = 1; */
-        if (message.signalRef)
-            ObjectReference.internalBinaryWrite(message.signalRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* string reason = 2; */
-        if (message.reason !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.reason);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.DismissSignalRequest
- */
-export const DismissSignalRequest = new DismissSignalRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class GetSignalSummaryRequest$Type extends MessageType<GetSignalSummaryRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.GetSignalSummaryRequest", [
+        super("octelium.api.main.risk.v1.GetDetectionSummaryRequest", [
             { no: 1, name: "from", kind: "message", T: () => Timestamp },
-            { no: 2, name: "to", kind: "message", T: () => Timestamp }
+            { no: 2, name: "to", kind: "message", T: () => Timestamp },
+            { no: 3, name: "reviewStates", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Status.Review.State", Detection_Status_Review_State] }
         ]);
     }
-    create(value?: PartialMessage<GetSignalSummaryRequest>): GetSignalSummaryRequest {
+    create(value?: PartialMessage<GetDetectionSummaryRequest>): GetDetectionSummaryRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.reviewStates = [];
         if (value !== undefined)
-            reflectionMergePartial<GetSignalSummaryRequest>(this, message, value);
+            reflectionMergePartial<GetDetectionSummaryRequest>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetSignalSummaryRequest): GetSignalSummaryRequest {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryRequest): GetDetectionSummaryRequest {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -5407,6 +6355,13 @@ class GetSignalSummaryRequest$Type extends MessageType<GetSignalSummaryRequest> 
                 case /* google.protobuf.Timestamp to */ 2:
                     message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
                     break;
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.Review.State reviewStates */ 3:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.reviewStates.push(reader.int32());
+                    else
+                        message.reviewStates.push(reader.int32());
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -5418,13 +6373,20 @@ class GetSignalSummaryRequest$Type extends MessageType<GetSignalSummaryRequest> 
         }
         return message;
     }
-    internalBinaryWrite(message: GetSignalSummaryRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: GetDetectionSummaryRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* google.protobuf.Timestamp from = 1; */
         if (message.from)
             Timestamp.internalBinaryWrite(message.from, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
         /* google.protobuf.Timestamp to = 2; */
         if (message.to)
             Timestamp.internalBinaryWrite(message.to, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.Detection.Status.Review.State reviewStates = 3; */
+        if (message.reviewStates.length) {
+            writer.tag(3, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.reviewStates.length; i++)
+                writer.int32(message.reviewStates[i]);
+            writer.join();
+        }
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -5432,34 +6394,36 @@ class GetSignalSummaryRequest$Type extends MessageType<GetSignalSummaryRequest> 
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetSignalSummaryRequest
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryRequest
  */
-export const GetSignalSummaryRequest = new GetSignalSummaryRequest$Type();
+export const GetDetectionSummaryRequest = new GetDetectionSummaryRequest$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class GetSignalSummaryResponse$Type extends MessageType<GetSignalSummaryResponse> {
+class GetDetectionSummaryResponse$Type extends MessageType<GetDetectionSummaryResponse> {
     constructor() {
-        super("octelium.api.main.risk.v1.GetSignalSummaryResponse", [
+        super("octelium.api.main.risk.v1.GetDetectionSummaryResponse", [
             { no: 1, name: "totalCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 2, name: "severities", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetSignalSummaryResponse_SeverityCount },
-            { no: 3, name: "categories", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetSignalSummaryResponse_CategoryCount },
-            { no: 4, name: "topDetections", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetSignalSummaryResponse_RefCount },
-            { no: 5, name: "topUsers", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetSignalSummaryResponse_RefCount },
-            { no: 6, name: "dataPoints", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetSignalSummaryResponse_DataPoint }
+            { no: 2, name: "severities", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetDetectionSummaryResponse_SeverityCount },
+            { no: 3, name: "categories", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetDetectionSummaryResponse_CategoryCount },
+            { no: 4, name: "reviewStates", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetDetectionSummaryResponse_ReviewStateCount },
+            { no: 5, name: "topDetectionRules", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetDetectionSummaryResponse_RefCount },
+            { no: 6, name: "topUsers", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetDetectionSummaryResponse_RefCount },
+            { no: 7, name: "dataPoints", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetDetectionSummaryResponse_DataPoint }
         ]);
     }
-    create(value?: PartialMessage<GetSignalSummaryResponse>): GetSignalSummaryResponse {
+    create(value?: PartialMessage<GetDetectionSummaryResponse>): GetDetectionSummaryResponse {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.totalCount = 0;
         message.severities = [];
         message.categories = [];
-        message.topDetections = [];
+        message.reviewStates = [];
+        message.topDetectionRules = [];
         message.topUsers = [];
         message.dataPoints = [];
         if (value !== undefined)
-            reflectionMergePartial<GetSignalSummaryResponse>(this, message, value);
+            reflectionMergePartial<GetDetectionSummaryResponse>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetSignalSummaryResponse): GetSignalSummaryResponse {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryResponse): GetDetectionSummaryResponse {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -5467,20 +6431,23 @@ class GetSignalSummaryResponse$Type extends MessageType<GetSignalSummaryResponse
                 case /* uint32 totalCount */ 1:
                     message.totalCount = reader.uint32();
                     break;
-                case /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount severities */ 2:
-                    message.severities.push(GetSignalSummaryResponse_SeverityCount.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount severities */ 2:
+                    message.severities.push(GetDetectionSummaryResponse_SeverityCount.internalBinaryRead(reader, reader.uint32(), options));
                     break;
-                case /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount categories */ 3:
-                    message.categories.push(GetSignalSummaryResponse_CategoryCount.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount categories */ 3:
+                    message.categories.push(GetDetectionSummaryResponse_CategoryCount.internalBinaryRead(reader, reader.uint32(), options));
                     break;
-                case /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount topDetections */ 4:
-                    message.topDetections.push(GetSignalSummaryResponse_RefCount.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount reviewStates */ 4:
+                    message.reviewStates.push(GetDetectionSummaryResponse_ReviewStateCount.internalBinaryRead(reader, reader.uint32(), options));
                     break;
-                case /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount topUsers */ 5:
-                    message.topUsers.push(GetSignalSummaryResponse_RefCount.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount topDetectionRules */ 5:
+                    message.topDetectionRules.push(GetDetectionSummaryResponse_RefCount.internalBinaryRead(reader, reader.uint32(), options));
                     break;
-                case /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint dataPoints */ 6:
-                    message.dataPoints.push(GetSignalSummaryResponse_DataPoint.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount topUsers */ 6:
+                    message.topUsers.push(GetDetectionSummaryResponse_RefCount.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint dataPoints */ 7:
+                    message.dataPoints.push(GetDetectionSummaryResponse_DataPoint.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -5493,25 +6460,28 @@ class GetSignalSummaryResponse$Type extends MessageType<GetSignalSummaryResponse
         }
         return message;
     }
-    internalBinaryWrite(message: GetSignalSummaryResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: GetDetectionSummaryResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* uint32 totalCount = 1; */
         if (message.totalCount !== 0)
             writer.tag(1, WireType.Varint).uint32(message.totalCount);
-        /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount severities = 2; */
+        /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount severities = 2; */
         for (let i = 0; i < message.severities.length; i++)
-            GetSignalSummaryResponse_SeverityCount.internalBinaryWrite(message.severities[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount categories = 3; */
+            GetDetectionSummaryResponse_SeverityCount.internalBinaryWrite(message.severities[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount categories = 3; */
         for (let i = 0; i < message.categories.length; i++)
-            GetSignalSummaryResponse_CategoryCount.internalBinaryWrite(message.categories[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount topDetections = 4; */
-        for (let i = 0; i < message.topDetections.length; i++)
-            GetSignalSummaryResponse_RefCount.internalBinaryWrite(message.topDetections[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount topUsers = 5; */
+            GetDetectionSummaryResponse_CategoryCount.internalBinaryWrite(message.categories[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount reviewStates = 4; */
+        for (let i = 0; i < message.reviewStates.length; i++)
+            GetDetectionSummaryResponse_ReviewStateCount.internalBinaryWrite(message.reviewStates[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount topDetectionRules = 5; */
+        for (let i = 0; i < message.topDetectionRules.length; i++)
+            GetDetectionSummaryResponse_RefCount.internalBinaryWrite(message.topDetectionRules[i], writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount topUsers = 6; */
         for (let i = 0; i < message.topUsers.length; i++)
-            GetSignalSummaryResponse_RefCount.internalBinaryWrite(message.topUsers[i], writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint dataPoints = 6; */
+            GetDetectionSummaryResponse_RefCount.internalBinaryWrite(message.topUsers[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint dataPoints = 7; */
         for (let i = 0; i < message.dataPoints.length; i++)
-            GetSignalSummaryResponse_DataPoint.internalBinaryWrite(message.dataPoints[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+            GetDetectionSummaryResponse_DataPoint.internalBinaryWrite(message.dataPoints[i], writer.tag(7, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -5519,26 +6489,26 @@ class GetSignalSummaryResponse$Type extends MessageType<GetSignalSummaryResponse
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse
  */
-export const GetSignalSummaryResponse = new GetSignalSummaryResponse$Type();
+export const GetDetectionSummaryResponse = new GetDetectionSummaryResponse$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class GetSignalSummaryResponse_SeverityCount$Type extends MessageType<GetSignalSummaryResponse_SeverityCount> {
+class GetDetectionSummaryResponse_SeverityCount$Type extends MessageType<GetDetectionSummaryResponse_SeverityCount> {
     constructor() {
-        super("octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount", [
+        super("octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount", [
             { no: 1, name: "severity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
             { no: 2, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
-    create(value?: PartialMessage<GetSignalSummaryResponse_SeverityCount>): GetSignalSummaryResponse_SeverityCount {
+    create(value?: PartialMessage<GetDetectionSummaryResponse_SeverityCount>): GetDetectionSummaryResponse_SeverityCount {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.severity = 0;
         message.count = 0;
         if (value !== undefined)
-            reflectionMergePartial<GetSignalSummaryResponse_SeverityCount>(this, message, value);
+            reflectionMergePartial<GetDetectionSummaryResponse_SeverityCount>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetSignalSummaryResponse_SeverityCount): GetSignalSummaryResponse_SeverityCount {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryResponse_SeverityCount): GetDetectionSummaryResponse_SeverityCount {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -5560,7 +6530,7 @@ class GetSignalSummaryResponse_SeverityCount$Type extends MessageType<GetSignalS
         }
         return message;
     }
-    internalBinaryWrite(message: GetSignalSummaryResponse_SeverityCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: GetDetectionSummaryResponse_SeverityCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* octelium.api.main.risk.v1.Severity severity = 1; */
         if (message.severity !== 0)
             writer.tag(1, WireType.Varint).int32(message.severity);
@@ -5574,31 +6544,31 @@ class GetSignalSummaryResponse_SeverityCount$Type extends MessageType<GetSignalS
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.SeverityCount
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount
  */
-export const GetSignalSummaryResponse_SeverityCount = new GetSignalSummaryResponse_SeverityCount$Type();
+export const GetDetectionSummaryResponse_SeverityCount = new GetDetectionSummaryResponse_SeverityCount$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class GetSignalSummaryResponse_CategoryCount$Type extends MessageType<GetSignalSummaryResponse_CategoryCount> {
+class GetDetectionSummaryResponse_CategoryCount$Type extends MessageType<GetDetectionSummaryResponse_CategoryCount> {
     constructor() {
-        super("octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount", [
-            { no: 1, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Spec.Category", Detection_Spec_Category] },
+        super("octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount", [
+            { no: 1, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.DetectionRule.Spec.Category", DetectionRule_Spec_Category] },
             { no: 2, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
-    create(value?: PartialMessage<GetSignalSummaryResponse_CategoryCount>): GetSignalSummaryResponse_CategoryCount {
+    create(value?: PartialMessage<GetDetectionSummaryResponse_CategoryCount>): GetDetectionSummaryResponse_CategoryCount {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.category = 0;
         message.count = 0;
         if (value !== undefined)
-            reflectionMergePartial<GetSignalSummaryResponse_CategoryCount>(this, message, value);
+            reflectionMergePartial<GetDetectionSummaryResponse_CategoryCount>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetSignalSummaryResponse_CategoryCount): GetSignalSummaryResponse_CategoryCount {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryResponse_CategoryCount): GetDetectionSummaryResponse_CategoryCount {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Detection.Spec.Category category */ 1:
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Category category */ 1:
                     message.category = reader.int32();
                     break;
                 case /* uint32 count */ 2:
@@ -5615,8 +6585,8 @@ class GetSignalSummaryResponse_CategoryCount$Type extends MessageType<GetSignalS
         }
         return message;
     }
-    internalBinaryWrite(message: GetSignalSummaryResponse_CategoryCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Detection.Spec.Category category = 1; */
+    internalBinaryWrite(message: GetDetectionSummaryResponse_CategoryCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Category category = 1; */
         if (message.category !== 0)
             writer.tag(1, WireType.Varint).int32(message.category);
         /* uint32 count = 2; */
@@ -5629,31 +6599,32 @@ class GetSignalSummaryResponse_CategoryCount$Type extends MessageType<GetSignalS
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.CategoryCount
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount
  */
-export const GetSignalSummaryResponse_CategoryCount = new GetSignalSummaryResponse_CategoryCount$Type();
+export const GetDetectionSummaryResponse_CategoryCount = new GetDetectionSummaryResponse_CategoryCount$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class GetSignalSummaryResponse_RefCount$Type extends MessageType<GetSignalSummaryResponse_RefCount> {
+class GetDetectionSummaryResponse_ReviewStateCount$Type extends MessageType<GetDetectionSummaryResponse_ReviewStateCount> {
     constructor() {
-        super("octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount", [
-            { no: 1, name: "ref", kind: "message", T: () => ObjectReference },
+        super("octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount", [
+            { no: 1, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Status.Review.State", Detection_Status_Review_State] },
             { no: 2, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
-    create(value?: PartialMessage<GetSignalSummaryResponse_RefCount>): GetSignalSummaryResponse_RefCount {
+    create(value?: PartialMessage<GetDetectionSummaryResponse_ReviewStateCount>): GetDetectionSummaryResponse_ReviewStateCount {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.state = 0;
         message.count = 0;
         if (value !== undefined)
-            reflectionMergePartial<GetSignalSummaryResponse_RefCount>(this, message, value);
+            reflectionMergePartial<GetDetectionSummaryResponse_ReviewStateCount>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetSignalSummaryResponse_RefCount): GetSignalSummaryResponse_RefCount {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryResponse_ReviewStateCount): GetDetectionSummaryResponse_ReviewStateCount {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference ref */ 1:
-                    message.ref = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.ref);
+                case /* octelium.api.main.risk.v1.Detection.Status.Review.State state */ 1:
+                    message.state = reader.int32();
                     break;
                 case /* uint32 count */ 2:
                     message.count = reader.uint32();
@@ -5669,10 +6640,10 @@ class GetSignalSummaryResponse_RefCount$Type extends MessageType<GetSignalSummar
         }
         return message;
     }
-    internalBinaryWrite(message: GetSignalSummaryResponse_RefCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference ref = 1; */
-        if (message.ref)
-            ObjectReference.internalBinaryWrite(message.ref, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+    internalBinaryWrite(message: GetDetectionSummaryResponse_ReviewStateCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Detection.Status.Review.State state = 1; */
+        if (message.state !== 0)
+            writer.tag(1, WireType.Varint).int32(message.state);
         /* uint32 count = 2; */
         if (message.count !== 0)
             writer.tag(2, WireType.Varint).uint32(message.count);
@@ -5683,13 +6654,75 @@ class GetSignalSummaryResponse_RefCount$Type extends MessageType<GetSignalSummar
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.RefCount
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount
  */
-export const GetSignalSummaryResponse_RefCount = new GetSignalSummaryResponse_RefCount$Type();
+export const GetDetectionSummaryResponse_ReviewStateCount = new GetDetectionSummaryResponse_ReviewStateCount$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class GetSignalSummaryResponse_DataPoint$Type extends MessageType<GetSignalSummaryResponse_DataPoint> {
+class GetDetectionSummaryResponse_RefCount$Type extends MessageType<GetDetectionSummaryResponse_RefCount> {
     constructor() {
-        super("octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint", [
+        super("octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount", [
+            { no: 1, name: "ref", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 3, name: "maxSeverity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] }
+        ]);
+    }
+    create(value?: PartialMessage<GetDetectionSummaryResponse_RefCount>): GetDetectionSummaryResponse_RefCount {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.count = 0;
+        message.maxSeverity = 0;
+        if (value !== undefined)
+            reflectionMergePartial<GetDetectionSummaryResponse_RefCount>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryResponse_RefCount): GetDetectionSummaryResponse_RefCount {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference ref */ 1:
+                    message.ref = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.ref);
+                    break;
+                case /* uint32 count */ 2:
+                    message.count = reader.uint32();
+                    break;
+                case /* octelium.api.main.risk.v1.Severity maxSeverity */ 3:
+                    message.maxSeverity = reader.int32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetDetectionSummaryResponse_RefCount, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference ref = 1; */
+        if (message.ref)
+            ObjectReference.internalBinaryWrite(message.ref, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 count = 2; */
+        if (message.count !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.count);
+        /* octelium.api.main.risk.v1.Severity maxSeverity = 3; */
+        if (message.maxSeverity !== 0)
+            writer.tag(3, WireType.Varint).int32(message.maxSeverity);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount
+ */
+export const GetDetectionSummaryResponse_RefCount = new GetDetectionSummaryResponse_RefCount$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetDetectionSummaryResponse_DataPoint$Type extends MessageType<GetDetectionSummaryResponse_DataPoint> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint", [
             { no: 1, name: "timestamp", kind: "message", T: () => Timestamp },
             { no: 2, name: "low", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
             { no: 3, name: "medium", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
@@ -5697,17 +6730,17 @@ class GetSignalSummaryResponse_DataPoint$Type extends MessageType<GetSignalSumma
             { no: 5, name: "critical", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
-    create(value?: PartialMessage<GetSignalSummaryResponse_DataPoint>): GetSignalSummaryResponse_DataPoint {
+    create(value?: PartialMessage<GetDetectionSummaryResponse_DataPoint>): GetDetectionSummaryResponse_DataPoint {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.low = 0;
         message.medium = 0;
         message.high = 0;
         message.critical = 0;
         if (value !== undefined)
-            reflectionMergePartial<GetSignalSummaryResponse_DataPoint>(this, message, value);
+            reflectionMergePartial<GetDetectionSummaryResponse_DataPoint>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetSignalSummaryResponse_DataPoint): GetSignalSummaryResponse_DataPoint {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDetectionSummaryResponse_DataPoint): GetDetectionSummaryResponse_DataPoint {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -5738,7 +6771,7 @@ class GetSignalSummaryResponse_DataPoint$Type extends MessageType<GetSignalSumma
         }
         return message;
     }
-    internalBinaryWrite(message: GetSignalSummaryResponse_DataPoint, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: GetDetectionSummaryResponse_DataPoint, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* google.protobuf.Timestamp timestamp = 1; */
         if (message.timestamp)
             Timestamp.internalBinaryWrite(message.timestamp, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
@@ -5761,395 +6794,19 @@ class GetSignalSummaryResponse_DataPoint$Type extends MessageType<GetSignalSumma
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetSignalSummaryResponse.DataPoint
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint
  */
-export const GetSignalSummaryResponse_DataPoint = new GetSignalSummaryResponse_DataPoint$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class GetStatusRequest$Type extends MessageType<GetStatusRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.GetStatusRequest", []);
-    }
-    create(value?: PartialMessage<GetStatusRequest>): GetStatusRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        if (value !== undefined)
-            reflectionMergePartial<GetStatusRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusRequest): GetStatusRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: GetStatusRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusRequest
- */
-export const GetStatusRequest = new GetStatusRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class GetStatusResponse$Type extends MessageType<GetStatusResponse> {
-    constructor() {
-        super("octelium.api.main.risk.v1.GetStatusResponse", [
-            { no: 1, name: "sources", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_Source },
-            { no: 2, name: "detections", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_DetectionState },
-            { no: 3, name: "oldestEventAt", kind: "message", T: () => Timestamp }
-        ]);
-    }
-    create(value?: PartialMessage<GetStatusResponse>): GetStatusResponse {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.sources = [];
-        message.detections = [];
-        if (value !== undefined)
-            reflectionMergePartial<GetStatusResponse>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse): GetStatusResponse {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.Source sources */ 1:
-                    message.sources.push(GetStatusResponse_Source.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.DetectionState detections */ 2:
-                    message.detections.push(GetStatusResponse_DetectionState.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* google.protobuf.Timestamp oldestEventAt */ 3:
-                    message.oldestEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.oldestEventAt);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: GetStatusResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.risk.v1.GetStatusResponse.Source sources = 1; */
-        for (let i = 0; i < message.sources.length; i++)
-            GetStatusResponse_Source.internalBinaryWrite(message.sources[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.GetStatusResponse.DetectionState detections = 2; */
-        for (let i = 0; i < message.detections.length; i++)
-            GetStatusResponse_DetectionState.internalBinaryWrite(message.detections[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp oldestEventAt = 3; */
-        if (message.oldestEventAt)
-            Timestamp.internalBinaryWrite(message.oldestEventAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse
- */
-export const GetStatusResponse = new GetStatusResponse$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class GetStatusResponse_Gap$Type extends MessageType<GetStatusResponse_Gap> {
-    constructor() {
-        super("octelium.api.main.risk.v1.GetStatusResponse.Gap", [
-            { no: 1, name: "reason", kind: "enum", T: () => ["octelium.api.main.risk.v1.GetStatusResponse.Gap.Reason", GetStatusResponse_Gap_Reason] },
-            { no: 2, name: "from", kind: "message", T: () => Timestamp },
-            { no: 3, name: "to", kind: "message", T: () => Timestamp },
-            { no: 4, name: "detectedAt", kind: "message", T: () => Timestamp }
-        ]);
-    }
-    create(value?: PartialMessage<GetStatusResponse_Gap>): GetStatusResponse_Gap {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.reason = 0;
-        if (value !== undefined)
-            reflectionMergePartial<GetStatusResponse_Gap>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_Gap): GetStatusResponse_Gap {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.GetStatusResponse.Gap.Reason reason */ 1:
-                    message.reason = reader.int32();
-                    break;
-                case /* google.protobuf.Timestamp from */ 2:
-                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
-                    break;
-                case /* google.protobuf.Timestamp to */ 3:
-                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
-                    break;
-                case /* google.protobuf.Timestamp detectedAt */ 4:
-                    message.detectedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.detectedAt);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: GetStatusResponse_Gap, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.GetStatusResponse.Gap.Reason reason = 1; */
-        if (message.reason !== 0)
-            writer.tag(1, WireType.Varint).int32(message.reason);
-        /* google.protobuf.Timestamp from = 2; */
-        if (message.from)
-            Timestamp.internalBinaryWrite(message.from, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp to = 3; */
-        if (message.to)
-            Timestamp.internalBinaryWrite(message.to, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp detectedAt = 4; */
-        if (message.detectedAt)
-            Timestamp.internalBinaryWrite(message.detectedAt, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.Gap
- */
-export const GetStatusResponse_Gap = new GetStatusResponse_Gap$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class GetStatusResponse_Source$Type extends MessageType<GetStatusResponse_Source> {
-    constructor() {
-        super("octelium.api.main.risk.v1.GetStatusResponse.Source", [
-            { no: 1, name: "kind", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Kind", Event_Kind] },
-            { no: 2, name: "watermark", kind: "message", T: () => Timestamp },
-            { no: 3, name: "lastReadAt", kind: "message", T: () => Timestamp },
-            { no: 4, name: "isCaughtUp", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 5, name: "pendingCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 6, name: "eventCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 7, name: "lateCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 8, name: "gaps", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_Gap },
-            { no: 9, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<GetStatusResponse_Source>): GetStatusResponse_Source {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.kind = 0;
-        message.isCaughtUp = false;
-        message.pendingCount = 0;
-        message.eventCount = 0;
-        message.lateCount = 0;
-        message.gaps = [];
-        message.lastError = "";
-        if (value !== undefined)
-            reflectionMergePartial<GetStatusResponse_Source>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_Source): GetStatusResponse_Source {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Event.Kind kind */ 1:
-                    message.kind = reader.int32();
-                    break;
-                case /* google.protobuf.Timestamp watermark */ 2:
-                    message.watermark = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.watermark);
-                    break;
-                case /* google.protobuf.Timestamp lastReadAt */ 3:
-                    message.lastReadAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastReadAt);
-                    break;
-                case /* bool isCaughtUp */ 4:
-                    message.isCaughtUp = reader.bool();
-                    break;
-                case /* uint64 pendingCount */ 5:
-                    message.pendingCount = reader.uint64().toNumber();
-                    break;
-                case /* uint64 eventCount */ 6:
-                    message.eventCount = reader.uint64().toNumber();
-                    break;
-                case /* uint64 lateCount */ 7:
-                    message.lateCount = reader.uint64().toNumber();
-                    break;
-                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.Gap gaps */ 8:
-                    message.gaps.push(GetStatusResponse_Gap.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* string lastError */ 9:
-                    message.lastError = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: GetStatusResponse_Source, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Event.Kind kind = 1; */
-        if (message.kind !== 0)
-            writer.tag(1, WireType.Varint).int32(message.kind);
-        /* google.protobuf.Timestamp watermark = 2; */
-        if (message.watermark)
-            Timestamp.internalBinaryWrite(message.watermark, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp lastReadAt = 3; */
-        if (message.lastReadAt)
-            Timestamp.internalBinaryWrite(message.lastReadAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* bool isCaughtUp = 4; */
-        if (message.isCaughtUp !== false)
-            writer.tag(4, WireType.Varint).bool(message.isCaughtUp);
-        /* uint64 pendingCount = 5; */
-        if (message.pendingCount !== 0)
-            writer.tag(5, WireType.Varint).uint64(message.pendingCount);
-        /* uint64 eventCount = 6; */
-        if (message.eventCount !== 0)
-            writer.tag(6, WireType.Varint).uint64(message.eventCount);
-        /* uint64 lateCount = 7; */
-        if (message.lateCount !== 0)
-            writer.tag(7, WireType.Varint).uint64(message.lateCount);
-        /* repeated octelium.api.main.risk.v1.GetStatusResponse.Gap gaps = 8; */
-        for (let i = 0; i < message.gaps.length; i++)
-            GetStatusResponse_Gap.internalBinaryWrite(message.gaps[i], writer.tag(8, WireType.LengthDelimited).fork(), options).join();
-        /* string lastError = 9; */
-        if (message.lastError !== "")
-            writer.tag(9, WireType.LengthDelimited).string(message.lastError);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.Source
- */
-export const GetStatusResponse_Source = new GetStatusResponse_Source$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class GetStatusResponse_DetectionState$Type extends MessageType<GetStatusResponse_DetectionState> {
-    constructor() {
-        super("octelium.api.main.risk.v1.GetStatusResponse.DetectionState", [
-            { no: 1, name: "detectionRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "evaluatedThrough", kind: "message", T: () => Timestamp },
-            { no: 3, name: "lastRunAt", kind: "message", T: () => Timestamp },
-            { no: 4, name: "lastRunDurationMs", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 5, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 6, name: "consecutiveFailures", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 7, name: "activeSignalCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 8, name: "activeFrom", kind: "message", T: () => Timestamp }
-        ]);
-    }
-    create(value?: PartialMessage<GetStatusResponse_DetectionState>): GetStatusResponse_DetectionState {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.lastRunDurationMs = 0;
-        message.lastError = "";
-        message.consecutiveFailures = 0;
-        message.activeSignalCount = 0;
-        if (value !== undefined)
-            reflectionMergePartial<GetStatusResponse_DetectionState>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_DetectionState): GetStatusResponse_DetectionState {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 1:
-                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
-                    break;
-                case /* google.protobuf.Timestamp evaluatedThrough */ 2:
-                    message.evaluatedThrough = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.evaluatedThrough);
-                    break;
-                case /* google.protobuf.Timestamp lastRunAt */ 3:
-                    message.lastRunAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastRunAt);
-                    break;
-                case /* uint32 lastRunDurationMs */ 4:
-                    message.lastRunDurationMs = reader.uint32();
-                    break;
-                case /* string lastError */ 5:
-                    message.lastError = reader.string();
-                    break;
-                case /* uint32 consecutiveFailures */ 6:
-                    message.consecutiveFailures = reader.uint32();
-                    break;
-                case /* uint64 activeSignalCount */ 7:
-                    message.activeSignalCount = reader.uint64().toNumber();
-                    break;
-                case /* google.protobuf.Timestamp activeFrom */ 8:
-                    message.activeFrom = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.activeFrom);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: GetStatusResponse_DetectionState, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 1; */
-        if (message.detectionRef)
-            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp evaluatedThrough = 2; */
-        if (message.evaluatedThrough)
-            Timestamp.internalBinaryWrite(message.evaluatedThrough, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp lastRunAt = 3; */
-        if (message.lastRunAt)
-            Timestamp.internalBinaryWrite(message.lastRunAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* uint32 lastRunDurationMs = 4; */
-        if (message.lastRunDurationMs !== 0)
-            writer.tag(4, WireType.Varint).uint32(message.lastRunDurationMs);
-        /* string lastError = 5; */
-        if (message.lastError !== "")
-            writer.tag(5, WireType.LengthDelimited).string(message.lastError);
-        /* uint32 consecutiveFailures = 6; */
-        if (message.consecutiveFailures !== 0)
-            writer.tag(6, WireType.Varint).uint32(message.consecutiveFailures);
-        /* uint64 activeSignalCount = 7; */
-        if (message.activeSignalCount !== 0)
-            writer.tag(7, WireType.Varint).uint64(message.activeSignalCount);
-        /* google.protobuf.Timestamp activeFrom = 8; */
-        if (message.activeFrom)
-            Timestamp.internalBinaryWrite(message.activeFrom, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.DetectionState
- */
-export const GetStatusResponse_DetectionState = new GetStatusResponse_DetectionState$Type();
+export const GetDetectionSummaryResponse_DataPoint = new GetDetectionSummaryResponse_DataPoint$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class EntityRisk$Type extends MessageType<EntityRisk> {
     constructor() {
         super("octelium.api.main.risk.v1.EntityRisk", [
             { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference },
             { no: 2, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 3, name: "level", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
-            { no: 4, name: "computedLevel", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 3, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
+            { no: 4, name: "computedLevel", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 5, name: "override", kind: "message", T: () => EntityRisk_Override },
-            { no: 6, name: "signalRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 6, name: "contributions", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => EntityRisk_Contribution },
             { no: 7, name: "expiresAt", kind: "message", T: () => Timestamp },
             { no: 8, name: "updatedAt", kind: "message", T: () => Timestamp }
         ]);
@@ -6158,7 +6815,7 @@ class EntityRisk$Type extends MessageType<EntityRisk> {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.level = 0;
         message.computedLevel = 0;
-        message.signalRefs = [];
+        message.contributions = [];
         if (value !== undefined)
             reflectionMergePartial<EntityRisk>(this, message, value);
         return message;
@@ -6174,17 +6831,17 @@ class EntityRisk$Type extends MessageType<EntityRisk> {
                 case /* octelium.api.main.meta.v1.ObjectReference userRef */ 2:
                     message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
                     break;
-                case /* octelium.api.main.risk.v1.Severity level */ 3:
+                case /* octelium.api.main.core.v1.RiskState.Level level */ 3:
                     message.level = reader.int32();
                     break;
-                case /* octelium.api.main.risk.v1.Severity computedLevel */ 4:
+                case /* octelium.api.main.core.v1.RiskState.Level computedLevel */ 4:
                     message.computedLevel = reader.int32();
                     break;
                 case /* octelium.api.main.risk.v1.EntityRisk.Override override */ 5:
                     message.override = EntityRisk_Override.internalBinaryRead(reader, reader.uint32(), options, message.override);
                     break;
-                case /* repeated octelium.api.main.meta.v1.ObjectReference signalRefs */ 6:
-                    message.signalRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.EntityRisk.Contribution contributions */ 6:
+                    message.contributions.push(EntityRisk_Contribution.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 case /* google.protobuf.Timestamp expiresAt */ 7:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
@@ -6210,18 +6867,18 @@ class EntityRisk$Type extends MessageType<EntityRisk> {
         /* octelium.api.main.meta.v1.ObjectReference userRef = 2; */
         if (message.userRef)
             ObjectReference.internalBinaryWrite(message.userRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Severity level = 3; */
+        /* octelium.api.main.core.v1.RiskState.Level level = 3; */
         if (message.level !== 0)
             writer.tag(3, WireType.Varint).int32(message.level);
-        /* octelium.api.main.risk.v1.Severity computedLevel = 4; */
+        /* octelium.api.main.core.v1.RiskState.Level computedLevel = 4; */
         if (message.computedLevel !== 0)
             writer.tag(4, WireType.Varint).int32(message.computedLevel);
         /* octelium.api.main.risk.v1.EntityRisk.Override override = 5; */
         if (message.override)
             EntityRisk_Override.internalBinaryWrite(message.override, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.meta.v1.ObjectReference signalRefs = 6; */
-        for (let i = 0; i < message.signalRefs.length; i++)
-            ObjectReference.internalBinaryWrite(message.signalRefs[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.EntityRisk.Contribution contributions = 6; */
+        for (let i = 0; i < message.contributions.length; i++)
+            EntityRisk_Contribution.internalBinaryWrite(message.contributions[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
         /* google.protobuf.Timestamp expiresAt = 7; */
         if (message.expiresAt)
             Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
@@ -6242,10 +6899,11 @@ export const EntityRisk = new EntityRisk$Type();
 class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
     constructor() {
         super("octelium.api.main.risk.v1.EntityRisk.Override", [
-            { no: 1, name: "level", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 1, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "createdAt", kind: "message", T: () => Timestamp },
-            { no: 4, name: "expiresAt", kind: "message", T: () => Timestamp }
+            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "createdAt", kind: "message", T: () => Timestamp },
+            { no: 5, name: "expiresAt", kind: "message", T: () => Timestamp }
         ]);
     }
     create(value?: PartialMessage<EntityRisk_Override>): EntityRisk_Override {
@@ -6261,14 +6919,88 @@ class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Severity level */ 1:
+                case /* octelium.api.main.core.v1.RiskState.Level level */ 1:
                     message.level = reader.int32();
                     break;
                 case /* string reason */ 2:
                     message.reason = reader.string();
                     break;
-                case /* google.protobuf.Timestamp createdAt */ 3:
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* google.protobuf.Timestamp createdAt */ 4:
                     message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                case /* google.protobuf.Timestamp expiresAt */ 5:
+                    message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: EntityRisk_Override, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.RiskState.Level level = 1; */
+        if (message.level !== 0)
+            writer.tag(1, WireType.Varint).int32(message.level);
+        /* string reason = 2; */
+        if (message.reason !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.reason);
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp createdAt = 4; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp expiresAt = 5; */
+        if (message.expiresAt)
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.EntityRisk.Override
+ */
+export const EntityRisk_Override = new EntityRisk_Override$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class EntityRisk_Contribution$Type extends MessageType<EntityRisk_Contribution> {
+    constructor() {
+        super("octelium.api.main.risk.v1.EntityRisk.Contribution", [
+            { no: 1, name: "detectionRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "detectionRuleRef", kind: "message", T: () => ObjectReference },
+            { no: 3, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
+            { no: 4, name: "expiresAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<EntityRisk_Contribution>): EntityRisk_Contribution {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.level = 0;
+        if (value !== undefined)
+            reflectionMergePartial<EntityRisk_Contribution>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: EntityRisk_Contribution): EntityRisk_Contribution {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 1:
+                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef */ 2:
+                    message.detectionRuleRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRuleRef);
+                    break;
+                case /* octelium.api.main.core.v1.RiskState.Level level */ 3:
+                    message.level = reader.int32();
                     break;
                 case /* google.protobuf.Timestamp expiresAt */ 4:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
@@ -6284,16 +7016,16 @@ class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
         }
         return message;
     }
-    internalBinaryWrite(message: EntityRisk_Override, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Severity level = 1; */
+    internalBinaryWrite(message: EntityRisk_Contribution, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 1; */
+        if (message.detectionRef)
+            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 2; */
+        if (message.detectionRuleRef)
+            ObjectReference.internalBinaryWrite(message.detectionRuleRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.RiskState.Level level = 3; */
         if (message.level !== 0)
-            writer.tag(1, WireType.Varint).int32(message.level);
-        /* string reason = 2; */
-        if (message.reason !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.reason);
-        /* google.protobuf.Timestamp createdAt = 3; */
-        if (message.createdAt)
-            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+            writer.tag(3, WireType.Varint).int32(message.level);
         /* google.protobuf.Timestamp expiresAt = 4; */
         if (message.expiresAt)
             Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
@@ -6304,9 +7036,9 @@ class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.EntityRisk.Override
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.EntityRisk.Contribution
  */
-export const EntityRisk_Override = new EntityRisk_Override$Type();
+export const EntityRisk_Contribution = new EntityRisk_Contribution$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class EntityRiskList$Type extends MessageType<EntityRiskList> {
     constructor() {
@@ -6428,14 +7160,14 @@ class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
     constructor() {
         super("octelium.api.main.risk.v1.ListEntityRiskOptions", [
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "entityKind", kind: "enum", T: () => ["octelium.api.main.risk.v1.ListEntityRiskOptions.EntityKind", ListEntityRiskOptions_EntityKind] },
-            { no: 3, name: "minLevel", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 2, name: "kind", kind: "enum", T: () => ["octelium.api.main.risk.v1.EntityRisk.Kind", EntityRisk_Kind] },
+            { no: 3, name: "minLevel", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 4, name: "userRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ListEntityRiskOptions>): ListEntityRiskOptions {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.entityKind = 0;
+        message.kind = 0;
         message.minLevel = 0;
         if (value !== undefined)
             reflectionMergePartial<ListEntityRiskOptions>(this, message, value);
@@ -6449,10 +7181,10 @@ class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
                 case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
                     message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
                     break;
-                case /* octelium.api.main.risk.v1.ListEntityRiskOptions.EntityKind entityKind */ 2:
-                    message.entityKind = reader.int32();
+                case /* octelium.api.main.risk.v1.EntityRisk.Kind kind */ 2:
+                    message.kind = reader.int32();
                     break;
-                case /* octelium.api.main.risk.v1.Severity minLevel */ 3:
+                case /* octelium.api.main.core.v1.RiskState.Level minLevel */ 3:
                     message.minLevel = reader.int32();
                     break;
                 case /* octelium.api.main.meta.v1.ObjectReference userRef */ 4:
@@ -6473,10 +7205,10 @@ class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
         /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
         if (message.common)
             CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.ListEntityRiskOptions.EntityKind entityKind = 2; */
-        if (message.entityKind !== 0)
-            writer.tag(2, WireType.Varint).int32(message.entityKind);
-        /* octelium.api.main.risk.v1.Severity minLevel = 3; */
+        /* octelium.api.main.risk.v1.EntityRisk.Kind kind = 2; */
+        if (message.kind !== 0)
+            writer.tag(2, WireType.Varint).int32(message.kind);
+        /* octelium.api.main.core.v1.RiskState.Level minLevel = 3; */
         if (message.minLevel !== 0)
             writer.tag(3, WireType.Varint).int32(message.minLevel);
         /* octelium.api.main.meta.v1.ObjectReference userRef = 4; */
@@ -6493,24 +7225,24 @@ class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
  */
 export const ListEntityRiskOptions = new ListEntityRiskOptions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class SetEntityRiskRequest$Type extends MessageType<SetEntityRiskRequest> {
+class SetRiskOverrideRequest$Type extends MessageType<SetRiskOverrideRequest> {
     constructor() {
-        super("octelium.api.main.risk.v1.SetEntityRiskRequest", [
+        super("octelium.api.main.risk.v1.SetRiskOverrideRequest", [
             { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "level", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 2, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 3, name: "duration", kind: "message", T: () => Duration },
             { no: 4, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
-    create(value?: PartialMessage<SetEntityRiskRequest>): SetEntityRiskRequest {
+    create(value?: PartialMessage<SetRiskOverrideRequest>): SetRiskOverrideRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.level = 0;
         message.reason = "";
         if (value !== undefined)
-            reflectionMergePartial<SetEntityRiskRequest>(this, message, value);
+            reflectionMergePartial<SetRiskOverrideRequest>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: SetEntityRiskRequest): SetEntityRiskRequest {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: SetRiskOverrideRequest): SetRiskOverrideRequest {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -6518,7 +7250,7 @@ class SetEntityRiskRequest$Type extends MessageType<SetEntityRiskRequest> {
                 case /* octelium.api.main.meta.v1.ObjectReference entityRef */ 1:
                     message.entityRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.entityRef);
                     break;
-                case /* octelium.api.main.risk.v1.Severity level */ 2:
+                case /* octelium.api.main.core.v1.RiskState.Level level */ 2:
                     message.level = reader.int32();
                     break;
                 case /* octelium.api.main.meta.v1.Duration duration */ 3:
@@ -6538,11 +7270,11 @@ class SetEntityRiskRequest$Type extends MessageType<SetEntityRiskRequest> {
         }
         return message;
     }
-    internalBinaryWrite(message: SetEntityRiskRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: SetRiskOverrideRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* octelium.api.main.meta.v1.ObjectReference entityRef = 1; */
         if (message.entityRef)
             ObjectReference.internalBinaryWrite(message.entityRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Severity level = 2; */
+        /* octelium.api.main.core.v1.RiskState.Level level = 2; */
         if (message.level !== 0)
             writer.tag(2, WireType.Varint).int32(message.level);
         /* octelium.api.main.meta.v1.Duration duration = 3; */
@@ -6558,23 +7290,23 @@ class SetEntityRiskRequest$Type extends MessageType<SetEntityRiskRequest> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.SetEntityRiskRequest
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.SetRiskOverrideRequest
  */
-export const SetEntityRiskRequest = new SetEntityRiskRequest$Type();
+export const SetRiskOverrideRequest = new SetRiskOverrideRequest$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class ClearEntityRiskRequest$Type extends MessageType<ClearEntityRiskRequest> {
+class ClearRiskOverrideRequest$Type extends MessageType<ClearRiskOverrideRequest> {
     constructor() {
-        super("octelium.api.main.risk.v1.ClearEntityRiskRequest", [
+        super("octelium.api.main.risk.v1.ClearRiskOverrideRequest", [
             { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference }
         ]);
     }
-    create(value?: PartialMessage<ClearEntityRiskRequest>): ClearEntityRiskRequest {
+    create(value?: PartialMessage<ClearRiskOverrideRequest>): ClearRiskOverrideRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
         if (value !== undefined)
-            reflectionMergePartial<ClearEntityRiskRequest>(this, message, value);
+            reflectionMergePartial<ClearRiskOverrideRequest>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClearEntityRiskRequest): ClearEntityRiskRequest {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClearRiskOverrideRequest): ClearRiskOverrideRequest {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -6593,7 +7325,7 @@ class ClearEntityRiskRequest$Type extends MessageType<ClearEntityRiskRequest> {
         }
         return message;
     }
-    internalBinaryWrite(message: ClearEntityRiskRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ClearRiskOverrideRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* octelium.api.main.meta.v1.ObjectReference entityRef = 1; */
         if (message.entityRef)
             ObjectReference.internalBinaryWrite(message.entityRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
@@ -6604,540 +7336,9 @@ class ClearEntityRiskRequest$Type extends MessageType<ClearEntityRiskRequest> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClearEntityRiskRequest
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClearRiskOverrideRequest
  */
-export const ClearEntityRiskRequest = new ClearEntityRiskRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Case$Type extends MessageType<Case> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Case", [
-            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "metadata", kind: "message", T: () => Metadata },
-            { no: 4, name: "spec", kind: "message", T: () => Case_Spec },
-            { no: 5, name: "status", kind: "message", T: () => Case_Status }
-        ]);
-    }
-    create(value?: PartialMessage<Case>): Case {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.apiVersion = "";
-        message.kind = "";
-        if (value !== undefined)
-            reflectionMergePartial<Case>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Case): Case {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string apiVersion */ 1:
-                    message.apiVersion = reader.string();
-                    break;
-                case /* string kind */ 2:
-                    message.kind = reader.string();
-                    break;
-                case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
-                    message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
-                    break;
-                case /* octelium.api.main.risk.v1.Case.Spec spec */ 4:
-                    message.spec = Case_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
-                    break;
-                case /* octelium.api.main.risk.v1.Case.Status status */ 5:
-                    message.status = Case_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Case, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string apiVersion = 1; */
-        if (message.apiVersion !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
-        /* string kind = 2; */
-        if (message.kind !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.kind);
-        /* octelium.api.main.meta.v1.Metadata metadata = 3; */
-        if (message.metadata)
-            Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Case.Spec spec = 4; */
-        if (message.spec)
-            Case_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Case.Status status = 5; */
-        if (message.status)
-            Case_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Case
- */
-export const Case = new Case$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Case_Spec$Type extends MessageType<Case_Spec> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Case.Spec", []);
-    }
-    create(value?: PartialMessage<Case_Spec>): Case_Spec {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        if (value !== undefined)
-            reflectionMergePartial<Case_Spec>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Case_Spec): Case_Spec {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Case_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Case.Spec
- */
-export const Case_Spec = new Case_Spec$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class Case_Status$Type extends MessageType<Case_Status> {
-    constructor() {
-        super("octelium.api.main.risk.v1.Case.Status", [
-            { no: 1, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.Case.Status.State", Case_Status_State] },
-            { no: 2, name: "disposition", kind: "enum", T: () => ["octelium.api.main.risk.v1.Case.Status.Disposition", Case_Status_Disposition] },
-            { no: 3, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 4, name: "severity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
-            { no: 5, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 6, name: "sourceIP", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 7, name: "signalCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 8, name: "categories", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Spec.Category", Detection_Spec_Category] },
-            { no: 9, name: "firstEventAt", kind: "message", T: () => Timestamp },
-            { no: 10, name: "lastEventAt", kind: "message", T: () => Timestamp },
-            { no: 11, name: "resolvedAt", kind: "message", T: () => Timestamp }
-        ]);
-    }
-    create(value?: PartialMessage<Case_Status>): Case_Status {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.state = 0;
-        message.disposition = 0;
-        message.reason = "";
-        message.severity = 0;
-        message.sourceIP = "";
-        message.signalCount = 0;
-        message.categories = [];
-        if (value !== undefined)
-            reflectionMergePartial<Case_Status>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Case_Status): Case_Status {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Case.Status.State state */ 1:
-                    message.state = reader.int32();
-                    break;
-                case /* octelium.api.main.risk.v1.Case.Status.Disposition disposition */ 2:
-                    message.disposition = reader.int32();
-                    break;
-                case /* string reason */ 3:
-                    message.reason = reader.string();
-                    break;
-                case /* octelium.api.main.risk.v1.Severity severity */ 4:
-                    message.severity = reader.int32();
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 5:
-                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
-                    break;
-                case /* string sourceIP */ 6:
-                    message.sourceIP = reader.string();
-                    break;
-                case /* uint32 signalCount */ 7:
-                    message.signalCount = reader.uint32();
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Spec.Category categories */ 8:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.categories.push(reader.int32());
-                    else
-                        message.categories.push(reader.int32());
-                    break;
-                case /* google.protobuf.Timestamp firstEventAt */ 9:
-                    message.firstEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.firstEventAt);
-                    break;
-                case /* google.protobuf.Timestamp lastEventAt */ 10:
-                    message.lastEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastEventAt);
-                    break;
-                case /* google.protobuf.Timestamp resolvedAt */ 11:
-                    message.resolvedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.resolvedAt);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: Case_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Case.Status.State state = 1; */
-        if (message.state !== 0)
-            writer.tag(1, WireType.Varint).int32(message.state);
-        /* octelium.api.main.risk.v1.Case.Status.Disposition disposition = 2; */
-        if (message.disposition !== 0)
-            writer.tag(2, WireType.Varint).int32(message.disposition);
-        /* string reason = 3; */
-        if (message.reason !== "")
-            writer.tag(3, WireType.LengthDelimited).string(message.reason);
-        /* octelium.api.main.risk.v1.Severity severity = 4; */
-        if (message.severity !== 0)
-            writer.tag(4, WireType.Varint).int32(message.severity);
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 5; */
-        if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* string sourceIP = 6; */
-        if (message.sourceIP !== "")
-            writer.tag(6, WireType.LengthDelimited).string(message.sourceIP);
-        /* uint32 signalCount = 7; */
-        if (message.signalCount !== 0)
-            writer.tag(7, WireType.Varint).uint32(message.signalCount);
-        /* repeated octelium.api.main.risk.v1.Detection.Spec.Category categories = 8; */
-        if (message.categories.length) {
-            writer.tag(8, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.categories.length; i++)
-                writer.int32(message.categories[i]);
-            writer.join();
-        }
-        /* google.protobuf.Timestamp firstEventAt = 9; */
-        if (message.firstEventAt)
-            Timestamp.internalBinaryWrite(message.firstEventAt, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp lastEventAt = 10; */
-        if (message.lastEventAt)
-            Timestamp.internalBinaryWrite(message.lastEventAt, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp resolvedAt = 11; */
-        if (message.resolvedAt)
-            Timestamp.internalBinaryWrite(message.resolvedAt, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Case.Status
- */
-export const Case_Status = new Case_Status$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class CaseList$Type extends MessageType<CaseList> {
-    constructor() {
-        super("octelium.api.main.risk.v1.CaseList", [
-            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Case },
-            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
-        ]);
-    }
-    create(value?: PartialMessage<CaseList>): CaseList {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.apiVersion = "";
-        message.kind = "";
-        message.items = [];
-        if (value !== undefined)
-            reflectionMergePartial<CaseList>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: CaseList): CaseList {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* string apiVersion */ 1:
-                    message.apiVersion = reader.string();
-                    break;
-                case /* string kind */ 2:
-                    message.kind = reader.string();
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Case items */ 3:
-                    message.items.push(Case.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
-                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: CaseList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string apiVersion = 1; */
-        if (message.apiVersion !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
-        /* string kind = 2; */
-        if (message.kind !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.kind);
-        /* repeated octelium.api.main.risk.v1.Case items = 3; */
-        for (let i = 0; i < message.items.length; i++)
-            Case.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
-        if (message.listResponseMeta)
-            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.CaseList
- */
-export const CaseList = new CaseList$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class ListCaseOptions$Type extends MessageType<ListCaseOptions> {
-    constructor() {
-        super("octelium.api.main.risk.v1.ListCaseOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
-        ]);
-    }
-    create(value?: PartialMessage<ListCaseOptions>): ListCaseOptions {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        if (value !== undefined)
-            reflectionMergePartial<ListCaseOptions>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListCaseOptions): ListCaseOptions {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
-                    message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ListCaseOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
-        if (message.common)
-            CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListCaseOptions
- */
-export const ListCaseOptions = new ListCaseOptions$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class AcknowledgeCaseRequest$Type extends MessageType<AcknowledgeCaseRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.AcknowledgeCaseRequest", [
-            { no: 1, name: "caseRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<AcknowledgeCaseRequest>): AcknowledgeCaseRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.reason = "";
-        if (value !== undefined)
-            reflectionMergePartial<AcknowledgeCaseRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: AcknowledgeCaseRequest): AcknowledgeCaseRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference caseRef */ 1:
-                    message.caseRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.caseRef);
-                    break;
-                case /* string reason */ 2:
-                    message.reason = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: AcknowledgeCaseRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference caseRef = 1; */
-        if (message.caseRef)
-            ObjectReference.internalBinaryWrite(message.caseRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* string reason = 2; */
-        if (message.reason !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.reason);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.AcknowledgeCaseRequest
- */
-export const AcknowledgeCaseRequest = new AcknowledgeCaseRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class ResolveCaseRequest$Type extends MessageType<ResolveCaseRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.ResolveCaseRequest", [
-            { no: 1, name: "caseRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "disposition", kind: "enum", T: () => ["octelium.api.main.risk.v1.Case.Status.Disposition", Case_Status_Disposition] },
-            { no: 3, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<ResolveCaseRequest>): ResolveCaseRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.disposition = 0;
-        message.reason = "";
-        if (value !== undefined)
-            reflectionMergePartial<ResolveCaseRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResolveCaseRequest): ResolveCaseRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference caseRef */ 1:
-                    message.caseRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.caseRef);
-                    break;
-                case /* octelium.api.main.risk.v1.Case.Status.Disposition disposition */ 2:
-                    message.disposition = reader.int32();
-                    break;
-                case /* string reason */ 3:
-                    message.reason = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ResolveCaseRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference caseRef = 1; */
-        if (message.caseRef)
-            ObjectReference.internalBinaryWrite(message.caseRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Case.Status.Disposition disposition = 2; */
-        if (message.disposition !== 0)
-            writer.tag(2, WireType.Varint).int32(message.disposition);
-        /* string reason = 3; */
-        if (message.reason !== "")
-            writer.tag(3, WireType.LengthDelimited).string(message.reason);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResolveCaseRequest
- */
-export const ResolveCaseRequest = new ResolveCaseRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class ReopenCaseRequest$Type extends MessageType<ReopenCaseRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.ReopenCaseRequest", [
-            { no: 1, name: "caseRef", kind: "message", T: () => ObjectReference },
-            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
-        ]);
-    }
-    create(value?: PartialMessage<ReopenCaseRequest>): ReopenCaseRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.reason = "";
-        if (value !== undefined)
-            reflectionMergePartial<ReopenCaseRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ReopenCaseRequest): ReopenCaseRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference caseRef */ 1:
-                    message.caseRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.caseRef);
-                    break;
-                case /* string reason */ 2:
-                    message.reason = reader.string();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ReopenCaseRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference caseRef = 1; */
-        if (message.caseRef)
-            ObjectReference.internalBinaryWrite(message.caseRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* string reason = 2; */
-        if (message.reason !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.reason);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ReopenCaseRequest
- */
-export const ReopenCaseRequest = new ReopenCaseRequest$Type();
+export const ClearRiskOverrideRequest = new ClearRiskOverrideRequest$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ResponsePolicy$Type extends MessageType<ResponsePolicy> {
     constructor() {
@@ -7218,26 +7419,21 @@ export const ResponsePolicy = new ResponsePolicy$Type();
 class ResponsePolicy_Spec$Type extends MessageType<ResponsePolicy_Spec> {
     constructor() {
         super("octelium.api.main.risk.v1.ResponsePolicy.Spec", [
-            { no: 1, name: "mode", kind: "enum", T: () => ["octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode", ResponsePolicy_Spec_Mode] },
-            { no: 2, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "mode", kind: "enum", T: () => ["octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode", ResponsePolicy_Spec_Mode] },
             { no: 3, name: "trigger", kind: "message", T: () => ResponsePolicy_Spec_Trigger },
-            { no: 4, name: "users", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 5, name: "groups", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 6, name: "excludedUsers", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 7, name: "excludedGroups", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 8, name: "actions", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Action_Spec },
-            { no: 9, name: "maxActionsPerHour", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+            { no: 4, name: "condition", kind: "message", T: () => Condition },
+            { no: 5, name: "target", kind: "enum", T: () => ["octelium.api.main.risk.v1.EntityRisk.Kind", EntityRisk_Kind] },
+            { no: 6, name: "effects", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ResponseAction_Spec_Effect },
+            { no: 7, name: "maxActionsPerHour", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
     create(value?: PartialMessage<ResponsePolicy_Spec>): ResponsePolicy_Spec {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.mode = 0;
         message.isDisabled = false;
-        message.users = [];
-        message.groups = [];
-        message.excludedUsers = [];
-        message.excludedGroups = [];
-        message.actions = [];
+        message.mode = 0;
+        message.target = 0;
+        message.effects = [];
         message.maxActionsPerHour = 0;
         if (value !== undefined)
             reflectionMergePartial<ResponsePolicy_Spec>(this, message, value);
@@ -7248,31 +7444,25 @@ class ResponsePolicy_Spec$Type extends MessageType<ResponsePolicy_Spec> {
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode mode */ 1:
-                    message.mode = reader.int32();
-                    break;
-                case /* bool isDisabled */ 2:
+                case /* bool isDisabled */ 1:
                     message.isDisabled = reader.bool();
+                    break;
+                case /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode mode */ 2:
+                    message.mode = reader.int32();
                     break;
                 case /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger trigger */ 3:
                     message.trigger = ResponsePolicy_Spec_Trigger.internalBinaryRead(reader, reader.uint32(), options, message.trigger);
                     break;
-                case /* repeated string users */ 4:
-                    message.users.push(reader.string());
+                case /* octelium.api.main.core.v1.Condition condition */ 4:
+                    message.condition = Condition.internalBinaryRead(reader, reader.uint32(), options, message.condition);
                     break;
-                case /* repeated string groups */ 5:
-                    message.groups.push(reader.string());
+                case /* octelium.api.main.risk.v1.EntityRisk.Kind target */ 5:
+                    message.target = reader.int32();
                     break;
-                case /* repeated string excludedUsers */ 6:
-                    message.excludedUsers.push(reader.string());
+                case /* repeated octelium.api.main.risk.v1.ResponseAction.Spec.Effect effects */ 6:
+                    message.effects.push(ResponseAction_Spec_Effect.internalBinaryRead(reader, reader.uint32(), options));
                     break;
-                case /* repeated string excludedGroups */ 7:
-                    message.excludedGroups.push(reader.string());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Action.Spec actions */ 8:
-                    message.actions.push(Action_Spec.internalBinaryRead(reader, reader.uint32(), options));
-                    break;
-                case /* uint32 maxActionsPerHour */ 9:
+                case /* uint32 maxActionsPerHour */ 7:
                     message.maxActionsPerHour = reader.uint32();
                     break;
                 default:
@@ -7287,33 +7477,27 @@ class ResponsePolicy_Spec$Type extends MessageType<ResponsePolicy_Spec> {
         return message;
     }
     internalBinaryWrite(message: ResponsePolicy_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode mode = 1; */
-        if (message.mode !== 0)
-            writer.tag(1, WireType.Varint).int32(message.mode);
-        /* bool isDisabled = 2; */
+        /* bool isDisabled = 1; */
         if (message.isDisabled !== false)
-            writer.tag(2, WireType.Varint).bool(message.isDisabled);
+            writer.tag(1, WireType.Varint).bool(message.isDisabled);
+        /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Mode mode = 2; */
+        if (message.mode !== 0)
+            writer.tag(2, WireType.Varint).int32(message.mode);
         /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger trigger = 3; */
         if (message.trigger)
             ResponsePolicy_Spec_Trigger.internalBinaryWrite(message.trigger, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* repeated string users = 4; */
-        for (let i = 0; i < message.users.length; i++)
-            writer.tag(4, WireType.LengthDelimited).string(message.users[i]);
-        /* repeated string groups = 5; */
-        for (let i = 0; i < message.groups.length; i++)
-            writer.tag(5, WireType.LengthDelimited).string(message.groups[i]);
-        /* repeated string excludedUsers = 6; */
-        for (let i = 0; i < message.excludedUsers.length; i++)
-            writer.tag(6, WireType.LengthDelimited).string(message.excludedUsers[i]);
-        /* repeated string excludedGroups = 7; */
-        for (let i = 0; i < message.excludedGroups.length; i++)
-            writer.tag(7, WireType.LengthDelimited).string(message.excludedGroups[i]);
-        /* repeated octelium.api.main.risk.v1.Action.Spec actions = 8; */
-        for (let i = 0; i < message.actions.length; i++)
-            Action_Spec.internalBinaryWrite(message.actions[i], writer.tag(8, WireType.LengthDelimited).fork(), options).join();
-        /* uint32 maxActionsPerHour = 9; */
+        /* octelium.api.main.core.v1.Condition condition = 4; */
+        if (message.condition)
+            Condition.internalBinaryWrite(message.condition, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.EntityRisk.Kind target = 5; */
+        if (message.target !== 0)
+            writer.tag(5, WireType.Varint).int32(message.target);
+        /* repeated octelium.api.main.risk.v1.ResponseAction.Spec.Effect effects = 6; */
+        for (let i = 0; i < message.effects.length; i++)
+            ResponseAction_Spec_Effect.internalBinaryWrite(message.effects[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 maxActionsPerHour = 7; */
         if (message.maxActionsPerHour !== 0)
-            writer.tag(9, WireType.Varint).uint32(message.maxActionsPerHour);
+            writer.tag(7, WireType.Varint).uint32(message.maxActionsPerHour);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7329,7 +7513,7 @@ class ResponsePolicy_Spec_Trigger$Type extends MessageType<ResponsePolicy_Spec_T
     constructor() {
         super("octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger", [
             { no: 1, name: "riskLevel", kind: "message", oneof: "type", T: () => ResponsePolicy_Spec_Trigger_RiskLevel },
-            { no: 2, name: "signal", kind: "message", oneof: "type", T: () => ResponsePolicy_Spec_Trigger_Signal }
+            { no: 2, name: "detection", kind: "message", oneof: "type", T: () => ResponsePolicy_Spec_Trigger_Detection }
         ]);
     }
     create(value?: PartialMessage<ResponsePolicy_Spec_Trigger>): ResponsePolicy_Spec_Trigger {
@@ -7350,10 +7534,10 @@ class ResponsePolicy_Spec_Trigger$Type extends MessageType<ResponsePolicy_Spec_T
                         riskLevel: ResponsePolicy_Spec_Trigger_RiskLevel.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).riskLevel)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal signal */ 2:
+                case /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection detection */ 2:
                     message.type = {
-                        oneofKind: "signal",
-                        signal: ResponsePolicy_Spec_Trigger_Signal.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).signal)
+                        oneofKind: "detection",
+                        detection: ResponsePolicy_Spec_Trigger_Detection.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).detection)
                     };
                     break;
                 default:
@@ -7371,9 +7555,9 @@ class ResponsePolicy_Spec_Trigger$Type extends MessageType<ResponsePolicy_Spec_T
         /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel riskLevel = 1; */
         if (message.type.oneofKind === "riskLevel")
             ResponsePolicy_Spec_Trigger_RiskLevel.internalBinaryWrite(message.type.riskLevel, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal signal = 2; */
-        if (message.type.oneofKind === "signal")
-            ResponsePolicy_Spec_Trigger_Signal.internalBinaryWrite(message.type.signal, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection detection = 2; */
+        if (message.type.oneofKind === "detection")
+            ResponsePolicy_Spec_Trigger_Detection.internalBinaryWrite(message.type.detection, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7388,13 +7572,13 @@ export const ResponsePolicy_Spec_Trigger = new ResponsePolicy_Spec_Trigger$Type(
 class ResponsePolicy_Spec_Trigger_RiskLevel$Type extends MessageType<ResponsePolicy_Spec_Trigger_RiskLevel> {
     constructor() {
         super("octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel", [
-            { no: 1, name: "entityKind", kind: "enum", T: () => ["octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel.EntityKind", ResponsePolicy_Spec_Trigger_RiskLevel_EntityKind] },
-            { no: 2, name: "minLevel", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] }
+            { no: 1, name: "kind", kind: "enum", T: () => ["octelium.api.main.risk.v1.EntityRisk.Kind", EntityRisk_Kind] },
+            { no: 2, name: "minLevel", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] }
         ]);
     }
     create(value?: PartialMessage<ResponsePolicy_Spec_Trigger_RiskLevel>): ResponsePolicy_Spec_Trigger_RiskLevel {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.entityKind = 0;
+        message.kind = 0;
         message.minLevel = 0;
         if (value !== undefined)
             reflectionMergePartial<ResponsePolicy_Spec_Trigger_RiskLevel>(this, message, value);
@@ -7405,10 +7589,10 @@ class ResponsePolicy_Spec_Trigger_RiskLevel$Type extends MessageType<ResponsePol
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel.EntityKind entityKind */ 1:
-                    message.entityKind = reader.int32();
+                case /* octelium.api.main.risk.v1.EntityRisk.Kind kind */ 1:
+                    message.kind = reader.int32();
                     break;
-                case /* octelium.api.main.risk.v1.Severity minLevel */ 2:
+                case /* octelium.api.main.core.v1.RiskState.Level minLevel */ 2:
                     message.minLevel = reader.int32();
                     break;
                 default:
@@ -7423,10 +7607,10 @@ class ResponsePolicy_Spec_Trigger_RiskLevel$Type extends MessageType<ResponsePol
         return message;
     }
     internalBinaryWrite(message: ResponsePolicy_Spec_Trigger_RiskLevel, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel.EntityKind entityKind = 1; */
-        if (message.entityKind !== 0)
-            writer.tag(1, WireType.Varint).int32(message.entityKind);
-        /* octelium.api.main.risk.v1.Severity minLevel = 2; */
+        /* octelium.api.main.risk.v1.EntityRisk.Kind kind = 1; */
+        if (message.kind !== 0)
+            writer.tag(1, WireType.Varint).int32(message.kind);
+        /* octelium.api.main.core.v1.RiskState.Level minLevel = 2; */
         if (message.minLevel !== 0)
             writer.tag(2, WireType.Varint).int32(message.minLevel);
         let u = options.writeUnknownFields;
@@ -7440,28 +7624,28 @@ class ResponsePolicy_Spec_Trigger_RiskLevel$Type extends MessageType<ResponsePol
  */
 export const ResponsePolicy_Spec_Trigger_RiskLevel = new ResponsePolicy_Spec_Trigger_RiskLevel$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class ResponsePolicy_Spec_Trigger_Signal$Type extends MessageType<ResponsePolicy_Spec_Trigger_Signal> {
+class ResponsePolicy_Spec_Trigger_Detection$Type extends MessageType<ResponsePolicy_Spec_Trigger_Detection> {
     constructor() {
-        super("octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal", [
-            { no: 1, name: "detections", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
+        super("octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection", [
+            { no: 1, name: "detectionRuleRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
             { no: 2, name: "minSeverity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] }
         ]);
     }
-    create(value?: PartialMessage<ResponsePolicy_Spec_Trigger_Signal>): ResponsePolicy_Spec_Trigger_Signal {
+    create(value?: PartialMessage<ResponsePolicy_Spec_Trigger_Detection>): ResponsePolicy_Spec_Trigger_Detection {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.detections = [];
+        message.detectionRuleRefs = [];
         message.minSeverity = 0;
         if (value !== undefined)
-            reflectionMergePartial<ResponsePolicy_Spec_Trigger_Signal>(this, message, value);
+            reflectionMergePartial<ResponsePolicy_Spec_Trigger_Detection>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponsePolicy_Spec_Trigger_Signal): ResponsePolicy_Spec_Trigger_Signal {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponsePolicy_Spec_Trigger_Detection): ResponsePolicy_Spec_Trigger_Detection {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* repeated string detections */ 1:
-                    message.detections.push(reader.string());
+                case /* repeated octelium.api.main.meta.v1.ObjectReference detectionRuleRefs */ 1:
+                    message.detectionRuleRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 case /* octelium.api.main.risk.v1.Severity minSeverity */ 2:
                     message.minSeverity = reader.int32();
@@ -7477,10 +7661,10 @@ class ResponsePolicy_Spec_Trigger_Signal$Type extends MessageType<ResponsePolicy
         }
         return message;
     }
-    internalBinaryWrite(message: ResponsePolicy_Spec_Trigger_Signal, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated string detections = 1; */
-        for (let i = 0; i < message.detections.length; i++)
-            writer.tag(1, WireType.LengthDelimited).string(message.detections[i]);
+    internalBinaryWrite(message: ResponsePolicy_Spec_Trigger_Detection, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.meta.v1.ObjectReference detectionRuleRefs = 1; */
+        for (let i = 0; i < message.detectionRuleRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.detectionRuleRefs[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
         /* octelium.api.main.risk.v1.Severity minSeverity = 2; */
         if (message.minSeverity !== 0)
             writer.tag(2, WireType.Varint).int32(message.minSeverity);
@@ -7491,9 +7675,9 @@ class ResponsePolicy_Spec_Trigger_Signal$Type extends MessageType<ResponsePolicy
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Signal
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection
  */
-export const ResponsePolicy_Spec_Trigger_Signal = new ResponsePolicy_Spec_Trigger_Signal$Type();
+export const ResponsePolicy_Spec_Trigger_Detection = new ResponsePolicy_Spec_Trigger_Detection$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ResponsePolicy_Status$Type extends MessageType<ResponsePolicy_Status> {
     constructor() {
@@ -7649,25 +7833,25 @@ class ListResponsePolicyOptions$Type extends MessageType<ListResponsePolicyOptio
  */
 export const ListResponsePolicyOptions = new ListResponsePolicyOptions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Action$Type extends MessageType<Action> {
+class ResponseAction$Type extends MessageType<ResponseAction> {
     constructor() {
-        super("octelium.api.main.risk.v1.Action", [
+        super("octelium.api.main.risk.v1.ResponseAction", [
             { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 3, name: "metadata", kind: "message", T: () => Metadata },
-            { no: 4, name: "spec", kind: "message", T: () => Action_Spec },
-            { no: 5, name: "status", kind: "message", T: () => Action_Status }
+            { no: 4, name: "spec", kind: "message", T: () => ResponseAction_Spec },
+            { no: 5, name: "status", kind: "message", T: () => ResponseAction_Status }
         ]);
     }
-    create(value?: PartialMessage<Action>): Action {
+    create(value?: PartialMessage<ResponseAction>): ResponseAction {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.apiVersion = "";
         message.kind = "";
         if (value !== undefined)
-            reflectionMergePartial<Action>(this, message, value);
+            reflectionMergePartial<ResponseAction>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Action): Action {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction): ResponseAction {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -7681,11 +7865,11 @@ class Action$Type extends MessageType<Action> {
                 case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
                     message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
                     break;
-                case /* octelium.api.main.risk.v1.Action.Spec spec */ 4:
-                    message.spec = Action_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                case /* octelium.api.main.risk.v1.ResponseAction.Spec spec */ 4:
+                    message.spec = ResponseAction_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
                     break;
-                case /* octelium.api.main.risk.v1.Action.Status status */ 5:
-                    message.status = Action_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
+                case /* octelium.api.main.risk.v1.ResponseAction.Status status */ 5:
+                    message.status = ResponseAction_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7698,7 +7882,7 @@ class Action$Type extends MessageType<Action> {
         }
         return message;
     }
-    internalBinaryWrite(message: Action, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ResponseAction, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* string apiVersion = 1; */
         if (message.apiVersion !== "")
             writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
@@ -7708,12 +7892,12 @@ class Action$Type extends MessageType<Action> {
         /* octelium.api.main.meta.v1.Metadata metadata = 3; */
         if (message.metadata)
             Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Action.Spec spec = 4; */
+        /* octelium.api.main.risk.v1.ResponseAction.Spec spec = 4; */
         if (message.spec)
-            Action_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Action.Status status = 5; */
+            ResponseAction_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Status status = 5; */
         if (message.status)
-            Action_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+            ResponseAction_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7721,61 +7905,115 @@ class Action$Type extends MessageType<Action> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Action
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction
  */
-export const Action = new Action$Type();
+export const ResponseAction = new ResponseAction$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Action_Spec$Type extends MessageType<Action_Spec> {
+class ResponseAction_Spec$Type extends MessageType<ResponseAction_Spec> {
     constructor() {
-        super("octelium.api.main.risk.v1.Action.Spec", [
-            { no: 1, name: "user", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "session", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+        super("octelium.api.main.risk.v1.ResponseAction.Spec", [
+            { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "effect", kind: "message", T: () => ResponseAction_Spec_Effect },
             { no: 3, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 4, name: "restrictAccess", kind: "message", oneof: "type", T: () => Action_Spec_RestrictAccess },
-            { no: 5, name: "revokeSession", kind: "message", oneof: "type", T: () => Action_Spec_RevokeSession },
-            { no: 6, name: "requireReauthentication", kind: "message", oneof: "type", T: () => Action_Spec_RequireReauthentication }
+            { no: 4, name: "detectionRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference }
         ]);
     }
-    create(value?: PartialMessage<Action_Spec>): Action_Spec {
+    create(value?: PartialMessage<ResponseAction_Spec>): ResponseAction_Spec {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.user = "";
-        message.session = "";
         message.reason = "";
-        message.type = { oneofKind: undefined };
+        message.detectionRefs = [];
         if (value !== undefined)
-            reflectionMergePartial<Action_Spec>(this, message, value);
+            reflectionMergePartial<ResponseAction_Spec>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Action_Spec): Action_Spec {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec): ResponseAction_Spec {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* string user */ 1:
-                    message.user = reader.string();
+                case /* octelium.api.main.meta.v1.ObjectReference entityRef */ 1:
+                    message.entityRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.entityRef);
                     break;
-                case /* string session */ 2:
-                    message.session = reader.string();
+                case /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect effect */ 2:
+                    message.effect = ResponseAction_Spec_Effect.internalBinaryRead(reader, reader.uint32(), options, message.effect);
                     break;
                 case /* string reason */ 3:
                     message.reason = reader.string();
                     break;
-                case /* octelium.api.main.risk.v1.Action.Spec.RestrictAccess restrictAccess */ 4:
+                case /* repeated octelium.api.main.meta.v1.ObjectReference detectionRefs */ 4:
+                    message.detectionRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ResponseAction_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference entityRef = 1; */
+        if (message.entityRef)
+            ObjectReference.internalBinaryWrite(message.entityRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect effect = 2; */
+        if (message.effect)
+            ResponseAction_Spec_Effect.internalBinaryWrite(message.effect, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* string reason = 3; */
+        if (message.reason !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.reason);
+        /* repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 4; */
+        for (let i = 0; i < message.detectionRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.detectionRefs[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec
+ */
+export const ResponseAction_Spec = new ResponseAction_Spec$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ResponseAction_Spec_Effect$Type extends MessageType<ResponseAction_Spec_Effect> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect", [
+            { no: 1, name: "restrictAccess", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RestrictAccess },
+            { no: 2, name: "revokeSessions", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RevokeSessions },
+            { no: 3, name: "requireReauthentication", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RequireReauthentication }
+        ]);
+    }
+    create(value?: PartialMessage<ResponseAction_Spec_Effect>): ResponseAction_Spec_Effect {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<ResponseAction_Spec_Effect>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec_Effect): ResponseAction_Spec_Effect {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess restrictAccess */ 1:
                     message.type = {
                         oneofKind: "restrictAccess",
-                        restrictAccess: Action_Spec_RestrictAccess.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).restrictAccess)
+                        restrictAccess: ResponseAction_Spec_Effect_RestrictAccess.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).restrictAccess)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.Action.Spec.RevokeSession revokeSession */ 5:
+                case /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions revokeSessions */ 2:
                     message.type = {
-                        oneofKind: "revokeSession",
-                        revokeSession: Action_Spec_RevokeSession.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).revokeSession)
+                        oneofKind: "revokeSessions",
+                        revokeSessions: ResponseAction_Spec_Effect_RevokeSessions.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).revokeSessions)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.Action.Spec.RequireReauthentication requireReauthentication */ 6:
+                case /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication requireReauthentication */ 3:
                     message.type = {
                         oneofKind: "requireReauthentication",
-                        requireReauthentication: Action_Spec_RequireReauthentication.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).requireReauthentication)
+                        requireReauthentication: ResponseAction_Spec_Effect_RequireReauthentication.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).requireReauthentication)
                     };
                     break;
                 default:
@@ -7789,25 +8027,16 @@ class Action_Spec$Type extends MessageType<Action_Spec> {
         }
         return message;
     }
-    internalBinaryWrite(message: Action_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string user = 1; */
-        if (message.user !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.user);
-        /* string session = 2; */
-        if (message.session !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.session);
-        /* string reason = 3; */
-        if (message.reason !== "")
-            writer.tag(3, WireType.LengthDelimited).string(message.reason);
-        /* octelium.api.main.risk.v1.Action.Spec.RestrictAccess restrictAccess = 4; */
+    internalBinaryWrite(message: ResponseAction_Spec_Effect, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess restrictAccess = 1; */
         if (message.type.oneofKind === "restrictAccess")
-            Action_Spec_RestrictAccess.internalBinaryWrite(message.type.restrictAccess, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Action.Spec.RevokeSession revokeSession = 5; */
-        if (message.type.oneofKind === "revokeSession")
-            Action_Spec_RevokeSession.internalBinaryWrite(message.type.revokeSession, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Action.Spec.RequireReauthentication requireReauthentication = 6; */
+            ResponseAction_Spec_Effect_RestrictAccess.internalBinaryWrite(message.type.restrictAccess, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions revokeSessions = 2; */
+        if (message.type.oneofKind === "revokeSessions")
+            ResponseAction_Spec_Effect_RevokeSessions.internalBinaryWrite(message.type.revokeSessions, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication requireReauthentication = 3; */
         if (message.type.oneofKind === "requireReauthentication")
-            Action_Spec_RequireReauthentication.internalBinaryWrite(message.type.requireReauthentication, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+            ResponseAction_Spec_Effect_RequireReauthentication.internalBinaryWrite(message.type.requireReauthentication, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7815,25 +8044,27 @@ class Action_Spec$Type extends MessageType<Action_Spec> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Action.Spec
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect
  */
-export const Action_Spec = new Action_Spec$Type();
+export const ResponseAction_Spec_Effect = new ResponseAction_Spec_Effect$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Action_Spec_RestrictAccess$Type extends MessageType<Action_Spec_RestrictAccess> {
+class ResponseAction_Spec_Effect_RestrictAccess$Type extends MessageType<ResponseAction_Spec_Effect_RestrictAccess> {
     constructor() {
-        super("octelium.api.main.risk.v1.Action.Spec.RestrictAccess", [
+        super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess", [
             { no: 1, name: "duration", kind: "message", T: () => Duration },
-            { no: 2, name: "services", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
+            { no: 2, name: "serviceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 3, name: "namespaceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference }
         ]);
     }
-    create(value?: PartialMessage<Action_Spec_RestrictAccess>): Action_Spec_RestrictAccess {
+    create(value?: PartialMessage<ResponseAction_Spec_Effect_RestrictAccess>): ResponseAction_Spec_Effect_RestrictAccess {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.services = [];
+        message.serviceRefs = [];
+        message.namespaceRefs = [];
         if (value !== undefined)
-            reflectionMergePartial<Action_Spec_RestrictAccess>(this, message, value);
+            reflectionMergePartial<ResponseAction_Spec_Effect_RestrictAccess>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Action_Spec_RestrictAccess): Action_Spec_RestrictAccess {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec_Effect_RestrictAccess): ResponseAction_Spec_Effect_RestrictAccess {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -7841,8 +8072,11 @@ class Action_Spec_RestrictAccess$Type extends MessageType<Action_Spec_RestrictAc
                 case /* octelium.api.main.meta.v1.Duration duration */ 1:
                     message.duration = Duration.internalBinaryRead(reader, reader.uint32(), options, message.duration);
                     break;
-                case /* repeated string services */ 2:
-                    message.services.push(reader.string());
+                case /* repeated octelium.api.main.meta.v1.ObjectReference serviceRefs */ 2:
+                    message.serviceRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs */ 3:
+                    message.namespaceRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7855,13 +8089,16 @@ class Action_Spec_RestrictAccess$Type extends MessageType<Action_Spec_RestrictAc
         }
         return message;
     }
-    internalBinaryWrite(message: Action_Spec_RestrictAccess, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ResponseAction_Spec_Effect_RestrictAccess, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* octelium.api.main.meta.v1.Duration duration = 1; */
         if (message.duration)
             Duration.internalBinaryWrite(message.duration, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* repeated string services = 2; */
-        for (let i = 0; i < message.services.length; i++)
-            writer.tag(2, WireType.LengthDelimited).string(message.services[i]);
+        /* repeated octelium.api.main.meta.v1.ObjectReference serviceRefs = 2; */
+        for (let i = 0; i < message.serviceRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.serviceRefs[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs = 3; */
+        for (let i = 0; i < message.namespaceRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.namespaceRefs[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7869,21 +8106,21 @@ class Action_Spec_RestrictAccess$Type extends MessageType<Action_Spec_RestrictAc
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Action.Spec.RestrictAccess
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess
  */
-export const Action_Spec_RestrictAccess = new Action_Spec_RestrictAccess$Type();
+export const ResponseAction_Spec_Effect_RestrictAccess = new ResponseAction_Spec_Effect_RestrictAccess$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Action_Spec_RevokeSession$Type extends MessageType<Action_Spec_RevokeSession> {
+class ResponseAction_Spec_Effect_RevokeSessions$Type extends MessageType<ResponseAction_Spec_Effect_RevokeSessions> {
     constructor() {
-        super("octelium.api.main.risk.v1.Action.Spec.RevokeSession", []);
+        super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions", []);
     }
-    create(value?: PartialMessage<Action_Spec_RevokeSession>): Action_Spec_RevokeSession {
+    create(value?: PartialMessage<ResponseAction_Spec_Effect_RevokeSessions>): ResponseAction_Spec_Effect_RevokeSessions {
         const message = globalThis.Object.create((this.messagePrototype!));
         if (value !== undefined)
-            reflectionMergePartial<Action_Spec_RevokeSession>(this, message, value);
+            reflectionMergePartial<ResponseAction_Spec_Effect_RevokeSessions>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Action_Spec_RevokeSession): Action_Spec_RevokeSession {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec_Effect_RevokeSessions): ResponseAction_Spec_Effect_RevokeSessions {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -7899,7 +8136,7 @@ class Action_Spec_RevokeSession$Type extends MessageType<Action_Spec_RevokeSessi
         }
         return message;
     }
-    internalBinaryWrite(message: Action_Spec_RevokeSession, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ResponseAction_Spec_Effect_RevokeSessions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7907,21 +8144,21 @@ class Action_Spec_RevokeSession$Type extends MessageType<Action_Spec_RevokeSessi
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Action.Spec.RevokeSession
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions
  */
-export const Action_Spec_RevokeSession = new Action_Spec_RevokeSession$Type();
+export const ResponseAction_Spec_Effect_RevokeSessions = new ResponseAction_Spec_Effect_RevokeSessions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Action_Spec_RequireReauthentication$Type extends MessageType<Action_Spec_RequireReauthentication> {
+class ResponseAction_Spec_Effect_RequireReauthentication$Type extends MessageType<ResponseAction_Spec_Effect_RequireReauthentication> {
     constructor() {
-        super("octelium.api.main.risk.v1.Action.Spec.RequireReauthentication", []);
+        super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication", []);
     }
-    create(value?: PartialMessage<Action_Spec_RequireReauthentication>): Action_Spec_RequireReauthentication {
+    create(value?: PartialMessage<ResponseAction_Spec_Effect_RequireReauthentication>): ResponseAction_Spec_Effect_RequireReauthentication {
         const message = globalThis.Object.create((this.messagePrototype!));
         if (value !== undefined)
-            reflectionMergePartial<Action_Spec_RequireReauthentication>(this, message, value);
+            reflectionMergePartial<ResponseAction_Spec_Effect_RequireReauthentication>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Action_Spec_RequireReauthentication): Action_Spec_RequireReauthentication {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec_Effect_RequireReauthentication): ResponseAction_Spec_Effect_RequireReauthentication {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -7937,7 +8174,7 @@ class Action_Spec_RequireReauthentication$Type extends MessageType<Action_Spec_R
         }
         return message;
     }
-    internalBinaryWrite(message: Action_Spec_RequireReauthentication, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ResponseAction_Spec_Effect_RequireReauthentication, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7945,57 +8182,58 @@ class Action_Spec_RequireReauthentication$Type extends MessageType<Action_Spec_R
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Action.Spec.RequireReauthentication
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication
  */
-export const Action_Spec_RequireReauthentication = new Action_Spec_RequireReauthentication$Type();
+export const ResponseAction_Spec_Effect_RequireReauthentication = new ResponseAction_Spec_Effect_RequireReauthentication$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class Action_Status$Type extends MessageType<Action_Status> {
+class ResponseAction_Status$Type extends MessageType<ResponseAction_Status> {
     constructor() {
-        super("octelium.api.main.risk.v1.Action.Status", [
-            { no: 1, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.Action.Status.State", Action_Status_State] },
+        super("octelium.api.main.risk.v1.ResponseAction.Status", [
+            { no: 1, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.ResponseAction.Status.State", ResponseAction_Status_State] },
             { no: 2, name: "message", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "responsePolicyRef", kind: "message", T: () => ObjectReference },
-            { no: 4, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 5, name: "sessionRef", kind: "message", T: () => ObjectReference },
-            { no: 6, name: "policyTriggerRef", kind: "message", T: () => ObjectReference },
-            { no: 7, name: "approvalExpiresAt", kind: "message", T: () => Timestamp },
+            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "responsePolicyRef", kind: "message", T: () => ObjectReference },
+            { no: 5, name: "creatorRef", kind: "message", T: () => ObjectReference },
+            { no: 6, name: "approvalExpiresAt", kind: "message", T: () => Timestamp },
+            { no: 7, name: "approval", kind: "message", T: () => ResponseAction_Status_Decision },
             { no: 8, name: "appliedAt", kind: "message", T: () => Timestamp },
-            { no: 9, name: "expiresAt", kind: "message", T: () => Timestamp }
+            { no: 9, name: "expiresAt", kind: "message", T: () => Timestamp },
+            { no: 10, name: "reversion", kind: "message", T: () => ResponseAction_Status_Decision }
         ]);
     }
-    create(value?: PartialMessage<Action_Status>): Action_Status {
+    create(value?: PartialMessage<ResponseAction_Status>): ResponseAction_Status {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.state = 0;
         message.message = "";
         if (value !== undefined)
-            reflectionMergePartial<Action_Status>(this, message, value);
+            reflectionMergePartial<ResponseAction_Status>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Action_Status): Action_Status {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Status): ResponseAction_Status {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.risk.v1.Action.Status.State state */ 1:
+                case /* octelium.api.main.risk.v1.ResponseAction.Status.State state */ 1:
                     message.state = reader.int32();
                     break;
                 case /* string message */ 2:
                     message.message = reader.string();
                     break;
-                case /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef */ 3:
-                    message.responsePolicyRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responsePolicyRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 4:
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
                     message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
                     break;
-                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 5:
-                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
+                case /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef */ 4:
+                    message.responsePolicyRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responsePolicyRef);
                     break;
-                case /* octelium.api.main.meta.v1.ObjectReference policyTriggerRef */ 6:
-                    message.policyTriggerRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.policyTriggerRef);
+                case /* octelium.api.main.meta.v1.ObjectReference creatorRef */ 5:
+                    message.creatorRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.creatorRef);
                     break;
-                case /* google.protobuf.Timestamp approvalExpiresAt */ 7:
+                case /* google.protobuf.Timestamp approvalExpiresAt */ 6:
                     message.approvalExpiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.approvalExpiresAt);
+                    break;
+                case /* octelium.api.main.risk.v1.ResponseAction.Status.Decision approval */ 7:
+                    message.approval = ResponseAction_Status_Decision.internalBinaryRead(reader, reader.uint32(), options, message.approval);
                     break;
                 case /* google.protobuf.Timestamp appliedAt */ 8:
                     message.appliedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.appliedAt);
@@ -8003,6 +8241,9 @@ class Action_Status$Type extends MessageType<Action_Status> {
                 case /* google.protobuf.Timestamp expiresAt */ 9:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
                     break;
+                case /* octelium.api.main.risk.v1.ResponseAction.Status.Decision reversion */ 10:
+                    message.reversion = ResponseAction_Status_Decision.internalBinaryRead(reader, reader.uint32(), options, message.reversion);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -8014,34 +8255,37 @@ class Action_Status$Type extends MessageType<Action_Status> {
         }
         return message;
     }
-    internalBinaryWrite(message: Action_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.risk.v1.Action.Status.State state = 1; */
+    internalBinaryWrite(message: ResponseAction_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.ResponseAction.Status.State state = 1; */
         if (message.state !== 0)
             writer.tag(1, WireType.Varint).int32(message.state);
         /* string message = 2; */
         if (message.message !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.message);
-        /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 3; */
-        if (message.responsePolicyRef)
-            ObjectReference.internalBinaryWrite(message.responsePolicyRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 4; */
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
         if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 5; */
-        if (message.sessionRef)
-            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference policyTriggerRef = 6; */
-        if (message.policyTriggerRef)
-            ObjectReference.internalBinaryWrite(message.policyTriggerRef, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp approvalExpiresAt = 7; */
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4; */
+        if (message.responsePolicyRef)
+            ObjectReference.internalBinaryWrite(message.responsePolicyRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference creatorRef = 5; */
+        if (message.creatorRef)
+            ObjectReference.internalBinaryWrite(message.creatorRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp approvalExpiresAt = 6; */
         if (message.approvalExpiresAt)
-            Timestamp.internalBinaryWrite(message.approvalExpiresAt, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+            Timestamp.internalBinaryWrite(message.approvalExpiresAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Status.Decision approval = 7; */
+        if (message.approval)
+            ResponseAction_Status_Decision.internalBinaryWrite(message.approval, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
         /* google.protobuf.Timestamp appliedAt = 8; */
         if (message.appliedAt)
             Timestamp.internalBinaryWrite(message.appliedAt, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
         /* google.protobuf.Timestamp expiresAt = 9; */
         if (message.expiresAt)
             Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Status.Decision reversion = 10; */
+        if (message.reversion)
+            ResponseAction_Status_Decision.internalBinaryWrite(message.reversion, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8049,29 +8293,90 @@ class Action_Status$Type extends MessageType<Action_Status> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.Action.Status
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Status
  */
-export const Action_Status = new Action_Status$Type();
+export const ResponseAction_Status = new ResponseAction_Status$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class ActionList$Type extends MessageType<ActionList> {
+class ResponseAction_Status_Decision$Type extends MessageType<ResponseAction_Status_Decision> {
     constructor() {
-        super("octelium.api.main.risk.v1.ActionList", [
+        super("octelium.api.main.risk.v1.ResponseAction.Status.Decision", [
+            { no: 1, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "createdAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<ResponseAction_Status_Decision>): ResponseAction_Status_Decision {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.reason = "";
+        if (value !== undefined)
+            reflectionMergePartial<ResponseAction_Status_Decision>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Status_Decision): ResponseAction_Status_Decision {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 1:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* string reason */ 2:
+                    message.reason = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp createdAt */ 3:
+                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ResponseAction_Status_Decision, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 1; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string reason = 2; */
+        if (message.reason !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.reason);
+        /* google.protobuf.Timestamp createdAt = 3; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Status.Decision
+ */
+export const ResponseAction_Status_Decision = new ResponseAction_Status_Decision$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ResponseActionList$Type extends MessageType<ResponseActionList> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ResponseActionList", [
             { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Action },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ResponseAction },
             { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
         ]);
     }
-    create(value?: PartialMessage<ActionList>): ActionList {
+    create(value?: PartialMessage<ResponseActionList>): ResponseActionList {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.apiVersion = "";
         message.kind = "";
         message.items = [];
         if (value !== undefined)
-            reflectionMergePartial<ActionList>(this, message, value);
+            reflectionMergePartial<ResponseActionList>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ActionList): ActionList {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseActionList): ResponseActionList {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -8082,8 +8387,8 @@ class ActionList$Type extends MessageType<ActionList> {
                 case /* string kind */ 2:
                     message.kind = reader.string();
                     break;
-                case /* repeated octelium.api.main.risk.v1.Action items */ 3:
-                    message.items.push(Action.internalBinaryRead(reader, reader.uint32(), options));
+                case /* repeated octelium.api.main.risk.v1.ResponseAction items */ 3:
+                    message.items.push(ResponseAction.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
                     message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
@@ -8099,16 +8404,16 @@ class ActionList$Type extends MessageType<ActionList> {
         }
         return message;
     }
-    internalBinaryWrite(message: ActionList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ResponseActionList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* string apiVersion = 1; */
         if (message.apiVersion !== "")
             writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
         /* string kind = 2; */
         if (message.kind !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.kind);
-        /* repeated octelium.api.main.risk.v1.Action items = 3; */
+        /* repeated octelium.api.main.risk.v1.ResponseAction items = 3; */
         for (let i = 0; i < message.items.length; i++)
-            Action.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+            ResponseAction.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
         if (message.listResponseMeta)
             ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
@@ -8119,23 +8424,27 @@ class ActionList$Type extends MessageType<ActionList> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ActionList
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseActionList
  */
-export const ActionList = new ActionList$Type();
+export const ResponseActionList = new ResponseActionList$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class ListActionOptions$Type extends MessageType<ListActionOptions> {
+class ListResponseActionOptions$Type extends MessageType<ListResponseActionOptions> {
     constructor() {
-        super("octelium.api.main.risk.v1.ListActionOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
+        super("octelium.api.main.risk.v1.ListResponseActionOptions", [
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
+            { no: 2, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.ResponseAction.Status.State", ResponseAction_Status_State] },
+            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "responsePolicyRef", kind: "message", T: () => ObjectReference }
         ]);
     }
-    create(value?: PartialMessage<ListActionOptions>): ListActionOptions {
+    create(value?: PartialMessage<ListResponseActionOptions>): ListResponseActionOptions {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.state = 0;
         if (value !== undefined)
-            reflectionMergePartial<ListActionOptions>(this, message, value);
+            reflectionMergePartial<ListResponseActionOptions>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListActionOptions): ListActionOptions {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListResponseActionOptions): ListResponseActionOptions {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -8143,6 +8452,15 @@ class ListActionOptions$Type extends MessageType<ListActionOptions> {
                 case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
                     message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
                     break;
+                case /* octelium.api.main.risk.v1.ResponseAction.Status.State state */ 2:
+                    message.state = reader.int32();
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef */ 4:
+                    message.responsePolicyRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responsePolicyRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -8154,10 +8472,19 @@ class ListActionOptions$Type extends MessageType<ListActionOptions> {
         }
         return message;
     }
-    internalBinaryWrite(message: ListActionOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ListResponseActionOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
         if (message.common)
             CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Status.State state = 2; */
+        if (message.state !== 0)
+            writer.tag(2, WireType.Varint).int32(message.state);
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4; */
+        if (message.responsePolicyRef)
+            ObjectReference.internalBinaryWrite(message.responsePolicyRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8165,77 +8492,31 @@ class ListActionOptions$Type extends MessageType<ListActionOptions> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListActionOptions
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListResponseActionOptions
  */
-export const ListActionOptions = new ListActionOptions$Type();
+export const ListResponseActionOptions = new ListResponseActionOptions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class ApproveActionRequest$Type extends MessageType<ApproveActionRequest> {
+class ApproveResponseActionRequest$Type extends MessageType<ApproveResponseActionRequest> {
     constructor() {
-        super("octelium.api.main.risk.v1.ApproveActionRequest", [
-            { no: 1, name: "actionRef", kind: "message", T: () => ObjectReference }
-        ]);
-    }
-    create(value?: PartialMessage<ApproveActionRequest>): ApproveActionRequest {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        if (value !== undefined)
-            reflectionMergePartial<ApproveActionRequest>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ApproveActionRequest): ApproveActionRequest {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference actionRef */ 1:
-                    message.actionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.actionRef);
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ApproveActionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference actionRef = 1; */
-        if (message.actionRef)
-            ObjectReference.internalBinaryWrite(message.actionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ApproveActionRequest
- */
-export const ApproveActionRequest = new ApproveActionRequest$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class RejectActionRequest$Type extends MessageType<RejectActionRequest> {
-    constructor() {
-        super("octelium.api.main.risk.v1.RejectActionRequest", [
-            { no: 1, name: "actionRef", kind: "message", T: () => ObjectReference },
+        super("octelium.api.main.risk.v1.ApproveResponseActionRequest", [
+            { no: 1, name: "responseActionRef", kind: "message", T: () => ObjectReference },
             { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
-    create(value?: PartialMessage<RejectActionRequest>): RejectActionRequest {
+    create(value?: PartialMessage<ApproveResponseActionRequest>): ApproveResponseActionRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.reason = "";
         if (value !== undefined)
-            reflectionMergePartial<RejectActionRequest>(this, message, value);
+            reflectionMergePartial<ApproveResponseActionRequest>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: RejectActionRequest): RejectActionRequest {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ApproveResponseActionRequest): ApproveResponseActionRequest {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference actionRef */ 1:
-                    message.actionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.actionRef);
+                case /* octelium.api.main.meta.v1.ObjectReference responseActionRef */ 1:
+                    message.responseActionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responseActionRef);
                     break;
                 case /* string reason */ 2:
                     message.reason = reader.string();
@@ -8251,10 +8532,10 @@ class RejectActionRequest$Type extends MessageType<RejectActionRequest> {
         }
         return message;
     }
-    internalBinaryWrite(message: RejectActionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference actionRef = 1; */
-        if (message.actionRef)
-            ObjectReference.internalBinaryWrite(message.actionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+    internalBinaryWrite(message: ApproveResponseActionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference responseActionRef = 1; */
+        if (message.responseActionRef)
+            ObjectReference.internalBinaryWrite(message.responseActionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
         /* string reason = 2; */
         if (message.reason !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.reason);
@@ -8265,31 +8546,31 @@ class RejectActionRequest$Type extends MessageType<RejectActionRequest> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.RejectActionRequest
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ApproveResponseActionRequest
  */
-export const RejectActionRequest = new RejectActionRequest$Type();
+export const ApproveResponseActionRequest = new ApproveResponseActionRequest$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class RevertActionRequest$Type extends MessageType<RevertActionRequest> {
+class RejectResponseActionRequest$Type extends MessageType<RejectResponseActionRequest> {
     constructor() {
-        super("octelium.api.main.risk.v1.RevertActionRequest", [
-            { no: 1, name: "actionRef", kind: "message", T: () => ObjectReference },
+        super("octelium.api.main.risk.v1.RejectResponseActionRequest", [
+            { no: 1, name: "responseActionRef", kind: "message", T: () => ObjectReference },
             { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
-    create(value?: PartialMessage<RevertActionRequest>): RevertActionRequest {
+    create(value?: PartialMessage<RejectResponseActionRequest>): RejectResponseActionRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.reason = "";
         if (value !== undefined)
-            reflectionMergePartial<RevertActionRequest>(this, message, value);
+            reflectionMergePartial<RejectResponseActionRequest>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: RevertActionRequest): RevertActionRequest {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: RejectResponseActionRequest): RejectResponseActionRequest {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* octelium.api.main.meta.v1.ObjectReference actionRef */ 1:
-                    message.actionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.actionRef);
+                case /* octelium.api.main.meta.v1.ObjectReference responseActionRef */ 1:
+                    message.responseActionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responseActionRef);
                     break;
                 case /* string reason */ 2:
                     message.reason = reader.string();
@@ -8305,10 +8586,10 @@ class RevertActionRequest$Type extends MessageType<RevertActionRequest> {
         }
         return message;
     }
-    internalBinaryWrite(message: RevertActionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* octelium.api.main.meta.v1.ObjectReference actionRef = 1; */
-        if (message.actionRef)
-            ObjectReference.internalBinaryWrite(message.actionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+    internalBinaryWrite(message: RejectResponseActionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference responseActionRef = 1; */
+        if (message.responseActionRef)
+            ObjectReference.internalBinaryWrite(message.responseActionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
         /* string reason = 2; */
         if (message.reason !== "")
             writer.tag(2, WireType.LengthDelimited).string(message.reason);
@@ -8319,9 +8600,455 @@ class RevertActionRequest$Type extends MessageType<RevertActionRequest> {
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.RevertActionRequest
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.RejectResponseActionRequest
  */
-export const RevertActionRequest = new RevertActionRequest$Type();
+export const RejectResponseActionRequest = new RejectResponseActionRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class RevertResponseActionRequest$Type extends MessageType<RevertResponseActionRequest> {
+    constructor() {
+        super("octelium.api.main.risk.v1.RevertResponseActionRequest", [
+            { no: 1, name: "responseActionRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<RevertResponseActionRequest>): RevertResponseActionRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.reason = "";
+        if (value !== undefined)
+            reflectionMergePartial<RevertResponseActionRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: RevertResponseActionRequest): RevertResponseActionRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference responseActionRef */ 1:
+                    message.responseActionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responseActionRef);
+                    break;
+                case /* string reason */ 2:
+                    message.reason = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: RevertResponseActionRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference responseActionRef = 1; */
+        if (message.responseActionRef)
+            ObjectReference.internalBinaryWrite(message.responseActionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string reason = 2; */
+        if (message.reason !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.reason);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.RevertResponseActionRequest
+ */
+export const RevertResponseActionRequest = new RevertResponseActionRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetStatusRequest$Type extends MessageType<GetStatusRequest> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetStatusRequest", []);
+    }
+    create(value?: PartialMessage<GetStatusRequest>): GetStatusRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<GetStatusRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusRequest): GetStatusRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetStatusRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusRequest
+ */
+export const GetStatusRequest = new GetStatusRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetStatusResponse$Type extends MessageType<GetStatusResponse> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetStatusResponse", [
+            { no: 1, name: "sources", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_Source },
+            { no: 2, name: "detectionRules", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_DetectionRuleState },
+            { no: 3, name: "responsePolicies", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_ResponsePolicyState }
+        ]);
+    }
+    create(value?: PartialMessage<GetStatusResponse>): GetStatusResponse {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.sources = [];
+        message.detectionRules = [];
+        message.responsePolicies = [];
+        if (value !== undefined)
+            reflectionMergePartial<GetStatusResponse>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse): GetStatusResponse {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.Source sources */ 1:
+                    message.sources.push(GetStatusResponse_Source.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState detectionRules */ 2:
+                    message.detectionRules.push(GetStatusResponse_DetectionRuleState.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState responsePolicies */ 3:
+                    message.responsePolicies.push(GetStatusResponse_ResponsePolicyState.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetStatusResponse, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.risk.v1.GetStatusResponse.Source sources = 1; */
+        for (let i = 0; i < message.sources.length; i++)
+            GetStatusResponse_Source.internalBinaryWrite(message.sources[i], writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState detectionRules = 2; */
+        for (let i = 0; i < message.detectionRules.length; i++)
+            GetStatusResponse_DetectionRuleState.internalBinaryWrite(message.detectionRules[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState responsePolicies = 3; */
+        for (let i = 0; i < message.responsePolicies.length; i++)
+            GetStatusResponse_ResponsePolicyState.internalBinaryWrite(message.responsePolicies[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse
+ */
+export const GetStatusResponse = new GetStatusResponse$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetStatusResponse_Source$Type extends MessageType<GetStatusResponse_Source> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetStatusResponse.Source", [
+            { no: 1, name: "kind", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Kind", Event_Kind] },
+            { no: 2, name: "readThrough", kind: "message", T: () => Timestamp },
+            { no: 3, name: "isCaughtUp", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 4, name: "pendingCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 5, name: "eventCount", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 6, name: "oldestEventAt", kind: "message", T: () => Timestamp },
+            { no: 7, name: "gaps", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetStatusResponse_Source_Gap },
+            { no: 8, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<GetStatusResponse_Source>): GetStatusResponse_Source {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.kind = 0;
+        message.isCaughtUp = false;
+        message.pendingCount = 0;
+        message.eventCount = 0;
+        message.gaps = [];
+        message.lastError = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetStatusResponse_Source>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_Source): GetStatusResponse_Source {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Event.Kind kind */ 1:
+                    message.kind = reader.int32();
+                    break;
+                case /* google.protobuf.Timestamp readThrough */ 2:
+                    message.readThrough = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.readThrough);
+                    break;
+                case /* bool isCaughtUp */ 3:
+                    message.isCaughtUp = reader.bool();
+                    break;
+                case /* uint64 pendingCount */ 4:
+                    message.pendingCount = reader.uint64().toNumber();
+                    break;
+                case /* uint64 eventCount */ 5:
+                    message.eventCount = reader.uint64().toNumber();
+                    break;
+                case /* google.protobuf.Timestamp oldestEventAt */ 6:
+                    message.oldestEventAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.oldestEventAt);
+                    break;
+                case /* repeated octelium.api.main.risk.v1.GetStatusResponse.Source.Gap gaps */ 7:
+                    message.gaps.push(GetStatusResponse_Source_Gap.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* string lastError */ 8:
+                    message.lastError = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetStatusResponse_Source, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Event.Kind kind = 1; */
+        if (message.kind !== 0)
+            writer.tag(1, WireType.Varint).int32(message.kind);
+        /* google.protobuf.Timestamp readThrough = 2; */
+        if (message.readThrough)
+            Timestamp.internalBinaryWrite(message.readThrough, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* bool isCaughtUp = 3; */
+        if (message.isCaughtUp !== false)
+            writer.tag(3, WireType.Varint).bool(message.isCaughtUp);
+        /* uint64 pendingCount = 4; */
+        if (message.pendingCount !== 0)
+            writer.tag(4, WireType.Varint).uint64(message.pendingCount);
+        /* uint64 eventCount = 5; */
+        if (message.eventCount !== 0)
+            writer.tag(5, WireType.Varint).uint64(message.eventCount);
+        /* google.protobuf.Timestamp oldestEventAt = 6; */
+        if (message.oldestEventAt)
+            Timestamp.internalBinaryWrite(message.oldestEventAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.GetStatusResponse.Source.Gap gaps = 7; */
+        for (let i = 0; i < message.gaps.length; i++)
+            GetStatusResponse_Source_Gap.internalBinaryWrite(message.gaps[i], writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+        /* string lastError = 8; */
+        if (message.lastError !== "")
+            writer.tag(8, WireType.LengthDelimited).string(message.lastError);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.Source
+ */
+export const GetStatusResponse_Source = new GetStatusResponse_Source$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetStatusResponse_Source_Gap$Type extends MessageType<GetStatusResponse_Source_Gap> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetStatusResponse.Source.Gap", [
+            { no: 1, name: "reason", kind: "enum", T: () => ["octelium.api.main.risk.v1.GetStatusResponse.Source.Gap.Reason", GetStatusResponse_Source_Gap_Reason] },
+            { no: 2, name: "from", kind: "message", T: () => Timestamp },
+            { no: 3, name: "to", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<GetStatusResponse_Source_Gap>): GetStatusResponse_Source_Gap {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.reason = 0;
+        if (value !== undefined)
+            reflectionMergePartial<GetStatusResponse_Source_Gap>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_Source_Gap): GetStatusResponse_Source_Gap {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.GetStatusResponse.Source.Gap.Reason reason */ 1:
+                    message.reason = reader.int32();
+                    break;
+                case /* google.protobuf.Timestamp from */ 2:
+                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
+                    break;
+                case /* google.protobuf.Timestamp to */ 3:
+                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetStatusResponse_Source_Gap, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.GetStatusResponse.Source.Gap.Reason reason = 1; */
+        if (message.reason !== 0)
+            writer.tag(1, WireType.Varint).int32(message.reason);
+        /* google.protobuf.Timestamp from = 2; */
+        if (message.from)
+            Timestamp.internalBinaryWrite(message.from, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp to = 3; */
+        if (message.to)
+            Timestamp.internalBinaryWrite(message.to, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.Source.Gap
+ */
+export const GetStatusResponse_Source_Gap = new GetStatusResponse_Source_Gap$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetStatusResponse_DetectionRuleState$Type extends MessageType<GetStatusResponse_DetectionRuleState> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState", [
+            { no: 1, name: "detectionRuleRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "evaluatedThrough", kind: "message", T: () => Timestamp },
+            { no: 3, name: "lastRunAt", kind: "message", T: () => Timestamp },
+            { no: 4, name: "lastRunDuration", kind: "message", T: () => Duration },
+            { no: 5, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<GetStatusResponse_DetectionRuleState>): GetStatusResponse_DetectionRuleState {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.lastError = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetStatusResponse_DetectionRuleState>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_DetectionRuleState): GetStatusResponse_DetectionRuleState {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef */ 1:
+                    message.detectionRuleRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRuleRef);
+                    break;
+                case /* google.protobuf.Timestamp evaluatedThrough */ 2:
+                    message.evaluatedThrough = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.evaluatedThrough);
+                    break;
+                case /* google.protobuf.Timestamp lastRunAt */ 3:
+                    message.lastRunAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.lastRunAt);
+                    break;
+                case /* octelium.api.main.meta.v1.Duration lastRunDuration */ 4:
+                    message.lastRunDuration = Duration.internalBinaryRead(reader, reader.uint32(), options, message.lastRunDuration);
+                    break;
+                case /* string lastError */ 5:
+                    message.lastError = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetStatusResponse_DetectionRuleState, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 1; */
+        if (message.detectionRuleRef)
+            ObjectReference.internalBinaryWrite(message.detectionRuleRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp evaluatedThrough = 2; */
+        if (message.evaluatedThrough)
+            Timestamp.internalBinaryWrite(message.evaluatedThrough, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp lastRunAt = 3; */
+        if (message.lastRunAt)
+            Timestamp.internalBinaryWrite(message.lastRunAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.Duration lastRunDuration = 4; */
+        if (message.lastRunDuration)
+            Duration.internalBinaryWrite(message.lastRunDuration, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* string lastError = 5; */
+        if (message.lastError !== "")
+            writer.tag(5, WireType.LengthDelimited).string(message.lastError);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState
+ */
+export const GetStatusResponse_DetectionRuleState = new GetStatusResponse_DetectionRuleState$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetStatusResponse_ResponsePolicyState$Type extends MessageType<GetStatusResponse_ResponsePolicyState> {
+    constructor() {
+        super("octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState", [
+            { no: 1, name: "responsePolicyRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "lastError", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<GetStatusResponse_ResponsePolicyState>): GetStatusResponse_ResponsePolicyState {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.lastError = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetStatusResponse_ResponsePolicyState>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetStatusResponse_ResponsePolicyState): GetStatusResponse_ResponsePolicyState {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef */ 1:
+                    message.responsePolicyRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responsePolicyRef);
+                    break;
+                case /* string lastError */ 2:
+                    message.lastError = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetStatusResponse_ResponsePolicyState, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 1; */
+        if (message.responsePolicyRef)
+            ObjectReference.internalBinaryWrite(message.responsePolicyRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string lastError = 2; */
+        if (message.lastError !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.lastError);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState
+ */
+export const GetStatusResponse_ResponsePolicyState = new GetStatusResponse_ResponsePolicyState$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ClusterConfig$Type extends MessageType<ClusterConfig> {
     constructor() {
@@ -8403,15 +9130,11 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
     constructor() {
         super("octelium.api.main.risk.v1.ClusterConfig.Spec", [
             { no: 1, name: "publication", kind: "message", T: () => ClusterConfig_Spec_Publication },
-            { no: 2, name: "responses", kind: "message", T: () => ClusterConfig_Spec_Responses },
-            { no: 3, name: "protectedUsers", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 4, name: "protectedGroups", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
+            { no: 2, name: "response", kind: "message", T: () => ClusterConfig_Spec_Response }
         ]);
     }
     create(value?: PartialMessage<ClusterConfig_Spec>): ClusterConfig_Spec {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.protectedUsers = [];
-        message.protectedGroups = [];
         if (value !== undefined)
             reflectionMergePartial<ClusterConfig_Spec>(this, message, value);
         return message;
@@ -8424,14 +9147,8 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
                 case /* octelium.api.main.risk.v1.ClusterConfig.Spec.Publication publication */ 1:
                     message.publication = ClusterConfig_Spec_Publication.internalBinaryRead(reader, reader.uint32(), options, message.publication);
                     break;
-                case /* octelium.api.main.risk.v1.ClusterConfig.Spec.Responses responses */ 2:
-                    message.responses = ClusterConfig_Spec_Responses.internalBinaryRead(reader, reader.uint32(), options, message.responses);
-                    break;
-                case /* repeated string protectedUsers */ 3:
-                    message.protectedUsers.push(reader.string());
-                    break;
-                case /* repeated string protectedGroups */ 4:
-                    message.protectedGroups.push(reader.string());
+                case /* octelium.api.main.risk.v1.ClusterConfig.Spec.Response response */ 2:
+                    message.response = ClusterConfig_Spec_Response.internalBinaryRead(reader, reader.uint32(), options, message.response);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -8448,15 +9165,9 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
         /* octelium.api.main.risk.v1.ClusterConfig.Spec.Publication publication = 1; */
         if (message.publication)
             ClusterConfig_Spec_Publication.internalBinaryWrite(message.publication, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.ClusterConfig.Spec.Responses responses = 2; */
-        if (message.responses)
-            ClusterConfig_Spec_Responses.internalBinaryWrite(message.responses, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* repeated string protectedUsers = 3; */
-        for (let i = 0; i < message.protectedUsers.length; i++)
-            writer.tag(3, WireType.LengthDelimited).string(message.protectedUsers[i]);
-        /* repeated string protectedGroups = 4; */
-        for (let i = 0; i < message.protectedGroups.length; i++)
-            writer.tag(4, WireType.LengthDelimited).string(message.protectedGroups[i]);
+        /* octelium.api.main.risk.v1.ClusterConfig.Spec.Response response = 2; */
+        if (message.response)
+            ClusterConfig_Spec_Response.internalBinaryWrite(message.response, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8471,64 +9182,17 @@ export const ClusterConfig_Spec = new ClusterConfig_Spec$Type();
 class ClusterConfig_Spec_Publication$Type extends MessageType<ClusterConfig_Spec_Publication> {
     constructor() {
         super("octelium.api.main.risk.v1.ClusterConfig.Spec.Publication", [
-            { no: 1, name: "isEnabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<ClusterConfig_Spec_Publication>): ClusterConfig_Spec_Publication {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.isEnabled = false;
+        message.isDisabled = false;
         if (value !== undefined)
             reflectionMergePartial<ClusterConfig_Spec_Publication>(this, message, value);
         return message;
     }
     internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClusterConfig_Spec_Publication): ClusterConfig_Spec_Publication {
-        let message = target ?? this.create(), end = reader.pos + length;
-        while (reader.pos < end) {
-            let [fieldNo, wireType] = reader.tag();
-            switch (fieldNo) {
-                case /* bool isEnabled */ 1:
-                    message.isEnabled = reader.bool();
-                    break;
-                default:
-                    let u = options.readUnknownField;
-                    if (u === "throw")
-                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
-                    let d = reader.skip(wireType);
-                    if (u !== false)
-                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
-            }
-        }
-        return message;
-    }
-    internalBinaryWrite(message: ClusterConfig_Spec_Publication, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* bool isEnabled = 1; */
-        if (message.isEnabled !== false)
-            writer.tag(1, WireType.Varint).bool(message.isEnabled);
-        let u = options.writeUnknownFields;
-        if (u !== false)
-            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
-        return writer;
-    }
-}
-/**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Publication
- */
-export const ClusterConfig_Spec_Publication = new ClusterConfig_Spec_Publication$Type();
-// @generated message type with reflection information, may provide speed optimized methods
-class ClusterConfig_Spec_Responses$Type extends MessageType<ClusterConfig_Spec_Responses> {
-    constructor() {
-        super("octelium.api.main.risk.v1.ClusterConfig.Spec.Responses", [
-            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
-        ]);
-    }
-    create(value?: PartialMessage<ClusterConfig_Spec_Responses>): ClusterConfig_Spec_Responses {
-        const message = globalThis.Object.create((this.messagePrototype!));
-        message.isDisabled = false;
-        if (value !== undefined)
-            reflectionMergePartial<ClusterConfig_Spec_Responses>(this, message, value);
-        return message;
-    }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClusterConfig_Spec_Responses): ClusterConfig_Spec_Responses {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
@@ -8547,7 +9211,7 @@ class ClusterConfig_Spec_Responses$Type extends MessageType<ClusterConfig_Spec_R
         }
         return message;
     }
-    internalBinaryWrite(message: ClusterConfig_Spec_Responses, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ClusterConfig_Spec_Publication, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* bool isDisabled = 1; */
         if (message.isDisabled !== false)
             writer.tag(1, WireType.Varint).bool(message.isDisabled);
@@ -8558,9 +9222,72 @@ class ClusterConfig_Spec_Responses$Type extends MessageType<ClusterConfig_Spec_R
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Responses
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Publication
  */
-export const ClusterConfig_Spec_Responses = new ClusterConfig_Spec_Responses$Type();
+export const ClusterConfig_Spec_Publication = new ClusterConfig_Spec_Publication$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ClusterConfig_Spec_Response$Type extends MessageType<ClusterConfig_Spec_Response> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ClusterConfig.Spec.Response", [
+            { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "protectedUserRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 3, name: "protectedGroupRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<ClusterConfig_Spec_Response>): ClusterConfig_Spec_Response {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.isDisabled = false;
+        message.protectedUserRefs = [];
+        message.protectedGroupRefs = [];
+        if (value !== undefined)
+            reflectionMergePartial<ClusterConfig_Spec_Response>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClusterConfig_Spec_Response): ClusterConfig_Spec_Response {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* bool isDisabled */ 1:
+                    message.isDisabled = reader.bool();
+                    break;
+                case /* repeated octelium.api.main.meta.v1.ObjectReference protectedUserRefs */ 2:
+                    message.protectedUserRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.meta.v1.ObjectReference protectedGroupRefs */ 3:
+                    message.protectedGroupRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ClusterConfig_Spec_Response, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool isDisabled = 1; */
+        if (message.isDisabled !== false)
+            writer.tag(1, WireType.Varint).bool(message.isDisabled);
+        /* repeated octelium.api.main.meta.v1.ObjectReference protectedUserRefs = 2; */
+        for (let i = 0; i < message.protectedUserRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.protectedUserRefs[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.meta.v1.ObjectReference protectedGroupRefs = 3; */
+        for (let i = 0; i < message.protectedGroupRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.protectedGroupRefs[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Response
+ */
+export const ClusterConfig_Spec_Response = new ClusterConfig_Spec_Response$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ClusterConfig_Status$Type extends MessageType<ClusterConfig_Status> {
     constructor() {
@@ -8641,38 +9368,33 @@ export const GetClusterConfigRequest = new GetClusterConfigRequest$Type();
  * @generated ServiceType for protobuf service octelium.api.main.risk.v1.MainService
  */
 export const MainService = new ServiceType("octelium.api.main.risk.v1.MainService", [
-    { name: "CreateDetection", options: {}, I: Detection, O: Detection },
+    { name: "CreateDetectionRule", options: {}, I: DetectionRule, O: DetectionRule },
+    { name: "GetDetectionRule", options: {}, I: GetOptions, O: DetectionRule },
+    { name: "UpdateDetectionRule", options: {}, I: DetectionRule, O: DetectionRule },
+    { name: "DeleteDetectionRule", options: {}, I: DeleteOptions, O: OperationResult },
+    { name: "ListDetectionRule", options: {}, I: ListDetectionRuleOptions, O: DetectionRuleList },
+    { name: "ListDetectionRuleTemplate", options: {}, I: ListDetectionRuleTemplateOptions, O: DetectionRuleTemplateList },
+    { name: "PreviewDetectionRule", options: {}, I: PreviewDetectionRuleRequest, O: PreviewDetectionRuleResponse },
     { name: "GetDetection", options: {}, I: GetOptions, O: Detection },
-    { name: "UpdateDetection", options: {}, I: Detection, O: Detection },
-    { name: "DeleteDetection", options: {}, I: DeleteOptions, O: OperationResult },
     { name: "ListDetection", options: {}, I: ListDetectionOptions, O: DetectionList },
-    { name: "ListDetectionTemplate", options: {}, I: ListDetectionTemplateOptions, O: DetectionTemplateList },
-    { name: "PreviewDetection", options: {}, I: PreviewDetectionRequest, O: PreviewDetectionResponse },
-    { name: "GetSignal", options: {}, I: GetOptions, O: Signal },
-    { name: "ListSignal", options: {}, I: ListSignalOptions, O: SignalList },
-    { name: "GetSignalSummary", options: {}, I: GetSignalSummaryRequest, O: GetSignalSummaryResponse },
-    { name: "DismissSignal", options: {}, I: DismissSignalRequest, O: Signal },
-    { name: "GetStatus", options: {}, I: GetStatusRequest, O: GetStatusResponse },
+    { name: "GetDetectionSummary", options: {}, I: GetDetectionSummaryRequest, O: GetDetectionSummaryResponse },
+    { name: "ReviewDetection", options: {}, I: ReviewDetectionRequest, O: DetectionList },
     { name: "GetEntityRisk", options: {}, I: GetEntityRiskRequest, O: EntityRisk },
     { name: "ListEntityRisk", options: {}, I: ListEntityRiskOptions, O: EntityRiskList },
-    { name: "SetEntityRisk", options: {}, I: SetEntityRiskRequest, O: EntityRisk },
-    { name: "ClearEntityRisk", options: {}, I: ClearEntityRiskRequest, O: EntityRisk },
-    { name: "GetCase", options: {}, I: GetOptions, O: Case },
-    { name: "ListCase", options: {}, I: ListCaseOptions, O: CaseList },
-    { name: "AcknowledgeCase", options: {}, I: AcknowledgeCaseRequest, O: Case },
-    { name: "ResolveCase", options: {}, I: ResolveCaseRequest, O: Case },
-    { name: "ReopenCase", options: {}, I: ReopenCaseRequest, O: Case },
+    { name: "SetRiskOverride", options: {}, I: SetRiskOverrideRequest, O: EntityRisk },
+    { name: "ClearRiskOverride", options: {}, I: ClearRiskOverrideRequest, O: EntityRisk },
     { name: "CreateResponsePolicy", options: {}, I: ResponsePolicy, O: ResponsePolicy },
     { name: "GetResponsePolicy", options: {}, I: GetOptions, O: ResponsePolicy },
     { name: "UpdateResponsePolicy", options: {}, I: ResponsePolicy, O: ResponsePolicy },
     { name: "DeleteResponsePolicy", options: {}, I: DeleteOptions, O: OperationResult },
     { name: "ListResponsePolicy", options: {}, I: ListResponsePolicyOptions, O: ResponsePolicyList },
-    { name: "CreateAction", options: {}, I: Action, O: Action },
-    { name: "GetAction", options: {}, I: GetOptions, O: Action },
-    { name: "ListAction", options: {}, I: ListActionOptions, O: ActionList },
-    { name: "ApproveAction", options: {}, I: ApproveActionRequest, O: Action },
-    { name: "RejectAction", options: {}, I: RejectActionRequest, O: Action },
-    { name: "RevertAction", options: {}, I: RevertActionRequest, O: Action },
+    { name: "CreateResponseAction", options: {}, I: ResponseAction, O: ResponseAction },
+    { name: "GetResponseAction", options: {}, I: GetOptions, O: ResponseAction },
+    { name: "ListResponseAction", options: {}, I: ListResponseActionOptions, O: ResponseActionList },
+    { name: "ApproveResponseAction", options: {}, I: ApproveResponseActionRequest, O: ResponseAction },
+    { name: "RejectResponseAction", options: {}, I: RejectResponseActionRequest, O: ResponseAction },
+    { name: "RevertResponseAction", options: {}, I: RevertResponseActionRequest, O: ResponseAction },
+    { name: "GetStatus", options: {}, I: GetStatusRequest, O: GetStatusResponse },
     { name: "GetClusterConfig", options: {}, I: GetClusterConfigRequest, O: ClusterConfig },
     { name: "UpdateClusterConfig", options: {}, I: ClusterConfig, O: ClusterConfig }
 ]);

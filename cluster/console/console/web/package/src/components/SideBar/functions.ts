@@ -80,12 +80,11 @@ export const functionGroups: FunctionGroup[] = [
     icon: ShieldAlert,
     items: [
       item("/risk/detections"),
-      item("/risk/templates"),
-      item("/risk/signals"),
-      item("/risk/cases"),
       item("/risk/entities"),
+      item("/risk/rules"),
+      item("/risk/templates"),
       item("/risk/responsepolicies"),
-      item("/risk/actions", "Response actions"),
+      item("/risk/responses"),
     ],
   },
   {

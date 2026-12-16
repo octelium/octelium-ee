@@ -31,125 +31,27 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Detection",
-            "description": "Detection continuously evaluates the Events of the Cluster and raises a Signal whenever they match its rule."
+            "description": "Detection is raised by a DetectionRule whenever the Events match it"
         },
-        "octelium.api.main.meta.v1.Duration": {
+        "octelium.api.main.core.v1.GeoIP.Coordinates": {
             "properties": {
-                "milliseconds": {
-                    "type": "integer",
-                    "description": "Milliseconds is the duration set in milliseconds"
+                "latitude": {
+                    "type": "number",
+                    "description": "Latitude is the latitude in degrees"
                 },
-                "seconds": {
-                    "type": "integer",
-                    "description": "Seconds is the duration set in seconds"
+                "longitude": {
+                    "type": "number",
+                    "description": "Longitude is the longitude in degrees"
                 },
-                "minutes": {
-                    "type": "integer",
-                    "description": "Minutes is the duration set in minutes"
-                },
-                "hours": {
-                    "type": "integer",
-                    "description": "Hours is the duration set in hours"
-                },
-                "days": {
-                    "type": "integer",
-                    "description": "Days is the duration set in days"
-                },
-                "weeks": {
-                    "type": "integer",
-                    "description": "Weeks is the duration set in weeks"
-                },
-                "months": {
-                    "type": "integer",
-                    "description": "Months is the duration set in months"
+                "accuracyRadius": {
+                    "type": "number",
+                    "description": "AccuracyRadius is the radius in kilometers within which the IP address is likely to be located"
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "milliseconds"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "seconds"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "minutes"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "hours"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "days"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "weeks"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "months"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "milliseconds"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "seconds"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "minutes"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "hours"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "days"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "weeks"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "months"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Duration",
-            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
+            "title": "Coordinates",
+            "description": "Coordinates is the approximate geographic location of the IP address"
         },
         "octelium.api.main.meta.v1.Metadata": {
             "properties": {
@@ -282,7 +184,18 @@
             "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         },
         "octelium.api.main.risk.v1.Detection.Spec": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Spec",
+            "description": "Spec is the Detection specification"
+        },
+        "octelium.api.main.risk.v1.Detection.Status": {
             "properties": {
+                "detectionRuleRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRuleRef is the reference of the DetectionRule that raised the Detection. Its resourceVersion is the version of the DetectionRule that was evaluated."
+                },
                 "severity": {
                     "enum": [
                         "SEVERITY_UNSET",
@@ -293,7 +206,7 @@
                     ],
                     "type": "string",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Signal if it is a true positive"
+                    "description": "Severity is the impact of a Detection if it is a real threat"
                 },
                 "category": {
                     "enum": [
@@ -307,64 +220,91 @@
                     ],
                     "type": "string",
                     "title": "Category",
-                    "description": "Category is the kind of threat that the Detection detects"
+                    "description": "Category is the kind of threat that the DetectionRule detects"
                 },
-                "isDisabled": {
-                    "type": "boolean",
-                    "description": "IsDisabled disables the Detection."
-                },
-                "interval": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "Interval is the size of the time buckets over which the Detection is evaluated. A Threshold aggregates the Events of each bucket. It defaults to 5 minutes, it cannot be shorter than 1 minute and it cannot be longer than 24 hours."
-                },
-                "suppression": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "Suppression merges the consecutive matches of the same group into the same Signal as long as each one starts within the suppression duration after the end of the previous one. It defaults to 1 hour. A change of the Detection's specification starts new Signals."
-                },
-                "filter": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
-                    "additionalProperties": false,
-                    "description": "Filter restricts the Events that the Detection evaluates."
-                },
-                "exceptions": {
+                "groupBy": {
                     "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.FieldValue"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Exceptions is the list of the EventFilters whose matching Events are ignored by the Detection."
+                    "description": "GroupBy is the list of the values that identify the group that matched the DetectionRule."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User, if the Detection is about a single User."
+                },
+                "sessionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SessionRef is the reference of the Session of the first match, if any."
+                },
+                "deviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DeviceRef is the reference of the Device of the first match, if any."
+                },
+                "serviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ServiceRef is the reference of the Service of the first match, if any."
+                },
+                "sourceIP": {
+                    "type": "string",
+                    "description": "SourceIP is the downstream IP address of the first match, if any."
+                },
+                "firstEventAt": {
+                    "type": "string",
+                    "description": "FirstEventAt is the creation time of the first Event.",
+                    "format": "date-time"
+                },
+                "lastEventAt": {
+                    "type": "string",
+                    "description": "LastEventAt is the creation time of the last Event.",
+                    "format": "date-time"
+                },
+                "events": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Event"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Events is the list of the earliest Events of the Detection. At most 20 Events are included. It is not set by the ListDetection method."
+                },
+                "isPartial": {
+                    "type": "boolean",
+                    "description": "IsPartial is true if some missing logs make the Detection less certain (e.g. a new value whose learning period has a gap). A partial Detection never raises any risk and never triggers a ResponsePolicy."
+                },
+                "risk": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Risk",
+                    "additionalProperties": false,
+                    "description": "Risk is the risk that the Detection raises, if any."
+                },
+                "review": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Review",
+                    "additionalProperties": false,
+                    "description": "Review is the conclusion of a human about the Detection."
                 },
                 "threshold": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.Threshold",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Threshold",
                     "additionalProperties": false,
-                    "description": "Threshold is a threshold rule."
+                    "description": "Threshold is the result of a Threshold DetectionRule."
                 },
                 "newValue": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.NewValue",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.NewValue",
                     "additionalProperties": false,
-                    "description": "NewValue is a new value rule."
+                    "description": "NewValue is the result of a NewValue DetectionRule."
                 },
                 "sequence": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.Sequence",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Sequence",
                     "additionalProperties": false,
-                    "description": "Sequence is a sequence rule."
+                    "description": "Sequence is the result of a Sequence DetectionRule."
                 },
                 "impossibleTravel": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel",
                     "additionalProperties": false,
-                    "description": "ImpossibleTravel is an impossible travel rule."
-                },
-                "riskTarget": {
-                    "enum": [
-                        "RISK_TARGET_UNSET",
-                        "USER",
-                        "SESSION"
-                    ],
-                    "type": "string",
-                    "title": "Risk Target",
-                    "description": "RiskTarget is the entity whose risk the Signals of the Detection contribute to"
+                    "description": "ImpossibleTravel is the result of an ImpossibleTravel DetectionRule."
                 }
             },
             "additionalProperties": false,
@@ -421,192 +361,11 @@
                     ]
                 }
             ],
-            "title": "Spec",
-            "description": "Spec is the Detection specification"
+            "title": "Status",
+            "description": "Status is the current status of the Detection"
         },
-        "octelium.api.main.risk.v1.Detection.Spec.ImpossibleTravel": {
+        "octelium.api.main.risk.v1.Detection.Status.FieldValue": {
             "properties": {
-                "maxSpeedKmh": {
-                    "type": "integer",
-                    "description": "MaxSpeedKmh is the maximum plausible travel speed in kilometers per hour. It defaults to 1000."
-                },
-                "minDistanceKm": {
-                    "type": "integer",
-                    "description": "MinDistanceKm is the minimum distance in kilometers between the two geolocations. It defaults to 500."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Impossible Travel",
-            "description": "ImpossibleTravel raises a Signal whenever two consecutive successful AUTHENTICATION Events of a User with known geolocations imply a travel speed higher than the maximum speed. The accuracy radii of both geolocations are subtracted from the distance. Two Events that occur at the same time are matched whenever they are far enough apart."
-        },
-        "octelium.api.main.risk.v1.Detection.Spec.NewValue": {
-            "properties": {
-                "groupBy": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "ACTION",
-                            "TARGET",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the Detections can group by, count or learn the values of"
-                },
-                "fields": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "ACTION",
-                            "TARGET",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the Detections can group by, count or learn the values of"
-                },
-                "learningPeriod": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "LearningPeriod is how far back the values are remembered. It defaults to 14 days and it cannot be longer than 30 days."
-                },
-                "minActiveDays": {
-                    "type": "integer",
-                    "description": "MinActiveDays is the minimum number of the distinct days within the learning period on which a group must have been seen before it can raise Signals. It defaults to 3."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "New Value",
-            "description": "NewValue raises a Signal whenever a value of a set of fields is seen for a group for the first time within the learning period. The groups that have not been active on enough distinct days within the learning period are still learning and do not raise Signals."
-        },
-        "octelium.api.main.risk.v1.Detection.Spec.Sequence": {
-            "properties": {
-                "groupBy": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "ACTION",
-                            "TARGET",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the Detections can group by, count or learn the values of"
-                },
-                "steps": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.Sequence.Step"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Steps is the ordered list of the Steps. It currently must include exactly 2 Steps."
-                },
-                "maxSpan": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "MaxSpan is the maximum duration between the first counted Event and the Event of the last Step."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Sequence",
-            "description": "Sequence raises a Signal whenever, for a group, an Event matching its last Step occurs after at least the minimum count of Events matching its first Step within the maximum span. Only the Events of the first Step that occur after the previous Event of the last Step are counted."
-        },
-        "octelium.api.main.risk.v1.Detection.Spec.Sequence.Step": {
-            "properties": {
-                "filter": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
-                    "additionalProperties": false,
-                    "description": "Filter matches the Events of the Step. It is combined with the Detection's filter."
-                },
-                "minCount": {
-                    "type": "integer",
-                    "description": "MinCount is the minimum number of the Events of the Step. It defaults to 1. It cannot be greater than 1 for the last Step."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Step",
-            "description": "Step is a step of the Sequence"
-        },
-        "octelium.api.main.risk.v1.Detection.Spec.Threshold": {
-            "properties": {
-                "groupBy": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "ACTION",
-                            "TARGET",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the Detections can group by, count or learn the values of"
-                },
-                "conditions": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Conditions is the list of the conditions that must all be satisfied."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Threshold",
-            "description": "Threshold raises a Signal for every group of Events whose aggregations within an interval satisfy all of its conditions."
-        },
-        "octelium.api.main.risk.v1.Detection.Spec.Threshold.Condition": {
-            "properties": {
-                "aggregation": {
-                    "enum": [
-                        "AGGREGATION_UNSET",
-                        "COUNT",
-                        "DISTINCT_COUNT"
-                    ],
-                    "type": "string",
-                    "title": "Aggregation",
-                    "description": "Aggregation is how the Events of a group are aggregated"
-                },
                 "field": {
                     "enum": [
                         "FIELD_UNSET",
@@ -624,98 +383,327 @@
                     ],
                     "type": "string",
                     "title": "Field",
-                    "description": "Field is a field of an Event that the Detections can group by, count or learn the values of"
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
                 },
-                "min": {
-                    "type": "integer",
-                    "description": "Min is the minimum value of the aggregation for the condition to be satisfied."
+                "value": {
+                    "type": "string",
+                    "description": "Value is the value of the field. It is the name of the resource for the fields that are resources (e.g. `USER`)."
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Condition",
-            "description": "Condition is a lower bound of an aggregation of the Events of a group"
+            "title": "Field Value",
+            "description": "FieldValue is the value of a field of the Events"
         },
-        "octelium.api.main.risk.v1.Detection.Status": {
+        "octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel": {
+            "properties": {
+                "from": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location",
+                    "additionalProperties": false,
+                    "description": "From is the location of the earlier authentication."
+                },
+                "to": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location",
+                    "additionalProperties": false,
+                    "description": "To is the location of the later authentication."
+                },
+                "distanceKm": {
+                    "type": "integer",
+                    "description": "DistanceKm is the distance in kilometers between the two locations."
+                },
+                "speedKmh": {
+                    "type": "integer",
+                    "description": "SpeedKmh is the implied travel speed in kilometers per hour. It is unset if both authentications occurred at the same time."
+                }
+            },
             "additionalProperties": false,
             "type": "object",
-            "title": "Status",
-            "description": "Status is the current status of the Detection"
+            "title": "Impossible Travel",
+            "description": "ImpossibleTravel is the result of an ImpossibleTravel DetectionRule"
         },
-        "octelium.api.main.risk.v1.EventFilter": {
+        "octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location": {
             "properties": {
-                "kinds": {
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the time of the authentication.",
+                    "format": "date-time"
+                },
+                "sourceIP": {
+                    "type": "string",
+                    "description": "SourceIP is the IP address of the downstream."
+                },
+                "country": {
+                    "type": "string",
+                    "description": "Country is the country code of the IP address, if known."
+                },
+                "coordinates": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Coordinates",
+                    "additionalProperties": false,
+                    "description": "Coordinates is the approximate location of the IP address."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Location",
+            "description": "Location is the location of an authentication"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.NewValue": {
+            "properties": {
+                "values": {
                     "items": {
-                        "enum": [
-                            "KIND_UNSET",
-                            "ACCESS",
-                            "AUTHENTICATION",
-                            "AUDIT"
-                        ]
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.NewValue.Value"
                     },
+                    "additionalProperties": false,
                     "type": "array",
+                    "description": "Values is the list of the new values, earliest first. At most 20 values are included."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "New Value",
+            "description": "NewValue is the result of a NewValue DetectionRule"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.NewValue.Value": {
+            "properties": {
+                "fields": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.FieldValue"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Fields is the list of the values of the learned fields."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Value",
+            "description": "Value is a combined value that was seen for the first time"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.Review": {
+            "properties": {
+                "state": {
+                    "enum": [
+                        "STATE_UNSET",
+                        "OPEN",
+                        "ACKNOWLEDGED",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE"
+                    ],
+                    "type": "string",
+                    "title": "State",
+                    "description": "State is the state of the review"
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason explains the State."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User that set the State. It is unset for the Detections that have not been reviewed yet."
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "description": "UpdatedAt is the time of the last change of the State.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Review",
+            "description": "Review is the conclusion of a human about the Detection"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.Risk": {
+            "properties": {
+                "entityRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "EntityRef is the reference of the User or the Session."
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time after which the Detection no longer raises the risk.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Risk",
+            "description": "Risk is the risk that the Detection raises"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.Sequence": {
+            "properties": {
+                "firstCount": {
+                    "type": "integer",
+                    "description": "FirstCount is the highest number of the Events of the first step that were followed by an Event of the last step."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Sequence",
+            "description": "Sequence is the result of a Sequence DetectionRule"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.Threshold": {
+            "properties": {
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the highest number of the Events within a window."
+                },
+                "distinctCounts": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DistinctCounts is the list of the numbers of distinct values that the DetectionRule has a minimum for."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Threshold",
+            "description": "Threshold is the result of a Threshold DetectionRule"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount": {
+            "properties": {
+                "field": {
+                    "enum": [
+                        "FIELD_UNSET",
+                        "USER",
+                        "SESSION",
+                        "DEVICE",
+                        "SERVICE",
+                        "NAMESPACE",
+                        "SOURCE_IP",
+                        "COUNTRY",
+                        "ASN",
+                        "ACTION",
+                        "TARGET",
+                        "REASON"
+                    ],
+                    "type": "string",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the highest number of the distinct values within a window."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Distinct Count",
+            "description": "DistinctCount is the number of the distinct values of a field"
+        },
+        "octelium.api.main.risk.v1.Event": {
+            "properties": {
+                "kind": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "ACCESS",
+                        "AUTHENTICATION",
+                        "AUDIT"
+                    ],
+                    "type": "string",
                     "title": "Kind",
                     "description": "Kind is the kind of the log that the Event comes from"
                 },
-                "outcomes": {
-                    "items": {
-                        "enum": [
-                            "OUTCOME_UNSET",
-                            "ALLOWED",
-                            "DENIED",
-                            "SUCCESS",
-                            "FAILURE"
-                        ]
-                    },
-                    "type": "array",
+                "id": {
+                    "type": "string",
+                    "description": "ID is the ID of the log."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the creation time of the log.",
+                    "format": "date-time"
+                },
+                "outcome": {
+                    "enum": [
+                        "OUTCOME_UNSET",
+                        "ALLOWED",
+                        "DENIED",
+                        "SUCCESS",
+                        "FAILURE"
+                    ],
+                    "type": "string",
                     "title": "Outcome",
                     "description": "Outcome is the outcome of the logged operation"
                 },
-                "modes": {
-                    "items": {
-                        "enum": [
-                            "MODE_UNSET",
-                            "TCP",
-                            "UDP",
-                            "HTTP",
-                            "SSH",
-                            "KUBERNETES",
-                            "POSTGRES",
-                            "MYSQL",
-                            "GRPC",
-                            "WEB",
-                            "DNS",
-                            "SOCKS5",
-                            "RDP_WEB",
-                            "MCP",
-                            "LLM",
-                            "RDP"
-                        ]
-                    },
-                    "type": "array",
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is the reason of the outcome. It is the AccessLog reason type of the ACCESS Events and the failure reason of the AUTHENTICATION Events."
+                },
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "TCP",
+                        "UDP",
+                        "HTTP",
+                        "SSH",
+                        "KUBERNETES",
+                        "POSTGRES",
+                        "MYSQL",
+                        "GRPC",
+                        "WEB",
+                        "DNS",
+                        "SOCKS5",
+                        "RDP_WEB",
+                        "MCP",
+                        "LLM",
+                        "RDP"
+                    ],
+                    "type": "string",
                     "title": "Mode",
                     "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
                 },
-                "actions": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Actions matches the actions of the Events. Every item is a glob pattern where `*` matches any sequence of characters, `?` matches any single character and `[...]` matches a character class."
+                "action": {
+                    "type": "string",
+                    "description": "Action is what has been done. It is, for example, the HTTP method, the Kubernetes verb, the MCP method, the SSH or Postgres entry type and the DNS query type of the ACCESS Events, the authentication type (e.g. `CREDENTIAL`, `IDENTITY_PROVIDER` or `REFRESH_TOKEN`) of the AUTHENTICATION Events and the API method (e.g. `DeleteUser`) of the AUDIT Events."
                 },
-                "targets": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Targets matches the targets of the Events. Every item is a glob pattern where `*` matches any sequence of characters, `?` matches any single character and `[...]` matches a character class."
+                "target": {
+                    "type": "string",
+                    "description": "Target is what the action has been done to. It is, for example, the HTTP path, the Kubernetes resource, the MCP tool name, the LLM model, the DNS name and the SSH user of the ACCESS Events, the Credential or the IdentityProvider of the AUTHENTICATION Events and the resource (e.g. `core/v1/User/alice`) of the AUDIT Events."
                 },
-                "reasons": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Reasons matches the reasons of the Events exactly."
+                "code": {
+                    "type": "integer",
+                    "description": "Code is the mode-specific status code (e.g. the HTTP status code, the gRPC status code or the DNS rcode) of the ACCESS Events, if any."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User."
+                },
+                "sessionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SessionRef is the reference of the Session."
+                },
+                "deviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DeviceRef is the reference of the Device."
+                },
+                "serviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ServiceRef is the reference of the Service of the ACCESS Events."
+                },
+                "namespaceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "NamespaceRef is the reference of the Namespace of the Service of the ACCESS Events."
+                },
+                "sourceIP": {
+                    "type": "string",
+                    "description": "SourceIP is the IP address of the downstream."
+                },
+                "country": {
+                    "type": "string",
+                    "description": "Country is the country code of the downstream IP address, if known."
+                },
+                "asn": {
+                    "type": "integer",
+                    "description": "ASN is the autonomous system number of the downstream IP address, if known."
                 },
                 "flags": {
                     "items": {
@@ -733,66 +721,12 @@
                     "type": "array",
                     "title": "Flag",
                     "description": "Flag is a mode-specific property of the logged operation"
-                },
-                "users": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Users matches the Events of the Users of the given names."
-                },
-                "groups": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Groups matches the Events of the Users that belong to one of the Groups of the given names. The current Groups of the Users are used, including for past Events."
-                },
-                "userTypes": {
-                    "items": {
-                        "enum": [
-                            "TYPE_UNKNOWN",
-                            "HUMAN",
-                            "WORKLOAD"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Type",
-                    "description": "Type is the type of the User"
-                },
-                "services": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Services matches the Events of the Services of the given names."
-                },
-                "namespaces": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Namespaces matches the Events of the Services that belong to one of the Namespaces of the given names."
-                },
-                "countries": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Countries matches the country codes of the downstream IP addresses."
-                },
-                "sourceNetworks": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "SourceNetworks matches the downstream IP addresses that belong to one of the given CIDRs (e.g. `10.0.0.0/8`)."
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Event Filter",
-            "description": "EventFilter matches Events. An Event matches the EventFilter when it matches every one of its non-empty lists, and it matches a list when it matches at least one of the list's items. An empty EventFilter matches every Event."
+            "title": "Event",
+            "description": "Event is the normalized form of an AccessLog, an AuthenticationLog or an AuditLog that the DetectionRules are evaluated against"
         }
     }
 }

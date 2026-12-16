@@ -10,35 +10,18 @@ package riskman
 
 import (
 	"fmt"
+	"math/rand"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-func getMeasure(m *match, name string) float64 {
-	for _, measure := range m.measures {
-		if measure.Name == name {
-			return measure.Value
-		}
-	}
-
-	return -1
-}
-
-func getLabel(m *match, name string) string {
-	for _, label := range m.labels {
-		if label.Name == name {
-			return label.Value
-		}
-	}
-
-	return ""
-}
 
 func TestThreshold(t *testing.T) {
 	ts := newTestServer(t)
@@ -55,63 +38,107 @@ func TestThreshold(t *testing.T) {
 		newTestAuth(testBase.Add(12*time.Second), "alice", riskv1.Event_SUCCESS, "203.0.113.7"),
 		newTestAuth(testBase.Add(6*time.Minute), "alice", riskv1.Event_FAILURE, "203.0.113.7"),
 		newTestAuth(testBase.Add(7*time.Minute), "alice", riskv1.Event_FAILURE, "203.0.113.7"),
-		newTestAuth(testBase.Add(-time.Second), "alice", riskv1.Event_FAILURE, "203.0.113.7"),
+		newTestAuth(testBase.Add(-time.Hour), "alice", riskv1.Event_FAILURE, "203.0.113.7"),
 	)
 
 	spec := newFailureThresholdSpec(3)
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
-	require.Len(t, matches, 1)
-	m := matches[0]
-	assert.Equal(t, testBase, m.triggerAt)
-	assert.Equal(t, testBase, m.firstAt)
-	assert.Equal(t, testBase.Add(4*time.Second), m.lastAt)
-	assert.Equal(t, float64(5), getMeasure(m, "count"))
-	assert.Equal(t, "alice", getLabel(m, "user"))
-	assert.Equal(t, "uid-alice", m.refs.userUID)
-	assert.Equal(t, "alice", m.refs.userName)
-	assert.Equal(t, `["uid-alice"]`, m.groupKey)
-	assert.Equal(t, aliceIDs, m.evidence)
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+	require.Len(t, detections, 1)
+	det := detections[0]
+	assert.Equal(t, testBase, det.Status.FirstEventAt.AsTime())
+	assert.Equal(t, testBase.Add(4*time.Second), det.Status.LastEventAt.AsTime())
+	assert.Equal(t, uint32(5), det.Status.GetThreshold().Count)
+	assert.Equal(t, "alice", getGroupBy(det, riskv1.Event_USER))
+	assert.Equal(t, "uid-alice", det.Status.UserRef.Uid)
+	assert.Equal(t, "alice", det.Status.UserRef.Name)
+	assert.Equal(t, aliceIDs, getEventIDs(det))
 
-	matches = ts.evaluate(t, newFailureThresholdSpec(2), testBase, testBase.Add(10*time.Minute))
-	assert.Len(t, matches, 3)
+	matches := ts.getMatches(t, spec, testBase, testBase.Add(10*time.Minute))
+	require.Len(t, matches, 3)
+	assert.Equal(t, testBase.Add(2*time.Second), matches[0].at)
+	assert.Equal(t, `["uid-alice"]`, matches[0].groupKey)
+
+	detections = ts.evaluate(t, newFailureThresholdSpec(2), testBase, testBase.Add(10*time.Minute))
+	assert.Len(t, detections, 2)
+
+	{
+		spec := newFailureThresholdSpec(2)
+		spec.MergePeriod = minutes(5)
+		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 3)
+	}
 
 	{
 		spec := newFailureThresholdSpec(3)
-		spec.Exceptions = []*riskv1.EventFilter{{Users: []string{"alice"}}}
+		spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{{Filter: userOf("alice")}}
 		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 0)
 
-		spec.Exceptions = []*riskv1.EventFilter{{Countries: []string{"FR"}}}
+		spec.Exceptions[0].ExpiresAt = pbutils.Timestamp(testBase.Add(2 * time.Second))
+		detections := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+		require.Len(t, detections, 1)
+		assert.Equal(t, aliceIDs[2:], getEventIDs(detections[0]))
+
+		spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{
+			{
+				Filter: &riskv1.EventFilter{Type: &riskv1.EventFilter_Country{Country: "FR"}},
+			},
+		}
 		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 1)
 	}
 
 	{
 		spec := newFailureThresholdSpec(3)
-		spec.Filter.SourceNetworks = []string{"198.51.100.0/24"}
+		spec.Filter = allOf(newAuthFilter(riskv1.Event_FAILURE), networkOf("198.51.100.0/24"))
 		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 0)
 
-		spec.Filter.SourceNetworks = []string{"203.0.113.0/24"}
+		spec.Filter = allOf(newAuthFilter(riskv1.Event_FAILURE), networkOf("203.0.113.0/24"))
 		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 1)
 	}
 
 	{
 		spec := newFailureThresholdSpec(2)
 		spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SOURCE_IP}
-		spec.GetThreshold().Conditions = []*riskv1.Detection_Spec_Threshold_Condition{
+		spec.GetThreshold().DistinctCounts = []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
 			{
-				Aggregation: riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT,
-				Field:       riskv1.Event_USER,
-				Min:         2,
+				Field: riskv1.Event_USER,
+				Min:   2,
 			},
 		}
 
-		matches := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
-		require.Len(t, matches, 1)
-		assert.Equal(t, "203.0.113.7", matches[0].refs.sourceIP)
-		assert.Equal(t, "", matches[0].refs.userUID)
-		assert.Equal(t, float64(2), getMeasure(matches[0], "distinct_user"))
-		assert.Equal(t, "203.0.113.7", getLabel(matches[0], "sourceIP"))
+		detections := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+		require.Len(t, detections, 1)
+		assert.Equal(t, "203.0.113.7", detections[0].Status.SourceIP)
+		assert.Nil(t, detections[0].Status.UserRef)
+		require.Len(t, detections[0].Status.GetThreshold().DistinctCounts, 1)
+		assert.Equal(t, uint32(2), detections[0].Status.GetThreshold().DistinctCounts[0].Count)
+		assert.Equal(t, riskv1.Event_USER, detections[0].Status.GetThreshold().DistinctCounts[0].Field)
+		assert.Equal(t, "203.0.113.7", getGroupBy(detections[0], riskv1.Event_SOURCE_IP))
 	}
+}
+
+func TestThresholdSlidingWindow(t *testing.T) {
+	ts := newTestServer(t)
+
+	boundary := testBase.Add(5 * time.Minute)
+	for i := range 10 {
+		ts.insert(t, newTestAuth(boundary.Add(time.Duration(i-5)*time.Second), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.insert(t,
+		newTestAuth(testBase, "bob", riskv1.Event_FAILURE, ""),
+		newTestAuth(testBase.Add(5*time.Minute), "bob", riskv1.Event_FAILURE, ""),
+		newTestAuth(testBase, "carol", riskv1.Event_FAILURE, ""),
+		newTestAuth(testBase.Add(5*time.Minute-time.Microsecond), "carol", riskv1.Event_FAILURE, ""),
+	)
+
+	detections := ts.evaluate(t, newFailureThresholdSpec(10), testBase, testBase.Add(10*time.Minute))
+	require.Len(t, detections, 1)
+	assert.Equal(t, uint32(10), detections[0].Status.GetThreshold().Count)
+
+	var users []string
+	for _, det := range ts.evaluate(t, newFailureThresholdSpec(2), testBase, testBase.Add(10*time.Minute)) {
+		users = append(users, det.Status.UserRef.Name)
+	}
+	assert.ElementsMatch(t, []string{"alice", "carol"}, users)
 }
 
 func TestFilters(t *testing.T) {
@@ -123,60 +150,108 @@ func TestFilters(t *testing.T) {
 	require.Nil(t, err)
 
 	deleteUser := newTestEvent(riskv1.Event_AUDIT, testBase, "alice", riskv1.Event_SUCCESS)
-	deleteUser.ev.Action = "DeleteUser"
+	deleteUser.ev.Action = "octelium.api.main.core.v1.MainService/DeleteUser"
 	createUser := newTestEvent(riskv1.Event_AUDIT, testBase, "bob", riskv1.Event_SUCCESS)
-	createUser.ev.Action = "CreateUser"
+	createUser.ev.Action = "octelium.api.main.core.v1.MainService/CreateUser"
 
+	code := int32(503)
 	llm := newTestEvent(riskv1.Event_ACCESS, testBase, "bob", riskv1.Event_ALLOWED)
 	llm.ev.Mode = corev1.Service_Spec_LLM
 	llm.ev.Flags = []riskv1.Event_Flag{riskv1.Event_GUARDRAIL_DENIED, riskv1.Event_CONTENT_FILTERED}
 	llm.ev.ServiceRef = testRef("llm.default")
 	llm.ev.NamespaceRef = testRef("default")
 	llm.ev.Target = "gpt-x"
+	llm.ev.Code = &code
 
 	ts.insert(t, deleteUser, createUser, llm)
 
-	newSpec := func(filter *riskv1.EventFilter) *riskv1.Detection_Spec {
+	count := func(filter *riskv1.EventFilter) int {
 		spec := newFailureThresholdSpec(1)
 		spec.Filter = filter
-		return spec
+		return len(ts.getMatches(t, spec, testBase, testBase.Add(5*time.Minute)))
 	}
 
-	count := func(filter *riskv1.EventFilter) int {
-		return len(ts.evaluate(t, newSpec(filter), testBase, testBase.Add(5*time.Minute)))
+	access := func(filter *riskv1.EventFilter) int {
+		return count(allOf(kindOf(riskv1.Event_ACCESS), filter))
 	}
 
-	assert.Equal(t, 2, count(nil))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Actions: []string{"Delete*"}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Actions: []string{"Create?ser"}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Groups: []string{"admins"}}))
-	assert.Equal(t, 0, count(&riskv1.EventFilter{Groups: []string{"ops"}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{UserTypes: []corev1.User_Spec_Type{corev1.User_Spec_WORKLOAD}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Modes: []corev1.Service_Spec_Mode{corev1.Service_Spec_LLM}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Flags: []riskv1.Event_Flag{riskv1.Event_TOOL_ERROR, riskv1.Event_CONTENT_FILTERED}}))
-	assert.Equal(t, 0, count(&riskv1.EventFilter{Flags: []riskv1.Event_Flag{riskv1.Event_TOOL_ERROR}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Services: []string{"llm.default"}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Namespaces: []string{"default"}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Targets: []string{"gpt-*"}}))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Users: []string{"alice"}, Kinds: []riskv1.Event_Kind{riskv1.Event_AUDIT}}))
-	assert.Equal(t, 0, count(&riskv1.EventFilter{Users: []string{"alice"}, Kinds: []riskv1.Event_Kind{riskv1.Event_ACCESS}}))
+	exact := func(arg string) *riskv1.EventFilter_StringMatch {
+		return &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Exact{Exact: arg}}
+	}
+
+	assert.Equal(t, 3, count(nil))
+	assert.Equal(t, 2, count(kindOf(riskv1.Event_AUDIT)))
+	assert.Equal(t, 1, count(notOf(kindOf(riskv1.Event_AUDIT))))
+	assert.Equal(t, 1, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{
+		Action: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Suffix{Suffix: "/DeleteUser"}},
+	}}))
+	assert.Equal(t, 2, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{
+		Action: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Contains{Contains: ".core.v1."}},
+	}}))
+	assert.Equal(t, 0, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{
+		Action: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Contains{Contains: "%"}},
+	}}))
+	assert.Equal(t, 1, count(groupOf("admins")))
+	assert.Equal(t, 0, count(groupOf("ops")))
+	assert.Equal(t, 2, count(notOf(groupOf("admins"))))
+	assert.Equal(t, 2, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_UserType{UserType: corev1.User_Spec_WORKLOAD}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Mode{Mode: corev1.Service_Spec_LLM}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_CONTENT_FILTERED}}))
+	assert.Equal(t, 0, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_TOOL_ERROR}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_ServiceRef{ServiceRef: testRef("llm.default")}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_NamespaceRef{NamespaceRef: testRef("default")}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Target{Target: exact("gpt-x")}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Code{
+		Code: &riskv1.EventFilter_CodeRange{Min: 500, Max: 599},
+	}}))
+	assert.Equal(t, 0, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Code{
+		Code: &riskv1.EventFilter_CodeRange{Min: 200, Max: 299},
+	}}))
+	assert.Equal(t, 1, count(allOf(userOf("alice"), kindOf(riskv1.Event_AUDIT))))
+	assert.Equal(t, 3, count(anyOf(userOf("alice"), userOf("bob"))))
+
+	{
+		b := &builder{}
+		cond, err := b.filter(anyOf(userOf("alice"), userOf("bob"), groupOf("admins")))
+		require.Nil(t, err)
+		assert.Equal(t, "(u.p0 OR e.user_uid IN ($2, $3))", cond)
+
+		_, err = b.filter(&riskv1.EventFilter{Type: &riskv1.EventFilter_UserRef{
+			UserRef: &metav1.ObjectReference{Name: "alice"},
+		}})
+		assert.NotNil(t, err)
+		_, err = b.filter(anyOf(&riskv1.EventFilter{Type: &riskv1.EventFilter_UserRef{
+			UserRef: &metav1.ObjectReference{Name: "alice"},
+		}}))
+		assert.NotNil(t, err)
+		_, err = b.filter(&riskv1.EventFilter{})
+		assert.NotNil(t, err)
+	}
 }
 
-func newNewCountrySpec() *riskv1.Detection_Spec {
-	return &riskv1.Detection_Spec{
+func newNewCountrySpec() *riskv1.DetectionRule_Spec {
+	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_MEDIUM,
-		Interval: minutes(10),
-		Filter: &riskv1.EventFilter{
-			Kinds:    []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
-			Outcomes: []riskv1.Event_Outcome{riskv1.Event_SUCCESS},
-		},
-		Type: &riskv1.Detection_Spec_NewValue_{
-			NewValue: &riskv1.Detection_Spec_NewValue{
+		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+		Filter:   newAuthFilter(riskv1.Event_SUCCESS),
+		Type: &riskv1.DetectionRule_Spec_NewValue_{
+			NewValue: &riskv1.DetectionRule_Spec_NewValue{
 				GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
 				Fields:  []riskv1.Event_Field{riskv1.Event_COUNTRY},
 			},
 		},
 	}
+}
+
+func getNewValues(det *riskv1.Detection) []string {
+	var ret []string
+	for _, item := range det.Status.GetNewValue().GetValues() {
+		for _, field := range item.Fields {
+			ret = append(ret, field.Value)
+		}
+	}
+
+	return ret
 }
 
 func TestNewValue(t *testing.T) {
@@ -197,16 +272,15 @@ func TestNewValue(t *testing.T) {
 
 	spec := newNewCountrySpec()
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
-	require.Len(t, matches, 1)
-	m := matches[0]
-	assert.Equal(t, firstUS.ev.Id, m.evidence[0])
-	assert.Equal(t, testBase.Add(2*time.Minute), m.triggerAt)
-	assert.Equal(t, "US", getLabel(m, "country"))
-	assert.Equal(t, "alice", getLabel(m, "user"))
-	assert.Equal(t, "uid-alice", m.refs.userUID)
-	assert.Equal(t, "203.0.113.1", m.refs.sourceIP)
-	assert.Equal(t, float64(2), getMeasure(m, "count"))
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+	require.Len(t, detections, 1)
+	det := detections[0]
+	assert.Equal(t, []string{firstUS.ev.Id}, getEventIDs(det))
+	assert.Equal(t, testBase.Add(2*time.Minute), det.Status.FirstEventAt.AsTime())
+	assert.Equal(t, []string{"US"}, getNewValues(det))
+	assert.Equal(t, "alice", getGroupBy(det, riskv1.Event_USER))
+	assert.Equal(t, "uid-alice", det.Status.UserRef.Uid)
+	assert.Equal(t, "203.0.113.1", det.Status.SourceIP)
 
 	ts.insert(t, newTestLocatedAuth(testBase.Add(11*time.Minute), "alice", "US", 40.7, -74))
 	assert.Len(t, ts.evaluate(t, spec, testBase.Add(10*time.Minute), testBase.Add(20*time.Minute)), 0)
@@ -214,39 +288,38 @@ func TestNewValue(t *testing.T) {
 	ts.insert(t, newTestLocatedAuth(testBase.Add(12*time.Minute), "alice", "DE", 52.5, 13.4))
 	assert.Len(t, ts.evaluate(t, spec, testBase.Add(10*time.Minute), testBase.Add(20*time.Minute)), 1)
 
+	detections = ts.evaluate(t, spec, testBase, testBase.Add(20*time.Minute))
+	require.Len(t, detections, 1)
+	assert.Equal(t, []string{"US", "DE"}, getNewValues(detections[0]))
+	assert.Len(t, detections[0].Status.Events, 2)
+
 	spec.GetNewValue().LearningPeriod = &metav1.Duration{Type: &metav1.Duration_Days{Days: 30}}
 	assert.Len(t, ts.evaluate(t, spec, testBase.Add(10*time.Minute), testBase.Add(20*time.Minute)), 0)
 
 	spec = newNewCountrySpec()
-	spec.GetNewValue().GroupBy = nil
-	matches = ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
-	require.Len(t, matches, 1)
-	assert.Equal(t, "US", getLabel(matches[0], "country"))
+	spec.GetNewValue().GroupBy = []riskv1.Event_Field{riskv1.Event_SOURCE_IP}
+	detections = ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+	require.Len(t, detections, 1)
+	assert.Equal(t, []string{"US"}, getNewValues(detections[0]))
+	assert.Nil(t, detections[0].Status.UserRef)
+
+	spec = newNewCountrySpec()
+	spec.GetNewValue().GroupBy = append(spec.GetNewValue().GroupBy, riskv1.Event_SOURCE_IP)
+	spec.GetNewValue().Fields = append(spec.GetNewValue().Fields, riskv1.Event_REASON)
+	assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 0)
 }
 
-func newBruteForceSpec() *riskv1.Detection_Spec {
-	return &riskv1.Detection_Spec{
+func newBruteForceSpec() *riskv1.DetectionRule_Spec {
+	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_HIGH,
-		Interval: minutes(5),
-		Type: &riskv1.Detection_Spec_Sequence_{
-			Sequence: &riskv1.Detection_Spec_Sequence{
-				GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
-				Steps: []*riskv1.Detection_Spec_Sequence_Step{
-					{
-						Filter: &riskv1.EventFilter{
-							Kinds:    []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
-							Outcomes: []riskv1.Event_Outcome{riskv1.Event_FAILURE},
-						},
-						MinCount: 3,
-					},
-					{
-						Filter: &riskv1.EventFilter{
-							Kinds:    []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
-							Outcomes: []riskv1.Event_Outcome{riskv1.Event_SUCCESS},
-						},
-					},
-				},
-				MaxSpan: minutes(30),
+		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+		Type: &riskv1.DetectionRule_Spec_Sequence_{
+			Sequence: &riskv1.DetectionRule_Spec_Sequence{
+				GroupBy:       []riskv1.Event_Field{riskv1.Event_USER},
+				First:         newAuthFilter(riskv1.Event_FAILURE),
+				MinFirstCount: 3,
+				Last:          newAuthFilter(riskv1.Event_SUCCESS),
+				Window:        minutes(30),
 			},
 		},
 	}
@@ -255,13 +328,14 @@ func newBruteForceSpec() *riskv1.Detection_Spec {
 func TestSequence(t *testing.T) {
 	ts := newTestServer(t)
 
-	var aliceFailures []string
+	var ids []string
 	for _, offset := range []time.Duration{-20, -15, -10} {
 		record := newTestAuth(testBase.Add(offset*time.Minute), "alice", riskv1.Event_FAILURE, "203.0.113.7")
-		aliceFailures = append(aliceFailures, record.ev.Id)
+		ids = append(ids, record.ev.Id)
 		ts.insert(t, record)
 	}
 	aliceSuccess := newTestAuth(testBase.Add(2*time.Minute), "alice", riskv1.Event_SUCCESS, "203.0.113.8")
+	ids = append(ids, aliceSuccess.ev.Id)
 	ts.insert(t, aliceSuccess)
 
 	for _, offset := range []time.Duration{-20, -15} {
@@ -281,22 +355,30 @@ func TestSequence(t *testing.T) {
 
 	spec := newBruteForceSpec()
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
-	require.Len(t, matches, 1)
-	m := matches[0]
-	assert.Equal(t, aliceSuccess.ev.Id, m.occurrence)
-	assert.Equal(t, testBase.Add(2*time.Minute), m.triggerAt)
-	assert.Equal(t, testBase.Add(-20*time.Minute), m.firstAt)
-	assert.Equal(t, "uid-alice", m.refs.userUID)
-	assert.Equal(t, "203.0.113.8", m.refs.sourceIP)
-	assert.Equal(t, float64(3), getMeasure(m, "first_step_count"))
-	assert.Equal(t, aliceSuccess.ev.Id, m.evidence[0])
-	assert.Equal(t, aliceFailures, m.evidence[1:])
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
+	require.Len(t, detections, 1)
+	det := detections[0]
+	assert.Equal(t, testBase.Add(2*time.Minute), det.Status.LastEventAt.AsTime())
+	assert.Equal(t, testBase.Add(-20*time.Minute), det.Status.FirstEventAt.AsTime())
+	assert.Equal(t, "uid-alice", det.Status.UserRef.Uid)
+	assert.Equal(t, "203.0.113.8", det.Status.SourceIP)
+	assert.Equal(t, uint32(3), det.Status.GetSequence().FirstCount)
+	assert.Equal(t, ids, getEventIDs(det))
 
 	assert.Len(t, ts.evaluate(t, spec, testBase.Add(5*time.Minute), testBase.Add(10*time.Minute)), 0)
 
-	spec.GetSequence().Steps[0].MinCount = 4
+	spec.GetSequence().MinFirstCount = 4
 	assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute)), 0)
+}
+
+func newTravelSpec() *riskv1.DetectionRule_Spec {
+	return &riskv1.DetectionRule_Spec{
+		Severity: riskv1.Severity_HIGH,
+		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+		Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
+			ImpossibleTravel: &riskv1.DetectionRule_Spec_ImpossibleTravel{},
+		},
+	}
 }
 
 func TestImpossibleTravel(t *testing.T) {
@@ -319,24 +401,19 @@ func TestImpossibleTravel(t *testing.T) {
 		newTestLocatedAuth(testBase.Add(time.Hour), "dave", "JP", 35.6762, 139.6503),
 	)
 
-	spec := &riskv1.Detection_Spec{
-		Severity: riskv1.Severity_HIGH,
-		Interval: minutes(60),
-		Type: &riskv1.Detection_Spec_ImpossibleTravel_{
-			ImpossibleTravel: &riskv1.Detection_Spec_ImpossibleTravel{},
-		},
-	}
+	spec := newTravelSpec()
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(6*time.Hour))
-	require.Len(t, matches, 1)
-	m := matches[0]
-	assert.Equal(t, aliceTokyo.ev.Id, m.occurrence)
-	assert.Equal(t, []string{aliceTokyo.ev.Id, alicePrev.ev.Id}, m.evidence)
-	assert.Equal(t, "FR", getLabel(m, "fromCountry"))
-	assert.Equal(t, "JP", getLabel(m, "toCountry"))
-	assert.InDelta(t, 9700, getMeasure(m, "distance_km"), 100)
-	assert.Equal(t, float64(7200), getMeasure(m, "elapsed_seconds"))
-	assert.InDelta(t, 4850, getMeasure(m, "speed_kmh"), 100)
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(6*time.Hour))
+	require.Len(t, detections, 1)
+	det := detections[0]
+	travel := det.Status.GetImpossibleTravel()
+	assert.Equal(t, []string{alicePrev.ev.Id, aliceTokyo.ev.Id}, getEventIDs(det))
+	assert.Equal(t, "FR", travel.From.Country)
+	assert.Equal(t, "JP", travel.To.Country)
+	assert.Equal(t, testBase.Add(-time.Hour), travel.From.CreatedAt.AsTime())
+	assert.Equal(t, 139.6503, travel.To.Coordinates.Longitude)
+	assert.InDelta(t, 9700, float64(travel.DistanceKm), 100)
+	assert.InDelta(t, 4850, float64(travel.SpeedKmh), 100)
 
 	spec.GetImpossibleTravel().MaxSpeedKmh = 5000
 	assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(6*time.Hour)), 0)
@@ -353,9 +430,9 @@ func TestImpossibleTravel(t *testing.T) {
 
 	spec.GetImpossibleTravel().MinDistanceKm = 0
 	spec.GetImpossibleTravel().MaxSpeedKmh = 0
-	matches = ts.evaluate(t, spec, testBase, testBase.Add(6*time.Hour))
-	require.Len(t, matches, 1)
-	assert.Equal(t, aliceTokyo.ev.Id, matches[0].occurrence)
+	detections = ts.evaluate(t, spec, testBase, testBase.Add(6*time.Hour))
+	require.Len(t, detections, 1)
+	assert.Equal(t, "alice", detections[0].Status.UserRef.Name)
 }
 
 func TestNewValueCatchUpMatchesSplitRuns(t *testing.T) {
@@ -364,20 +441,11 @@ func TestNewValueCatchUpMatchesSplitRuns(t *testing.T) {
 	mid := lo.Add(10 * time.Minute)
 	hi := mid.Add(10 * time.Minute)
 	ts.insert(t,
+		newTestLocatedAuth(lo.Add(-72*time.Hour), "alice", "US", 40, -74),
 		newTestLocatedAuth(lo.Add(-48*time.Hour), "alice", "US", 40, -74),
 		newTestLocatedAuth(lo.Add(-24*time.Hour), "alice", "US", 40, -74),
 		newTestLocatedAuth(lo.Add(time.Minute), "alice", "US", 40, -74),
 		newTestLocatedAuth(mid.Add(time.Minute), "alice", "DE", 52, 13),
-	)
-
-	spec := newNewCountrySpec()
-	whole := ts.evaluate(t, spec, lo, hi)
-	split := append(ts.evaluate(t, spec, lo, mid), ts.evaluate(t, spec, mid, hi)...)
-	require.Len(t, split, 1)
-	require.Equal(t, split, whole)
-	assert.Equal(t, "DE", getLabel(whole[0], "country"))
-
-	ts.insert(t,
 		newTestLocatedAuth(lo.Add(-72*time.Hour), "bob", "US", 40, -74),
 		newTestLocatedAuth(lo.Add(-48*time.Hour), "bob", "US", 40, -74),
 		newTestLocatedAuth(lo.Add(-24*time.Hour), "bob", "US", 40, -74),
@@ -385,17 +453,13 @@ func TestNewValueCatchUpMatchesSplitRuns(t *testing.T) {
 		newTestLocatedAuth(mid.Add(2*time.Minute), "bob", "CA", 45, -75),
 	)
 
-	whole = ts.evaluate(t, spec, lo, hi)
-	split = append(ts.evaluate(t, spec, lo, mid), ts.evaluate(t, spec, mid, hi)...)
+	spec := newNewCountrySpec()
+	whole := ts.getMatches(t, spec, lo, hi)
+	split := append(ts.getMatches(t, spec, lo, mid), ts.getMatches(t, spec, mid, hi)...)
 	require.Len(t, whole, 2)
 	require.Equal(t, split, whole)
-
-	for _, m := range whole {
-		if m.refs.userName == "bob" {
-			assert.Equal(t, float64(1), getMeasure(m, "count"))
-			assert.Equal(t, lo.Add(2*time.Minute), m.lastAt)
-		}
-	}
+	assert.Equal(t, "bob", whole[0].refs.userName)
+	assert.Equal(t, "alice", whole[1].refs.userName)
 }
 
 func TestSequenceReset(t *testing.T) {
@@ -404,8 +468,9 @@ func TestSequenceReset(t *testing.T) {
 	for _, offset := range []time.Duration{1, 2, 3} {
 		ts.insert(t, newTestAuth(testBase.Add(offset*time.Minute), "alice", riskv1.Event_FAILURE, ""))
 	}
-	first := newTestAuth(testBase.Add(4*time.Minute), "alice", riskv1.Event_SUCCESS, "")
-	ts.insert(t, first, newTestAuth(testBase.Add(5*time.Minute), "alice", riskv1.Event_SUCCESS, ""))
+	ts.insert(t,
+		newTestAuth(testBase.Add(4*time.Minute), "alice", riskv1.Event_SUCCESS, ""),
+		newTestAuth(testBase.Add(5*time.Minute), "alice", riskv1.Event_SUCCESS, ""))
 
 	ts.insert(t, newTestAuth(testBase.Add(-time.Minute), "bob", riskv1.Event_SUCCESS, ""))
 	for _, offset := range []time.Duration{1, 2} {
@@ -415,91 +480,54 @@ func TestSequenceReset(t *testing.T) {
 
 	spec := newBruteForceSpec()
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+	matches := ts.getMatches(t, spec, testBase, testBase.Add(10*time.Minute))
 	require.Len(t, matches, 1)
-	assert.Equal(t, first.ev.Id, matches[0].occurrence)
-	assert.Equal(t, float64(3), getMeasure(matches[0], "first_step_count"))
+	assert.Equal(t, testBase.Add(4*time.Minute), matches[0].at)
+	assert.Equal(t, uint32(3), matches[0].status.GetSequence().FirstCount)
 
-	assert.Len(t, ts.evaluate(t, spec, testBase.Add(5*time.Minute), testBase.Add(10*time.Minute)), 0)
+	assert.Len(t, ts.getMatches(t, spec, testBase.Add(5*time.Minute), testBase.Add(10*time.Minute)), 0)
 
-	spec.GetSequence().Steps[0].MinCount = 2
-	matches = ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
+	spec.GetSequence().MinFirstCount = 2
+	matches = ts.getMatches(t, spec, testBase, testBase.Add(10*time.Minute))
 	require.Len(t, matches, 2)
 	assert.Equal(t, "uid-bob", matches[0].refs.userUID)
-	assert.Equal(t, float64(2), getMeasure(matches[0], "first_step_count"))
-}
-
-func TestDeterministicRefs(t *testing.T) {
-	ts := newTestServer(t)
-
-	for _, day := range []int{3, 2, 1} {
-		ts.insert(t, newTestLocatedAuth(testBase.Add(-time.Duration(day)*24*time.Hour), "alice", "US", 40, -74))
-	}
-
-	first := newTestLocatedAuth(testBase.Add(2*time.Minute), "alice", "CA", 45, -75)
-	later := newTestLocatedAuth(testBase.Add(4*time.Minute), "alice", "CA", 45, -75)
-	later.ev.SessionRef = testRef("later")
-	ts.insert(t, later, first)
-
-	matches := ts.evaluate(t, newNewCountrySpec(), testBase, testBase.Add(10*time.Minute))
-	require.Len(t, matches, 1)
-	assert.Equal(t, []string{first.ev.Id}, matches[0].evidence)
-	assert.Equal(t, "", matches[0].refs.sessionUID)
-
-	spec := newFailureThresholdSpec(2)
-	spec.Filter.Outcomes = nil
-	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_COUNTRY}
-	matches = ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
-	require.Len(t, matches, 1)
-	assert.Equal(t, []string{first.ev.Id, later.ev.Id}, matches[0].evidence)
-	assert.Equal(t, "", matches[0].refs.sessionUID)
+	assert.Equal(t, uint32(2), matches[0].status.GetSequence().FirstCount)
 }
 
 func TestImpossibleTravelSpeed(t *testing.T) {
 	ts := newTestServer(t)
 
-	from := newTestLocatedAuth(testBase.Add(-30*time.Hour), "alice", "US", 40, -74)
+	from := newTestLocatedAuth(testBase.Add(-20*time.Hour), "alice", "US", 40, -74)
 	to := newTestLocatedAuth(testBase.Add(time.Minute), "alice", "FR", 49, 2)
 	same := newTestLocatedAuth(testBase.Add(time.Minute), "bob", "US", 40, -74)
 	sameTo := newTestLocatedAuth(testBase.Add(time.Minute), "bob", "FR", 49, 2)
 	ts.insert(t, from, to, same, sameTo)
 
-	spec := &riskv1.Detection_Spec{
-		Severity: riskv1.Severity_HIGH,
-		Interval: minutes(60),
-		Type: &riskv1.Detection_Spec_ImpossibleTravel_{
-			ImpossibleTravel: &riskv1.Detection_Spec_ImpossibleTravel{
-				MaxSpeedKmh: 100,
-			},
-		},
+	spec := newTravelSpec()
+	spec.GetImpossibleTravel().MaxSpeedKmh = 100
+
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(time.Hour))
+	require.Len(t, detections, 2)
+
+	byUser := make(map[string]*riskv1.Detection_Status_ImpossibleTravel)
+	for _, det := range detections {
+		byUser[det.Status.UserRef.Name] = det.Status.GetImpossibleTravel()
 	}
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(time.Hour))
-	require.Len(t, matches, 2)
-
-	byUser := make(map[string]*match)
-	for _, m := range matches {
-		byUser[m.refs.userName] = m
-	}
-
-	assert.Equal(t, to.ev.Id, byUser["alice"].occurrence)
-	assert.InDelta(t, 5854, getMeasure(byUser["alice"], "distance_km"), 50)
-	assert.InDelta(t, 195, getMeasure(byUser["alice"], "speed_kmh"), 5)
-
-	assert.Equal(t, float64(0), getMeasure(byUser["bob"], "elapsed_seconds"))
-	assert.Equal(t, float64(-1), getMeasure(byUser["bob"], "speed_kmh"))
+	assert.InDelta(t, 5854, float64(byUser["alice"].DistanceKm), 50)
+	assert.InDelta(t, 292, float64(byUser["alice"].SpeedKmh), 5)
+	assert.Equal(t, uint32(0), byUser["bob"].SpeedKmh)
 
 	spec.GetImpossibleTravel().MaxSpeedKmh = 0
-	matches = ts.evaluate(t, spec, testBase, testBase.Add(time.Hour))
-	require.Len(t, matches, 1)
-	assert.Equal(t, "bob", matches[0].refs.userName)
+	detections = ts.evaluate(t, spec, testBase, testBase.Add(time.Hour))
+	require.Len(t, detections, 1)
+	assert.Equal(t, "bob", detections[0].Status.UserRef.Name)
 
 	ts.insert(t,
 		newTestLocatedAuth(testBase.Add(2*time.Minute), "carol", "XX", 0, 0),
 		newTestLocatedAuth(testBase.Add(3*time.Minute), "carol", "YY", 0, 180),
 	)
-	matches = ts.evaluate(t, spec, testBase, testBase.Add(time.Hour))
-	require.Len(t, matches, 2)
+	assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(time.Hour)), 2)
 }
 
 func TestSourceNetworkFamilies(t *testing.T) {
@@ -512,115 +540,176 @@ func TestSourceNetworkFamilies(t *testing.T) {
 	)
 
 	count := func(networks ...string) int {
+		var items []*riskv1.EventFilter
+		for _, network := range networks {
+			items = append(items, networkOf(network))
+		}
 		spec := newFailureThresholdSpec(1)
-		spec.Filter.SourceNetworks = networks
-		return len(ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)))
+		spec.Filter = allOf(newAuthFilter(riskv1.Event_FAILURE), anyOf(items...))
+		return len(ts.getMatches(t, spec, testBase, testBase.Add(10*time.Minute)))
 	}
 
 	assert.Equal(t, 1, count("::/0"))
 	assert.Equal(t, 2, count("0.0.0.0/0"))
-	assert.Equal(t, 2, count("::ffff:192.0.2.0/120"))
 	assert.Equal(t, 3, count("::/0", "0.0.0.0/0"))
+	assert.Equal(t, 2, count("192.0.2.1"))
 }
 
-func TestDistinctCountEvidence(t *testing.T) {
+func TestThresholdEvents(t *testing.T) {
 	ts := newTestServer(t)
 
-	var first []string
 	for i := range 3 {
-		service := fmt.Sprintf("svc-%d.default", i)
 		for j := range 25 {
 			record := newTestEvent(riskv1.Event_ACCESS, testBase.Add(time.Duration(i*25+j)*time.Second), "alice", riskv1.Event_DENIED)
-			record.ev.ServiceRef = testRef(service)
-			if j == 0 {
-				first = append(first, record.ev.Id)
-			}
+			record.ev.ServiceRef = testRef(fmt.Sprintf("svc-%d.default", i))
 			ts.insert(t, record)
 		}
 	}
 
-	spec := &riskv1.Detection_Spec{
-		Severity: riskv1.Severity_MEDIUM,
-		Interval: minutes(5),
-		Filter: &riskv1.EventFilter{
-			Kinds: []riskv1.Event_Kind{riskv1.Event_ACCESS},
-		},
-		Type: &riskv1.Detection_Spec_Threshold_{
-			Threshold: &riskv1.Detection_Spec_Threshold{
-				GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
-				Conditions: []*riskv1.Detection_Spec_Threshold_Condition{
-					{
-						Aggregation: riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT,
-						Field:       riskv1.Event_SERVICE,
-						Min:         3,
-					},
-				},
-			},
+	spec := newFailureThresholdSpec(0)
+	spec.Filter = kindOf(riskv1.Event_ACCESS)
+	spec.GetThreshold().DistinctCounts = []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
+		{
+			Field: riskv1.Event_SERVICE,
+			Min:   3,
 		},
 	}
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
-	require.Len(t, matches, 1)
-	assert.Len(t, matches[0].evidence, maxEvidence)
-	assert.Equal(t, first, matches[0].evidence[:3])
-	assert.Equal(t, float64(3), getMeasure(matches[0], "distinct_service"))
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
+	require.Len(t, detections, 1)
+	assert.Len(t, detections[0].Status.Events, maxDetectionEvents)
+	assert.Equal(t, uint32(75), detections[0].Status.GetThreshold().Count)
+	assert.Equal(t, uint32(3), detections[0].Status.GetThreshold().DistinctCounts[0].Count)
+	assert.Equal(t, testBase.Add(74*time.Second), detections[0].Status.LastEventAt.AsTime())
 }
 
 func TestThresholdSessionOwner(t *testing.T) {
 	ts := newTestServer(t)
 
 	for i := range 3 {
-		record := newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, "")
+		record := newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, "203.0.113.1")
 		record.ev.SessionRef = testRef("sess-1")
 		ts.insert(t, record)
 	}
 
 	spec := newFailureThresholdSpec(3)
 	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SESSION}
+	spec.Risk = &riskv1.DetectionRule_Spec_Risk{Target: riskv1.EntityRisk_SESSION}
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
-	require.Len(t, matches, 1)
-	assert.Equal(t, "uid-sess-1", matches[0].refs.sessionUID)
-	assert.Equal(t, "uid-alice", matches[0].refs.userUID)
-	assert.Equal(t, "alice", matches[0].refs.userName)
+	detections := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
+	require.Len(t, detections, 1)
+	assert.Equal(t, "uid-sess-1", detections[0].Status.SessionRef.Uid)
+	assert.Equal(t, "uid-alice", detections[0].Status.UserRef.Uid)
+	assert.Equal(t, "alice", detections[0].Status.UserRef.Name)
+	assert.Equal(t, "uid-sess-1", detections[0].Status.Risk.EntityRef.Uid)
+	assert.Equal(t, testBase.Add(2*time.Minute+24*time.Hour), detections[0].Status.Risk.ExpiresAt.AsTime())
 
+	spec.Risk = nil
 	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SOURCE_IP}
-	ts.insert(t, newTestAuth(testBase, "bob", riskv1.Event_FAILURE, "198.51.100.1"))
-	for _, m := range ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute)) {
-		assert.Equal(t, "", m.refs.userUID)
-	}
+	detections = ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
+	require.Len(t, detections, 1)
+	assert.Nil(t, detections[0].Status.UserRef)
+	assert.Nil(t, detections[0].Status.Risk)
 }
 
-func TestDistinctCountNullEvidence(t *testing.T) {
+func TestRandomThresholds(t *testing.T) {
 	ts := newTestServer(t)
+	r := rand.New(rand.NewSource(1))
 
-	ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
-	ips := make(map[string]string)
-	for i := range 20 {
-		record := newTestAuth(testBase.Add(time.Duration(i+1)*time.Second), "alice", riskv1.Event_FAILURE,
-			fmt.Sprintf("198.51.100.%d", i+1))
-		ips[record.ev.Id] = record.ev.SourceIP
-		ts.insert(t, record)
+	type item struct {
+		at      time.Time
+		ip      string
+		isFirst bool
 	}
 
-	spec := newFailureThresholdSpec(1)
-	spec.GetThreshold().Conditions = []*riskv1.Detection_Spec_Threshold_Condition{
-		{
-			Aggregation: riskv1.Detection_Spec_Threshold_Condition_DISTINCT_COUNT,
-			Field:       riskv1.Event_SOURCE_IP,
-			Min:         20,
-		},
+	events := make(map[string][]*item)
+	var records []*eventRecord
+	for range 600 {
+		user := fmt.Sprintf("user-%d", r.Intn(4))
+		ev := &item{
+			at:      testBase.Add(time.Duration(r.Intn(7200)) * time.Second),
+			ip:      fmt.Sprintf("203.0.113.%d", r.Intn(6)),
+			isFirst: r.Intn(5) != 0,
+		}
+		outcome := riskv1.Event_SUCCESS
+		if ev.isFirst {
+			outcome = riskv1.Event_FAILURE
+		}
+		record := newTestAuth(ev.at, user, outcome, ev.ip)
+		record.ev.Id = fmt.Sprintf("%05d", len(records))
+		records = append(records, record)
+		events[user] = append(events[user], ev)
+	}
+	ts.insert(t, records...)
+	for _, items := range events {
+		slices.SortStableFunc(items, func(a, b *item) int {
+			return a.at.Compare(b.at)
+		})
 	}
 
-	matches := ts.evaluate(t, spec, testBase, testBase.Add(5*time.Minute))
-	require.Len(t, matches, 1)
-	assert.Equal(t, float64(20), getMeasure(matches[0], "distinct_sourceIP"))
-	require.Len(t, matches[0].evidence, maxEvidence)
+	lo, hi := testBase.Add(time.Hour), testBase.Add(2*time.Hour)
 
-	seen := make(map[string]bool)
-	for _, id := range matches[0].evidence {
-		require.Contains(t, ips, id)
-		seen[ips[id]] = true
+	for _, window := range []uint32{1, 5, 30} {
+		spec := newFailureThresholdSpec(3)
+		spec.GetThreshold().Window = minutes(window)
+		spec.GetThreshold().DistinctCounts = []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
+			{
+				Field: riskv1.Event_SOURCE_IP,
+				Min:   2,
+			},
+		}
+
+		var expected, actual []string
+		for user, items := range events {
+			for _, ev := range items {
+				if !ev.isFirst || ev.at.Before(lo) {
+					continue
+				}
+				count := 0
+				ips := make(map[string]bool)
+				for _, other := range items {
+					if other.isFirst && !other.at.After(ev.at) &&
+						other.at.After(ev.at.Add(-time.Duration(window)*time.Minute)) {
+						count++
+						ips[other.ip] = true
+					}
+				}
+				if count >= 3 && len(ips) >= 2 {
+					expected = append(expected, fmt.Sprintf("%s:%s:%d:%d", user, ev.at, count, len(ips)))
+				}
+			}
+		}
+		for _, m := range ts.getMatches(t, spec, lo, hi) {
+			res := m.status.GetThreshold()
+			actual = append(actual, fmt.Sprintf("%s:%s:%d:%d", m.refs.userName, m.at, res.Count, res.DistinctCounts[0].Count))
+		}
+		assert.NotEmpty(t, expected)
+		assert.ElementsMatch(t, expected, actual)
+
+		spec = newBruteForceSpec()
+		spec.GetSequence().Window = minutes(window)
+		spec.GetSequence().MinFirstCount = 2
+		expected, actual = nil, nil
+		for user, items := range events {
+			for i, ev := range items {
+				if ev.isFirst || ev.at.Before(lo) {
+					continue
+				}
+				count := 0
+				for j := i - 1; j >= 0 && items[j].isFirst; j-- {
+					if !items[j].at.Before(ev.at.Add(-time.Duration(window) * time.Minute)) {
+						count++
+					}
+				}
+				if count >= 2 {
+					expected = append(expected, fmt.Sprintf("%s:%s:%d", user, ev.at, count))
+				}
+			}
+		}
+		for _, m := range ts.getMatches(t, spec, lo, hi) {
+			actual = append(actual, fmt.Sprintf("%s:%s:%d", m.refs.userName, m.at, m.status.GetSequence().FirstCount))
+		}
+		assert.NotEmpty(t, expected)
+		assert.ElementsMatch(t, expected, actual)
 	}
-	assert.Len(t, seen, 20)
 }

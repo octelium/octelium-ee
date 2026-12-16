@@ -564,6 +564,44 @@ describe("Notification pages", () => {
     assert.deepEqual((await filterValue()).not.any.of.length, 2);
   });
 
+  for (const [title, of] of [
+    [
+      "Severe Detections",
+      [
+        { resource: { apiVersion: "risk/v1", kind: "Detection", operations: ["CREATE"] } },
+        {
+          condition: {
+            match: 'ctx.event.data.object.status.severity in ["HIGH", "CRITICAL"]',
+          },
+        },
+      ],
+    ],
+    [
+      "User risk changes",
+      [
+        { resource: { apiVersion: "core/v1", kind: "User", operations: ["UPDATE"] } },
+        { changed: { paths: ["status.risk.level"] } },
+      ],
+    ],
+    [
+      "Responses to approve",
+      [
+        { resource: { apiVersion: "risk/v1", kind: "ResponseAction", operations: ["CREATE"] } },
+        {
+          condition: {
+            match: 'ctx.event.data.object.status.state == "PENDING_APPROVAL"',
+          },
+        },
+      ],
+    ],
+  ]) {
+    it(`starts from the ${title} preset`, async () => {
+      await loadFilter();
+      await page.getByRole("button", { name: new RegExp(`^${title}`) }).click();
+      assert.deepEqual(await filterValue(), { all: { of } });
+    });
+  }
+
   it("keeps a nested filter intact while editing it", async () => {
     const json = {
       all: {

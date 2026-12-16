@@ -29,30 +29,24 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	ResourceService_CreateDetection_FullMethodName      = "/octelium.api.rsc.risk.v1.ResourceService/CreateDetection"
-	ResourceService_UpdateDetection_FullMethodName      = "/octelium.api.rsc.risk.v1.ResourceService/UpdateDetection"
-	ResourceService_GetDetection_FullMethodName         = "/octelium.api.rsc.risk.v1.ResourceService/GetDetection"
-	ResourceService_ListDetection_FullMethodName        = "/octelium.api.rsc.risk.v1.ResourceService/ListDetection"
-	ResourceService_DeleteDetection_FullMethodName      = "/octelium.api.rsc.risk.v1.ResourceService/DeleteDetection"
-	ResourceService_WatchDetection_FullMethodName       = "/octelium.api.rsc.risk.v1.ResourceService/WatchDetection"
+	ResourceService_CreateDetectionRule_FullMethodName  = "/octelium.api.rsc.risk.v1.ResourceService/CreateDetectionRule"
+	ResourceService_UpdateDetectionRule_FullMethodName  = "/octelium.api.rsc.risk.v1.ResourceService/UpdateDetectionRule"
+	ResourceService_GetDetectionRule_FullMethodName     = "/octelium.api.rsc.risk.v1.ResourceService/GetDetectionRule"
+	ResourceService_ListDetectionRule_FullMethodName    = "/octelium.api.rsc.risk.v1.ResourceService/ListDetectionRule"
+	ResourceService_DeleteDetectionRule_FullMethodName  = "/octelium.api.rsc.risk.v1.ResourceService/DeleteDetectionRule"
+	ResourceService_WatchDetectionRule_FullMethodName   = "/octelium.api.rsc.risk.v1.ResourceService/WatchDetectionRule"
 	ResourceService_CreateResponsePolicy_FullMethodName = "/octelium.api.rsc.risk.v1.ResourceService/CreateResponsePolicy"
 	ResourceService_UpdateResponsePolicy_FullMethodName = "/octelium.api.rsc.risk.v1.ResourceService/UpdateResponsePolicy"
 	ResourceService_GetResponsePolicy_FullMethodName    = "/octelium.api.rsc.risk.v1.ResourceService/GetResponsePolicy"
 	ResourceService_ListResponsePolicy_FullMethodName   = "/octelium.api.rsc.risk.v1.ResourceService/ListResponsePolicy"
 	ResourceService_DeleteResponsePolicy_FullMethodName = "/octelium.api.rsc.risk.v1.ResourceService/DeleteResponsePolicy"
 	ResourceService_WatchResponsePolicy_FullMethodName  = "/octelium.api.rsc.risk.v1.ResourceService/WatchResponsePolicy"
-	ResourceService_CreateCase_FullMethodName           = "/octelium.api.rsc.risk.v1.ResourceService/CreateCase"
-	ResourceService_UpdateCase_FullMethodName           = "/octelium.api.rsc.risk.v1.ResourceService/UpdateCase"
-	ResourceService_GetCase_FullMethodName              = "/octelium.api.rsc.risk.v1.ResourceService/GetCase"
-	ResourceService_ListCase_FullMethodName             = "/octelium.api.rsc.risk.v1.ResourceService/ListCase"
-	ResourceService_DeleteCase_FullMethodName           = "/octelium.api.rsc.risk.v1.ResourceService/DeleteCase"
-	ResourceService_WatchCase_FullMethodName            = "/octelium.api.rsc.risk.v1.ResourceService/WatchCase"
-	ResourceService_CreateAction_FullMethodName         = "/octelium.api.rsc.risk.v1.ResourceService/CreateAction"
-	ResourceService_UpdateAction_FullMethodName         = "/octelium.api.rsc.risk.v1.ResourceService/UpdateAction"
-	ResourceService_GetAction_FullMethodName            = "/octelium.api.rsc.risk.v1.ResourceService/GetAction"
-	ResourceService_ListAction_FullMethodName           = "/octelium.api.rsc.risk.v1.ResourceService/ListAction"
-	ResourceService_DeleteAction_FullMethodName         = "/octelium.api.rsc.risk.v1.ResourceService/DeleteAction"
-	ResourceService_WatchAction_FullMethodName          = "/octelium.api.rsc.risk.v1.ResourceService/WatchAction"
+	ResourceService_CreateResponseAction_FullMethodName = "/octelium.api.rsc.risk.v1.ResourceService/CreateResponseAction"
+	ResourceService_UpdateResponseAction_FullMethodName = "/octelium.api.rsc.risk.v1.ResourceService/UpdateResponseAction"
+	ResourceService_GetResponseAction_FullMethodName    = "/octelium.api.rsc.risk.v1.ResourceService/GetResponseAction"
+	ResourceService_ListResponseAction_FullMethodName   = "/octelium.api.rsc.risk.v1.ResourceService/ListResponseAction"
+	ResourceService_DeleteResponseAction_FullMethodName = "/octelium.api.rsc.risk.v1.ResourceService/DeleteResponseAction"
+	ResourceService_WatchResponseAction_FullMethodName  = "/octelium.api.rsc.risk.v1.ResourceService/WatchResponseAction"
 	ResourceService_GetClusterConfig_FullMethodName     = "/octelium.api.rsc.risk.v1.ResourceService/GetClusterConfig"
 	ResourceService_UpdateClusterConfig_FullMethodName  = "/octelium.api.rsc.risk.v1.ResourceService/UpdateClusterConfig"
 	ResourceService_WatchClusterConfig_FullMethodName   = "/octelium.api.rsc.risk.v1.ResourceService/WatchClusterConfig"
@@ -62,30 +56,24 @@ const (
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 type ResourceServiceClient interface {
-	CreateDetection(ctx context.Context, in *riskv1.Detection, opts ...grpc.CallOption) (*riskv1.Detection, error)
-	UpdateDetection(ctx context.Context, in *riskv1.Detection, opts ...grpc.CallOption) (*riskv1.Detection, error)
-	GetDetection(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Detection, error)
-	ListDetection(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionList, error)
-	DeleteDetection(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
-	WatchDetection(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
+	CreateDetectionRule(ctx context.Context, in *riskv1.DetectionRule, opts ...grpc.CallOption) (*riskv1.DetectionRule, error)
+	UpdateDetectionRule(ctx context.Context, in *riskv1.DetectionRule, opts ...grpc.CallOption) (*riskv1.DetectionRule, error)
+	GetDetectionRule(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.DetectionRule, error)
+	ListDetectionRule(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionRuleList, error)
+	DeleteDetectionRule(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
+	WatchDetectionRule(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
 	CreateResponsePolicy(ctx context.Context, in *riskv1.ResponsePolicy, opts ...grpc.CallOption) (*riskv1.ResponsePolicy, error)
 	UpdateResponsePolicy(ctx context.Context, in *riskv1.ResponsePolicy, opts ...grpc.CallOption) (*riskv1.ResponsePolicy, error)
 	GetResponsePolicy(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.ResponsePolicy, error)
 	ListResponsePolicy(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ResponsePolicyList, error)
 	DeleteResponsePolicy(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
 	WatchResponsePolicy(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
-	CreateCase(ctx context.Context, in *riskv1.Case, opts ...grpc.CallOption) (*riskv1.Case, error)
-	UpdateCase(ctx context.Context, in *riskv1.Case, opts ...grpc.CallOption) (*riskv1.Case, error)
-	GetCase(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Case, error)
-	ListCase(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.CaseList, error)
-	DeleteCase(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
-	WatchCase(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
-	CreateAction(ctx context.Context, in *riskv1.Action, opts ...grpc.CallOption) (*riskv1.Action, error)
-	UpdateAction(ctx context.Context, in *riskv1.Action, opts ...grpc.CallOption) (*riskv1.Action, error)
-	GetAction(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Action, error)
-	ListAction(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ActionList, error)
-	DeleteAction(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
-	WatchAction(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
+	CreateResponseAction(ctx context.Context, in *riskv1.ResponseAction, opts ...grpc.CallOption) (*riskv1.ResponseAction, error)
+	UpdateResponseAction(ctx context.Context, in *riskv1.ResponseAction, opts ...grpc.CallOption) (*riskv1.ResponseAction, error)
+	GetResponseAction(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.ResponseAction, error)
+	ListResponseAction(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ResponseActionList, error)
+	DeleteResponseAction(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
+	WatchResponseAction(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
 	GetClusterConfig(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.ClusterConfig, error)
 	UpdateClusterConfig(ctx context.Context, in *riskv1.ClusterConfig, opts ...grpc.CallOption) (*riskv1.ClusterConfig, error)
 	WatchClusterConfig(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error)
@@ -99,59 +87,59 @@ func NewResourceServiceClient(cc grpc.ClientConnInterface) ResourceServiceClient
 	return &resourceServiceClient{cc}
 }
 
-func (c *resourceServiceClient) CreateDetection(ctx context.Context, in *riskv1.Detection, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+func (c *resourceServiceClient) CreateDetectionRule(ctx context.Context, in *riskv1.DetectionRule, opts ...grpc.CallOption) (*riskv1.DetectionRule, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Detection)
-	err := c.cc.Invoke(ctx, ResourceService_CreateDetection_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.DetectionRule)
+	err := c.cc.Invoke(ctx, ResourceService_CreateDetectionRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) UpdateDetection(ctx context.Context, in *riskv1.Detection, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+func (c *resourceServiceClient) UpdateDetectionRule(ctx context.Context, in *riskv1.DetectionRule, opts ...grpc.CallOption) (*riskv1.DetectionRule, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Detection)
-	err := c.cc.Invoke(ctx, ResourceService_UpdateDetection_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.DetectionRule)
+	err := c.cc.Invoke(ctx, ResourceService_UpdateDetectionRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) GetDetection(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+func (c *resourceServiceClient) GetDetectionRule(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.DetectionRule, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Detection)
-	err := c.cc.Invoke(ctx, ResourceService_GetDetection_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.DetectionRule)
+	err := c.cc.Invoke(ctx, ResourceService_GetDetectionRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) ListDetection(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionList, error) {
+func (c *resourceServiceClient) ListDetectionRule(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionRuleList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.DetectionList)
-	err := c.cc.Invoke(ctx, ResourceService_ListDetection_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.DetectionRuleList)
+	err := c.cc.Invoke(ctx, ResourceService_ListDetectionRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) DeleteDetection(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+func (c *resourceServiceClient) DeleteDetectionRule(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(rmetav1.OperationResult)
-	err := c.cc.Invoke(ctx, ResourceService_DeleteDetection_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, ResourceService_DeleteDetectionRule_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) WatchDetection(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
+func (c *resourceServiceClient) WatchDetectionRule(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[0], ResourceService_WatchDetection_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[0], ResourceService_WatchDetectionRule_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -166,7 +154,7 @@ func (c *resourceServiceClient) WatchDetection(ctx context.Context, in *rmetav1.
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type ResourceService_WatchDetectionClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
+type ResourceService_WatchDetectionRuleClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
 
 func (c *resourceServiceClient) CreateResponsePolicy(ctx context.Context, in *riskv1.ResponsePolicy, opts ...grpc.CallOption) (*riskv1.ResponsePolicy, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -237,59 +225,59 @@ func (c *resourceServiceClient) WatchResponsePolicy(ctx context.Context, in *rme
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ResourceService_WatchResponsePolicyClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
 
-func (c *resourceServiceClient) CreateCase(ctx context.Context, in *riskv1.Case, opts ...grpc.CallOption) (*riskv1.Case, error) {
+func (c *resourceServiceClient) CreateResponseAction(ctx context.Context, in *riskv1.ResponseAction, opts ...grpc.CallOption) (*riskv1.ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Case)
-	err := c.cc.Invoke(ctx, ResourceService_CreateCase_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.ResponseAction)
+	err := c.cc.Invoke(ctx, ResourceService_CreateResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) UpdateCase(ctx context.Context, in *riskv1.Case, opts ...grpc.CallOption) (*riskv1.Case, error) {
+func (c *resourceServiceClient) UpdateResponseAction(ctx context.Context, in *riskv1.ResponseAction, opts ...grpc.CallOption) (*riskv1.ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Case)
-	err := c.cc.Invoke(ctx, ResourceService_UpdateCase_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.ResponseAction)
+	err := c.cc.Invoke(ctx, ResourceService_UpdateResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) GetCase(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Case, error) {
+func (c *resourceServiceClient) GetResponseAction(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.ResponseAction, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Case)
-	err := c.cc.Invoke(ctx, ResourceService_GetCase_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.ResponseAction)
+	err := c.cc.Invoke(ctx, ResourceService_GetResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) ListCase(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.CaseList, error) {
+func (c *resourceServiceClient) ListResponseAction(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ResponseActionList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.CaseList)
-	err := c.cc.Invoke(ctx, ResourceService_ListCase_FullMethodName, in, out, cOpts...)
+	out := new(riskv1.ResponseActionList)
+	err := c.cc.Invoke(ctx, ResourceService_ListResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) DeleteCase(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+func (c *resourceServiceClient) DeleteResponseAction(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(rmetav1.OperationResult)
-	err := c.cc.Invoke(ctx, ResourceService_DeleteCase_FullMethodName, in, out, cOpts...)
+	err := c.cc.Invoke(ctx, ResourceService_DeleteResponseAction_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
-func (c *resourceServiceClient) WatchCase(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
+func (c *resourceServiceClient) WatchResponseAction(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[2], ResourceService_WatchCase_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[2], ResourceService_WatchResponseAction_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -304,76 +292,7 @@ func (c *resourceServiceClient) WatchCase(ctx context.Context, in *rmetav1.Watch
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type ResourceService_WatchCaseClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
-
-func (c *resourceServiceClient) CreateAction(ctx context.Context, in *riskv1.Action, opts ...grpc.CallOption) (*riskv1.Action, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Action)
-	err := c.cc.Invoke(ctx, ResourceService_CreateAction_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *resourceServiceClient) UpdateAction(ctx context.Context, in *riskv1.Action, opts ...grpc.CallOption) (*riskv1.Action, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Action)
-	err := c.cc.Invoke(ctx, ResourceService_UpdateAction_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *resourceServiceClient) GetAction(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Action, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.Action)
-	err := c.cc.Invoke(ctx, ResourceService_GetAction_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *resourceServiceClient) ListAction(ctx context.Context, in *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ActionList, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(riskv1.ActionList)
-	err := c.cc.Invoke(ctx, ResourceService_ListAction_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *resourceServiceClient) DeleteAction(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(rmetav1.OperationResult)
-	err := c.cc.Invoke(ctx, ResourceService_DeleteAction_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *resourceServiceClient) WatchAction(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[3], ResourceService_WatchAction_FullMethodName, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	x := &grpc.GenericClientStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ClientStream: stream}
-	if err := x.ClientStream.SendMsg(in); err != nil {
-		return nil, err
-	}
-	if err := x.ClientStream.CloseSend(); err != nil {
-		return nil, err
-	}
-	return x, nil
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type ResourceService_WatchActionClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
+type ResourceService_WatchResponseActionClient = grpc.ServerStreamingClient[rmetav1.WatchEvent]
 
 func (c *resourceServiceClient) GetClusterConfig(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.ClusterConfig, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
@@ -397,7 +316,7 @@ func (c *resourceServiceClient) UpdateClusterConfig(ctx context.Context, in *ris
 
 func (c *resourceServiceClient) WatchClusterConfig(ctx context.Context, in *rmetav1.WatchOptions, opts ...grpc.CallOption) (grpc.ServerStreamingClient[rmetav1.WatchEvent], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[4], ResourceService_WatchClusterConfig_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &ResourceService_ServiceDesc.Streams[3], ResourceService_WatchClusterConfig_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -418,30 +337,24 @@ type ResourceService_WatchClusterConfigClient = grpc.ServerStreamingClient[rmeta
 // All implementations must embed UnimplementedResourceServiceServer
 // for forward compatibility.
 type ResourceServiceServer interface {
-	CreateDetection(context.Context, *riskv1.Detection) (*riskv1.Detection, error)
-	UpdateDetection(context.Context, *riskv1.Detection) (*riskv1.Detection, error)
-	GetDetection(context.Context, *rmetav1.GetOptions) (*riskv1.Detection, error)
-	ListDetection(context.Context, *rmetav1.ListOptions) (*riskv1.DetectionList, error)
-	DeleteDetection(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
-	WatchDetection(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
+	CreateDetectionRule(context.Context, *riskv1.DetectionRule) (*riskv1.DetectionRule, error)
+	UpdateDetectionRule(context.Context, *riskv1.DetectionRule) (*riskv1.DetectionRule, error)
+	GetDetectionRule(context.Context, *rmetav1.GetOptions) (*riskv1.DetectionRule, error)
+	ListDetectionRule(context.Context, *rmetav1.ListOptions) (*riskv1.DetectionRuleList, error)
+	DeleteDetectionRule(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
+	WatchDetectionRule(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
 	CreateResponsePolicy(context.Context, *riskv1.ResponsePolicy) (*riskv1.ResponsePolicy, error)
 	UpdateResponsePolicy(context.Context, *riskv1.ResponsePolicy) (*riskv1.ResponsePolicy, error)
 	GetResponsePolicy(context.Context, *rmetav1.GetOptions) (*riskv1.ResponsePolicy, error)
 	ListResponsePolicy(context.Context, *rmetav1.ListOptions) (*riskv1.ResponsePolicyList, error)
 	DeleteResponsePolicy(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
 	WatchResponsePolicy(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
-	CreateCase(context.Context, *riskv1.Case) (*riskv1.Case, error)
-	UpdateCase(context.Context, *riskv1.Case) (*riskv1.Case, error)
-	GetCase(context.Context, *rmetav1.GetOptions) (*riskv1.Case, error)
-	ListCase(context.Context, *rmetav1.ListOptions) (*riskv1.CaseList, error)
-	DeleteCase(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
-	WatchCase(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
-	CreateAction(context.Context, *riskv1.Action) (*riskv1.Action, error)
-	UpdateAction(context.Context, *riskv1.Action) (*riskv1.Action, error)
-	GetAction(context.Context, *rmetav1.GetOptions) (*riskv1.Action, error)
-	ListAction(context.Context, *rmetav1.ListOptions) (*riskv1.ActionList, error)
-	DeleteAction(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
-	WatchAction(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
+	CreateResponseAction(context.Context, *riskv1.ResponseAction) (*riskv1.ResponseAction, error)
+	UpdateResponseAction(context.Context, *riskv1.ResponseAction) (*riskv1.ResponseAction, error)
+	GetResponseAction(context.Context, *rmetav1.GetOptions) (*riskv1.ResponseAction, error)
+	ListResponseAction(context.Context, *rmetav1.ListOptions) (*riskv1.ResponseActionList, error)
+	DeleteResponseAction(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error)
+	WatchResponseAction(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
 	GetClusterConfig(context.Context, *rmetav1.GetOptions) (*riskv1.ClusterConfig, error)
 	UpdateClusterConfig(context.Context, *riskv1.ClusterConfig) (*riskv1.ClusterConfig, error)
 	WatchClusterConfig(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error
@@ -455,23 +368,23 @@ type ResourceServiceServer interface {
 // pointer dereference when methods are called.
 type UnimplementedResourceServiceServer struct{}
 
-func (UnimplementedResourceServiceServer) CreateDetection(context.Context, *riskv1.Detection) (*riskv1.Detection, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CreateDetection not implemented")
+func (UnimplementedResourceServiceServer) CreateDetectionRule(context.Context, *riskv1.DetectionRule) (*riskv1.DetectionRule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateDetectionRule not implemented")
 }
-func (UnimplementedResourceServiceServer) UpdateDetection(context.Context, *riskv1.Detection) (*riskv1.Detection, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method UpdateDetection not implemented")
+func (UnimplementedResourceServiceServer) UpdateDetectionRule(context.Context, *riskv1.DetectionRule) (*riskv1.DetectionRule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateDetectionRule not implemented")
 }
-func (UnimplementedResourceServiceServer) GetDetection(context.Context, *rmetav1.GetOptions) (*riskv1.Detection, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetDetection not implemented")
+func (UnimplementedResourceServiceServer) GetDetectionRule(context.Context, *rmetav1.GetOptions) (*riskv1.DetectionRule, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetDetectionRule not implemented")
 }
-func (UnimplementedResourceServiceServer) ListDetection(context.Context, *rmetav1.ListOptions) (*riskv1.DetectionList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListDetection not implemented")
+func (UnimplementedResourceServiceServer) ListDetectionRule(context.Context, *rmetav1.ListOptions) (*riskv1.DetectionRuleList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionRule not implemented")
 }
-func (UnimplementedResourceServiceServer) DeleteDetection(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method DeleteDetection not implemented")
+func (UnimplementedResourceServiceServer) DeleteDetectionRule(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteDetectionRule not implemented")
 }
-func (UnimplementedResourceServiceServer) WatchDetection(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
-	return status.Errorf(codes.Unimplemented, "method WatchDetection not implemented")
+func (UnimplementedResourceServiceServer) WatchDetectionRule(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method WatchDetectionRule not implemented")
 }
 func (UnimplementedResourceServiceServer) CreateResponsePolicy(context.Context, *riskv1.ResponsePolicy) (*riskv1.ResponsePolicy, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateResponsePolicy not implemented")
@@ -491,41 +404,23 @@ func (UnimplementedResourceServiceServer) DeleteResponsePolicy(context.Context, 
 func (UnimplementedResourceServiceServer) WatchResponsePolicy(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
 	return status.Errorf(codes.Unimplemented, "method WatchResponsePolicy not implemented")
 }
-func (UnimplementedResourceServiceServer) CreateCase(context.Context, *riskv1.Case) (*riskv1.Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CreateCase not implemented")
+func (UnimplementedResourceServiceServer) CreateResponseAction(context.Context, *riskv1.ResponseAction) (*riskv1.ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateResponseAction not implemented")
 }
-func (UnimplementedResourceServiceServer) UpdateCase(context.Context, *riskv1.Case) (*riskv1.Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method UpdateCase not implemented")
+func (UnimplementedResourceServiceServer) UpdateResponseAction(context.Context, *riskv1.ResponseAction) (*riskv1.ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method UpdateResponseAction not implemented")
 }
-func (UnimplementedResourceServiceServer) GetCase(context.Context, *rmetav1.GetOptions) (*riskv1.Case, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetCase not implemented")
+func (UnimplementedResourceServiceServer) GetResponseAction(context.Context, *rmetav1.GetOptions) (*riskv1.ResponseAction, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method GetResponseAction not implemented")
 }
-func (UnimplementedResourceServiceServer) ListCase(context.Context, *rmetav1.ListOptions) (*riskv1.CaseList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListCase not implemented")
+func (UnimplementedResourceServiceServer) ListResponseAction(context.Context, *rmetav1.ListOptions) (*riskv1.ResponseActionList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListResponseAction not implemented")
 }
-func (UnimplementedResourceServiceServer) DeleteCase(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method DeleteCase not implemented")
+func (UnimplementedResourceServiceServer) DeleteResponseAction(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method DeleteResponseAction not implemented")
 }
-func (UnimplementedResourceServiceServer) WatchCase(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
-	return status.Errorf(codes.Unimplemented, "method WatchCase not implemented")
-}
-func (UnimplementedResourceServiceServer) CreateAction(context.Context, *riskv1.Action) (*riskv1.Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method CreateAction not implemented")
-}
-func (UnimplementedResourceServiceServer) UpdateAction(context.Context, *riskv1.Action) (*riskv1.Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method UpdateAction not implemented")
-}
-func (UnimplementedResourceServiceServer) GetAction(context.Context, *rmetav1.GetOptions) (*riskv1.Action, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetAction not implemented")
-}
-func (UnimplementedResourceServiceServer) ListAction(context.Context, *rmetav1.ListOptions) (*riskv1.ActionList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ListAction not implemented")
-}
-func (UnimplementedResourceServiceServer) DeleteAction(context.Context, *rmetav1.DeleteOptions) (*rmetav1.OperationResult, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method DeleteAction not implemented")
-}
-func (UnimplementedResourceServiceServer) WatchAction(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
-	return status.Errorf(codes.Unimplemented, "method WatchAction not implemented")
+func (UnimplementedResourceServiceServer) WatchResponseAction(*rmetav1.WatchOptions, grpc.ServerStreamingServer[rmetav1.WatchEvent]) error {
+	return status.Errorf(codes.Unimplemented, "method WatchResponseAction not implemented")
 }
 func (UnimplementedResourceServiceServer) GetClusterConfig(context.Context, *rmetav1.GetOptions) (*riskv1.ClusterConfig, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetClusterConfig not implemented")
@@ -557,106 +452,106 @@ func RegisterResourceServiceServer(s grpc.ServiceRegistrar, srv ResourceServiceS
 	s.RegisterService(&ResourceService_ServiceDesc, srv)
 }
 
-func _ResourceService_CreateDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(riskv1.Detection)
+func _ResourceService_CreateDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(riskv1.DetectionRule)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).CreateDetection(ctx, in)
+		return srv.(ResourceServiceServer).CreateDetectionRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_CreateDetection_FullMethodName,
+		FullMethod: ResourceService_CreateDetectionRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).CreateDetection(ctx, req.(*riskv1.Detection))
+		return srv.(ResourceServiceServer).CreateDetectionRule(ctx, req.(*riskv1.DetectionRule))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_UpdateDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(riskv1.Detection)
+func _ResourceService_UpdateDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(riskv1.DetectionRule)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).UpdateDetection(ctx, in)
+		return srv.(ResourceServiceServer).UpdateDetectionRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_UpdateDetection_FullMethodName,
+		FullMethod: ResourceService_UpdateDetectionRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).UpdateDetection(ctx, req.(*riskv1.Detection))
+		return srv.(ResourceServiceServer).UpdateDetectionRule(ctx, req.(*riskv1.DetectionRule))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_GetDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ResourceService_GetDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.GetOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).GetDetection(ctx, in)
+		return srv.(ResourceServiceServer).GetDetectionRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_GetDetection_FullMethodName,
+		FullMethod: ResourceService_GetDetectionRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).GetDetection(ctx, req.(*rmetav1.GetOptions))
+		return srv.(ResourceServiceServer).GetDetectionRule(ctx, req.(*rmetav1.GetOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_ListDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ResourceService_ListDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.ListOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).ListDetection(ctx, in)
+		return srv.(ResourceServiceServer).ListDetectionRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_ListDetection_FullMethodName,
+		FullMethod: ResourceService_ListDetectionRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).ListDetection(ctx, req.(*rmetav1.ListOptions))
+		return srv.(ResourceServiceServer).ListDetectionRule(ctx, req.(*rmetav1.ListOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_DeleteDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ResourceService_DeleteDetectionRule_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.DeleteOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).DeleteDetection(ctx, in)
+		return srv.(ResourceServiceServer).DeleteDetectionRule(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_DeleteDetection_FullMethodName,
+		FullMethod: ResourceService_DeleteDetectionRule_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).DeleteDetection(ctx, req.(*rmetav1.DeleteOptions))
+		return srv.(ResourceServiceServer).DeleteDetectionRule(ctx, req.(*rmetav1.DeleteOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_WatchDetection_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _ResourceService_WatchDetectionRule_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(rmetav1.WatchOptions)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(ResourceServiceServer).WatchDetection(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
+	return srv.(ResourceServiceServer).WatchDetectionRule(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type ResourceService_WatchDetectionServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
+type ResourceService_WatchDetectionRuleServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
 
 func _ResourceService_CreateResponsePolicy_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(riskv1.ResponsePolicy)
@@ -759,207 +654,106 @@ func _ResourceService_WatchResponsePolicy_Handler(srv interface{}, stream grpc.S
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type ResourceService_WatchResponsePolicyServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
 
-func _ResourceService_CreateCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(riskv1.Case)
+func _ResourceService_CreateResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(riskv1.ResponseAction)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).CreateCase(ctx, in)
+		return srv.(ResourceServiceServer).CreateResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_CreateCase_FullMethodName,
+		FullMethod: ResourceService_CreateResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).CreateCase(ctx, req.(*riskv1.Case))
+		return srv.(ResourceServiceServer).CreateResponseAction(ctx, req.(*riskv1.ResponseAction))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_UpdateCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(riskv1.Case)
+func _ResourceService_UpdateResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(riskv1.ResponseAction)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).UpdateCase(ctx, in)
+		return srv.(ResourceServiceServer).UpdateResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_UpdateCase_FullMethodName,
+		FullMethod: ResourceService_UpdateResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).UpdateCase(ctx, req.(*riskv1.Case))
+		return srv.(ResourceServiceServer).UpdateResponseAction(ctx, req.(*riskv1.ResponseAction))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_GetCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ResourceService_GetResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.GetOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).GetCase(ctx, in)
+		return srv.(ResourceServiceServer).GetResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_GetCase_FullMethodName,
+		FullMethod: ResourceService_GetResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).GetCase(ctx, req.(*rmetav1.GetOptions))
+		return srv.(ResourceServiceServer).GetResponseAction(ctx, req.(*rmetav1.GetOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_ListCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ResourceService_ListResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.ListOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).ListCase(ctx, in)
+		return srv.(ResourceServiceServer).ListResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_ListCase_FullMethodName,
+		FullMethod: ResourceService_ListResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).ListCase(ctx, req.(*rmetav1.ListOptions))
+		return srv.(ResourceServiceServer).ListResponseAction(ctx, req.(*rmetav1.ListOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_DeleteCase_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+func _ResourceService_DeleteResponseAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.DeleteOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(ResourceServiceServer).DeleteCase(ctx, in)
+		return srv.(ResourceServiceServer).DeleteResponseAction(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: ResourceService_DeleteCase_FullMethodName,
+		FullMethod: ResourceService_DeleteResponseAction_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).DeleteCase(ctx, req.(*rmetav1.DeleteOptions))
+		return srv.(ResourceServiceServer).DeleteResponseAction(ctx, req.(*rmetav1.DeleteOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
 
-func _ResourceService_WatchCase_Handler(srv interface{}, stream grpc.ServerStream) error {
+func _ResourceService_WatchResponseAction_Handler(srv interface{}, stream grpc.ServerStream) error {
 	m := new(rmetav1.WatchOptions)
 	if err := stream.RecvMsg(m); err != nil {
 		return err
 	}
-	return srv.(ResourceServiceServer).WatchCase(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
+	return srv.(ResourceServiceServer).WatchResponseAction(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
 }
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type ResourceService_WatchCaseServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
-
-func _ResourceService_CreateAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(riskv1.Action)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ResourceServiceServer).CreateAction(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ResourceService_CreateAction_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).CreateAction(ctx, req.(*riskv1.Action))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ResourceService_UpdateAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(riskv1.Action)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ResourceServiceServer).UpdateAction(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ResourceService_UpdateAction_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).UpdateAction(ctx, req.(*riskv1.Action))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ResourceService_GetAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(rmetav1.GetOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ResourceServiceServer).GetAction(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ResourceService_GetAction_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).GetAction(ctx, req.(*rmetav1.GetOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ResourceService_ListAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(rmetav1.ListOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ResourceServiceServer).ListAction(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ResourceService_ListAction_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).ListAction(ctx, req.(*rmetav1.ListOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ResourceService_DeleteAction_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(rmetav1.DeleteOptions)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(ResourceServiceServer).DeleteAction(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: ResourceService_DeleteAction_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(ResourceServiceServer).DeleteAction(ctx, req.(*rmetav1.DeleteOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _ResourceService_WatchAction_Handler(srv interface{}, stream grpc.ServerStream) error {
-	m := new(rmetav1.WatchOptions)
-	if err := stream.RecvMsg(m); err != nil {
-		return err
-	}
-	return srv.(ResourceServiceServer).WatchAction(m, &grpc.GenericServerStream[rmetav1.WatchOptions, rmetav1.WatchEvent]{ServerStream: stream})
-}
-
-// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
-type ResourceService_WatchActionServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
+type ResourceService_WatchResponseActionServer = grpc.ServerStreamingServer[rmetav1.WatchEvent]
 
 func _ResourceService_GetClusterConfig_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(rmetav1.GetOptions)
@@ -1016,24 +810,24 @@ var ResourceService_ServiceDesc = grpc.ServiceDesc{
 	HandlerType: (*ResourceServiceServer)(nil),
 	Methods: []grpc.MethodDesc{
 		{
-			MethodName: "CreateDetection",
-			Handler:    _ResourceService_CreateDetection_Handler,
+			MethodName: "CreateDetectionRule",
+			Handler:    _ResourceService_CreateDetectionRule_Handler,
 		},
 		{
-			MethodName: "UpdateDetection",
-			Handler:    _ResourceService_UpdateDetection_Handler,
+			MethodName: "UpdateDetectionRule",
+			Handler:    _ResourceService_UpdateDetectionRule_Handler,
 		},
 		{
-			MethodName: "GetDetection",
-			Handler:    _ResourceService_GetDetection_Handler,
+			MethodName: "GetDetectionRule",
+			Handler:    _ResourceService_GetDetectionRule_Handler,
 		},
 		{
-			MethodName: "ListDetection",
-			Handler:    _ResourceService_ListDetection_Handler,
+			MethodName: "ListDetectionRule",
+			Handler:    _ResourceService_ListDetectionRule_Handler,
 		},
 		{
-			MethodName: "DeleteDetection",
-			Handler:    _ResourceService_DeleteDetection_Handler,
+			MethodName: "DeleteDetectionRule",
+			Handler:    _ResourceService_DeleteDetectionRule_Handler,
 		},
 		{
 			MethodName: "CreateResponsePolicy",
@@ -1056,44 +850,24 @@ var ResourceService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _ResourceService_DeleteResponsePolicy_Handler,
 		},
 		{
-			MethodName: "CreateCase",
-			Handler:    _ResourceService_CreateCase_Handler,
+			MethodName: "CreateResponseAction",
+			Handler:    _ResourceService_CreateResponseAction_Handler,
 		},
 		{
-			MethodName: "UpdateCase",
-			Handler:    _ResourceService_UpdateCase_Handler,
+			MethodName: "UpdateResponseAction",
+			Handler:    _ResourceService_UpdateResponseAction_Handler,
 		},
 		{
-			MethodName: "GetCase",
-			Handler:    _ResourceService_GetCase_Handler,
+			MethodName: "GetResponseAction",
+			Handler:    _ResourceService_GetResponseAction_Handler,
 		},
 		{
-			MethodName: "ListCase",
-			Handler:    _ResourceService_ListCase_Handler,
+			MethodName: "ListResponseAction",
+			Handler:    _ResourceService_ListResponseAction_Handler,
 		},
 		{
-			MethodName: "DeleteCase",
-			Handler:    _ResourceService_DeleteCase_Handler,
-		},
-		{
-			MethodName: "CreateAction",
-			Handler:    _ResourceService_CreateAction_Handler,
-		},
-		{
-			MethodName: "UpdateAction",
-			Handler:    _ResourceService_UpdateAction_Handler,
-		},
-		{
-			MethodName: "GetAction",
-			Handler:    _ResourceService_GetAction_Handler,
-		},
-		{
-			MethodName: "ListAction",
-			Handler:    _ResourceService_ListAction_Handler,
-		},
-		{
-			MethodName: "DeleteAction",
-			Handler:    _ResourceService_DeleteAction_Handler,
+			MethodName: "DeleteResponseAction",
+			Handler:    _ResourceService_DeleteResponseAction_Handler,
 		},
 		{
 			MethodName: "GetClusterConfig",
@@ -1106,8 +880,8 @@ var ResourceService_ServiceDesc = grpc.ServiceDesc{
 	},
 	Streams: []grpc.StreamDesc{
 		{
-			StreamName:    "WatchDetection",
-			Handler:       _ResourceService_WatchDetection_Handler,
+			StreamName:    "WatchDetectionRule",
+			Handler:       _ResourceService_WatchDetectionRule_Handler,
 			ServerStreams: true,
 		},
 		{
@@ -1116,13 +890,8 @@ var ResourceService_ServiceDesc = grpc.ServiceDesc{
 			ServerStreams: true,
 		},
 		{
-			StreamName:    "WatchCase",
-			Handler:       _ResourceService_WatchCase_Handler,
-			ServerStreams: true,
-		},
-		{
-			StreamName:    "WatchAction",
-			Handler:       _ResourceService_WatchAction_Handler,
+			StreamName:    "WatchResponseAction",
+			Handler:       _ResourceService_WatchResponseAction_Handler,
 			ServerStreams: true,
 		},
 		{

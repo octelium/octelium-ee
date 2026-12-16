@@ -22,141 +22,128 @@ import type { ServiceInfo } from "@protobuf-ts/runtime-rpc";
 import { MainService } from "./riskv1";
 import type { ClusterConfig } from "./riskv1";
 import type { GetClusterConfigRequest } from "./riskv1";
-import type { RevertActionRequest } from "./riskv1";
-import type { RejectActionRequest } from "./riskv1";
-import type { ApproveActionRequest } from "./riskv1";
-import type { ActionList } from "./riskv1";
-import type { ListActionOptions } from "./riskv1";
-import type { Action } from "./riskv1";
+import type { GetStatusResponse } from "./riskv1";
+import type { GetStatusRequest } from "./riskv1";
+import type { RevertResponseActionRequest } from "./riskv1";
+import type { RejectResponseActionRequest } from "./riskv1";
+import type { ApproveResponseActionRequest } from "./riskv1";
+import type { ResponseActionList } from "./riskv1";
+import type { ListResponseActionOptions } from "./riskv1";
+import type { ResponseAction } from "./riskv1";
 import type { ResponsePolicyList } from "./riskv1";
 import type { ListResponsePolicyOptions } from "./riskv1";
 import type { ResponsePolicy } from "./riskv1";
-import type { ReopenCaseRequest } from "./riskv1";
-import type { ResolveCaseRequest } from "./riskv1";
-import type { AcknowledgeCaseRequest } from "./riskv1";
-import type { CaseList } from "./riskv1";
-import type { ListCaseOptions } from "./riskv1";
-import type { Case } from "./riskv1";
-import type { ClearEntityRiskRequest } from "./riskv1";
-import type { SetEntityRiskRequest } from "./riskv1";
+import type { ClearRiskOverrideRequest } from "./riskv1";
+import type { SetRiskOverrideRequest } from "./riskv1";
 import type { EntityRiskList } from "./riskv1";
 import type { ListEntityRiskOptions } from "./riskv1";
 import type { EntityRisk } from "./riskv1";
 import type { GetEntityRiskRequest } from "./riskv1";
-import type { GetStatusResponse } from "./riskv1";
-import type { GetStatusRequest } from "./riskv1";
-import type { DismissSignalRequest } from "./riskv1";
-import type { GetSignalSummaryResponse } from "./riskv1";
-import type { GetSignalSummaryRequest } from "./riskv1";
-import type { SignalList } from "./riskv1";
-import type { ListSignalOptions } from "./riskv1";
-import type { Signal } from "./riskv1";
-import type { PreviewDetectionResponse } from "./riskv1";
-import type { PreviewDetectionRequest } from "./riskv1";
-import type { DetectionTemplateList } from "./riskv1";
-import type { ListDetectionTemplateOptions } from "./riskv1";
+import type { ReviewDetectionRequest } from "./riskv1";
+import type { GetDetectionSummaryResponse } from "./riskv1";
+import type { GetDetectionSummaryRequest } from "./riskv1";
 import type { DetectionList } from "./riskv1";
 import type { ListDetectionOptions } from "./riskv1";
+import type { Detection } from "./riskv1";
+import type { PreviewDetectionRuleResponse } from "./riskv1";
+import type { PreviewDetectionRuleRequest } from "./riskv1";
+import type { DetectionRuleTemplateList } from "./riskv1";
+import type { ListDetectionRuleTemplateOptions } from "./riskv1";
+import type { DetectionRuleList } from "./riskv1";
+import type { ListDetectionRuleOptions } from "./riskv1";
 import type { OperationResult } from "../metav1/metav1";
 import type { DeleteOptions } from "../metav1/metav1";
 import type { GetOptions } from "../metav1/metav1";
 import { stackIntercept } from "@protobuf-ts/runtime-rpc";
-import type { Detection } from "./riskv1";
+import type { DetectionRule } from "./riskv1";
 import type { UnaryCall } from "@protobuf-ts/runtime-rpc";
 import type { RpcOptions } from "@protobuf-ts/runtime-rpc";
 /**
  * MainService is the management API of the Octelium risk API. It provides the
- * CRUD operations over the Detections, which continuously evaluate the
- * Cluster's access, authentication and audit logs, as well as the read access
- * to the Signals that the Detections raise and to the health of the risk
- * pipeline.
+ * CRUD operations over the DetectionRules, which continuously evaluate the
+ * Cluster's access, authentication and audit logs, and over the
+ * ResponsePolicies, which respond to what is detected. It also provides the
+ * access to the Detections, to the risk of the Users and the Sessions and to
+ * the ResponseActions.
  *
  * @generated from protobuf service octelium.api.main.risk.v1.MainService
  */
 export interface IMainServiceClient {
     /**
-     * CreateDetection creates a Detection
+     * CreateDetectionRule creates a DetectionRule
      *
-     * @generated from protobuf rpc: CreateDetection
+     * @generated from protobuf rpc: CreateDetectionRule
      */
-    createDetection(input: Detection, options?: RpcOptions): UnaryCall<Detection, Detection>;
+    createDetectionRule(input: DetectionRule, options?: RpcOptions): UnaryCall<DetectionRule, DetectionRule>;
     /**
-     * GetDetection retrieves a specific Detection
+     * GetDetectionRule retrieves a specific DetectionRule
+     *
+     * @generated from protobuf rpc: GetDetectionRule
+     */
+    getDetectionRule(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, DetectionRule>;
+    /**
+     * UpdateDetectionRule updates a DetectionRule
+     *
+     * @generated from protobuf rpc: UpdateDetectionRule
+     */
+    updateDetectionRule(input: DetectionRule, options?: RpcOptions): UnaryCall<DetectionRule, DetectionRule>;
+    /**
+     * DeleteDetectionRule deletes a DetectionRule. The Detections that it has
+     * already raised are kept but they no longer contribute to any risk.
+     *
+     * @generated from protobuf rpc: DeleteDetectionRule
+     */
+    deleteDetectionRule(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult>;
+    /**
+     * ListDetectionRule lists DetectionRules
+     *
+     * @generated from protobuf rpc: ListDetectionRule
+     */
+    listDetectionRule(input: ListDetectionRuleOptions, options?: RpcOptions): UnaryCall<ListDetectionRuleOptions, DetectionRuleList>;
+    /**
+     * ListDetectionRuleTemplate lists the built-in templates that can be used to
+     * create DetectionRules
+     *
+     * @generated from protobuf rpc: ListDetectionRuleTemplate
+     */
+    listDetectionRuleTemplate(input: ListDetectionRuleTemplateOptions, options?: RpcOptions): UnaryCall<ListDetectionRuleTemplateOptions, DetectionRuleTemplateList>;
+    /**
+     * PreviewDetectionRule evaluates a DetectionRule specification over a past
+     * time range exactly like the Cluster evaluates a DetectionRule, without
+     * storing anything, and returns the Detections that it would have raised
+     *
+     * @generated from protobuf rpc: PreviewDetectionRule
+     */
+    previewDetectionRule(input: PreviewDetectionRuleRequest, options?: RpcOptions): UnaryCall<PreviewDetectionRuleRequest, PreviewDetectionRuleResponse>;
+    /**
+     * GetDetection retrieves a specific Detection together with its Events
      *
      * @generated from protobuf rpc: GetDetection
      */
     getDetection(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Detection>;
     /**
-     * UpdateDetection updates a Detection
-     *
-     * @generated from protobuf rpc: UpdateDetection
-     */
-    updateDetection(input: Detection, options?: RpcOptions): UnaryCall<Detection, Detection>;
-    /**
-     * DeleteDetection deletes a Detection. The Signals that it has already
-     * raised are kept until they expire.
-     *
-     * @generated from protobuf rpc: DeleteDetection
-     */
-    deleteDetection(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult>;
-    /**
-     * ListDetection lists Detections
+     * ListDetection lists Detections, most recent first
      *
      * @generated from protobuf rpc: ListDetection
      */
     listDetection(input: ListDetectionOptions, options?: RpcOptions): UnaryCall<ListDetectionOptions, DetectionList>;
     /**
-     * ListDetectionTemplate lists the built-in Detection templates that can be
-     * used to create Detections.
+     * GetDetectionSummary returns aggregated statistics about the Detections of
+     * a time range
      *
-     * @generated from protobuf rpc: ListDetectionTemplate
+     * @generated from protobuf rpc: GetDetectionSummary
      */
-    listDetectionTemplate(input: ListDetectionTemplateOptions, options?: RpcOptions): UnaryCall<ListDetectionTemplateOptions, DetectionTemplateList>;
+    getDetectionSummary(input: GetDetectionSummaryRequest, options?: RpcOptions): UnaryCall<GetDetectionSummaryRequest, GetDetectionSummaryResponse>;
     /**
-     * PreviewDetection evaluates a Detection specification over a past time
-     * range like the Cluster evaluates a Detection, without storing anything,
-     * and returns the Signals that it would have raised. The matches are only
-     * merged with each other, regardless of the Signals that already exist.
+     * ReviewDetection sets the review of one or more Detections. Either all of
+     * the Detections are updated or none of them.
      *
-     * @generated from protobuf rpc: PreviewDetection
+     * @generated from protobuf rpc: ReviewDetection
      */
-    previewDetection(input: PreviewDetectionRequest, options?: RpcOptions): UnaryCall<PreviewDetectionRequest, PreviewDetectionResponse>;
+    reviewDetection(input: ReviewDetectionRequest, options?: RpcOptions): UnaryCall<ReviewDetectionRequest, DetectionList>;
     /**
-     * GetSignal retrieves a specific Signal
-     *
-     * @generated from protobuf rpc: GetSignal
-     */
-    getSignal(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Signal>;
-    /**
-     * ListSignal lists Signals, newest first
-     *
-     * @generated from protobuf rpc: ListSignal
-     */
-    listSignal(input: ListSignalOptions, options?: RpcOptions): UnaryCall<ListSignalOptions, SignalList>;
-    /**
-     * GetSignalSummary returns aggregated statistics about the Signals of a
-     * time range.
-     *
-     * @generated from protobuf rpc: GetSignalSummary
-     */
-    getSignalSummary(input: GetSignalSummaryRequest, options?: RpcOptions): UnaryCall<GetSignalSummaryRequest, GetSignalSummaryResponse>;
-    /**
-     * DismissSignal dismisses a Signal. A dismissed Signal no longer
-     * contributes to the risk of its User or Session.
-     *
-     * @generated from protobuf rpc: DismissSignal
-     */
-    dismissSignal(input: DismissSignalRequest, options?: RpcOptions): UnaryCall<DismissSignalRequest, Signal>;
-    /**
-     * GetStatus returns the health of the risk pipeline: how far each log
-     * source has been read, the known gaps in the read logs and the state of
-     * the evaluation of every Detection.
-     *
-     * @generated from protobuf rpc: GetStatus
-     */
-    getStatus(input: GetStatusRequest, options?: RpcOptions): UnaryCall<GetStatusRequest, GetStatusResponse>;
-    /**
-     * GetEntityRisk retrieves the current risk of a User or a Session
+     * GetEntityRisk retrieves the current risk of a User or a Session. Its level
+     * is unset if the User or the Session currently has no risk.
      *
      * @generated from protobuf rpc: GetEntityRisk
      */
@@ -169,48 +156,18 @@ export interface IMainServiceClient {
      */
     listEntityRisk(input: ListEntityRiskOptions, options?: RpcOptions): UnaryCall<ListEntityRiskOptions, EntityRiskList>;
     /**
-     * SetEntityRisk sets a manual risk level for a User or a Session until it
-     * expires. It replaces the risk computed from the Signals.
+     * SetRiskOverride manually sets the risk level of a User or a Session until
+     * it expires. It replaces the current Override, if any.
      *
-     * @generated from protobuf rpc: SetEntityRisk
+     * @generated from protobuf rpc: SetRiskOverride
      */
-    setEntityRisk(input: SetEntityRiskRequest, options?: RpcOptions): UnaryCall<SetEntityRiskRequest, EntityRisk>;
+    setRiskOverride(input: SetRiskOverrideRequest, options?: RpcOptions): UnaryCall<SetRiskOverrideRequest, EntityRisk>;
     /**
-     * ClearEntityRisk removes the manual risk level of a User or a Session
+     * ClearRiskOverride removes the Override of a User or a Session, if any
      *
-     * @generated from protobuf rpc: ClearEntityRisk
+     * @generated from protobuf rpc: ClearRiskOverride
      */
-    clearEntityRisk(input: ClearEntityRiskRequest, options?: RpcOptions): UnaryCall<ClearEntityRiskRequest, EntityRisk>;
-    /**
-     * GetCase retrieves a specific Case
-     *
-     * @generated from protobuf rpc: GetCase
-     */
-    getCase(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Case>;
-    /**
-     * ListCase lists Cases
-     *
-     * @generated from protobuf rpc: ListCase
-     */
-    listCase(input: ListCaseOptions, options?: RpcOptions): UnaryCall<ListCaseOptions, CaseList>;
-    /**
-     * AcknowledgeCase acknowledges an OPEN Case
-     *
-     * @generated from protobuf rpc: AcknowledgeCase
-     */
-    acknowledgeCase(input: AcknowledgeCaseRequest, options?: RpcOptions): UnaryCall<AcknowledgeCaseRequest, Case>;
-    /**
-     * ResolveCase resolves an OPEN or ACKNOWLEDGED Case
-     *
-     * @generated from protobuf rpc: ResolveCase
-     */
-    resolveCase(input: ResolveCaseRequest, options?: RpcOptions): UnaryCall<ResolveCaseRequest, Case>;
-    /**
-     * ReopenCase reopens a RESOLVED Case
-     *
-     * @generated from protobuf rpc: ReopenCase
-     */
-    reopenCase(input: ReopenCaseRequest, options?: RpcOptions): UnaryCall<ReopenCaseRequest, Case>;
+    clearRiskOverride(input: ClearRiskOverrideRequest, options?: RpcOptions): UnaryCall<ClearRiskOverrideRequest, EntityRisk>;
     /**
      * CreateResponsePolicy creates a ResponsePolicy
      *
@@ -230,8 +187,8 @@ export interface IMainServiceClient {
      */
     updateResponsePolicy(input: ResponsePolicy, options?: RpcOptions): UnaryCall<ResponsePolicy, ResponsePolicy>;
     /**
-     * DeleteResponsePolicy deletes a ResponsePolicy. The Actions that it has
-     * already created are kept.
+     * DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
+     * has already created are kept.
      *
      * @generated from protobuf rpc: DeleteResponsePolicy
      */
@@ -243,41 +200,50 @@ export interface IMainServiceClient {
      */
     listResponsePolicy(input: ListResponsePolicyOptions, options?: RpcOptions): UnaryCall<ListResponsePolicyOptions, ResponsePolicyList>;
     /**
-     * CreateAction creates a manual Action that is applied immediately
+     * CreateResponseAction creates a ResponseAction that is applied immediately
      *
-     * @generated from protobuf rpc: CreateAction
+     * @generated from protobuf rpc: CreateResponseAction
      */
-    createAction(input: Action, options?: RpcOptions): UnaryCall<Action, Action>;
+    createResponseAction(input: ResponseAction, options?: RpcOptions): UnaryCall<ResponseAction, ResponseAction>;
     /**
-     * GetAction retrieves a specific Action
+     * GetResponseAction retrieves a specific ResponseAction
      *
-     * @generated from protobuf rpc: GetAction
+     * @generated from protobuf rpc: GetResponseAction
      */
-    getAction(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Action>;
+    getResponseAction(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponseAction>;
     /**
-     * ListAction lists Actions
+     * ListResponseAction lists ResponseActions
      *
-     * @generated from protobuf rpc: ListAction
+     * @generated from protobuf rpc: ListResponseAction
      */
-    listAction(input: ListActionOptions, options?: RpcOptions): UnaryCall<ListActionOptions, ActionList>;
+    listResponseAction(input: ListResponseActionOptions, options?: RpcOptions): UnaryCall<ListResponseActionOptions, ResponseActionList>;
     /**
-     * ApproveAction approves a PENDING_APPROVAL Action so that it is applied
+     * ApproveResponseAction approves a PENDING_APPROVAL ResponseAction so that
+     * it is applied
      *
-     * @generated from protobuf rpc: ApproveAction
+     * @generated from protobuf rpc: ApproveResponseAction
      */
-    approveAction(input: ApproveActionRequest, options?: RpcOptions): UnaryCall<ApproveActionRequest, Action>;
+    approveResponseAction(input: ApproveResponseActionRequest, options?: RpcOptions): UnaryCall<ApproveResponseActionRequest, ResponseAction>;
     /**
-     * RejectAction rejects a PENDING_APPROVAL Action
+     * RejectResponseAction rejects a PENDING_APPROVAL ResponseAction
      *
-     * @generated from protobuf rpc: RejectAction
+     * @generated from protobuf rpc: RejectResponseAction
      */
-    rejectAction(input: RejectActionRequest, options?: RpcOptions): UnaryCall<RejectActionRequest, Action>;
+    rejectResponseAction(input: RejectResponseActionRequest, options?: RpcOptions): UnaryCall<RejectResponseActionRequest, ResponseAction>;
     /**
-     * RevertAction reverts an APPLIED Action before it expires
+     * RevertResponseAction ends an APPLIED ResponseAction before it expires
      *
-     * @generated from protobuf rpc: RevertAction
+     * @generated from protobuf rpc: RevertResponseAction
      */
-    revertAction(input: RevertActionRequest, options?: RpcOptions): UnaryCall<RevertActionRequest, Action>;
+    revertResponseAction(input: RevertResponseActionRequest, options?: RpcOptions): UnaryCall<RevertResponseActionRequest, ResponseAction>;
+    /**
+     * GetStatus returns the health of the risk pipeline: how far each kind of
+     * logs has been read, the known gaps in the read logs and the state of the
+     * evaluation of the DetectionRules and the ResponsePolicies
+     *
+     * @generated from protobuf rpc: GetStatus
+     */
+    getStatus(input: GetStatusRequest, options?: RpcOptions): UnaryCall<GetStatusRequest, GetStatusResponse>;
     /**
      * GetClusterConfig retrieves the risk ClusterConfig
      *
@@ -293,10 +259,11 @@ export interface IMainServiceClient {
 }
 /**
  * MainService is the management API of the Octelium risk API. It provides the
- * CRUD operations over the Detections, which continuously evaluate the
- * Cluster's access, authentication and audit logs, as well as the read access
- * to the Signals that the Detections raise and to the health of the risk
- * pipeline.
+ * CRUD operations over the DetectionRules, which continuously evaluate the
+ * Cluster's access, authentication and audit logs, and over the
+ * ResponsePolicies, which respond to what is detected. It also provides the
+ * access to the Detections, to the risk of the Users and the Sessions and to
+ * the ResponseActions.
  *
  * @generated from protobuf service octelium.api.main.risk.v1.MainService
  */
@@ -307,129 +274,118 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     constructor(private readonly _transport: RpcTransport) {
     }
     /**
-     * CreateDetection creates a Detection
+     * CreateDetectionRule creates a DetectionRule
      *
-     * @generated from protobuf rpc: CreateDetection
+     * @generated from protobuf rpc: CreateDetectionRule
      */
-    createDetection(input: Detection, options?: RpcOptions): UnaryCall<Detection, Detection> {
+    createDetectionRule(input: DetectionRule, options?: RpcOptions): UnaryCall<DetectionRule, DetectionRule> {
         const method = this.methods[0], opt = this._transport.mergeOptions(options);
-        return stackIntercept<Detection, Detection>("unary", this._transport, method, opt, input);
+        return stackIntercept<DetectionRule, DetectionRule>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetDetection retrieves a specific Detection
+     * GetDetectionRule retrieves a specific DetectionRule
      *
-     * @generated from protobuf rpc: GetDetection
+     * @generated from protobuf rpc: GetDetectionRule
      */
-    getDetection(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Detection> {
+    getDetectionRule(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, DetectionRule> {
         const method = this.methods[1], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetOptions, Detection>("unary", this._transport, method, opt, input);
+        return stackIntercept<GetOptions, DetectionRule>("unary", this._transport, method, opt, input);
     }
     /**
-     * UpdateDetection updates a Detection
+     * UpdateDetectionRule updates a DetectionRule
      *
-     * @generated from protobuf rpc: UpdateDetection
+     * @generated from protobuf rpc: UpdateDetectionRule
      */
-    updateDetection(input: Detection, options?: RpcOptions): UnaryCall<Detection, Detection> {
+    updateDetectionRule(input: DetectionRule, options?: RpcOptions): UnaryCall<DetectionRule, DetectionRule> {
         const method = this.methods[2], opt = this._transport.mergeOptions(options);
-        return stackIntercept<Detection, Detection>("unary", this._transport, method, opt, input);
+        return stackIntercept<DetectionRule, DetectionRule>("unary", this._transport, method, opt, input);
     }
     /**
-     * DeleteDetection deletes a Detection. The Signals that it has already
-     * raised are kept until they expire.
+     * DeleteDetectionRule deletes a DetectionRule. The Detections that it has
+     * already raised are kept but they no longer contribute to any risk.
      *
-     * @generated from protobuf rpc: DeleteDetection
+     * @generated from protobuf rpc: DeleteDetectionRule
      */
-    deleteDetection(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult> {
+    deleteDetectionRule(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult> {
         const method = this.methods[3], opt = this._transport.mergeOptions(options);
         return stackIntercept<DeleteOptions, OperationResult>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListDetection lists Detections
+     * ListDetectionRule lists DetectionRules
+     *
+     * @generated from protobuf rpc: ListDetectionRule
+     */
+    listDetectionRule(input: ListDetectionRuleOptions, options?: RpcOptions): UnaryCall<ListDetectionRuleOptions, DetectionRuleList> {
+        const method = this.methods[4], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListDetectionRuleOptions, DetectionRuleList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListDetectionRuleTemplate lists the built-in templates that can be used to
+     * create DetectionRules
+     *
+     * @generated from protobuf rpc: ListDetectionRuleTemplate
+     */
+    listDetectionRuleTemplate(input: ListDetectionRuleTemplateOptions, options?: RpcOptions): UnaryCall<ListDetectionRuleTemplateOptions, DetectionRuleTemplateList> {
+        const method = this.methods[5], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListDetectionRuleTemplateOptions, DetectionRuleTemplateList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * PreviewDetectionRule evaluates a DetectionRule specification over a past
+     * time range exactly like the Cluster evaluates a DetectionRule, without
+     * storing anything, and returns the Detections that it would have raised
+     *
+     * @generated from protobuf rpc: PreviewDetectionRule
+     */
+    previewDetectionRule(input: PreviewDetectionRuleRequest, options?: RpcOptions): UnaryCall<PreviewDetectionRuleRequest, PreviewDetectionRuleResponse> {
+        const method = this.methods[6], opt = this._transport.mergeOptions(options);
+        return stackIntercept<PreviewDetectionRuleRequest, PreviewDetectionRuleResponse>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetDetection retrieves a specific Detection together with its Events
+     *
+     * @generated from protobuf rpc: GetDetection
+     */
+    getDetection(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Detection> {
+        const method = this.methods[7], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetOptions, Detection>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListDetection lists Detections, most recent first
      *
      * @generated from protobuf rpc: ListDetection
      */
     listDetection(input: ListDetectionOptions, options?: RpcOptions): UnaryCall<ListDetectionOptions, DetectionList> {
-        const method = this.methods[4], opt = this._transport.mergeOptions(options);
+        const method = this.methods[8], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListDetectionOptions, DetectionList>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListDetectionTemplate lists the built-in Detection templates that can be
-     * used to create Detections.
+     * GetDetectionSummary returns aggregated statistics about the Detections of
+     * a time range
      *
-     * @generated from protobuf rpc: ListDetectionTemplate
+     * @generated from protobuf rpc: GetDetectionSummary
      */
-    listDetectionTemplate(input: ListDetectionTemplateOptions, options?: RpcOptions): UnaryCall<ListDetectionTemplateOptions, DetectionTemplateList> {
-        const method = this.methods[5], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ListDetectionTemplateOptions, DetectionTemplateList>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * PreviewDetection evaluates a Detection specification over a past time
-     * range like the Cluster evaluates a Detection, without storing anything,
-     * and returns the Signals that it would have raised. The matches are only
-     * merged with each other, regardless of the Signals that already exist.
-     *
-     * @generated from protobuf rpc: PreviewDetection
-     */
-    previewDetection(input: PreviewDetectionRequest, options?: RpcOptions): UnaryCall<PreviewDetectionRequest, PreviewDetectionResponse> {
-        const method = this.methods[6], opt = this._transport.mergeOptions(options);
-        return stackIntercept<PreviewDetectionRequest, PreviewDetectionResponse>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * GetSignal retrieves a specific Signal
-     *
-     * @generated from protobuf rpc: GetSignal
-     */
-    getSignal(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Signal> {
-        const method = this.methods[7], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetOptions, Signal>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ListSignal lists Signals, newest first
-     *
-     * @generated from protobuf rpc: ListSignal
-     */
-    listSignal(input: ListSignalOptions, options?: RpcOptions): UnaryCall<ListSignalOptions, SignalList> {
-        const method = this.methods[8], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ListSignalOptions, SignalList>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * GetSignalSummary returns aggregated statistics about the Signals of a
-     * time range.
-     *
-     * @generated from protobuf rpc: GetSignalSummary
-     */
-    getSignalSummary(input: GetSignalSummaryRequest, options?: RpcOptions): UnaryCall<GetSignalSummaryRequest, GetSignalSummaryResponse> {
+    getDetectionSummary(input: GetDetectionSummaryRequest, options?: RpcOptions): UnaryCall<GetDetectionSummaryRequest, GetDetectionSummaryResponse> {
         const method = this.methods[9], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetSignalSummaryRequest, GetSignalSummaryResponse>("unary", this._transport, method, opt, input);
+        return stackIntercept<GetDetectionSummaryRequest, GetDetectionSummaryResponse>("unary", this._transport, method, opt, input);
     }
     /**
-     * DismissSignal dismisses a Signal. A dismissed Signal no longer
-     * contributes to the risk of its User or Session.
+     * ReviewDetection sets the review of one or more Detections. Either all of
+     * the Detections are updated or none of them.
      *
-     * @generated from protobuf rpc: DismissSignal
+     * @generated from protobuf rpc: ReviewDetection
      */
-    dismissSignal(input: DismissSignalRequest, options?: RpcOptions): UnaryCall<DismissSignalRequest, Signal> {
+    reviewDetection(input: ReviewDetectionRequest, options?: RpcOptions): UnaryCall<ReviewDetectionRequest, DetectionList> {
         const method = this.methods[10], opt = this._transport.mergeOptions(options);
-        return stackIntercept<DismissSignalRequest, Signal>("unary", this._transport, method, opt, input);
+        return stackIntercept<ReviewDetectionRequest, DetectionList>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetStatus returns the health of the risk pipeline: how far each log
-     * source has been read, the known gaps in the read logs and the state of
-     * the evaluation of every Detection.
-     *
-     * @generated from protobuf rpc: GetStatus
-     */
-    getStatus(input: GetStatusRequest, options?: RpcOptions): UnaryCall<GetStatusRequest, GetStatusResponse> {
-        const method = this.methods[11], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetStatusRequest, GetStatusResponse>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * GetEntityRisk retrieves the current risk of a User or a Session
+     * GetEntityRisk retrieves the current risk of a User or a Session. Its level
+     * is unset if the User or the Session currently has no risk.
      *
      * @generated from protobuf rpc: GetEntityRisk
      */
     getEntityRisk(input: GetEntityRiskRequest, options?: RpcOptions): UnaryCall<GetEntityRiskRequest, EntityRisk> {
-        const method = this.methods[12], opt = this._transport.mergeOptions(options);
+        const method = this.methods[11], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetEntityRiskRequest, EntityRisk>("unary", this._transport, method, opt, input);
     }
     /**
@@ -439,72 +395,27 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListEntityRisk
      */
     listEntityRisk(input: ListEntityRiskOptions, options?: RpcOptions): UnaryCall<ListEntityRiskOptions, EntityRiskList> {
-        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        const method = this.methods[12], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListEntityRiskOptions, EntityRiskList>("unary", this._transport, method, opt, input);
     }
     /**
-     * SetEntityRisk sets a manual risk level for a User or a Session until it
-     * expires. It replaces the risk computed from the Signals.
+     * SetRiskOverride manually sets the risk level of a User or a Session until
+     * it expires. It replaces the current Override, if any.
      *
-     * @generated from protobuf rpc: SetEntityRisk
+     * @generated from protobuf rpc: SetRiskOverride
      */
-    setEntityRisk(input: SetEntityRiskRequest, options?: RpcOptions): UnaryCall<SetEntityRiskRequest, EntityRisk> {
+    setRiskOverride(input: SetRiskOverrideRequest, options?: RpcOptions): UnaryCall<SetRiskOverrideRequest, EntityRisk> {
+        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        return stackIntercept<SetRiskOverrideRequest, EntityRisk>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ClearRiskOverride removes the Override of a User or a Session, if any
+     *
+     * @generated from protobuf rpc: ClearRiskOverride
+     */
+    clearRiskOverride(input: ClearRiskOverrideRequest, options?: RpcOptions): UnaryCall<ClearRiskOverrideRequest, EntityRisk> {
         const method = this.methods[14], opt = this._transport.mergeOptions(options);
-        return stackIntercept<SetEntityRiskRequest, EntityRisk>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ClearEntityRisk removes the manual risk level of a User or a Session
-     *
-     * @generated from protobuf rpc: ClearEntityRisk
-     */
-    clearEntityRisk(input: ClearEntityRiskRequest, options?: RpcOptions): UnaryCall<ClearEntityRiskRequest, EntityRisk> {
-        const method = this.methods[15], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ClearEntityRiskRequest, EntityRisk>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * GetCase retrieves a specific Case
-     *
-     * @generated from protobuf rpc: GetCase
-     */
-    getCase(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Case> {
-        const method = this.methods[16], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetOptions, Case>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ListCase lists Cases
-     *
-     * @generated from protobuf rpc: ListCase
-     */
-    listCase(input: ListCaseOptions, options?: RpcOptions): UnaryCall<ListCaseOptions, CaseList> {
-        const method = this.methods[17], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ListCaseOptions, CaseList>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * AcknowledgeCase acknowledges an OPEN Case
-     *
-     * @generated from protobuf rpc: AcknowledgeCase
-     */
-    acknowledgeCase(input: AcknowledgeCaseRequest, options?: RpcOptions): UnaryCall<AcknowledgeCaseRequest, Case> {
-        const method = this.methods[18], opt = this._transport.mergeOptions(options);
-        return stackIntercept<AcknowledgeCaseRequest, Case>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ResolveCase resolves an OPEN or ACKNOWLEDGED Case
-     *
-     * @generated from protobuf rpc: ResolveCase
-     */
-    resolveCase(input: ResolveCaseRequest, options?: RpcOptions): UnaryCall<ResolveCaseRequest, Case> {
-        const method = this.methods[19], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ResolveCaseRequest, Case>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ReopenCase reopens a RESOLVED Case
-     *
-     * @generated from protobuf rpc: ReopenCase
-     */
-    reopenCase(input: ReopenCaseRequest, options?: RpcOptions): UnaryCall<ReopenCaseRequest, Case> {
-        const method = this.methods[20], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ReopenCaseRequest, Case>("unary", this._transport, method, opt, input);
+        return stackIntercept<ClearRiskOverrideRequest, EntityRisk>("unary", this._transport, method, opt, input);
     }
     /**
      * CreateResponsePolicy creates a ResponsePolicy
@@ -512,7 +423,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: CreateResponsePolicy
      */
     createResponsePolicy(input: ResponsePolicy, options?: RpcOptions): UnaryCall<ResponsePolicy, ResponsePolicy> {
-        const method = this.methods[21], opt = this._transport.mergeOptions(options);
+        const method = this.methods[15], opt = this._transport.mergeOptions(options);
         return stackIntercept<ResponsePolicy, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
@@ -521,7 +432,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetResponsePolicy
      */
     getResponsePolicy(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponsePolicy> {
-        const method = this.methods[22], opt = this._transport.mergeOptions(options);
+        const method = this.methods[16], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetOptions, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
@@ -530,17 +441,17 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: UpdateResponsePolicy
      */
     updateResponsePolicy(input: ResponsePolicy, options?: RpcOptions): UnaryCall<ResponsePolicy, ResponsePolicy> {
-        const method = this.methods[23], opt = this._transport.mergeOptions(options);
+        const method = this.methods[17], opt = this._transport.mergeOptions(options);
         return stackIntercept<ResponsePolicy, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
-     * DeleteResponsePolicy deletes a ResponsePolicy. The Actions that it has
-     * already created are kept.
+     * DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
+     * has already created are kept.
      *
      * @generated from protobuf rpc: DeleteResponsePolicy
      */
     deleteResponsePolicy(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult> {
-        const method = this.methods[24], opt = this._transport.mergeOptions(options);
+        const method = this.methods[18], opt = this._transport.mergeOptions(options);
         return stackIntercept<DeleteOptions, OperationResult>("unary", this._transport, method, opt, input);
     }
     /**
@@ -549,62 +460,74 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListResponsePolicy
      */
     listResponsePolicy(input: ListResponsePolicyOptions, options?: RpcOptions): UnaryCall<ListResponsePolicyOptions, ResponsePolicyList> {
-        const method = this.methods[25], opt = this._transport.mergeOptions(options);
+        const method = this.methods[19], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListResponsePolicyOptions, ResponsePolicyList>("unary", this._transport, method, opt, input);
     }
     /**
-     * CreateAction creates a manual Action that is applied immediately
+     * CreateResponseAction creates a ResponseAction that is applied immediately
      *
-     * @generated from protobuf rpc: CreateAction
+     * @generated from protobuf rpc: CreateResponseAction
      */
-    createAction(input: Action, options?: RpcOptions): UnaryCall<Action, Action> {
+    createResponseAction(input: ResponseAction, options?: RpcOptions): UnaryCall<ResponseAction, ResponseAction> {
+        const method = this.methods[20], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ResponseAction, ResponseAction>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetResponseAction retrieves a specific ResponseAction
+     *
+     * @generated from protobuf rpc: GetResponseAction
+     */
+    getResponseAction(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponseAction> {
+        const method = this.methods[21], opt = this._transport.mergeOptions(options);
+        return stackIntercept<GetOptions, ResponseAction>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ListResponseAction lists ResponseActions
+     *
+     * @generated from protobuf rpc: ListResponseAction
+     */
+    listResponseAction(input: ListResponseActionOptions, options?: RpcOptions): UnaryCall<ListResponseActionOptions, ResponseActionList> {
+        const method = this.methods[22], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListResponseActionOptions, ResponseActionList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * ApproveResponseAction approves a PENDING_APPROVAL ResponseAction so that
+     * it is applied
+     *
+     * @generated from protobuf rpc: ApproveResponseAction
+     */
+    approveResponseAction(input: ApproveResponseActionRequest, options?: RpcOptions): UnaryCall<ApproveResponseActionRequest, ResponseAction> {
+        const method = this.methods[23], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ApproveResponseActionRequest, ResponseAction>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * RejectResponseAction rejects a PENDING_APPROVAL ResponseAction
+     *
+     * @generated from protobuf rpc: RejectResponseAction
+     */
+    rejectResponseAction(input: RejectResponseActionRequest, options?: RpcOptions): UnaryCall<RejectResponseActionRequest, ResponseAction> {
+        const method = this.methods[24], opt = this._transport.mergeOptions(options);
+        return stackIntercept<RejectResponseActionRequest, ResponseAction>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * RevertResponseAction ends an APPLIED ResponseAction before it expires
+     *
+     * @generated from protobuf rpc: RevertResponseAction
+     */
+    revertResponseAction(input: RevertResponseActionRequest, options?: RpcOptions): UnaryCall<RevertResponseActionRequest, ResponseAction> {
+        const method = this.methods[25], opt = this._transport.mergeOptions(options);
+        return stackIntercept<RevertResponseActionRequest, ResponseAction>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetStatus returns the health of the risk pipeline: how far each kind of
+     * logs has been read, the known gaps in the read logs and the state of the
+     * evaluation of the DetectionRules and the ResponsePolicies
+     *
+     * @generated from protobuf rpc: GetStatus
+     */
+    getStatus(input: GetStatusRequest, options?: RpcOptions): UnaryCall<GetStatusRequest, GetStatusResponse> {
         const method = this.methods[26], opt = this._transport.mergeOptions(options);
-        return stackIntercept<Action, Action>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * GetAction retrieves a specific Action
-     *
-     * @generated from protobuf rpc: GetAction
-     */
-    getAction(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Action> {
-        const method = this.methods[27], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetOptions, Action>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ListAction lists Actions
-     *
-     * @generated from protobuf rpc: ListAction
-     */
-    listAction(input: ListActionOptions, options?: RpcOptions): UnaryCall<ListActionOptions, ActionList> {
-        const method = this.methods[28], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ListActionOptions, ActionList>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ApproveAction approves a PENDING_APPROVAL Action so that it is applied
-     *
-     * @generated from protobuf rpc: ApproveAction
-     */
-    approveAction(input: ApproveActionRequest, options?: RpcOptions): UnaryCall<ApproveActionRequest, Action> {
-        const method = this.methods[29], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ApproveActionRequest, Action>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * RejectAction rejects a PENDING_APPROVAL Action
-     *
-     * @generated from protobuf rpc: RejectAction
-     */
-    rejectAction(input: RejectActionRequest, options?: RpcOptions): UnaryCall<RejectActionRequest, Action> {
-        const method = this.methods[30], opt = this._transport.mergeOptions(options);
-        return stackIntercept<RejectActionRequest, Action>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * RevertAction reverts an APPLIED Action before it expires
-     *
-     * @generated from protobuf rpc: RevertAction
-     */
-    revertAction(input: RevertActionRequest, options?: RpcOptions): UnaryCall<RevertActionRequest, Action> {
-        const method = this.methods[31], opt = this._transport.mergeOptions(options);
-        return stackIntercept<RevertActionRequest, Action>("unary", this._transport, method, opt, input);
+        return stackIntercept<GetStatusRequest, GetStatusResponse>("unary", this._transport, method, opt, input);
     }
     /**
      * GetClusterConfig retrieves the risk ClusterConfig
@@ -612,7 +535,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetClusterConfig
      */
     getClusterConfig(input: GetClusterConfigRequest, options?: RpcOptions): UnaryCall<GetClusterConfigRequest, ClusterConfig> {
-        const method = this.methods[32], opt = this._transport.mergeOptions(options);
+        const method = this.methods[27], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetClusterConfigRequest, ClusterConfig>("unary", this._transport, method, opt, input);
     }
     /**
@@ -621,7 +544,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: UpdateClusterConfig
      */
     updateClusterConfig(input: ClusterConfig, options?: RpcOptions): UnaryCall<ClusterConfig, ClusterConfig> {
-        const method = this.methods[33], opt = this._transport.mergeOptions(options);
+        const method = this.methods[28], opt = this._transport.mergeOptions(options);
         return stackIntercept<ClusterConfig, ClusterConfig>("unary", this._transport, method, opt, input);
     }
 }

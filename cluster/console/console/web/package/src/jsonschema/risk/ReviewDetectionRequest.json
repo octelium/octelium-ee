@@ -1,0 +1,67 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/ReviewDetectionRequest",
+    "definitions": {
+        "ReviewDetectionRequest": {
+            "properties": {
+                "detectionRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DetectionRefs is the list of the references of the Detections. It can include up to 100 Detections. The request fails if the resourceVersion of a reference is set and the Detection has changed since then. Required."
+                },
+                "state": {
+                    "enum": [
+                        "STATE_UNSET",
+                        "OPEN",
+                        "ACKNOWLEDGED",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE"
+                    ],
+                    "type": "string",
+                    "title": "State",
+                    "description": "State is the state of the review"
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason explains the State."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Review Detection Request",
+            "description": "ReviewDetectionRequest is the request of the ReviewDetection method."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        }
+    }
+}

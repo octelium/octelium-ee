@@ -60,11 +60,10 @@ export type ResourceCordiumName =
 
 export type ResourceRiskName =
   | "ClusterConfig"
+  | "DetectionRule"
   | "Detection"
-  | "Signal"
-  | "Case"
   | "ResponsePolicy"
-  | "Action";
+  | "ResponseAction";
 
 const coreResourcePathMap = new Map<string, ResourceCoreName>([
   ["services", "Service"],
@@ -120,11 +119,10 @@ const cordiumResourcePathMap = new Map<string, ResourceCordiumName>([
 
 const riskResourcePathMap = new Map<string, ResourceRiskName>([
   ["clusterconfig", "ClusterConfig"],
+  ["rules", "DetectionRule"],
   ["detections", "Detection"],
-  ["signals", "Signal"],
-  ["cases", "Case"],
   ["responsepolicies", "ResponsePolicy"],
-  ["actions", "Action"],
+  ["responses", "ResponseAction"],
 ]);
 
 const coreKindToPathMap = new Map<ResourceCoreName, string>(

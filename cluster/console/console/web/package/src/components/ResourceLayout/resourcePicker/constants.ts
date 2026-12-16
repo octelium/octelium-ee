@@ -12,4 +12,5 @@ export const NON_CREATABLE = new Set([
   "access/Review",
   "access/IntegrationIdentity",
   "access/IntegrationBinding",
+  "risk/Detection",
 ]);

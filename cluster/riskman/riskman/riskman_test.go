@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -32,12 +33,18 @@ var testBase = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 
 type fakeRiskC struct {
 	rriskv1.ResourceServiceClient
-	items []*riskv1.Detection
+	items    []*riskv1.DetectionRule
+	policies []*riskv1.ResponsePolicy
 }
 
-func (c *fakeRiskC) ListDetection(ctx context.Context,
-	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionList, error) {
-	return &riskv1.DetectionList{Items: c.items}, nil
+func (c *fakeRiskC) ListDetectionRule(ctx context.Context,
+	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.DetectionRuleList, error) {
+	return &riskv1.DetectionRuleList{Items: c.items}, nil
+}
+
+func (c *fakeRiskC) ListResponsePolicy(ctx context.Context,
+	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*riskv1.ResponsePolicyList, error) {
+	return &riskv1.ResponsePolicyList{Items: c.policies}, nil
 }
 
 type fakeCoreC struct {
@@ -160,23 +167,99 @@ func (ts *testServer) insert(t *testing.T, records ...*eventRecord) {
 	require.Nil(t, tx.Commit())
 }
 
-func (ts *testServer) evaluate(t *testing.T, spec *riskv1.Detection_Spec, lo, hi time.Time) []*match {
+func (ts *testServer) getMatches(t *testing.T, spec *riskv1.DetectionRule_Spec, lo, hi time.Time) []*match {
 	t.Helper()
 
-	ret, err := ts.srv.evaluate(ts.ctx, ts.srv.db, spec, lo, hi, 0)
+	require.Nil(t, riskutils.ValidateDetectionRuleSpec(spec))
+
+	c, err := compile(spec, lo, hi)
+	require.Nil(t, err)
+
+	rows, err := ts.srv.db.QueryContext(ts.ctx, c.query, c.args...)
 	require.Nil(t, err, "%+v", err)
+	defer rows.Close()
+
+	var ret []*match
+	for rows.Next() {
+		m, err := c.scan(rows)
+		require.Nil(t, err, "%+v", err)
+		ret = append(ret, m)
+	}
+	require.Nil(t, rows.Err())
+
 	return ret
 }
 
-func (ts *testServer) activate(t *testing.T, det *riskv1.Detection, from time.Time) {
+func (ts *testServer) evaluate(t *testing.T, spec *riskv1.DetectionRule_Spec, lo, hi time.Time) []*riskv1.Detection {
 	t.Helper()
 
-	require.Nil(t, ts.srv.saveDetectionState(ts.ctx, ts.srv.db, &detectionState{
-		uid:              det.Metadata.Uid,
-		revision:         getRevision(det.Spec),
-		activeFrom:       from,
-		evaluatedThrough: from,
+	require.Nil(t, riskutils.ValidateDetectionRuleSpec(spec))
+
+	m := newMerger(newTestRule("rule", spec), "", maxPreviewDetections, nil)
+	require.Nil(t, ts.srv.evaluate(ts.ctx, ts.srv.db, spec, nil, lo, hi, m))
+	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, m.changed))
+
+	var ret []*riskv1.Detection
+	for _, det := range m.changed {
+		ret = append(ret, det.item)
+	}
+
+	return ret
+}
+
+func (ts *testServer) activate(t *testing.T, rule *riskv1.DetectionRule, from time.Time) {
+	t.Helper()
+
+	require.Nil(t, ts.srv.withTx(ts.ctx, func(tx *sql.Tx) error {
+		return saveRuleState(ts.ctx, tx, &ruleState{
+			uid:              rule.Metadata.Uid,
+			revision:         getRevision(rule.Spec),
+			activeFrom:       from,
+			evaluatedThrough: from,
+		})
 	}))
+}
+
+func (ts *testServer) run(t *testing.T, rule *riskv1.DetectionRule, now time.Time) {
+	t.Helper()
+
+	_, err := ts.srv.runRule(ts.ctx, rule, now)
+	require.Nil(t, err, "%+v", err)
+}
+
+func (ts *testServer) getRuleState(t *testing.T, uid string) *ruleState {
+	t.Helper()
+
+	ret, err := getRuleState(ts.ctx, ts.srv.db, uid)
+	require.Nil(t, err)
+	return ret
+}
+
+func (ts *testServer) getDetections(t *testing.T, ruleUID string) []*detection {
+	t.Helper()
+
+	ret, err := listDetections(ts.ctx, ts.srv.db, `rule_uid = ? ORDER BY first_match_at, uid`, []any{ruleUID})
+	require.Nil(t, err)
+	return ret
+}
+
+func getEventIDs(det *riskv1.Detection) []string {
+	var ret []string
+	for _, ev := range det.Status.Events {
+		ret = append(ret, ev.Id)
+	}
+
+	return ret
+}
+
+func getGroupBy(det *riskv1.Detection, field riskv1.Event_Field) string {
+	for _, item := range det.Status.GroupBy {
+		if item.Field == field {
+			return item.Value
+		}
+	}
+
+	return ""
 }
 
 func (ts *testServer) setWatermarks(t *testing.T, watermark time.Time) {
@@ -203,34 +286,83 @@ func minutes(arg uint32) *metav1.Duration {
 	}
 }
 
-func newTestDetection(name string, spec *riskv1.Detection_Spec) *riskv1.Detection {
-	return &riskv1.Detection{
+func newTestRule(name string, spec *riskv1.DetectionRule_Spec) *riskv1.DetectionRule {
+	return &riskv1.DetectionRule{
 		Metadata: &metav1.Metadata{
-			Uid:  "uid-" + name,
-			Name: name,
+			Uid:             "uid-" + name,
+			Name:            name,
+			ResourceVersion: "version-" + name,
 		},
 		Spec: spec,
 	}
 }
 
-func newFailureThresholdSpec(min uint64) *riskv1.Detection_Spec {
-	return &riskv1.Detection_Spec{
-		Severity: riskv1.Severity_HIGH,
-		Category: riskv1.Detection_Spec_AUTHENTICATION,
-		Interval: minutes(5),
-		Filter: &riskv1.EventFilter{
-			Kinds:    []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION},
-			Outcomes: []riskv1.Event_Outcome{riskv1.Event_FAILURE},
+func allOf(items ...*riskv1.EventFilter) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_All_{
+			All: &riskv1.EventFilter_All{Of: items},
 		},
-		Type: &riskv1.Detection_Spec_Threshold_{
-			Threshold: &riskv1.Detection_Spec_Threshold{
-				GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
-				Conditions: []*riskv1.Detection_Spec_Threshold_Condition{
-					{
-						Aggregation: riskv1.Detection_Spec_Threshold_Condition_COUNT,
-						Min:         min,
-					},
-				},
+	}
+}
+
+func anyOf(items ...*riskv1.EventFilter) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Any_{
+			Any: &riskv1.EventFilter_Any{Of: items},
+		},
+	}
+}
+
+func notOf(item *riskv1.EventFilter) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Not{Not: item},
+	}
+}
+
+func kindOf(arg riskv1.Event_Kind) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Kind{Kind: arg},
+	}
+}
+
+func outcomeOf(arg riskv1.Event_Outcome) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Outcome{Outcome: arg},
+	}
+}
+
+func networkOf(arg string) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_SourceNetwork{SourceNetwork: arg},
+	}
+}
+
+func userOf(name string) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_UserRef{UserRef: testRef(name)},
+	}
+}
+
+func groupOf(name string) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_GroupRef{GroupRef: testRef(name)},
+	}
+}
+
+func newAuthFilter(outcome riskv1.Event_Outcome) *riskv1.EventFilter {
+	return allOf(kindOf(riskv1.Event_AUTHENTICATION), outcomeOf(outcome))
+}
+
+func newFailureThresholdSpec(min uint32) *riskv1.DetectionRule_Spec {
+	return &riskv1.DetectionRule_Spec{
+		Severity: riskv1.Severity_HIGH,
+		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+		Filter:   newAuthFilter(riskv1.Event_FAILURE),
+		Type: &riskv1.DetectionRule_Spec_Threshold_{
+			Threshold: &riskv1.DetectionRule_Spec_Threshold{
+				GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
+				MinCount: min,
+				Window:   minutes(5),
 			},
 		},
 	}

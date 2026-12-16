@@ -1,0 +1,227 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/GetDetectionSummaryResponse",
+    "definitions": {
+        "GetDetectionSummaryResponse": {
+            "properties": {
+                "totalCount": {
+                    "type": "integer",
+                    "description": "TotalCount is the total number of the Detections."
+                },
+                "severities": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Severities is the number of the Detections per severity."
+                },
+                "categories": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Categories is the number of the Detections per category."
+                },
+                "reviewStates": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "ReviewStates is the number of the Detections per review state."
+                },
+                "topDetectionRules": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "TopDetectionRules is the list of the DetectionRules with the most Detections."
+                },
+                "topUsers": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "TopUsers is the list of the Users with the most Detections."
+                },
+                "dataPoints": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DataPoints is the number of the Detections per severity over time."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Get Detection Summary Response",
+            "description": "GetDetectionSummaryResponse is the response of the GetDetectionSummary method."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount": {
+            "properties": {
+                "category": {
+                    "enum": [
+                        "CATEGORY_UNSET",
+                        "AUTHENTICATION",
+                        "ACCESS",
+                        "ADMINISTRATION",
+                        "AI",
+                        "DATA",
+                        "NETWORK"
+                    ],
+                    "type": "string",
+                    "title": "Category",
+                    "description": "Category is the kind of threat that the DetectionRule detects"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Detections."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Category Count",
+            "description": "CategoryCount is the number of the Detections of a category"
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint": {
+            "properties": {
+                "timestamp": {
+                    "type": "string",
+                    "description": "Timestamp is the start of the time bucket.",
+                    "format": "date-time"
+                },
+                "low": {
+                    "type": "integer",
+                    "description": "Low is the number of the LOW Detections."
+                },
+                "medium": {
+                    "type": "integer",
+                    "description": "Medium is the number of the MEDIUM Detections."
+                },
+                "high": {
+                    "type": "integer",
+                    "description": "High is the number of the HIGH Detections."
+                },
+                "critical": {
+                    "type": "integer",
+                    "description": "Critical is the number of the CRITICAL Detections."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Data Point",
+            "description": "DataPoint is the number of the Detections per severity of a time bucket"
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.RefCount": {
+            "properties": {
+                "ref": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "Ref is the reference of the resource."
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Detections."
+                },
+                "maxSeverity": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Detection if it is a real threat"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Ref Count",
+            "description": "RefCount is the number of the Detections of a resource"
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount": {
+            "properties": {
+                "state": {
+                    "enum": [
+                        "STATE_UNSET",
+                        "OPEN",
+                        "ACKNOWLEDGED",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE"
+                    ],
+                    "type": "string",
+                    "title": "State",
+                    "description": "State is the state of the review"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Detections."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Review State Count",
+            "description": "ReviewStateCount is the number of the Detections of a review state"
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount": {
+            "properties": {
+                "severity": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Detection if it is a real threat"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Detections."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Severity Count",
+            "description": "SeverityCount is the number of the Detections of a severity"
+        }
+    }
+}

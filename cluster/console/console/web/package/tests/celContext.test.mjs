@@ -19,6 +19,7 @@ const variables = {
   volumeSnapshotClass: ["template", "workspace"],
   volumeStorageClass: ["volume"],
   notification: ["event"],
+  responsePolicy: ["detection", "entityRisk", "session", "user"],
 };
 
 describe("CEL contexts", () => {
@@ -86,6 +87,8 @@ describe("CEL contexts", () => {
     for (const [context, expression, label] of [
       ["policy", "ctx.request.", "http"],
       ["service", "ctx.request.llm.", "model"],
+      ["responsePolicy", "ctx.detection.status.", "severity"],
+      ["responsePolicy", "ctx.entityRisk.", "contributions"],
       ["authenticatorEnforcement", "ctx.identityProvider.spec.", "oidc"],
       ["authenticatorEnforcement", "ctx.authenticatorList.items[0].status.", "type"],
       ["authenticatorEnforcement", "ctx.session.status.", "isBrowser"],

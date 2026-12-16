@@ -7,7 +7,86 @@
                 "common": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.CommonListOptions",
                     "additionalProperties": false,
-                    "description": "Common is the common list options."
+                    "description": "Common is the common list options. Only the pagination is used."
+                },
+                "detectionRuleRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRuleRef filters by the DetectionRule."
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef filters by the User."
+                },
+                "sessionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SessionRef filters by the Session."
+                },
+                "serviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ServiceRef filters by the Service."
+                },
+                "sourceIP": {
+                    "type": "string",
+                    "description": "SourceIP filters by the downstream IP address."
+                },
+                "severities": {
+                    "items": {
+                        "enum": [
+                            "SEVERITY_UNSET",
+                            "LOW",
+                            "MEDIUM",
+                            "HIGH",
+                            "CRITICAL"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Detection if it is a real threat"
+                },
+                "categories": {
+                    "items": {
+                        "enum": [
+                            "CATEGORY_UNSET",
+                            "AUTHENTICATION",
+                            "ACCESS",
+                            "ADMINISTRATION",
+                            "AI",
+                            "DATA",
+                            "NETWORK"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Category",
+                    "description": "Category is the kind of threat that the DetectionRule detects"
+                },
+                "reviewStates": {
+                    "items": {
+                        "enum": [
+                            "STATE_UNSET",
+                            "OPEN",
+                            "ACKNOWLEDGED",
+                            "TRUE_POSITIVE",
+                            "BENIGN_POSITIVE",
+                            "FALSE_POSITIVE"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "State",
+                    "description": "State is the state of the review"
+                },
+                "from": {
+                    "type": "string",
+                    "description": "From filters the Detections that were created at or after this time.",
+                    "format": "date-time"
+                },
+                "to": {
+                    "type": "string",
+                    "description": "To filters the Detections that were created before this time.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
@@ -63,6 +142,34 @@
             "type": "object",
             "title": "Order By",
             "description": "OrderBy sets the ordering of the returned list"
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         }
     }
 }

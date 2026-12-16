@@ -168,26 +168,12 @@
                 "publication": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ClusterConfig.Spec.Publication",
                     "additionalProperties": false,
-                    "description": "Publication sets whether the risk is published to the Users and the Sessions."
+                    "description": "Publication sets the publication of the risk levels."
                 },
-                "responses": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.ClusterConfig.Spec.Responses",
+                "response": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ClusterConfig.Spec.Response",
                     "additionalProperties": false,
-                    "description": "Responses sets the Cluster-wide options of the ResponsePolicies."
-                },
-                "protectedUsers": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "ProtectedUsers is the list of the names of the Users that no Action is ever applied to."
-                },
-                "protectedGroups": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "ProtectedGroups is the list of the names of the Groups whose Users no Action is ever applied to."
+                    "description": "Response sets the Cluster-wide options of the ResponsePolicies and the ResponseActions."
                 }
             },
             "additionalProperties": false,
@@ -197,27 +183,43 @@
         },
         "octelium.api.main.risk.v1.ClusterConfig.Spec.Publication": {
             "properties": {
-                "isEnabled": {
+                "isDisabled": {
                     "type": "boolean",
-                    "description": "IsEnabled publishes the risk levels to the `status.risk` field of the Users and the Sessions, where the Policies can use them (e.g. `ctx.session.status.risk.level in [\"HIGH\", \"CRITICAL\"]`). A published risk level expires within 5 minutes unless it is renewed."
+                    "description": "IsDisabled stops publishing the risk levels. The published risk levels are removed."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Publication",
-            "description": "Publication sets whether the risk is published to the Users and the Sessions"
+            "description": "Publication sets the publication of the risk levels to the `status.risk` field of the Users and the Sessions where the Policies can use them (e.g. `ctx.user.status.risk.level in [\"HIGH\", \"CRITICAL\"]`)"
         },
-        "octelium.api.main.risk.v1.ClusterConfig.Spec.Responses": {
+        "octelium.api.main.risk.v1.ClusterConfig.Spec.Response": {
             "properties": {
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled stops every ResponsePolicy from creating Actions. The existing Actions are kept until they expire."
+                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. The existing ResponseActions are not affected."
+                },
+                "protectedUserRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "ProtectedUserRefs is the list of the references of the Users that no ResponseAction can ever be applied to (e.g. the emergency access Users)."
+                },
+                "protectedGroupRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "ProtectedGroupRefs is the list of the references of the Groups whose Users no ResponseAction can ever be applied to."
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Responses",
-            "description": "Responses sets the Cluster-wide options of the ResponsePolicies"
+            "title": "Response",
+            "description": "Response sets the Cluster-wide options of the ResponsePolicies and the ResponseActions"
         },
         "octelium.api.main.risk.v1.ClusterConfig.Status": {
             "additionalProperties": false,

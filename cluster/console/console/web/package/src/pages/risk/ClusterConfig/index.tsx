@@ -1,17 +1,17 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import RpcError from "@/components/RpcError";
 import { ResourceEdit } from "@/components/ResourceLayout/ResourceEdit";
-import SelectResourceMultiple from "@/components/ResourceLayout/SelectResourceMultiple";
 import { twMerge } from "@/lib/utils";
-import { getClientRisk } from "@/utils/client";
 import { useFormIssues } from "@/utils/forms";
 import { invalidateKey } from "@/utils/pb";
 import { Alert, Button, Code, Loader, Switch } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { useQuery } from "@tanstack/react-query";
 import { AlertTriangle, Megaphone, ShieldCheck, Workflow } from "lucide-react";
 import * as React from "react";
-import { namesIssue } from "../ResponsePolicy/rules";
+import { RefsPicker } from "../edit";
+import { useClusterConfig } from "../queries";
+
+const MAX_PROTECTED_REFS = 64;
 
 const ConfigSection = (props: {
   icon: React.ReactNode;
@@ -60,9 +60,16 @@ const ToggleRow = (props: {
 
 export const clusterConfigIssues = (spec?: RiskP.ClusterConfig_Spec) =>
   [
-    namesIssue("protected Users", spec?.protectedUsers ?? []),
-    namesIssue("protected Groups", spec?.protectedGroups ?? []),
-  ].filter((issue): issue is string => !!issue);
+    ["protected Users", spec?.response?.protectedUserRefs ?? []] as const,
+    ["protected Groups", spec?.response?.protectedGroupRefs ?? []] as const,
+  ]
+    .filter(([, refs]) => refs.length > MAX_PROTECTED_REFS)
+    .map(([label]) => `Use at most ${MAX_PROTECTED_REFS} ${label}`);
+
+const getResponse = (spec: RiskP.ClusterConfig_Spec) => {
+  if (!spec.response) spec.response = RiskP.ClusterConfig_Spec_Response.create();
+  return spec.response;
+};
 
 const Edit = (props: {
   item: RiskP.ClusterConfig;
@@ -84,8 +91,8 @@ const Edit = (props: {
   };
 
   const spec = req.spec;
-  const published = spec?.publication?.isEnabled ?? false;
-  const responsesOff = spec?.responses?.isDisabled ?? false;
+  const published = !spec?.publication?.isDisabled;
+  const responsesOff = spec?.response?.isDisabled ?? false;
   useFormIssues(clusterConfigIssues(spec));
 
   return (
@@ -98,21 +105,21 @@ const Edit = (props: {
             Copies the risk level of every User and Session to their{" "}
             <Code>status.risk</Code> field, where Policies can use it, for
             instance <Code>ctx.session.status.risk.level in ["HIGH", "CRITICAL"]</Code>.
-            A published level expires within 5 minutes unless it is renewed.
+            A published level ends by itself when the risk expires.
           </>
         }
       >
         <ToggleRow
           label="Publish risk levels"
           checked={published}
-          tone="success"
+          tone={published ? "success" : "warning"}
           on="Policies can deny or step up the access of risky Users and Sessions."
           off="The risk is only visible in the console and to Response Policies."
           onChange={(checked) =>
             update((value) => {
               value.publication = checked
-                ? RiskP.ClusterConfig_Spec_Publication.create({ isEnabled: true })
-                : undefined;
+                ? undefined
+                : RiskP.ClusterConfig_Spec_Publication.create({ isDisabled: true });
             })
           }
         />
@@ -124,16 +131,14 @@ const Edit = (props: {
         description="An emergency switch for every Response Policy of the Cluster."
       >
         <ToggleRow
-          label="Create Actions"
+          label="Create Response Actions"
           checked={!responsesOff}
           tone={responsesOff ? "warning" : "success"}
-          on="Response Policies create Actions according to their mode."
-          off="No Response Policy creates any Action. The existing Actions are kept until they expire."
+          on="Response Policies create Response Actions according to their mode."
+          off="No Response Policy creates any Response Action. The existing ones are kept until they end."
           onChange={(checked) =>
             update((value) => {
-              value.responses = checked
-                ? undefined
-                : RiskP.ClusterConfig_Spec_Responses.create({ isDisabled: true });
+              getResponse(value).isDisabled = !checked;
             })
           }
         />
@@ -142,32 +147,28 @@ const Edit = (props: {
       <ConfigSection
         icon={<ShieldCheck size={15} strokeWidth={2.2} />}
         title="Protected Users and Groups"
-        description="No Action is ever applied to them, such as break-glass and administrator accounts. Their risk is still computed and their Signals still raised."
+        description="No Response Action is ever applied to them, such as break-glass and administrator accounts. Their risk is still computed and their Detections are still raised."
       >
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          <SelectResourceMultiple
-            api="core"
+          <RefsPicker
             kind="User"
             label="Protected Users"
-            description="Up to 32."
-            clearable
-            defaultValue={spec?.protectedUsers ?? []}
-            onChange={(resources) =>
+            description="Up to 64."
+            value={spec?.response?.protectedUserRefs ?? []}
+            onChange={(refs) =>
               update((value) => {
-                value.protectedUsers = resources?.map((resource) => resource.metadata!.name) ?? [];
+                getResponse(value).protectedUserRefs = refs;
               })
             }
           />
-          <SelectResourceMultiple
-            api="core"
+          <RefsPicker
             kind="Group"
             label="Protected Groups"
-            description="Their members are protected. Up to 32."
-            clearable
-            defaultValue={spec?.protectedGroups ?? []}
-            onChange={(resources) =>
+            description="Their members are protected. Up to 64."
+            value={spec?.response?.protectedGroupRefs ?? []}
+            onChange={(refs) =>
               update((value) => {
-                value.protectedGroups = resources?.map((resource) => resource.metadata!.name) ?? [];
+                getResponse(value).protectedGroupRefs = refs;
               })
             }
           />
@@ -178,10 +179,7 @@ const Edit = (props: {
 };
 
 export default () => {
-  const query = useQuery({
-    queryKey: ["risk", "clusterconfig"],
-    queryFn: async () => getClientRisk().getClusterConfig({}),
-  });
+  const query = useClusterConfig();
 
   if (query.isLoading)
     return (

@@ -7,7 +7,7 @@
                 "entityRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "EntityRef is the reference of the User or the Session. Its kind and either its uid or its name must be set."
+                    "description": "EntityRef is the reference of the User or the Session. Its kind must be set. Required."
                 }
             },
             "additionalProperties": false,

@@ -1,0 +1,1171 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/DetectionRule",
+    "definitions": {
+        "DetectionRule": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version (i.e. \"risk/v1\")"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource name (i.e. `DetectionRule`)."
+                },
+                "metadata": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Metadata",
+                    "additionalProperties": false,
+                    "description": "Metadata is the object's metadata."
+                },
+                "spec": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec",
+                    "additionalProperties": false,
+                    "description": "Spec is the DetectionRule specification."
+                },
+                "status": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Status",
+                    "additionalProperties": false,
+                    "description": "Status is the current status of the DetectionRule."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Detection Rule",
+            "description": "DetectionRule continuously evaluates the Events of the Cluster and raises a Detection whenever they match it"
+        },
+        "octelium.api.main.meta.v1.Duration": {
+            "properties": {
+                "milliseconds": {
+                    "type": "integer",
+                    "description": "Milliseconds is the duration set in milliseconds"
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Seconds is the duration set in seconds"
+                },
+                "minutes": {
+                    "type": "integer",
+                    "description": "Minutes is the duration set in minutes"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "Hours is the duration set in hours"
+                },
+                "days": {
+                    "type": "integer",
+                    "description": "Days is the duration set in days"
+                },
+                "weeks": {
+                    "type": "integer",
+                    "description": "Weeks is the duration set in weeks"
+                },
+                "months": {
+                    "type": "integer",
+                    "description": "Months is the duration set in months"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "milliseconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "seconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minutes"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "hours"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "days"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "weeks"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "months"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "milliseconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "seconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minutes"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "hours"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "days"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "weeks"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "months"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Duration",
+            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
+        },
+        "octelium.api.main.meta.v1.Metadata": {
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the unique UUID value for the object assigned by the Cluster. Read-only."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the object. It must be unique within a certain API/Version/Kind tuple."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the timestamp of creation of the object. Read-only.",
+                    "format": "date-time"
+                },
+                "updatedAt": {
+                    "type": "string",
+                    "description": "UpdatedAt is the timestamp of when the object was last updated. Read-only.",
+                    "format": "date-time"
+                },
+                "displayName": {
+                    "type": "string",
+                    "description": "DisplayName is the name that can be shown publicly for the object. Doesn't need to be unique."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Description is used to describe the object in a short sentence. Maximum characters are 1000."
+                },
+                "labels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Labels is a map of string keys and values to organize objects."
+                },
+                "tags": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Tags is an optional array of tags that classify the Resource."
+                },
+                "annotations": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "Annotations is a map of string keys and values that can be used to store arbitrary metadata about the object."
+                },
+                "picURL": {
+                    "type": "string",
+                    "description": "PicURL is the Picture URL of the resource."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is a unique ID that represent the current version of the resource object. Used by the Cluster to detect updates."
+                },
+                "lastResourceVersion": {
+                    "type": "string",
+                    "description": "LastResourceVersion is the ResourceVersion of the last update of the Resource."
+                },
+                "actorRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ActorRef is the object reference to the Actor resource, typically a Session, who is responsible for the current resource change. If ActorRef is not set, then the current change of the resource was done by the Cluster"
+                },
+                "actorOperation": {
+                    "type": "string",
+                    "description": "ActorOperation is the gRPC full method triggered by the actorRef to modify the Resource"
+                },
+                "isSystem": {
+                    "type": "boolean",
+                    "description": "IsSystem means that the resource is created by the Cluster and it cannot be managed by the administrators. Read-only."
+                },
+                "specLabels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "SpecLabels is map used internally by the Cluster for quick searches among lists of objects. Read-only."
+                },
+                "isUserHidden": {
+                    "type": "boolean",
+                    "description": "IsUserHidden means that the resource object is hidden from ordinary Users and should not be exposed via the User APIs."
+                },
+                "isSystemHidden": {
+                    "type": "boolean",
+                    "description": "IsSystemHidden means that the resource object is hidden by the Cluster and should not be exposed via the APIs."
+                },
+                "systemLabels": {
+                    "additionalProperties": {
+                        "type": "string"
+                    },
+                    "type": "object",
+                    "description": "SystemLabels is a similar map to specLabels. Used only by the Cluster."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Metadata",
+            "description": "Metadata is the metadata that is common to every Cluster resource. It carries the resource's identity (i.e. its UID and name), its human-readable information as well as the Cluster-managed bookkeeping of the resource's versioning and provenance."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec": {
+            "properties": {
+                "isDisabled": {
+                    "type": "boolean",
+                    "description": "IsDisabled disables the DetectionRule. The Detections that it has already raised no longer contribute to any risk while it is disabled."
+                },
+                "severity": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Detection if it is a real threat"
+                },
+                "category": {
+                    "enum": [
+                        "CATEGORY_UNSET",
+                        "AUTHENTICATION",
+                        "ACCESS",
+                        "ADMINISTRATION",
+                        "AI",
+                        "DATA",
+                        "NETWORK"
+                    ],
+                    "type": "string",
+                    "title": "Category",
+                    "description": "Category is the kind of threat that the DetectionRule detects"
+                },
+                "filter": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                    "additionalProperties": false,
+                    "description": "Filter selects the Events that are evaluated. All the Events are evaluated if unset."
+                },
+                "exceptions": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Exception"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Exceptions is the list of the Exceptions."
+                },
+                "mergePeriod": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are merged into the Detection instead of raising another one. It defaults to 1 hour, or to the window of the DetectionRule if it is longer. It cannot be shorter than the window and it cannot be longer than 24 hours. The matches are never merged into a Detection whose review is TRUE_POSITIVE, BENIGN_POSITIVE or FALSE_POSITIVE."
+                },
+                "risk": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Risk",
+                    "additionalProperties": false,
+                    "description": "Risk sets how the Detections raise the risk of a User or a Session. The Detections do not affect any risk if unset."
+                },
+                "threshold": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold",
+                    "additionalProperties": false,
+                    "description": "Threshold matches a number of Events or of distinct values."
+                },
+                "newValue": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.NewValue",
+                    "additionalProperties": false,
+                    "description": "NewValue matches the values that are seen for the first time."
+                },
+                "sequence": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Sequence",
+                    "additionalProperties": false,
+                    "description": "Sequence matches some Events that are followed by another Event."
+                },
+                "impossibleTravel": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel",
+                    "additionalProperties": false,
+                    "description": "ImpossibleTravel matches the authentications that imply an implausible travel speed."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "threshold"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "newValue"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "sequence"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "impossibleTravel"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "threshold"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "newValue"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "sequence"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "impossibleTravel"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Spec",
+            "description": "Spec is the DetectionRule specification"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Exception": {
+            "properties": {
+                "filter": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                    "additionalProperties": false,
+                    "description": "Filter matches the Events that are ignored. Required."
+                },
+                "description": {
+                    "type": "string",
+                    "description": "Description explains why the Events are ignored."
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time at which the Exception ends. The Events that occur after it are no longer ignored. The Exception never ends if unset.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Exception",
+            "description": "Exception excludes Events that are known to be harmless"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel": {
+            "properties": {
+                "maxSpeedKmh": {
+                    "type": "integer",
+                    "description": "MaxSpeedKmh is the maximum plausible travel speed in kilometers per hour. It defaults to 1000."
+                },
+                "minDistanceKm": {
+                    "type": "integer",
+                    "description": "MinDistanceKm is the minimum distance in kilometers between the two locations. It defaults to 500."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Impossible Travel",
+            "description": "ImpossibleTravel matches a User whenever two consecutive successful authentications with known locations imply an implausible travel speed. The accuracy radii of both locations are subtracted from the distance."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.NewValue": {
+            "properties": {
+                "groupBy": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "ACTION",
+                            "TARGET",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "fields": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "ACTION",
+                            "TARGET",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "learningPeriod": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "LearningPeriod is how far back the values are remembered. It defaults to 14 days and it cannot be longer than 30 days."
+                },
+                "minActiveDays": {
+                    "type": "integer",
+                    "description": "MinActiveDays is the minimum number of the distinct days within the learning period on which a group must have been active before it can match. It defaults to 3."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "New Value",
+            "description": "NewValue matches a group whenever an Event has a value that has not been seen for the group within the learning period. The groups that were active on too few days within the learning period are still learning and never match."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Risk": {
+            "properties": {
+                "target": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "USER",
+                        "SESSION"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of an entity that has a risk"
+                },
+                "duration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Duration is how long a Detection raises the risk after its last Event. By default, it is 4 hours for the LOW Detections, 24 hours for the MEDIUM and the HIGH Detections and 72 hours for the CRITICAL Detections. It cannot be longer than 30 days."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Risk",
+            "description": "Risk sets how the Detections raise the risk of a User or a Session. A Detection raises the risk to at least the level that corresponds to its severity."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Sequence": {
+            "properties": {
+                "groupBy": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "ACTION",
+                            "TARGET",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "first": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                    "additionalProperties": false,
+                    "description": "First matches the Events of the first step. Required."
+                },
+                "minFirstCount": {
+                    "type": "integer",
+                    "description": "MinFirstCount is the minimum number of the Events of the first step. It defaults to 1."
+                },
+                "last": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                    "additionalProperties": false,
+                    "description": "Last matches the Event of the last step. An Event that matches both steps is only an Event of the last step. Required."
+                },
+                "window": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Window is the maximum duration between the first counted Event and the Event of the last step. It defaults to 1 hour and it cannot be longer than 24 hours."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Sequence",
+            "description": "Sequence matches a group whenever enough Events of the first step are followed by an Event of the last step. Only the Events of the first step that occur after the previous Event of the last step are counted."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold": {
+            "properties": {
+                "groupBy": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "ACTION",
+                            "TARGET",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "window": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Window is the length of the period. It defaults to 5 minutes, it cannot be shorter than 1 minute and it cannot be longer than 24 hours."
+                },
+                "minCount": {
+                    "type": "integer",
+                    "description": "MinCount is the minimum number of the Events. Required unless DistinctCounts is set."
+                },
+                "distinctCounts": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DistinctCounts is the list of the minimum numbers of distinct values."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Threshold",
+            "description": "Threshold matches a group whenever its Events, within any period as long as the window, reach all of the set minimums"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount": {
+            "properties": {
+                "field": {
+                    "enum": [
+                        "FIELD_UNSET",
+                        "USER",
+                        "SESSION",
+                        "DEVICE",
+                        "SERVICE",
+                        "NAMESPACE",
+                        "SOURCE_IP",
+                        "COUNTRY",
+                        "ASN",
+                        "ACTION",
+                        "TARGET",
+                        "REASON"
+                    ],
+                    "type": "string",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "min": {
+                    "type": "integer",
+                    "description": "Min is the minimum number of the distinct values. Required."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Distinct Count",
+            "description": "DistinctCount is a minimum number of the distinct values of a field"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Status": {
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Status",
+            "description": "Status is the current status of the DetectionRule"
+        },
+        "octelium.api.main.risk.v1.EventFilter": {
+            "properties": {
+                "all": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.All",
+                    "additionalProperties": false,
+                    "description": "All matches if all of its EventFilters match."
+                },
+                "any": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.Any",
+                    "additionalProperties": false,
+                    "description": "Any matches if at least one of its EventFilters matches."
+                },
+                "not": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                    "additionalProperties": false,
+                    "description": "Not matches if its EventFilter does not match."
+                },
+                "kind": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "ACCESS",
+                        "AUTHENTICATION",
+                        "AUDIT"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of the log that the Event comes from"
+                },
+                "outcome": {
+                    "enum": [
+                        "OUTCOME_UNSET",
+                        "ALLOWED",
+                        "DENIED",
+                        "SUCCESS",
+                        "FAILURE"
+                    ],
+                    "type": "string",
+                    "title": "Outcome",
+                    "description": "Outcome is the outcome of the logged operation"
+                },
+                "reason": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.StringMatch",
+                    "additionalProperties": false,
+                    "description": "Reason matches the reason of the outcome."
+                },
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "TCP",
+                        "UDP",
+                        "HTTP",
+                        "SSH",
+                        "KUBERNETES",
+                        "POSTGRES",
+                        "MYSQL",
+                        "GRPC",
+                        "WEB",
+                        "DNS",
+                        "SOCKS5",
+                        "RDP_WEB",
+                        "MCP",
+                        "LLM",
+                        "RDP"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
+                },
+                "action": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.StringMatch",
+                    "additionalProperties": false,
+                    "description": "Action matches the action."
+                },
+                "target": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.StringMatch",
+                    "additionalProperties": false,
+                    "description": "Target matches the target."
+                },
+                "code": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.CodeRange",
+                    "additionalProperties": false,
+                    "description": "Code matches the mode-specific status code (e.g. the HTTP status codes from 400 to 499)."
+                },
+                "flag": {
+                    "enum": [
+                        "FLAG_UNSET",
+                        "GUARDRAIL_DENIED",
+                        "GUARDRAIL_MODIFIED",
+                        "GUARDRAIL_ERROR",
+                        "TOKEN_RATE_LIMITED",
+                        "CONTENT_FILTERED",
+                        "PROTOCOL_ERROR",
+                        "TOOL_ERROR"
+                    ],
+                    "type": "string",
+                    "title": "Flag",
+                    "description": "Flag is a mode-specific property of the logged operation"
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef matches the Events of a User."
+                },
+                "userType": {
+                    "enum": [
+                        "TYPE_UNKNOWN",
+                        "HUMAN",
+                        "WORKLOAD"
+                    ],
+                    "type": "string",
+                    "title": "Type",
+                    "description": "Type is the type of the User"
+                },
+                "groupRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "GroupRef matches the Events of the Users that belong to a Group. The current Groups of the Users are used, including for past Events."
+                },
+                "sessionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SessionRef matches the Events of a Session."
+                },
+                "deviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DeviceRef matches the Events of a Device."
+                },
+                "serviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ServiceRef matches the Events of a Service."
+                },
+                "namespaceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "NamespaceRef matches the Events of the Services of a Namespace."
+                },
+                "sourceNetwork": {
+                    "type": "string",
+                    "description": "SourceNetwork matches the downstream IP addresses that belong to a CIDR (e.g. `10.0.0.0/8`). A single IP address is also valid."
+                },
+                "country": {
+                    "type": "string",
+                    "description": "Country matches the country code of the downstream IP address (e.g. `US`)."
+                },
+                "asn": {
+                    "type": "integer",
+                    "description": "ASN matches the autonomous system number of the downstream IP address."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "all"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "any"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "not"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "kind"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "outcome"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "reason"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "mode"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "action"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "target"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "code"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "flag"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "userRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "userType"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "groupRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "sessionRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "deviceRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "serviceRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "namespaceRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "sourceNetwork"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "country"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "asn"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "all"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "any"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "not"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "kind"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "outcome"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "reason"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "mode"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "action"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "target"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "code"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "flag"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "userRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "userType"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "groupRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "sessionRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "deviceRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "serviceRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "namespaceRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "sourceNetwork"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "country"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "asn"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Event Filter",
+            "description": "EventFilter matches Events. A type that checks a field that an Event does not have (e.g. the country of an AUDIT Event) does not match the Event."
+        },
+        "octelium.api.main.risk.v1.EventFilter.All": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of EventFilters."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "All",
+            "description": "All matches if all of its EventFilters match"
+        },
+        "octelium.api.main.risk.v1.EventFilter.Any": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of EventFilters."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Any",
+            "description": "Any matches if at least one of its EventFilters matches"
+        },
+        "octelium.api.main.risk.v1.EventFilter.CodeRange": {
+            "properties": {
+                "min": {
+                    "type": "integer",
+                    "description": "Min is the lowest matched code."
+                },
+                "max": {
+                    "type": "integer",
+                    "description": "Max is the highest matched code. It must not be lower than Min."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Code Range",
+            "description": "CodeRange matches a range of status codes"
+        },
+        "octelium.api.main.risk.v1.EventFilter.StringMatch": {
+            "properties": {
+                "exact": {
+                    "type": "string",
+                    "description": "Exact matches when the string is equal to this value."
+                },
+                "prefix": {
+                    "type": "string",
+                    "description": "Prefix matches when the string starts with this value."
+                },
+                "suffix": {
+                    "type": "string",
+                    "description": "Suffix matches when the string ends with this value."
+                },
+                "contains": {
+                    "type": "string",
+                    "description": "Contains matches when the string contains this value."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "exact"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "prefix"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "suffix"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "contains"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "exact"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "prefix"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "suffix"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "contains"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "String Match",
+            "description": "StringMatch matches a string. It is case-sensitive."
+        }
+    }
+}

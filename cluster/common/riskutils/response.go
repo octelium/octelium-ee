@@ -14,8 +14,11 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
 )
@@ -27,23 +30,14 @@ const (
 	MaxOverrideDuration      = 7 * 24 * time.Hour
 	DefaultMaxActionsPerHour = 20
 	MaxReason                = 1024
+	MaxActionDetections      = 20
+	MaxReviewDetections      = 100
 
-	maxPolicyActions    = 8
-	maxActionsPerHour   = 10000
-	maxPolicyDetections = 32
-	maxActionTargetName = 256
+	maxPolicyEffects  = 3
+	maxActionsPerHour = 10000
+	maxRefs           = 64
+	maxTriggerRules   = 32
 )
-
-func GetSignalLifetime(severity riskv1.Severity) time.Duration {
-	switch severity {
-	case riskv1.Severity_LOW:
-		return 4 * time.Hour
-	case riskv1.Severity_CRITICAL:
-		return 72 * time.Hour
-	default:
-		return 24 * time.Hour
-	}
-}
 
 func ToRiskLevel(severity riskv1.Severity) corev1.RiskState_Level {
 	switch severity {
@@ -79,7 +73,7 @@ func GetEffectiveUser(usr *corev1.User, now time.Time) *corev1.User {
 	return ret
 }
 
-func GetRestrictDuration(spec *riskv1.Action_Spec_RestrictAccess) time.Duration {
+func GetRestrictDuration(spec *riskv1.ResponseAction_Spec_Effect_RestrictAccess) time.Duration {
 	return toDuration(spec.GetDuration(), DefaultRestrictDuration)
 }
 
@@ -91,47 +85,103 @@ func GetMaxActionsPerHour(spec *riskv1.ResponsePolicy_Spec) int {
 	return int(spec.MaxActionsPerHour)
 }
 
-func ValidateActionSpec(spec *riskv1.Action_Spec, isPolicy bool) error {
-	if spec == nil {
-		return errors.Errorf("Nil action")
+func GetOverrideDuration(req *riskv1.SetRiskOverrideRequest) time.Duration {
+	return toDuration(req.Duration, DefaultOverrideDuration)
+}
+
+func GetEntityKind(ref *metav1.ObjectReference) riskv1.EntityRisk_Kind {
+	switch ref.GetKind() {
+	case ucorev1.KindUser:
+		return riskv1.EntityRisk_USER
+	case ucorev1.KindSession:
+		return riskv1.EntityRisk_SESSION
+	default:
+		return riskv1.EntityRisk_KIND_UNSET
+	}
+}
+
+func IsReviewDismissed(state riskv1.Detection_Status_Review_State) bool {
+	switch state {
+	case riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE:
+		return true
+	default:
+		return false
+	}
+}
+
+func IsReviewFinal(state riskv1.Detection_Status_Review_State) bool {
+	return state == riskv1.Detection_Status_Review_TRUE_POSITIVE || IsReviewDismissed(state)
+}
+
+func ValidateEntityRef(ref *metav1.ObjectReference) error {
+	return ValidateRef("entityRef", ref, ucorev1.KindUser, ucorev1.KindSession)
+}
+
+func validateRefs(name string, refs []*metav1.ObjectReference, kind string) error {
+	if len(refs) > maxRefs {
+		return errors.Errorf("The %s must not exceed %d", name, maxRefs)
 	}
 
-	if isPolicy {
-		if spec.User != "" || spec.Session != "" {
-			return errors.Errorf("The Actions of a ResponsePolicy must not set a User or a Session")
-		}
-	} else {
-		if spec.User == "" && spec.Session == "" {
-			return errors.Errorf("Either a User or a Session must be set")
-		}
-		if len(spec.User) > maxActionTargetName || len(spec.Session) > maxActionTargetName {
-			return errors.Errorf("Invalid target")
+	for _, ref := range refs {
+		if err := ValidateRef(name, ref, kind); err != nil {
+			return err
 		}
 	}
 
-	if err := ValidateReason(spec.Reason, false); err != nil {
-		return err
-	}
+	return nil
+}
 
-	switch spec.Type.(type) {
-	case *riskv1.Action_Spec_RestrictAccess_:
-		restrict := spec.GetRestrictAccess()
+func validateEffect(effect *riskv1.ResponseAction_Spec_Effect) error {
+	switch effect.GetType().(type) {
+	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
+		restrict := effect.GetRestrictAccess()
 		if err := validateDuration("duration", restrict.GetDuration(),
 			time.Minute, MaxRestrictDuration); err != nil {
 			return err
 		}
-		if err := validateStrings("services", restrict.GetServices()); err != nil {
+		if err := validateRefs("serviceRefs", restrict.GetServiceRefs(), ucorev1.KindService); err != nil {
 			return err
 		}
-	case *riskv1.Action_Spec_RevokeSession_, *riskv1.Action_Spec_RequireReauthentication_:
-		if !isPolicy && spec.Session == "" {
-			return errors.Errorf("The Action requires a Session")
-		}
+		return validateRefs("namespaceRefs", restrict.GetNamespaceRefs(), ucorev1.KindNamespace)
+	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_,
+		*riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
+		return nil
 	default:
-		return errors.Errorf("Action type must be set")
+		return errors.Errorf("The effect type must be set")
+	}
+}
+
+func isSameEffectType(a, b *riskv1.ResponseAction_Spec_Effect) bool {
+	return (a.GetRestrictAccess() != nil) == (b.GetRestrictAccess() != nil) &&
+		(a.GetRevokeSessions() != nil) == (b.GetRevokeSessions() != nil) &&
+		(a.GetRequireReauthentication() != nil) == (b.GetRequireReauthentication() != nil)
+}
+
+func ValidateResponseActionSpec(spec *riskv1.ResponseAction_Spec) error {
+	if spec == nil {
+		return errors.Errorf("Nil spec")
 	}
 
-	return nil
+	if err := ValidateEntityRef(spec.EntityRef); err != nil {
+		return err
+	}
+	if err := validateEffect(spec.Effect); err != nil {
+		return err
+	}
+	if len(spec.DetectionRefs) > MaxActionDetections {
+		return errors.Errorf("The detectionRefs must not exceed %d", MaxActionDetections)
+	}
+
+	return ValidateReason(spec.Reason, false)
+}
+
+func validateEntityKind(name string, kind riskv1.EntityRisk_Kind) error {
+	switch kind {
+	case riskv1.EntityRisk_USER, riskv1.EntityRisk_SESSION:
+		return nil
+	default:
+		return errors.Errorf("Invalid %s: %d", name, kind)
+	}
 }
 
 func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
@@ -139,81 +189,72 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		return errors.Errorf("Nil spec")
 	}
 
-	if spec.Mode == riskv1.ResponsePolicy_Spec_MODE_UNSET {
-		return errors.Errorf("Mode must be set")
+	if err := validateEnum("mode", spec.Mode, riskv1.ResponsePolicy_Spec_Mode_name); err != nil {
+		return err
 	}
-	if _, ok := riskv1.ResponsePolicy_Spec_Mode_name[int32(spec.Mode)]; !ok {
-		return errors.Errorf("Invalid mode: %d", spec.Mode)
+	if err := validateEntityKind("target", spec.Target); err != nil {
+		return err
 	}
 
 	switch spec.GetTrigger().GetType().(type) {
 	case *riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_:
 		trigger := spec.Trigger.GetRiskLevel()
-		switch trigger.EntityKind {
-		case riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER,
-			riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_SESSION:
-		default:
-			return errors.Errorf("Invalid trigger entityKind: %d", trigger.EntityKind)
-		}
-		if err := validateLevel("trigger minLevel", trigger.MinLevel); err != nil {
+		if err := validateEntityKind("trigger kind", trigger.GetKind()); err != nil {
 			return err
 		}
-	case *riskv1.ResponsePolicy_Spec_Trigger_Signal_:
-		trigger := spec.Trigger.GetSignal()
-		if len(trigger.Detections) == 0 || len(trigger.Detections) > maxPolicyDetections {
-			return errors.Errorf("The trigger detections must be between 1 and %d", maxPolicyDetections)
-		}
-		if err := validateStrings("detections", trigger.Detections); err != nil {
+		if err := validateEnum("trigger minLevel", trigger.MinLevel, corev1.RiskState_Level_name); err != nil {
 			return err
 		}
-		if err := validateLevel("trigger minSeverity", trigger.MinSeverity); err != nil {
+		if trigger.Kind == riskv1.EntityRisk_USER && spec.Target == riskv1.EntityRisk_SESSION {
+			return errors.Errorf("A SESSION target requires a trigger that has a Session")
+		}
+	case *riskv1.ResponsePolicy_Spec_Trigger_Detection_:
+		trigger := spec.Trigger.GetDetection()
+		if len(trigger.GetDetectionRuleRefs()) > maxTriggerRules {
+			return errors.Errorf("The detectionRuleRefs must not exceed %d", maxTriggerRules)
+		}
+		if err := validateRefs("detectionRuleRefs",
+			trigger.GetDetectionRuleRefs(), uriskv1.KindDetectionRule); err != nil {
 			return err
+		}
+		if trigger.GetMinSeverity() != riskv1.Severity_SEVERITY_UNSET {
+			if err := validateSeverity("trigger minSeverity", trigger.MinSeverity); err != nil {
+				return err
+			}
 		}
 	default:
-		return errors.Errorf("Trigger type must be set")
+		return errors.Errorf("The trigger type must be set")
 	}
 
-	for name, items := range map[string][]string{
-		"users":          spec.Users,
-		"groups":         spec.Groups,
-		"excludedUsers":  spec.ExcludedUsers,
-		"excludedGroups": spec.ExcludedGroups,
-	} {
-		if err := validateStrings(name, items); err != nil {
+	if len(spec.Effects) == 0 || len(spec.Effects) > maxPolicyEffects {
+		return errors.Errorf("The effects must be between 1 and %d", maxPolicyEffects)
+	}
+	for i, effect := range spec.Effects {
+		if err := validateEffect(effect); err != nil {
 			return err
 		}
-	}
-
-	if len(spec.Actions) == 0 || len(spec.Actions) > maxPolicyActions {
-		return errors.Errorf("The actions must be between 1 and %d", maxPolicyActions)
-	}
-	for _, action := range spec.Actions {
-		if err := ValidateActionSpec(action, true); err != nil {
-			return err
-		}
-	}
-
-	if spec.Trigger.GetRiskLevel().GetEntityKind() == riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_USER &&
-		!slices.ContainsFunc(spec.Actions, func(action *riskv1.Action_Spec) bool {
-			return !IsSessionAction(action)
+		if slices.ContainsFunc(spec.Effects[:i], func(o *riskv1.ResponseAction_Spec_Effect) bool {
+			return isSameEffectType(o, effect)
 		}) {
-		return errors.Errorf("A USER risk level trigger requires at least one Action that applies to a User")
+			return errors.Errorf("Duplicate effect types")
+		}
+	}
+	if slices.ContainsFunc(spec.Effects, func(o *riskv1.ResponseAction_Spec_Effect) bool {
+		return o.GetRevokeSessions() != nil
+	}) && slices.ContainsFunc(spec.Effects, func(o *riskv1.ResponseAction_Spec_Effect) bool {
+		return o.GetRequireReauthentication() != nil
+	}) {
+		return errors.Errorf("revokeSessions and requireReauthentication cannot be used together")
 	}
 
 	if spec.MaxActionsPerHour > maxActionsPerHour {
 		return errors.Errorf("maxActionsPerHour must not exceed %d", maxActionsPerHour)
 	}
+	if GetMaxActionsPerHour(spec) < len(spec.Effects) {
+		return errors.Errorf("maxActionsPerHour must not be lower than the number of the effects")
+	}
 
 	return nil
-}
-
-func IsSessionAction(spec *riskv1.Action_Spec) bool {
-	switch spec.Type.(type) {
-	case *riskv1.Action_Spec_RevokeSession_, *riskv1.Action_Spec_RequireReauthentication_:
-		return true
-	default:
-		return false
-	}
 }
 
 func ValidateReason(reason string, isRequired bool) error {
@@ -227,12 +268,11 @@ func ValidateReason(reason string, isRequired bool) error {
 	}
 }
 
-func GetOverrideDuration(req *riskv1.SetEntityRiskRequest) time.Duration {
-	return toDuration(req.Duration, DefaultOverrideDuration)
-}
-
-func ValidateSetEntityRisk(req *riskv1.SetEntityRiskRequest) error {
-	if err := validateLevel("level", req.Level); err != nil {
+func ValidateSetRiskOverride(req *riskv1.SetRiskOverrideRequest) error {
+	if err := ValidateEntityRef(req.EntityRef); err != nil {
+		return err
+	}
+	if err := validateEnum("level", req.Level, corev1.RiskState_Level_name); err != nil {
 		return err
 	}
 	if err := ValidateReason(req.Reason, true); err != nil {
@@ -242,25 +282,39 @@ func ValidateSetEntityRisk(req *riskv1.SetEntityRiskRequest) error {
 	return validateDuration("duration", req.Duration, time.Minute, MaxOverrideDuration)
 }
 
+func ValidateReviewDetection(req *riskv1.ReviewDetectionRequest) error {
+	if len(req.DetectionRefs) == 0 || len(req.DetectionRefs) > MaxReviewDetections {
+		return errors.Errorf("The detectionRefs must be between 1 and %d", MaxReviewDetections)
+	}
+
+	uids := make(map[string]bool, len(req.DetectionRefs))
+	for _, ref := range req.DetectionRefs {
+		if ref.GetUid() == "" {
+			return errors.Errorf("The uid of every Detection must be set")
+		}
+		if uids[ref.Uid] {
+			return errors.Errorf("Duplicate Detection: %s", ref.Uid)
+		}
+		uids[ref.Uid] = true
+	}
+
+	if err := validateEnum("state", req.State, riskv1.Detection_Status_Review_State_name); err != nil {
+		return err
+	}
+
+	return ValidateReason(req.Reason, false)
+}
+
 func ValidateClusterConfigSpec(spec *riskv1.ClusterConfig_Spec) error {
 	if spec == nil {
 		return errors.Errorf("Nil spec")
 	}
 
-	if err := validateStrings("protectedUsers", spec.ProtectedUsers); err != nil {
+	if err := validateRefs("protectedUserRefs",
+		spec.GetResponse().GetProtectedUserRefs(), ucorev1.KindUser); err != nil {
 		return err
 	}
 
-	return validateStrings("protectedGroups", spec.ProtectedGroups)
-}
-
-func validateLevel(name string, level riskv1.Severity) error {
-	if level == riskv1.Severity_SEVERITY_UNSET {
-		return errors.Errorf("%s must be set", name)
-	}
-	if _, ok := riskv1.Severity_name[int32(level)]; !ok {
-		return errors.Errorf("Invalid %s: %d", name, level)
-	}
-
-	return nil
+	return validateRefs("protectedGroupRefs",
+		spec.GetResponse().GetProtectedGroupRefs(), ucorev1.KindGroup)
 }

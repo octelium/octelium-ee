@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -31,26 +32,27 @@ import (
 )
 
 const (
-	riskInterval       = 15 * time.Second
-	approvalTimeout    = 24 * time.Hour
-	maxActionPrefix    = 29
-	actionPrefixRandom = 8
+	riskInterval            = 15 * time.Second
+	approvalTimeout         = 24 * time.Hour
+	detectionTriggerHorizon = time.Hour
+	maxActionPrefix         = 29
+	actionPrefixRandom      = 8
 )
 
 type responseEntity struct {
-	key         string
-	userUID     string
-	userName    string
-	sessionUID  string
-	sessionName string
+	key       string
+	userRef   *metav1.ObjectReference
+	sessRef   *metav1.ObjectReference
+	risk      *entityRisk
+	detection *riskv1.Detection
 }
 
 type responseEpisode struct {
-	responseEntity
-	policyUID      string
-	policyRevision string
-	prefix         string
-	actionState    riskv1.Action_Status_State
+	key         string
+	prefix      string
+	userRef     *metav1.ObjectReference
+	sessRef     *metav1.ObjectReference
+	actionState riskv1.ResponseAction_Status_State
 }
 
 type dimUser struct {
@@ -60,11 +62,14 @@ type dimUser struct {
 
 func (s *Server) runRisk(ctx context.Context) {
 	runLoop(ctx, riskInterval, func(ctx context.Context) {
-		if err := s.syncCases(ctx); err != nil {
-			zap.L().Warn("Could not sync Cases", zap.Error(err))
+		now := time.Now().UTC()
+		if err := s.withTx(ctx, func(tx *sql.Tx) error {
+			return s.refreshEntityRisks(ctx, tx, now)
+		}); err != nil {
+			zap.L().Warn("Could not refresh entity risks", zap.Error(err))
 		}
-		if err := s.syncResponses(ctx, time.Now().UTC()); err != nil {
-			zap.L().Warn("Could not sync responses", zap.Error(err))
+		if err := s.syncResponses(ctx, now); err != nil {
+			zap.L().Warn("Could not sync ResponsePolicies", zap.Error(err))
 		}
 	})
 }
@@ -87,84 +92,153 @@ func (s *Server) getDimUsers(ctx context.Context) (map[string]*dimUser, error) {
 	return ret, nil
 }
 
-func isInResponseScope(spec *riskv1.ResponsePolicy_Spec, cfg *riskv1.ClusterConfig_Spec, usr *dimUser) bool {
-	if usr == nil {
-		return false
+func isProtectedUser(cfg *riskv1.ClusterConfig_Spec, uid string, usr *dimUser) bool {
+	return slices.ContainsFunc(cfg.GetResponse().GetProtectedUserRefs(), func(ref *metav1.ObjectReference) bool {
+		return ref.Uid == uid
+	}) || slices.ContainsFunc(cfg.GetResponse().GetProtectedGroupRefs(), func(ref *metav1.ObjectReference) bool {
+		return slices.Contains(usr.groups, ref.Name)
+	})
+}
+
+func getEntityKey(kind, uid string) string {
+	return kind + ":" + uid
+}
+
+func (s *Server) getPolicyError(uid string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.policyErrors[uid]
+}
+
+func (s *Server) setPolicyErrors(errs map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.policyErrors = errs
+}
+
+func (s *Server) getPolicyEntities(ctx context.Context,
+	policy *riskv1.ResponsePolicy, now time.Time) ([]*responseEntity, error) {
+	trigger := policy.Spec.Trigger
+
+	if riskLevel := trigger.GetRiskLevel(); riskLevel != nil {
+		items, err := listEntityRisks(ctx, s.db, `kind = $1 AND level >= $2 AND expires_at > $3`,
+			[]any{int32(riskLevel.Kind), int32(riskLevel.MinLevel), now})
+		if err != nil {
+			return nil, err
+		}
+
+		ret := make([]*responseEntity, 0, len(items))
+		for _, item := range items {
+			ref := item.entityRef()
+			ent := &responseEntity{
+				key:     getEntityKey(ref.Kind, ref.Uid),
+				userRef: item.userRef(),
+				risk:    item,
+			}
+			if item.kind == riskv1.EntityRisk_SESSION {
+				ent.sessRef = ref
+			}
+			ret = append(ret, ent)
+		}
+
+		return ret, nil
 	}
 
-	matches := func(users, groups []string) bool {
-		return slices.Contains(users, usr.name) || slices.ContainsFunc(usr.groups, func(g string) bool {
-			return slices.Contains(groups, g)
+	createdAfter := now.Add(-detectionTriggerHorizon)
+	if createdAt := policy.Metadata.CreatedAt.AsTime(); createdAt.After(createdAfter) {
+		createdAfter = createdAt
+	}
+
+	b := &builder{}
+	conds := []string{
+		fmt.Sprintf("created_at >= %s", b.p(createdAfter)),
+		fmt.Sprintf("severity >= %s", b.p(int32(trigger.GetDetection().GetMinSeverity()))),
+		"NOT is_partial", "user_uid IS NOT NULL", "rule_uid IN (SELECT uid FROM rule_state)",
+		fmt.Sprintf("review_state NOT IN (%d, %d)",
+			riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE),
+	}
+	if refs := trigger.GetDetection().GetDetectionRuleRefs(); len(refs) > 0 {
+		uids := make([]any, 0, len(refs))
+		for _, ref := range refs {
+			uids = append(uids, ref.Uid)
+		}
+		conds = append(conds, b.in("rule_uid", uids))
+	}
+
+	detections, err := listDetections(ctx, s.db,
+		strings.Join(conds, " AND ")+" ORDER BY created_at, uid", b.args)
+	if err != nil {
+		return nil, err
+	}
+
+	ret := make([]*responseEntity, 0, len(detections))
+	for _, det := range detections {
+		ret = append(ret, &responseEntity{
+			key:       getEntityKey(uriskv1.KindDetection, det.item.Metadata.Uid),
+			userRef:   det.item.Status.UserRef,
+			sessRef:   det.item.Status.SessionRef,
+			detection: det.item,
 		})
 	}
 
-	switch {
-	case matches(cfg.GetProtectedUsers(), cfg.GetProtectedGroups()),
-		matches(spec.ExcludedUsers, spec.ExcludedGroups):
-		return false
-	case len(spec.Users) == 0 && len(spec.Groups) == 0:
-		return true
-	default:
-		return matches(spec.Users, spec.Groups)
-	}
+	return ret, nil
 }
 
-func getPolicyEntities(policy *riskv1.ResponsePolicy, snap *riskSnapshot, now time.Time) []*responseEntity {
-	var ret []*responseEntity
+func (s *Server) matchesCondition(ctx context.Context,
+	policy *riskv1.ResponsePolicy, ent *responseEntity, now time.Time) (bool, error) {
+	if policy.Spec.Condition == nil {
+		return true, nil
+	}
 
-	switch trigger := policy.Spec.Trigger.GetType().(type) {
-	case *riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_:
-		kind := ucorev1.KindUser
-		if trigger.RiskLevel.EntityKind == riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_SESSION {
-			kind = ucorev1.KindSession
+	usr, err := s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Uid: ent.userRef.GetUid()})
+	if err != nil {
+		if grpcerr.IsNotFound(err) {
+			return false, nil
 		}
+		return false, err
+	}
 
-		for _, ent := range snap.risks {
-			if ent.EntityRef.Kind != kind || ent.Level < trigger.RiskLevel.MinLevel {
-				continue
-			}
+	ctxMap := map[string]any{
+		"user": pbutils.MustConvertToMap(usr),
+	}
 
-			item := &responseEntity{key: getEntityKey(kind, ent.EntityRef.Uid)}
-			if kind == ucorev1.KindUser {
-				item.userUID, item.userName = ent.EntityRef.Uid, ent.EntityRef.Name
-			} else {
-				item.userUID, item.userName = ent.UserRef.GetUid(), ent.UserRef.GetName()
-				item.sessionUID, item.sessionName = ent.EntityRef.Uid, ent.EntityRef.Name
-			}
-			ret = append(ret, item)
-		}
-	case *riskv1.ResponsePolicy_Spec_Trigger_Signal_:
-		for _, sig := range snap.signals {
-			det := snap.detections[sig.detectionUID]
-			if !slices.Contains(trigger.Signal.Detections, det.name) ||
-				sig.severity < trigger.Signal.MinSeverity ||
-				sig.createdAt.Before(policy.Metadata.CreatedAt.AsTime()) ||
-				!now.Before(sig.expiresAt()) {
-				continue
-			}
-
-			item := &responseEntity{key: getEntityKey(uriskv1.KindSignal, sig.uid)}
-			if det.hasUser {
-				item.userUID, item.userName = sig.refs.userUID, sig.refs.userName
-			}
-			if det.hasSession {
-				item.sessionUID, item.sessionName = sig.refs.sessionUID, sig.refs.sessionName
-			}
-			ret = append(ret, item)
+	if ent.sessRef != nil {
+		sess, err := s.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: ent.sessRef.Uid})
+		switch {
+		case err == nil:
+			ctxMap["session"] = pbutils.MustConvertToMap(sess)
+		case !grpcerr.IsNotFound(err):
+			return false, err
 		}
 	}
 
-	return ret
+	if ent.detection != nil {
+		ctxMap["detection"] = pbutils.MustConvertToMap(ent.detection)
+	}
+
+	if ent.risk != nil {
+		risks, err := getEntityRisksProto(ctx, s.db, []*entityRisk{ent.risk}, now)
+		if err != nil {
+			return false, err
+		}
+		ctxMap["entityRisk"] = pbutils.MustConvertToMap(risks[0])
+	}
+
+	return s.celEngine.EvalCondition(ctx, policy.Spec.Condition, map[string]any{
+		"ctx": ctxMap,
+	})
 }
 
-func getActionState(mode riskv1.ResponsePolicy_Spec_Mode, isRateLimited bool) riskv1.Action_Status_State {
+func getActionState(mode riskv1.ResponsePolicy_Spec_Mode, isRateLimited bool) riskv1.ResponseAction_Status_State {
 	switch {
 	case mode == riskv1.ResponsePolicy_Spec_REPORT_ONLY:
-		return riskv1.Action_Status_SIMULATED
+		return riskv1.ResponseAction_Status_SIMULATED
 	case mode == riskv1.ResponsePolicy_Spec_AUTOMATIC && !isRateLimited:
-		return riskv1.Action_Status_APPROVED
+		return riskv1.ResponseAction_Status_APPROVED
 	default:
-		return riskv1.Action_Status_PENDING_APPROVAL
+		return riskv1.ResponseAction_Status_PENDING_APPROVAL
 	}
 }
 
@@ -183,25 +257,12 @@ func getPolicyRevision(spec *riskv1.ResponsePolicy_Spec) string {
 	return vutils.Sha256SumHex(specBytes)[:32]
 }
 
-func (s *Server) getActiveEpisodes(ctx context.Context) (map[string]map[string]bool, error) {
-	ret := make(map[string]map[string]bool)
-	if err := queryRows(ctx, s.db,
-		`SELECT policy_uid, entity_key FROM response_episode WHERE ended_at IS NULL`, nil,
-		func(row rowScanner) error {
-			var policyUID, key string
-			if err := row.Scan(&policyUID, &key); err != nil {
-				return err
-			}
-			if ret[policyUID] == nil {
-				ret[policyUID] = make(map[string]bool)
-			}
-			ret[policyUID][key] = true
-			return nil
-		}); err != nil {
-		return nil, err
+func getTargetRef(policy *riskv1.ResponsePolicy, userRef, sessRef *metav1.ObjectReference) *metav1.ObjectReference {
+	if policy.Spec.Target == riskv1.EntityRisk_SESSION {
+		return sessRef
 	}
 
-	return ret, nil
+	return userRef
 }
 
 func (s *Server) syncResponses(ctx context.Context, now time.Time) error {
@@ -219,29 +280,17 @@ func (s *Server) syncResponses(ctx context.Context, now time.Time) error {
 		return err
 	}
 
-	policies := make(map[string]*riskv1.ResponsePolicy)
+	var policies []*riskv1.ResponsePolicy
+	active := make(map[string]bool)
 	for _, policy := range policyList.Items {
-		if !policy.Spec.IsDisabled {
-			policies[policy.Metadata.Uid] = policy
+		if policy.Spec == nil || policy.Spec.IsDisabled {
+			continue
 		}
+		policies = append(policies, policy)
+		active[policy.Metadata.Uid] = true
 	}
 
-	active, err := s.getActiveEpisodes(ctx)
-	if err != nil {
-		return err
-	}
-
-	if len(policies) == 0 && len(active) == 0 {
-		return nil
-	}
-
-	detections, err := s.getRiskDetections(ctx)
-	if err != nil {
-		return err
-	}
-
-	snap, err := s.getRiskSnapshot(ctx, detections, now)
-	if err != nil {
+	if err := s.endStaleEpisodes(ctx, active, now); err != nil {
 		return err
 	}
 
@@ -250,92 +299,41 @@ func (s *Server) syncResponses(ctx context.Context, now time.Time) error {
 		return err
 	}
 
-	getEntities := func(policy *riskv1.ResponsePolicy) []*responseEntity {
-		var ret []*responseEntity
-		for _, ent := range getPolicyEntities(policy, snap, now) {
-			if isInResponseScope(policy.Spec, cfg.Spec, users[ent.userUID]) {
-				ret = append(ret, ent)
-			}
-		}
-		return ret
-	}
-
-	for policyUID, keys := range active {
-		desired := make(map[string]bool)
-		if policy := policies[policyUID]; policy != nil {
-			for _, ent := range getEntities(policy) {
-				desired[ent.key] = true
-			}
-		}
-
-		for key := range keys {
-			if desired[key] {
-				continue
-			}
-			if _, err := s.db.ExecContext(ctx,
-				`UPDATE response_episode SET ended_at = ? WHERE policy_uid = ? AND entity_key = ? AND ended_at IS NULL`,
-				now, policyUID, key); err != nil {
-				return err
-			}
-		}
-	}
-
-	if cfg.Spec.GetResponses().GetIsDisabled() {
-		return nil
-	}
-
+	errs := make(map[string]string)
 	for _, policy := range policies {
-		if err := s.startEpisodes(ctx, policy, getEntities(policy), now); err != nil {
-			return err
+		if err := s.syncResponsePolicy(ctx, policy, cfg.Spec, users, now); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			zap.L().Warn("Could not sync ResponsePolicy",
+				zap.String("name", policy.Metadata.Name), zap.Error(err))
+			errs[policy.Metadata.Uid] = err.Error()
 		}
 	}
+	s.setPolicyErrors(errs)
 
-	return s.createEpisodeActions(ctx, policies, now)
+	return nil
 }
 
-func (s *Server) startEpisodes(ctx context.Context, policy *riskv1.ResponsePolicy,
-	entities []*responseEntity, now time.Time) error {
-	var count int
-	if err := s.db.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM response_episode WHERE policy_uid = ? AND started_at > ? AND action_state = ?`,
-		policy.Metadata.Uid, now.Add(-time.Hour), int32(riskv1.Action_Status_APPROVED)).Scan(&count); err != nil {
-		return err
-	}
-
-	skipped := make(map[string]bool)
-	if err := queryRows(ctx, s.db, `
-SELECT entity_key FROM response_episode
-WHERE policy_uid = ? AND (ended_at IS NULL OR starts_with(entity_key, ?))`,
-		[]any{policy.Metadata.Uid, uriskv1.KindSignal + ":"}, func(row rowScanner) error {
-			var key string
-			if err := row.Scan(&key); err != nil {
+func (s *Server) endStaleEpisodes(ctx context.Context, active map[string]bool, now time.Time) error {
+	var stale []string
+	if err := queryRows(ctx, s.db, `SELECT DISTINCT policy_uid FROM response_episode WHERE ended_at IS NULL`, nil,
+		func(row rowScanner) error {
+			var uid string
+			if err := row.Scan(&uid); err != nil {
 				return err
 			}
-			skipped[key] = true
+			if !active[uid] {
+				stale = append(stale, uid)
+			}
 			return nil
 		}); err != nil {
 		return err
 	}
 
-	revision := getPolicyRevision(policy.Spec)
-
-	for _, ent := range entities {
-		if skipped[ent.key] {
-			continue
-		}
-
-		state := getActionState(policy.Spec.Mode, count >= riskutils.GetMaxActionsPerHour(policy.Spec))
-		if state == riskv1.Action_Status_APPROVED {
-			count++
-		}
-
-		if _, err := s.db.ExecContext(ctx, `
-INSERT INTO response_episode (policy_uid, entity_key, prefix, user_uid, user_name, session_uid, session_name,
-	action_state, started_at, is_done, policy_revision)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?)`,
-			policy.Metadata.Uid, ent.key, getActionPrefix(policy.Metadata.Name),
-			nullStr(ent.userUID), nullStr(ent.userName), nullStr(ent.sessionUID), nullStr(ent.sessionName),
-			int32(state), now, revision); err != nil {
+	for _, uid := range stale {
+		if err := s.execTx(ctx,
+			`UPDATE response_episode SET ended_at = ? WHERE policy_uid = ? AND ended_at IS NULL`, now, uid); err != nil {
 			return err
 		}
 	}
@@ -343,105 +341,294 @@ VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, false, ?)`,
 	return nil
 }
 
-func newEpisodeAction(policy *riskv1.ResponsePolicy, ep *responseEpisode,
-	idx int, spec *riskv1.Action_Spec, now time.Time) *riskv1.Action {
-	if riskutils.IsSessionAction(spec) && ep.sessionUID == "" {
-		return nil
-	}
-
-	spec = pbutils.Clone(spec).(*riskv1.Action_Spec)
-	spec.User = ep.userName
-	spec.Session = ep.sessionName
-	if spec.Reason == "" {
-		spec.Reason = fmt.Sprintf("Created by the ResponsePolicy %s", policy.Metadata.Name)
-	}
-
-	ret := &riskv1.Action{
-		ApiVersion: uriskv1.APIVersion,
-		Kind:       uriskv1.KindAction,
-		Metadata: &metav1.Metadata{
-			Name: fmt.Sprintf("%s-%d", ep.prefix, idx),
-		},
-		Spec: spec,
-		Status: &riskv1.Action_Status{
-			State:             ep.actionState,
-			ResponsePolicyRef: getRiskRef(uriskv1.KindResponsePolicy, policy.Metadata.Uid, policy.Metadata.Name),
-			UserRef:           getRef(ucorev1.KindUser, ep.userUID, ep.userName),
-			SessionRef:        getRef(ucorev1.KindSession, ep.sessionUID, ep.sessionName),
-		},
-	}
-
-	if ep.actionState == riskv1.Action_Status_PENDING_APPROVAL {
-		ret.Status.ApprovalExpiresAt = pbutils.Timestamp(now.Add(approvalTimeout))
-	}
-
-	return ret
-}
-
-func (s *Server) createActions(ctx context.Context,
-	policy *riskv1.ResponsePolicy, ep *responseEpisode, now time.Time) error {
-	for idx, spec := range policy.Spec.Actions {
-		action := newEpisodeAction(policy, ep, idx, spec, now)
-		if action == nil {
-			continue
-		}
-		if _, err := s.octeliumC.RiskC().CreateAction(ctx, action); err != nil && !grpcerr.AlreadyExists(err) {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (s *Server) createEpisodeActions(ctx context.Context, policies map[string]*riskv1.ResponsePolicy, now time.Time) error {
-	var episodes []*responseEpisode
-	if err := queryRows(ctx, s.db, `
-SELECT policy_uid, entity_key, prefix, user_uid, user_name, session_uid, session_name, action_state, policy_revision
-FROM response_episode WHERE ended_at IS NULL AND NOT is_done`, nil, func(row rowScanner) error {
-		ep := &responseEpisode{}
-		var userUID, userName, sessionUID, sessionName, revision sql.NullString
-		var state int32
-		if err := row.Scan(&ep.policyUID, &ep.key, &ep.prefix,
-			&userUID, &userName, &sessionUID, &sessionName, &state, &revision); err != nil {
-			return err
-		}
-		ep.policyRevision = revision.String
-		ep.userUID, ep.userName = userUID.String, userName.String
-		ep.sessionUID, ep.sessionName = sessionUID.String, sessionName.String
-		ep.actionState = riskv1.Action_Status_State(state)
-		episodes = append(episodes, ep)
-		return nil
-	}); err != nil {
+func (s *Server) syncResponsePolicy(ctx context.Context, policy *riskv1.ResponsePolicy,
+	cfg *riskv1.ClusterConfig_Spec, users map[string]*dimUser, now time.Time) error {
+	if err := riskutils.ValidateResponsePolicySpec(policy.Spec); err != nil {
 		return err
 	}
 
+	uid := policy.Metadata.Uid
+	revision := getPolicyRevision(policy.Spec)
+
+	if err := s.execTx(ctx, `
+DELETE FROM response_episode
+WHERE policy_uid = ? AND ended_at IS NULL AND policy_revision <> ? AND (NOT is_done OR action_state = 0)`,
+		uid, revision); err != nil {
+		return err
+	}
+
+	items, err := s.getPolicyEntities(ctx, policy, now)
+	if err != nil {
+		return err
+	}
+
+	entities := make(map[string]*responseEntity)
+	var keys []string
+	for _, ent := range items {
+		usr := users[ent.userRef.GetUid()]
+		if usr == nil || isProtectedUser(cfg, ent.userRef.Uid, usr) ||
+			getTargetRef(policy, ent.userRef, ent.sessRef) == nil {
+			continue
+		}
+		entities[ent.key] = ent
+		keys = append(keys, ent.key)
+	}
+
+	seen := make(map[string]bool)
+	if err := queryRows(ctx, s.db, `SELECT entity_key, ended_at IS NULL FROM response_episode WHERE policy_uid = $1`,
+		[]any{uid}, func(row rowScanner) error {
+			var key string
+			var isActive bool
+			if err := row.Scan(&key, &isActive); err != nil {
+				return err
+			}
+			if isActive || strings.HasPrefix(key, uriskv1.KindDetection+":") {
+				seen[key] = isActive
+			}
+			return nil
+		}); err != nil {
+		return err
+	}
+
+	for key, isActive := range seen {
+		if !isActive || entities[key] != nil {
+			continue
+		}
+		if err := s.execTx(ctx,
+			`UPDATE response_episode SET ended_at = ? WHERE policy_uid = ? AND entity_key = ? AND ended_at IS NULL`,
+			now, uid, key); err != nil {
+			return err
+		}
+	}
+
+	if cfg.GetResponse().GetIsDisabled() {
+		return nil
+	}
+
+	var retErr error
+	for _, key := range keys {
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		if err := s.startEpisode(ctx, policy, revision, entities[key], now); err != nil {
+			retErr = err
+		}
+	}
+
+	if err := s.createEpisodeActions(ctx, policy, entities, now); err != nil {
+		retErr = err
+	}
+
+	return retErr
+}
+
+func (s *Server) execTx(ctx context.Context, query string, args ...any) error {
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, query, args...)
+		return err
+	})
+}
+
+func isActiveAction(state riskv1.ResponseAction_Status_State) bool {
+	switch state {
+	case riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED,
+		riskv1.ResponseAction_Status_APPLIED:
+		return true
+	default:
+		return false
+	}
+}
+
+func getEffectName(effect *riskv1.ResponseAction_Spec_Effect) string {
+	switch effect.GetType().(type) {
+	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
+		return "restrictAccess"
+	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_:
+		return "revokeSessions"
+	case *riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
+		return "requireReauthentication"
+	default:
+		return ""
+	}
+}
+
+func (s *Server) getPolicyEffects(ctx context.Context, policy *riskv1.ResponsePolicy,
+	targetRef *metav1.ObjectReference, prefix string) ([]int, error) {
+	actionList, err := s.octeliumC.RiskC().ListResponseAction(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("spec.entityRef.uid", targetRef.Uid),
+			urscsrv.FilterFieldEQValStr("status.responsePolicyRef.uid", policy.Metadata.Uid),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	current := make(map[string]bool)
+	for _, action := range actionList.Items {
+		if isActiveAction(action.GetStatus().GetState()) &&
+			(prefix == "" || !strings.HasPrefix(action.Metadata.Name, prefix+"-")) {
+			current[getEffectName(action.Spec.Effect)] = true
+		}
+	}
+
+	var ret []int
+	for idx, effect := range policy.Spec.Effects {
+		if !current[getEffectName(effect)] {
+			ret = append(ret, idx)
+		}
+	}
+
+	return ret, nil
+}
+
+func (s *Server) startEpisode(ctx context.Context, policy *riskv1.ResponsePolicy,
+	revision string, ent *responseEntity, now time.Time) error {
+	isMatched, err := s.matchesCondition(ctx, policy, ent, now)
+	if err != nil {
+		return err
+	}
+
+	var state riskv1.ResponseAction_Status_State
+	var count int
+	if isMatched {
+		effects, err := s.getPolicyEffects(ctx, policy, getTargetRef(policy, ent.userRef, ent.sessRef), "")
+		if err != nil {
+			return err
+		}
+		count = len(effects)
+	}
+
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if count > 0 {
+			var recentCount int
+			if err := tx.QueryRowContext(ctx, `
+SELECT COALESCE(SUM(action_count), 0) FROM response_episode
+WHERE policy_uid = ? AND started_at > ? AND action_state = ?`,
+				policy.Metadata.Uid, now.Add(-time.Hour),
+				int32(riskv1.ResponseAction_Status_APPROVED)).Scan(&recentCount); err != nil {
+				return err
+			}
+
+			state = getActionState(policy.Spec.Mode,
+				recentCount+count > riskutils.GetMaxActionsPerHour(policy.Spec))
+		}
+
+		_, err := tx.ExecContext(ctx, `
+INSERT INTO response_episode (policy_uid, policy_revision, entity_key, prefix,
+	user_uid, user_name, session_uid, session_name, action_state, action_count, started_at, is_done)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			policy.Metadata.Uid, revision, ent.key, getActionPrefix(policy.Metadata.Name),
+			nullStr(ent.userRef.GetUid()), nullStr(ent.userRef.GetName()),
+			nullStr(ent.sessRef.GetUid()), nullStr(ent.sessRef.GetName()),
+			int32(state), count, now, count == 0)
+		return err
+	})
+}
+
+func (s *Server) createEpisodeActions(ctx context.Context, policy *riskv1.ResponsePolicy,
+	entities map[string]*responseEntity, now time.Time) error {
+	var episodes []*responseEpisode
+	if err := queryRows(ctx, s.db, `
+SELECT entity_key, prefix, user_uid, user_name, session_uid, session_name, action_state
+FROM response_episode WHERE policy_uid = $1 AND ended_at IS NULL AND NOT is_done ORDER BY started_at`,
+		[]any{policy.Metadata.Uid}, func(row rowScanner) error {
+			ep := &responseEpisode{}
+			var userUID, userName, sessionUID, sessionName sql.NullString
+			if err := row.Scan(&ep.key, &ep.prefix,
+				&userUID, &userName, &sessionUID, &sessionName, &ep.actionState); err != nil {
+				return err
+			}
+			ep.userRef = getRef(ucorev1.KindUser, userUID.String, userName.String)
+			ep.sessRef = getRef(ucorev1.KindSession, sessionUID.String, sessionName.String)
+			episodes = append(episodes, ep)
+			return nil
+		}); err != nil {
+		return err
+	}
+
+	var retErr error
 	for _, ep := range episodes {
-		policy, ok := policies[ep.policyUID]
+		ent, ok := entities[ep.key]
 		if !ok {
 			continue
 		}
 
-		if ep.policyRevision != getPolicyRevision(policy.Spec) {
-			if _, err := s.db.ExecContext(ctx,
-				`DELETE FROM response_episode WHERE policy_uid = ? AND entity_key = ? AND ended_at IS NULL`,
-				ep.policyUID, ep.key); err != nil {
-				return err
-			}
+		if err := s.createActions(ctx, policy, ep, ent, now); err != nil {
+			retErr = err
 			continue
 		}
 
-		if err := s.createActions(ctx, policy, ep, now); err != nil {
-			zap.L().Warn("Could not create the Actions of a ResponsePolicy",
-				zap.String("policy", policy.Metadata.Name), zap.Error(err))
-			continue
-		}
-
-		if _, err := s.db.ExecContext(ctx,
+		if err := s.execTx(ctx,
 			`UPDATE response_episode SET is_done = true WHERE policy_uid = ? AND entity_key = ? AND ended_at IS NULL`,
-			ep.policyUID, ep.key); err != nil {
+			policy.Metadata.Uid, ep.key); err != nil {
+			return err
+		}
+	}
+
+	return retErr
+}
+
+func (s *Server) createActions(ctx context.Context, policy *riskv1.ResponsePolicy,
+	ep *responseEpisode, ent *responseEntity, now time.Time) error {
+	effects, err := s.getPolicyEffects(ctx, policy, getTargetRef(policy, ep.userRef, ep.sessRef), ep.prefix)
+	if err != nil {
+		return err
+	}
+
+	var detectionRefs []*metav1.ObjectReference
+	var reason string
+	switch {
+	case ent.detection != nil:
+		detectionRefs = append(detectionRefs, getRiskRef(uriskv1.KindDetection,
+			ent.detection.Metadata.Uid, ent.detection.Metadata.Name))
+		reason = fmt.Sprintf("The %s Detection %s has been raised",
+			ent.detection.Status.Severity, ent.detection.Metadata.Name)
+	case ent.risk != nil:
+		risks, err := getEntityRisksProto(ctx, s.db, []*entityRisk{ent.risk}, now)
+		if err != nil {
+			return err
+		}
+		for _, contribution := range risks[0].Contributions {
+			detectionRefs = append(detectionRefs, contribution.DetectionRef)
+		}
+		reason = fmt.Sprintf("The risk of the %s %s has reached %s",
+			risks[0].EntityRef.Kind, risks[0].EntityRef.Name, risks[0].Level)
+	}
+
+	for _, idx := range effects {
+		action := newEpisodeAction(policy, ep, idx, now)
+		action.Spec.Reason = reason
+		action.Spec.DetectionRefs = detectionRefs
+		if _, err := s.octeliumC.RiskC().CreateResponseAction(ctx, action); err != nil && !grpcerr.AlreadyExists(err) {
 			return err
 		}
 	}
 
 	return nil
+}
+
+func newEpisodeAction(policy *riskv1.ResponsePolicy, ep *responseEpisode, idx int, now time.Time) *riskv1.ResponseAction {
+	ret := &riskv1.ResponseAction{
+		ApiVersion: uriskv1.APIVersion,
+		Kind:       uriskv1.KindResponseAction,
+		Metadata: &metav1.Metadata{
+			Name: fmt.Sprintf("%s-%d", ep.prefix, idx),
+		},
+		Spec: &riskv1.ResponseAction_Spec{
+			EntityRef: getTargetRef(policy, ep.userRef, ep.sessRef),
+			Effect:    pbutils.Clone(policy.Spec.Effects[idx]).(*riskv1.ResponseAction_Spec_Effect),
+		},
+		Status: &riskv1.ResponseAction_Status{
+			State:             ep.actionState,
+			UserRef:           ep.userRef,
+			ResponsePolicyRef: getRiskRef(uriskv1.KindResponsePolicy, policy.Metadata.Uid, policy.Metadata.Name),
+		},
+	}
+
+	if ep.actionState == riskv1.ResponseAction_Status_PENDING_APPROVAL {
+		ret.Status.ApprovalExpiresAt = pbutils.Timestamp(now.Add(approvalTimeout))
+	}
+
+	return ret
 }

@@ -56,7 +56,7 @@ type sourceState struct {
 
 type coverageGap struct {
 	kind   riskv1.Event_Kind
-	reason riskv1.GetStatusResponse_Gap_Reason
+	reason riskv1.GetStatusResponse_Source_Gap_Reason
 	from   time.Time
 	to     time.Time
 }
@@ -135,7 +135,7 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 	case state.epoch != resp.Epoch || state.cursor > max(resp.HeadSeq, resp.MaxDeletedSeq):
 		gaps = append(gaps, &coverageGap{
 			kind:   src.kind,
-			reason: riskv1.GetStatusResponse_Gap_RESET,
+			reason: riskv1.GetStatusResponse_Source_Gap_RESET,
 			from:   state.maxTs,
 			to:     now,
 		})
@@ -155,7 +155,7 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 		}
 		gaps = append(gaps, &coverageGap{
 			kind:   src.kind,
-			reason: riskv1.GetStatusResponse_Gap_RETENTION,
+			reason: riskv1.GetStatusResponse_Source_Gap_RETENTION,
 			to:     to,
 		})
 		state.deletedSeen = max(state.deletedSeen, resp.MaxDeletedSeq)
@@ -417,7 +417,7 @@ func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*ev
 
 			if err := appender.AppendRow(
 				ev.Id, uint8(ev.Kind), ev.CreatedAt.AsTime().UTC(), now, uint8(ev.Outcome),
-				nullStr(ev.Reason), uint8(ev.Mode), nullStr(ev.Action), nullStr(ev.Target), ev.Code,
+				nullStr(ev.Reason), uint8(ev.Mode), nullStr(ev.Action), nullStr(ev.Target), nullCode(ev.Code),
 				nullStr(ev.GetUserRef().GetUid()), nullStr(ev.GetUserRef().GetName()),
 				nullStr(ev.GetSessionRef().GetUid()), nullStr(ev.GetSessionRef().GetName()),
 				nullStr(ev.GetDeviceRef().GetUid()), nullStr(ev.GetDeviceRef().GetName()),
@@ -517,6 +517,14 @@ func nullInt(arg int64) any {
 	}
 
 	return arg
+}
+
+func nullCode(arg *int32) any {
+	if arg == nil {
+		return nil
+	}
+
+	return *arg
 }
 
 func nullTime(arg time.Time) any {
