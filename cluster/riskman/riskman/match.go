@@ -34,6 +34,8 @@ const (
 	maxMatchBackfill   = 50000
 	maxPreviewBackfill = 20000
 	getLogsBatch       = 500
+	eventLogsTimeout   = 5 * time.Second
+	maxEventLogBytes   = 3 << 20
 )
 
 type matchExpr struct {
@@ -384,16 +386,23 @@ func (s *Server) insertMatchHits(ctx context.Context, conn *sql.Conn, hits []*ma
 	})
 }
 
-func (s *Server) saveMatchHits(ctx context.Context, hits []*matchHit, from time.Time, mc *matchCtx) error {
+func (s *Server) saveMatchHits(ctx context.Context, hits []*matchHit) error {
 	if len(hits) == 0 {
 		return nil
 	}
 
-	b := &builder{}
-	exprs := make([]any, 0, len(mc.ids))
-	for _, id := range mc.ids {
-		exprs = append(exprs, id)
+	minTs, maxTs := hits[0].ts, hits[0].ts
+	args := make([]any, 2, len(hits)+2)
+	for _, hit := range hits {
+		if hit.ts.Before(minTs) {
+			minTs = hit.ts
+		}
+		if hit.ts.After(maxTs) {
+			maxTs = hit.ts
+		}
+		args = append(args, hit.id)
 	}
+	args[0], args[1] = minTs, maxTs
 
 	type hitKey struct {
 		id   string
@@ -401,8 +410,8 @@ func (s *Server) saveMatchHits(ctx context.Context, hits []*matchHit, from time.
 	}
 
 	seen := make(map[hitKey]bool)
-	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT id, expr FROM event_match WHERE ts >= %s AND %s`,
-		b.p(from.UTC()), b.in("expr", exprs)), b.args, func(row rowScanner) error {
+	if err := queryRows(ctx, s.db, `SELECT id, expr FROM event_match WHERE ts >= ? AND ts <= ? AND id IN (`+
+		placeholders(len(hits))+`)`, args, func(row rowScanner) error {
 		var key hitKey
 		if err := row.Scan(&key.id, &key.expr); err != nil {
 			return err
@@ -446,10 +455,8 @@ func getSourceTable(kind riskv1.Event_Kind) criskv1.ReadLogsRequest_Table {
 	return criskv1.ReadLogsRequest_TABLE_UNSET
 }
 
-func (s *Server) readLogsBySeq(ctx context.Context, kind riskv1.Event_Kind,
-	epoch string, seqs []uint64) (map[uint64]*criskv1.ReadLogsResponse_Item, error) {
-	ret := make(map[uint64]*criskv1.ReadLogsResponse_Item)
-
+func (s *Server) readLogsBySeq(ctx context.Context, kind riskv1.Event_Kind, epoch string, seqs []uint64,
+	fn func(logs []*criskv1.ReadLogsResponse_Item) error) error {
 	seqs = slices.Clone(seqs)
 	slices.Sort(seqs)
 	seqs = slices.Compact(seqs)
@@ -465,14 +472,14 @@ func (s *Server) readLogsBySeq(ctx context.Context, kind riskv1.Event_Kind,
 		})
 		cancel()
 		if err != nil {
-			return nil, err
+			return err
 		}
 		if resp.Epoch != epoch {
-			return ret, nil
+			return nil
 		}
 
-		for _, item := range resp.Items {
-			ret[item.Seq] = item
+		if err := fn(resp.Items); err != nil {
+			return err
 		}
 
 		done := 0
@@ -482,7 +489,7 @@ func (s *Server) readLogsBySeq(ctx context.Context, kind riskv1.Event_Kind,
 		seqs = seqs[max(done, 1):]
 	}
 
-	return ret, nil
+	return nil
 }
 
 func (s *Server) backfillMatches(ctx context.Context, spec *riskv1.DetectionRule_Spec,
@@ -535,19 +542,18 @@ ORDER BY e.ts DESC LIMIT %d`, b.from(), strings.Join(conds, " AND "), limit+1), 
 		setFrom(items[limit-1].ts)
 	}
 
-	byKind := make(map[riskv1.Event_Kind]map[uint64]*candidate)
+	byKind := make(map[riskv1.Event_Kind]map[string]*candidate)
 	for _, item := range items {
 		if !item.seq.Valid {
 			setFrom(item.ts)
 			continue
 		}
 		if byKind[item.kind] == nil {
-			byKind[item.kind] = make(map[uint64]*candidate)
+			byKind[item.kind] = make(map[string]*candidate)
 		}
-		byKind[item.kind][uint64(item.seq.Int64)] = item
+		byKind[item.kind][item.id] = item
 	}
 
-	var hits []*matchHit
 	for kind, cands := range byKind {
 		state, err := s.getSourceState(ctx, s.db, kind)
 		if err != nil {
@@ -555,37 +561,39 @@ ORDER BY e.ts DESC LIMIT %d`, b.from(), strings.Join(conds, " AND "), limit+1), 
 		}
 
 		seqs := make([]uint64, 0, len(cands))
-		for seq := range cands {
-			seqs = append(seqs, seq)
+		for _, cand := range cands {
+			seqs = append(seqs, uint64(cand.seq.Int64))
 		}
 
-		logs, err := s.readLogsBySeq(ctx, kind, state.epoch, seqs)
-		if err != nil {
+		if err := s.readLogsBySeq(ctx, kind, state.epoch, seqs, func(logs []*criskv1.ReadLogsResponse_Item) error {
+			var hits []*matchHit
+			for _, item := range logs {
+				cand, ok := cands[getItemID(item)]
+				if !ok {
+					continue
+				}
+				delete(cands, cand.id)
+
+				input := getMatchInput(item)
+				for exp, id := range mc.ids {
+					if input != nil && s.isMatched(ctx, exp, input) {
+						hits = append(hits, &matchHit{
+							id:   cand.id,
+							ts:   cand.ts,
+							expr: id,
+						})
+					}
+				}
+			}
+
+			return s.saveMatchHits(ctx, hits)
+		}); err != nil {
 			return time.Time{}, err
 		}
 
-		for seq, cand := range cands {
-			item, ok := logs[seq]
-			if !ok || getItemID(item) != cand.id {
-				setFrom(cand.ts)
-				continue
-			}
-
-			input := getMatchInput(item)
-			for exp, id := range mc.ids {
-				if input != nil && s.isMatched(ctx, exp, input) {
-					hits = append(hits, &matchHit{
-						id:   cand.id,
-						ts:   cand.ts,
-						expr: id,
-					})
-				}
-			}
+		for _, cand := range cands {
+			setFrom(cand.ts)
 		}
-	}
-
-	if err := s.saveMatchHits(ctx, hits, from, mc); err != nil {
-		return time.Time{}, err
 	}
 
 	return ret, nil
@@ -641,54 +649,62 @@ func (s *Server) setEventLogs(ctx context.Context, events []*riskv1.Event) {
 		return
 	}
 
-	byID := make(map[string]*riskv1.Event)
-	ids := make([]any, 0, len(events))
-	for _, ev := range events {
-		byID[ev.Id] = ev
-		ids = append(ids, ev.Id)
-	}
+	ctx, cancel := context.WithTimeout(ctx, eventLogsTimeout)
+	defer cancel()
 
-	seqs := make(map[riskv1.Event_Kind]map[uint64]*riskv1.Event)
-	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT id, kind, seq FROM event WHERE seq IS NOT NULL AND id IN (%s)`,
-		placeholders(len(ids))), ids, func(row rowScanner) error {
-		var id string
+	minTs := events[0].CreatedAt.AsTime()
+	maxTs := minTs
+	byID := make(map[string]*riskv1.Event)
+	args := make([]any, 2, len(events)+2)
+	for _, ev := range events {
+		ts := ev.CreatedAt.AsTime()
+		if ts.Before(minTs) {
+			minTs = ts
+		}
+		if ts.After(maxTs) {
+			maxTs = ts
+		}
+		byID[ev.Id] = ev
+		args = append(args, ev.Id)
+	}
+	args[0], args[1] = minTs, maxTs
+
+	seqs := make(map[riskv1.Event_Kind][]uint64)
+	if err := queryRows(ctx, s.db, `SELECT kind, seq FROM event WHERE ts >= ? AND ts <= ? AND seq IS NOT NULL AND id IN (`+
+		placeholders(len(events))+`)`, args, func(row rowScanner) error {
 		var kind riskv1.Event_Kind
 		var seq uint64
-		if err := row.Scan(&id, &kind, &seq); err != nil {
+		if err := row.Scan(&kind, &seq); err != nil {
 			return err
 		}
-		if seqs[kind] == nil {
-			seqs[kind] = make(map[uint64]*riskv1.Event)
-		}
-		seqs[kind][seq] = byID[id]
+		seqs[kind] = append(seqs[kind], seq)
 		return nil
 	}); err != nil {
 		zap.L().Warn("Could not get the seqs of the Events", zap.Error(err))
 		return
 	}
 
-	for kind, items := range seqs {
+	size := 0
+	for kind, kindSeqs := range seqs {
 		state, err := s.getSourceState(ctx, s.db, kind)
 		if err != nil {
 			zap.L().Warn("Could not get the source state", zap.Error(err))
 			continue
 		}
 
-		list := make([]uint64, 0, len(items))
-		for seq := range items {
-			list = append(list, seq)
-		}
-
-		logs, err := s.readLogsBySeq(ctx, kind, state.epoch, list)
-		if err != nil {
-			zap.L().Warn("Could not get the logs of the Events", zap.Error(err))
-			continue
-		}
-
-		for seq, ev := range items {
-			if item, ok := logs[seq]; ok && getItemID(item) == ev.Id {
+		if err := s.readLogsBySeq(ctx, kind, state.epoch, kindSeqs, func(logs []*criskv1.ReadLogsResponse_Item) error {
+			for _, item := range logs {
+				ev, ok := byID[getItemID(item)]
+				itemSize := proto.Size(item)
+				if !ok || size+itemSize > maxEventLogBytes {
+					continue
+				}
+				size += itemSize
 				setEventLog(ev, item)
 			}
+			return nil
+		}); err != nil {
+			zap.L().Warn("Could not get the logs of the Events", zap.Error(err))
 		}
 	}
 }

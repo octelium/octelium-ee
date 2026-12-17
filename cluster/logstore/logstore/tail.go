@@ -254,15 +254,16 @@ func (s *Server) getLogs(ctx context.Context, req *criskv1.GetLogsRequest) (*cri
 		return ret, nil
 	}
 
-	args := make([]any, 0, len(seqs))
+	args := []any{seqs[0], seqs[len(seqs)-1]}
 	items := make([]string, 0, len(seqs))
 	for _, seq := range seqs {
 		args = append(args, seq)
 		items = append(items, fmt.Sprintf("$%d", len(args)))
 	}
 
-	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`SELECT %s, rsc FROM %s WHERE %s IN (%s) ORDER BY %s`,
-		colIngestSeq, table, colIngestSeq, strings.Join(items, ", "), colIngestSeq), args...)
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(
+		`SELECT %s, rsc FROM %s WHERE %s BETWEEN $1 AND $2 AND %s IN (%s) ORDER BY %s`,
+		colIngestSeq, table, colIngestSeq, colIngestSeq, strings.Join(items, ", "), colIngestSeq), args...)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}

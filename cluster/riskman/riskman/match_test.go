@@ -9,17 +9,23 @@
 package riskman
 
 import (
+	"context"
 	"errors"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/octelium/octelium/apis/cluster/criskv1"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/proto"
 )
 
 const testSessionMatch = `ctx.authenticationLog.entry.sessionRef.name == "sess-1"`
@@ -281,6 +287,87 @@ func TestBackfillMatches(t *testing.T) {
 	assert.Equal(t, testBase.Add(4*time.Minute+time.Microsecond), from)
 }
 
+func TestBackfillMatchesReset(t *testing.T) {
+	ts := newTestServer(t)
+	now := testBase.Add(11 * time.Minute)
+
+	items := []*criskv1.ReadLogsResponse_Item{
+		newTailAuthItem(1, "auth-3", testBase.Add(6*time.Minute), "sess-1", "fr"),
+		newTailAuthItem(2, "auth-4", testBase.Add(7*time.Minute), "sess-1", "fr"),
+	}
+	ts.insertTailItems(t,
+		newTailAuthItem(1, "auth-1", testBase.Add(time.Minute), "sess-1", "fr"),
+		newTailAuthItem(2, "auth-2", testBase.Add(2*time.Minute), "sess-1", "fr"))
+	ts.insertTailItems(t, items...)
+	ts.setWatermarks(t, testBase.Add(10*time.Minute))
+	ts.setLogStore(items...)
+
+	rule := newTestRule("sessions", newSessionMatchSpec())
+	ts.activate(t, rule, testBase)
+	require.Nil(t, ts.srv.syncExprs(ts.ctx, []*riskv1.DetectionRule{rule}, now))
+	ts.run(t, rule, now)
+
+	assert.Equal(t, testBase.Add(2*time.Minute+time.Microsecond), ts.getRuleState(t, rule.Metadata.Uid).matchFrom)
+	assert.Equal(t, []string{"auth-3/1", "auth-4/1"}, ts.getMatchHits(t))
+
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 1)
+	det, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: detections[0].item.Metadata.Uid})
+	require.Nil(t, err)
+	require.Len(t, det.Status.Events, 2)
+	for _, ev := range det.Status.Events {
+		assert.Equal(t, ev.Id, ev.GetAuthenticationLog().GetMetadata().GetId())
+	}
+}
+
+func TestRunRuleMatchUsers(t *testing.T) {
+	now := testBase.Add(11 * time.Minute)
+	items := newSessionMatchItems()
+
+	for _, tc := range []struct {
+		name   string
+		filter *riskv1.EventFilter
+		count  int
+	}{
+		{"match", matchOf(testSessionMatch), 1},
+		{"not", notOf(matchOf(testSessionMatch)), 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestServer(t)
+			ts.insertTailItems(t, items...)
+			ts.setWatermarks(t, testBase.Add(10*time.Minute))
+			ts.setLogStore(items...)
+
+			spec := newSessionMatchSpec()
+			spec.Filter = allOf(kindOf(riskv1.Event_AUTHENTICATION), groupOf("devs"), tc.filter)
+			rule := newTestRule("sessions", spec)
+			ts.activate(t, rule, testBase)
+			require.Nil(t, ts.srv.syncExprs(ts.ctx, []*riskv1.DetectionRule{rule}, now))
+
+			ts.run(t, rule, now)
+			assert.Equal(t, testBase, ts.getRuleState(t, rule.Metadata.Uid).evaluatedThrough)
+			assert.Equal(t, []string{"auth-1/1", "auth-2/1", "auth-4/1"}, ts.getMatchHits(t))
+
+			ts.coreC.users = []*corev1.User{
+				{
+					Metadata: &metav1.Metadata{
+						Uid:  "uid-alice",
+						Name: "alice",
+					},
+					Spec: &corev1.User_Spec{
+						Type:   corev1.User_Spec_HUMAN,
+						Groups: []string{"devs"},
+					},
+				},
+			}
+			require.Nil(t, ts.srv.syncUsers(ts.ctx))
+
+			ts.run(t, rule, now)
+			assert.Len(t, ts.getDetections(t, rule.Metadata.Uid), tc.count)
+		})
+	}
+}
+
 func TestPreviewDetectionRuleMatch(t *testing.T) {
 	ts := newTestServer(t)
 	now := testBase.Add(11 * time.Minute)
@@ -380,4 +467,68 @@ func TestGetDetectionEventLogs(t *testing.T) {
 	for _, ev := range det.Status.Events {
 		assert.Nil(t, ev.Log)
 	}
+}
+
+type deadlineTailC struct {
+	*fakeTailC
+	deadline time.Time
+}
+
+func (c *deadlineTailC) GetLogs(ctx context.Context,
+	req *criskv1.GetLogsRequest, opts ...grpc.CallOption) (*criskv1.GetLogsResponse, error) {
+	c.deadline, _ = ctx.Deadline()
+	return c.fakeTailC.GetLogs(ctx, req, opts...)
+}
+
+func TestSetEventLogsTimeout(t *testing.T) {
+	ts := newTestServer(t)
+
+	items := newSessionMatchItems()
+	ts.insertTailItems(t, items...)
+	ts.setWatermarks(t, testBase.Add(10*time.Minute))
+	ts.setLogStore(items...)
+	tailC := &deadlineTailC{fakeTailC: ts.tailC}
+	ts.srv.tailC = tailC
+
+	events := []*riskv1.Event{getEventRecord(items[0]).ev, getEventRecord(items[3]).ev}
+	ts.srv.setEventLogs(ts.ctx, events)
+	for _, ev := range events {
+		assert.Equal(t, ev.Id, ev.GetAuthenticationLog().GetMetadata().GetId())
+	}
+	assert.WithinDuration(t, time.Now().Add(eventLogsTimeout), tailC.deadline, 2*time.Second)
+}
+
+func TestSetEventLogsByteBudget(t *testing.T) {
+	ts := newTestServer(t)
+
+	var items []*criskv1.ReadLogsResponse_Item
+	var events []*riskv1.Event
+	for i := range 5 {
+		item := newTailAccessItem(uint64(i+1), fmt.Sprintf("access-%d", i+1),
+			testBase.Add(time.Duration(i)*time.Second), "sess-1")
+		item.GetAccessLog().Entry.Info = &corev1.AccessLog_Entry_Info{
+			Type: &corev1.AccessLog_Entry_Info_Mcp{
+				Mcp: &corev1.AccessLog_Entry_Info_MCP{
+					Name: strings.Repeat("x", 900<<10),
+				},
+			},
+		}
+		items = append(items, item)
+		events = append(events, getEventRecord(item).ev)
+	}
+	ts.insertTailItems(t, items...)
+	ts.setWatermarks(t, testBase.Add(10*time.Minute))
+	ts.setLogStore(items...)
+
+	ts.srv.setEventLogs(ts.ctx, events)
+
+	size, count := 0, 0
+	for _, ev := range events {
+		size += proto.Size(ev)
+		if ev.GetAccessLog() != nil {
+			count++
+		}
+	}
+	assert.Equal(t, 3, count)
+	assert.Less(t, size, 4<<20)
 }

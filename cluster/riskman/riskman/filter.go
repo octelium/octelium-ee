@@ -248,7 +248,8 @@ func (b *builder) necessary(f *riskv1.EventFilter) (string, error) {
 	}
 
 	switch f.GetType().(type) {
-	case nil, *riskv1.EventFilter_Not, *riskv1.EventFilter_Match:
+	case nil, *riskv1.EventFilter_Not, *riskv1.EventFilter_Match,
+		*riskv1.EventFilter_UserType, *riskv1.EventFilter_GroupRef:
 		return "true", nil
 	case *riskv1.EventFilter_All_:
 		return join(f.GetAll().GetOf(), " AND ")

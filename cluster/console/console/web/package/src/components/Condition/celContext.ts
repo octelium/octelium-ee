@@ -637,7 +637,7 @@ export const celContexts: Record<CELContext, CELContextDef> = {
     examples: [
       {
         title: "Kubernetes exec",
-        expr: 'ctx.accessLog.entry.info.kubernetes.verb == "create" && ctx.accessLog.entry.info.kubernetes.subresource == "exec"',
+        expr: 'ctx.accessLog.entry.info.kubernetes.subresource == "exec"',
       },
       {
         title: "HTTP path prefix",

@@ -124,7 +124,7 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
                           <LogEditor item={log} />
                         </span>
                       ) : (
-                        <span className="text-micro text-slate-400">The log is no longer stored</span>
+                        <span className="text-micro text-slate-400">The log is not available</span>
                       )}
                       {event.flags.length > 0 && (
                         <Chips>

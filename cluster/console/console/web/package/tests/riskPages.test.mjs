@@ -1261,7 +1261,7 @@ describe("Risk pages", () => {
     await events();
     await page.getByText("CREDENTIAL alice-password", { exact: true }).waitFor();
     await page.getByText("IDENTITY_PROVIDER github", { exact: true }).waitFor();
-    assert.equal(await page.getByText("The log is no longer stored").count(), 1);
+    assert.equal(await page.getByText("The log is not available").count(), 1);
     await page.getByRole("button", { name: "JSON" }).first().click();
     await page.getByText("AuthenticationLog", { exact: true }).waitFor();
 
