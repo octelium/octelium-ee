@@ -1,5 +1,6 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import DurationPicker from "@/components/DurationPicker";
+import EmptyState from "@/components/EmptyState";
 import { formatSeconds } from "@/components/ResourceLayout/overview";
 import { useFormIssues } from "@/utils/forms";
 import { Button } from "@mantine/core";
@@ -44,8 +45,10 @@ import {
   specIssues,
 } from "./rules";
 import {
-  sortTemplates,
+  EMPTY_TEMPLATE_FILTER,
+  filterTemplates,
   TemplateCard,
+  TemplateFilter,
   useDetectionRuleTemplates,
 } from "./Templates";
 
@@ -56,48 +59,13 @@ const TemplatePicker = (props: {
   onBlank: (kind: RuleKind) => void;
 }) => {
   const templates = useDetectionRuleTemplates();
+  const [filter, setFilter] = React.useState(EMPTY_TEMPLATE_FILTER);
+  const items = filterTemplates(templates.data ?? [], filter);
   return (
     <section className="flex flex-col gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-4">
-      <span className="flex items-start gap-2.5">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500">
-          <LayoutTemplate size={12} strokeWidth={2.3} />
-        </span>
-        <span className="flex min-w-0 flex-col">
-          <span className="text-body font-semibold text-slate-800">
-            Start from a built-in Detection Rule
-          </span>
-          <span className="text-xs leading-5 text-slate-500">
-            Each one is tuned for a known attack. Every field can be changed
-            afterwards.
-          </span>
-        </span>
-      </span>
-      {templates.isLoading && (
-        <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3">
-          {[0, 1, 2].map((key) => (
-            <div
-              key={key}
-              className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white"
-            />
-          ))}
-        </div>
-      )}
-      {templates.data && (
-        <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3">
-          {sortTemplates(templates.data).map((template) => (
-            <TemplateCard
-              key={template.name}
-              compact
-              template={template}
-              actionLabel="Use"
-              onPick={props.onPick}
-            />
-          ))}
-        </div>
-      )}
-      <div className="flex flex-col gap-2 border-t border-slate-200 pt-3">
+      <div className="flex flex-col gap-2 border-b border-slate-200 pb-3">
         <span className="text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
-          Or start from a blank rule
+          Start from a blank rule
         </span>
         <div className="flex flex-wrap gap-2">
           {(Object.keys(RULE_META) as RuleKind[]).map((kind) => {
@@ -116,6 +84,53 @@ const TemplatePicker = (props: {
           })}
         </div>
       </div>
+      <span className="flex items-start gap-2.5">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500">
+          <LayoutTemplate size={12} strokeWidth={2.3} />
+        </span>
+        <span className="flex min-w-0 flex-col">
+          <span className="text-body font-semibold text-slate-800">
+            Or start from a built-in Detection Rule
+          </span>
+          <span className="text-xs leading-5 text-slate-500">
+            Each one is tuned for a known attack. Every field can be changed
+            afterwards.
+          </span>
+        </span>
+      </span>
+      {templates.isLoading && (
+        <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          {[0, 1, 2].map((key) => (
+            <div
+              key={key}
+              className="h-28 animate-pulse rounded-xl border border-slate-200 bg-white"
+            />
+          ))}
+        </div>
+      )}
+      {templates.data && (
+        <TemplateFilter
+          templates={templates.data}
+          value={filter}
+          onChange={setFilter}
+        />
+      )}
+      {templates.data && items.length === 0 && (
+        <EmptyState title="No template matches" />
+      )}
+      {items.length > 0 && (
+        <div className="grid grid-cols-1 gap-2 @2xl:grid-cols-2 @5xl:grid-cols-3">
+          {items.map((template) => (
+            <TemplateCard
+              key={template.name}
+              compact
+              template={template}
+              actionLabel="Use"
+              onPick={props.onPick}
+            />
+          ))}
+        </div>
+      )}
     </section>
   );
 };

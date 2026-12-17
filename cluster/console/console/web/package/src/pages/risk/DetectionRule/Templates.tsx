@@ -3,9 +3,39 @@ import { Metadata } from "@/apis/metav1/metav1";
 import { twMerge } from "@/lib/utils";
 import { getClientRisk } from "@/utils/client";
 import { resourceToYAML } from "@/utils/pb";
+import { TextInput } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
+import { Search } from "lucide-react";
 import { RULE_META, SeverityBadge } from "../common";
+import { ChipToggles } from "../edit";
 import { describeRule, getRuleKind } from "./rules";
+
+export const TEMPLATE_CATEGORIES: {
+  value: RiskP.DetectionRuleTemplate_Category;
+  label: string;
+}[] = [
+  {
+    value: RiskP.DetectionRuleTemplate_Category.AUTHENTICATION,
+    label: "Authentication",
+  },
+  { value: RiskP.DetectionRuleTemplate_Category.ACCESS, label: "Access" },
+  {
+    value: RiskP.DetectionRuleTemplate_Category.INFRASTRUCTURE,
+    label: "Infrastructure",
+  },
+  {
+    value: RiskP.DetectionRuleTemplate_Category.NETWORK,
+    label: "Web and network",
+  },
+  { value: RiskP.DetectionRuleTemplate_Category.AI, label: "AI" },
+  {
+    value: RiskP.DetectionRuleTemplate_Category.ADMINISTRATION,
+    label: "Administration",
+  },
+];
+
+const categoryLabel = (category: RiskP.DetectionRuleTemplate_Category) =>
+  TEMPLATE_CATEGORIES.find((item) => item.value === category)?.label ?? "";
 
 export const useDetectionRuleTemplates = () =>
   useQuery({
@@ -83,6 +113,9 @@ export const TemplateCard = (props: {
       )}
       <span className="mt-auto flex min-w-0 items-center gap-3 border-t border-slate-100 pt-2 text-micro text-slate-500">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
+          {categoryLabel(template.category) && (
+            <span>{categoryLabel(template.category)}</span>
+          )}
           {kind && <span>{RULE_META[kind].label}</span>}
           {(template.spec?.mitreTechniqueIDs ?? []).map((id) => (
             <span key={id} className="font-mono">
@@ -103,9 +136,80 @@ export const TemplateCard = (props: {
   );
 };
 
-export const sortTemplates = (templates: RiskP.DetectionRuleTemplate[]) =>
+const sortTemplates = (templates: RiskP.DetectionRuleTemplate[]) =>
   [...templates].sort(
     (a, b) =>
       (b.spec?.severity ?? 0) - (a.spec?.severity ?? 0) ||
       a.name.localeCompare(b.name),
   );
+
+export type TemplateFilterValue = {
+  query: string;
+  categories: RiskP.DetectionRuleTemplate_Category[];
+};
+
+export const EMPTY_TEMPLATE_FILTER: TemplateFilterValue = {
+  query: "",
+  categories: [],
+};
+
+const matchesQuery = (template: RiskP.DetectionRuleTemplate, query: string) =>
+  !query ||
+  [
+    template.name,
+    template.displayName,
+    template.description,
+    categoryLabel(template.category),
+    ...(template.spec?.mitreTechniqueIDs ?? []),
+  ].some((value) => value.toLowerCase().includes(query.toLowerCase()));
+
+export const filterTemplates = (
+  templates: RiskP.DetectionRuleTemplate[],
+  filter: TemplateFilterValue,
+) =>
+  sortTemplates(templates).filter(
+    (template) =>
+      (filter.categories.length === 0 ||
+        filter.categories.includes(template.category)) &&
+      matchesQuery(template, filter.query.trim()),
+  );
+
+export const TemplateFilter = (props: {
+  templates: RiskP.DetectionRuleTemplate[];
+  value: TemplateFilterValue;
+  onChange: (value: TemplateFilterValue) => void;
+}) => {
+  const options = TEMPLATE_CATEGORIES.map((item) => ({
+    ...item,
+    count: props.templates.filter(
+      (template) => template.category === item.value,
+    ).length,
+  })).filter((item) => item.count > 0);
+  return (
+    <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2">
+      <TextInput
+        size="xs"
+        className="w-full sm:w-80"
+        aria-label="Search templates"
+        placeholder="Name, description or ATT&CK technique"
+        leftSection={<Search size={12} />}
+        value={props.value.query}
+        onChange={(event) =>
+          props.onChange({ ...props.value, query: event.currentTarget.value })
+        }
+      />
+      {options.length > 1 && (
+        <ChipToggles
+          label="Template categories"
+          hideLabel
+          value={props.value.categories}
+          options={options.map((item) => ({
+            value: item.value,
+            label: `${item.label} (${item.count})`,
+          }))}
+          onChange={(categories) => props.onChange({ ...props.value, categories })}
+        />
+      )}
+    </div>
+  );
+};

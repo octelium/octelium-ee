@@ -1024,7 +1024,7 @@ describe("Risk pages", () => {
       await page.setViewportSize({ width, height: 1000 });
       for (const [path, ready] of [
         ["/risk", () => page.getByText("Raised in the last 24 hours, by severity").waitFor()],
-        ["/risk/templates", () => page.getByText("Password spray from a single source").first().waitFor()],
+        ["/risk/templates", () => page.getByText("Failed authentications of many Users from one IP address").first().waitFor()],
         ["/risk/entities", () => page.getByText("Confirmed phishing victim", { exact: false }).waitFor()],
         ["/risk/rules", () => page.getByText("llm-guardrail-violations").first().waitFor()],
         ["/risk/rules/bulk-deletions", overview],
@@ -1356,15 +1356,15 @@ describe("Risk pages", () => {
   it("creates a Detection Rule from a built-in template", async () => {
     await open("/risk/templates");
     await page
-      .getByRole("button", { name: "Create Detection Rule: Password spray from a single source" })
+      .getByRole("button", { name: "Create Detection Rule: Failed authentications of many Users from one IP address" })
       .click();
     await page.getByText("What it detects").waitFor();
     assert.equal(await location(), "/risk/rules/create");
-    assert.equal(await page.getByRole("textbox", { name: /^Name/ }).inputValue(), "password-spray");
+    assert.equal(await page.getByRole("textbox", { name: /^Name/ }).inputValue(), "many-users-one-ip-failures");
     assert.equal(await radio("Rule", "Threshold").getAttribute("aria-checked"), "true");
     await page.getByRole("button", { name: "Create DetectionRule" }).click();
     const request = await waitForCall("createDetectionRule");
-    assert.equal(request.metadata.name, "password-spray");
+    assert.equal(request.metadata.name, "many-users-one-ip-failures");
     assert.deepEqual(request.spec.threshold, {
       groupBy: ["SOURCE_IP"],
       distinctCounts: [{ field: "USER", min: 10 }],
@@ -1372,7 +1372,41 @@ describe("Risk pages", () => {
     });
     assert.deepEqual(request.spec.filter, authentication("FAILURE"));
     assert.equal(request.spec.severity, "HIGH");
-    assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1110.003"]);
+    assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1110"]);
+  });
+
+  it("filters the templates by category", async () => {
+    await open("/risk/templates");
+    const card = (name) => page.getByRole("button", { name: `Create Detection Rule: ${name}` });
+    const category = (name) =>
+      page.getByRole("group", { name: "Template categories" }).getByRole("button", { name });
+    await card("Impossible travel").waitFor();
+    assert.equal(await category("Infrastructure").count(), 0);
+    await category("AI (1)").click();
+    await card("Impossible travel").waitFor({ state: "detached" });
+    assert.equal(await page.getByRole("button", { name: /^Create Detection Rule: / }).count(), 1);
+    await category("Administration (1)").click();
+    await card("Bulk deletion of Cluster resources").waitFor();
+    assert.equal(await page.getByRole("button", { name: /^Create Detection Rule: / }).count(), 2);
+    await page.getByRole("textbox", { name: "Search templates" }).fill("impossible");
+    await page.getByText("No template matches").waitFor();
+    await category("AI (1)").click();
+    await category("Administration (1)").click();
+    await card("Impossible travel").waitFor();
+  });
+
+  it("filters the templates of a new Detection Rule", async () => {
+    await open("/risk/rules/create");
+    await page.getByRole("button", { name: "Use: Impossible travel" }).waitFor();
+    await page
+      .getByRole("group", { name: "Template categories" })
+      .getByRole("button", { name: "AI (1)" })
+      .click();
+    await page.getByRole("button", { name: "Use: Impossible travel" }).waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Use: Repeated LLM guardrail violations" }).click();
+    await page.getByText("What it detects").waitFor();
+    assert.equal(await radio("Rule", "Threshold").getAttribute("aria-checked"), "true");
+    await page.getByText("T1699").first().waitFor();
   });
 
   it("marks the templates of existing Detection Rules and searches them", async () => {
@@ -1380,7 +1414,7 @@ describe("Risk pages", () => {
     const card = (name) => page.getByRole("button", { name: `Create Detection Rule: ${name}` });
     await card("Impossible travel").waitFor();
     assert.match(await card("Impossible travel").textContent(), /Already created/);
-    assert.doesNotMatch(await card("Password spray from a single source").textContent(), /Already created/);
+    assert.doesNotMatch(await card("Failed authentications of many Users from one IP address").textContent(), /Already created/);
     await page.getByRole("textbox", { name: "Search templates" }).fill("t1699");
     await card("Impossible travel").waitFor({ state: "detached" });
     await card("Repeated LLM guardrail violations").waitFor();

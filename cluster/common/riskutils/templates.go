@@ -10,6 +10,7 @@ package riskutils
 
 import (
 	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -43,6 +44,132 @@ func matchAny(of ...*riskv1.EventFilter) *riskv1.EventFilter {
 	}
 }
 
+func matchKind(arg riskv1.Event_Kind) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Kind{
+			Kind: arg,
+		},
+	}
+}
+
+func matchOutcome(arg riskv1.Event_Outcome) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Outcome{
+			Outcome: arg,
+		},
+	}
+}
+
+func matchMode(arg corev1.Service_Spec_Mode) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Mode{
+			Mode: arg,
+		},
+	}
+}
+
+func matchFlag(arg riskv1.Event_Flag) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Flag{
+			Flag: arg,
+		},
+	}
+}
+
+func matchUserType(arg corev1.User_Spec_Type) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_UserType{
+			UserType: arg,
+		},
+	}
+}
+
+func matchCode(min, max int32) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Code{
+			Code: &riskv1.EventFilter_CodeRange{
+				Min: min,
+				Max: max,
+			},
+		},
+	}
+}
+
+func matchReason[T interface{ String() string }](arg T) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Reason{
+			Reason: &riskv1.EventFilter_StringMatch{
+				Type: &riskv1.EventFilter_StringMatch_Exact{
+					Exact: arg.String(),
+				},
+			},
+		},
+	}
+}
+
+func matchCEL(arg string) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Match{
+			Match: arg,
+		},
+	}
+}
+
+func matchNot(arg *riskv1.EventFilter) *riskv1.EventFilter {
+	return &riskv1.EventFilter{
+		Type: &riskv1.EventFilter_Not{
+			Not: arg,
+		},
+	}
+}
+
+func matchDeniedByPolicy() *riskv1.EventFilter {
+	return matchAll(
+		matchKind(riskv1.Event_ACCESS),
+		matchOutcome(riskv1.Event_DENIED),
+		matchAny(
+			matchReason(corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH),
+			matchReason(corev1.AccessLog_Entry_Common_Reason_NO_POLICY_MATCH),
+			matchReason(corev1.AccessLog_Entry_Common_Reason_SCOPE_UNAUTHORIZED),
+		),
+	)
+}
+
+func countEvents(min, window uint32, groupBy ...riskv1.Event_Field) *riskv1.DetectionRule_Spec_Threshold_ {
+	return &riskv1.DetectionRule_Spec_Threshold_{
+		Threshold: &riskv1.DetectionRule_Spec_Threshold{
+			GroupBy:  groupBy,
+			Window:   minutes(window),
+			MinCount: min,
+		},
+	}
+}
+
+func countDistinct(field riskv1.Event_Field, min, window uint32,
+	groupBy ...riskv1.Event_Field) *riskv1.DetectionRule_Spec_Threshold_ {
+	return &riskv1.DetectionRule_Spec_Threshold_{
+		Threshold: &riskv1.DetectionRule_Spec_Threshold{
+			GroupBy: groupBy,
+			Window:  minutes(window),
+			DistinctCounts: []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
+				{
+					Field: field,
+					Min:   min,
+				},
+			},
+		},
+	}
+}
+
+func firstSeen(field riskv1.Event_Field, groupBy ...riskv1.Event_Field) *riskv1.DetectionRule_Spec_NewValue_ {
+	return &riskv1.DetectionRule_Spec_NewValue_{
+		NewValue: &riskv1.DetectionRule_Spec_NewValue{
+			GroupBy: groupBy,
+			Fields:  []riskv1.Event_Field{field},
+		},
+	}
+}
+
 func userRisk() *riskv1.DetectionRule_Spec_Risk {
 	return &riskv1.DetectionRule_Spec_Risk{
 		Target: riskv1.EntityRisk_USER,
@@ -51,83 +178,122 @@ func userRisk() *riskv1.DetectionRule_Spec_Risk {
 
 var templates = []*riskv1.DetectionRuleTemplate{
 	{
-		Name:        "brute-force-then-success",
-		DisplayName: "Brute force followed by a success",
-		Description: "Repeated authentication failures of a User followed by a successful authentication within an hour. A User who mistypes their own password many times before it succeeds also matches.",
+		Name:        "mfa-failures-then-success",
+		DisplayName: "Repeated MFA failures followed by a success",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "An Authenticator of a User (e.g. TOTP, FIDO or TPM) fails at least 5 times, then succeeds within 30 minutes. It can be someone who guesses one-time codes after stealing the first factor. A User who mistypes the code many times also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1110", "T1078"},
-			Risk:              userRisk(),
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchCEL(`ctx.authenticationLog.entry.authentication.info.type == "AUTHENTICATOR"`),
+			),
+			Risk: userRisk(),
 			Type: &riskv1.DetectionRule_Spec_Sequence_{
 				Sequence: &riskv1.DetectionRule_Spec_Sequence{
 					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
 					First: matchAll(
-						&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
-						&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_FAILURE}},
+						matchOutcome(riskv1.Event_FAILURE),
+						matchReason(enterprisev1.AuthenticationLog_Entry_Failure_INVALID_CREDENTIAL),
 					),
 					MinFirstCount: 5,
-					Last: matchAll(
-						&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
-						&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_SUCCESS}},
-					),
-					Window: minutes(60),
+					Last:          matchOutcome(riskv1.Event_SUCCESS),
+					Window:        minutes(30),
 				},
 			},
 		},
 	},
 	{
-		Name:        "password-spray",
-		DisplayName: "Password spray from a single source",
-		Description: "Authentication failures against many distinct Users from the same source IP address. A shared office or VPN egress IP address can also match.",
+		Name:        "many-users-one-ip-failures",
+		DisplayName: "Failed authentications of many Users from one IP address",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "At least 10 distinct Users fail to authenticate from the same IP address within 10 minutes. It can be someone who tries a set of stolen credentials. Only invalid or revoked credentials and deactivated or locked Users are counted, since the expired ones are common. A shared office or VPN egress IP address can also match. It requires ingress.useForwardedForHeader to be enabled in the ClusterConfig.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
-			MitreTechniqueIDs: []string{"T1110.003"},
+			MitreTechniqueIDs: []string{"T1110"},
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_FAILURE}},
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchOutcome(riskv1.Event_FAILURE),
+				matchAny(
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_INVALID_CREDENTIAL),
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_REVOKED_CREDENTIAL),
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_USER_DEACTIVATED),
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_USER_LOCKED),
+				),
 			),
-			Type: &riskv1.DetectionRule_Spec_Threshold_{
-				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy: []riskv1.Event_Field{riskv1.Event_SOURCE_IP},
-					Window:  minutes(10),
-					DistinctCounts: []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
-						{
-							Field: riskv1.Event_USER,
-							Min:   10,
-						},
-					},
-				},
-			},
+			Type: countDistinct(riskv1.Event_USER, 10, 10, riskv1.Event_SOURCE_IP),
 		},
 	},
 	{
 		Name:        "authentication-failure-burst",
-		DisplayName: "Authentication failure burst",
-		Description: "A burst of authentication failures for a single User. A client with an expired Credential that keeps retrying also matches.",
+		DisplayName: "Burst of failed authentications of a User",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "A User fails to authenticate at least 10 times within 15 minutes. It can be someone who guesses one-time codes or forges assertions. The failures of expired and revoked credentials are not counted since the clients that still have them keep retrying. A misconfigured workload also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1110"},
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_FAILURE}},
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchOutcome(riskv1.Event_FAILURE),
+				matchNot(matchAny(
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_EXPIRED_CREDENTIAL),
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_REVOKED_CREDENTIAL),
+				)),
 			),
 			Risk: userRisk(),
-			Type: &riskv1.DetectionRule_Spec_Threshold_{
-				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
-					Window:   minutes(15),
-					MinCount: 20,
-				},
-			},
+			Type: countEvents(10, 15, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "revoked-credential-use",
+		DisplayName: "Use of a revoked credential",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "A Credential or a refresh token is used after it was rotated, disabled or locked, or after its Session was locked or rejected. It can be a stolen token that is used after its owner renewed it. A workload that still has the old token, or a client that did not receive its renewed token, also matches. The tokens of deleted Credentials and Sessions do not match since their Users are not known.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1078", "T1550.001"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchOutcome(riskv1.Event_FAILURE),
+				matchReason(enterprisev1.AuthenticationLog_Entry_Failure_REVOKED_CREDENTIAL),
+			),
+			Risk:        userRisk(),
+			MergePeriod: minutes(1440),
+			Type:        countEvents(1, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "disabled-user-authentication",
+		DisplayName: "Authentication of a deactivated or locked User",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "A deactivated or locked User attempts to authenticate (e.g. a former employee, or a credential that was left in a script). The background refreshes of the Sessions that were already there are not counted.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1078"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchOutcome(riskv1.Event_FAILURE),
+				matchAny(
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_USER_DEACTIVATED),
+					matchReason(enterprisev1.AuthenticationLog_Entry_Failure_USER_LOCKED),
+				),
+				matchNot(matchCEL(`ctx.authenticationLog.entry.authentication.info.type == "REFRESH_TOKEN"`)),
+			),
+			Risk:        userRisk(),
+			MergePeriod: minutes(1440),
+			Type:        countEvents(1, 60, riskv1.Event_USER),
 		},
 	},
 	{
 		Name:        "impossible-travel",
 		DisplayName: "Impossible travel",
-		Description: "Two successful authentications of a User from locations too far apart for the time between them. VPNs, proxies and mobile carriers can also match because the location of an IP address is approximate.",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "A HUMAN User authenticates from two locations that are too far apart for the time between them. VPNs, proxies and mobile carriers can also match because the location of an IP address is approximate. It requires authentication.geolocation to be set in the ClusterConfig with a city or an enterprise database.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1078"},
+			Filter:            matchUserType(corev1.User_Spec_HUMAN),
 			Risk:              userRisk(),
 			Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
 				ImpossibleTravel: &riskv1.DetectionRule_Spec_ImpossibleTravel{},
@@ -137,115 +303,497 @@ var templates = []*riskv1.DetectionRuleTemplate{
 	{
 		Name:        "new-country",
 		DisplayName: "Authentication from a new country",
-		Description: "A User successfully authenticates from a country not seen for that User during the learning period. The first trip of a User to a country also matches.",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "A User authenticates from a country that they did not authenticate from in the last 14 days. A trip also matches. It requires authentication.geolocation to be set in the ClusterConfig.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1078"},
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_SUCCESS}},
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchOutcome(riskv1.Event_SUCCESS),
 			),
 			Risk: userRisk(),
-			Type: &riskv1.DetectionRule_Spec_NewValue_{
-				NewValue: &riskv1.DetectionRule_Spec_NewValue{
-					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
-					Fields:  []riskv1.Event_Field{riskv1.Event_COUNTRY},
-				},
-			},
+			Type: firstSeen(riskv1.Event_COUNTRY, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "workload-new-network",
+		DisplayName: "Workload authentication from a new network",
+		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
+		Description: "A WORKLOAD User authenticates from a network operator (i.e. ASN) that it did not authenticate from in the last 14 days. Workloads rarely move, so it can be a stolen credential that is used from elsewhere. A migration to another cloud provider or CI runner also matches. It requires authentication.geolocation to be set in the ClusterConfig with an enterprise database, since the other ones do not have the ASN.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1078", "T1550.001"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUTHENTICATION),
+				matchOutcome(riskv1.Event_SUCCESS),
+				matchUserType(corev1.User_Spec_WORKLOAD),
+			),
+			Risk: userRisk(),
+			Type: firstSeen(riskv1.Event_ASN, riskv1.Event_USER),
 		},
 	},
 	{
 		Name:        "denied-access-breadth",
-		DisplayName: "Denied access across many Services",
-		Description: "A User is denied access to many distinct Services in a short period of time. A new User that explores the Cluster before being granted access also matches.",
+		DisplayName: "Denied access to many Services",
+		Category:    riskv1.DetectionRuleTemplate_ACCESS,
+		Description: "The Policies or the scopes deny a User the access to at least 5 distinct Services within 15 minutes. It can be someone who explores the Cluster with a stolen Session. A new User who was not granted access yet also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1046"},
+			Filter:            matchDeniedByPolicy(),
+			Risk:              userRisk(),
+			Type:              countDistinct(riskv1.Event_SERVICE, 5, 15, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "denied-request-burst",
+		DisplayName: "Burst of denied requests to a Service",
+		Category:    riskv1.DetectionRuleTemplate_ACCESS,
+		Description: "The Policies or the scopes deny at least 50 requests of a User to the same Service within 10 minutes. It can be someone who probes what the Policies allow (e.g. the HTTP paths, the Kubernetes resources or the database queries). A client that keeps retrying a denied request also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1046"},
+			Filter:            matchDeniedByPolicy(),
+			Risk:              userRisk(),
+			Type:              countEvents(50, 10, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "workload-new-service",
+		DisplayName: "Workload access to a new Service",
+		Category:    riskv1.DetectionRuleTemplate_ACCESS,
+		Description: "A WORKLOAD User, such as a CI job or an AI agent, accesses a Service that it did not access in the last 14 days. It can be a stolen credential that is used to move to other Services. A new deployment also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1078", "T1021"},
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_ACCESS}},
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_DENIED}},
+				matchKind(riskv1.Event_ACCESS),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchUserType(corev1.User_Spec_WORKLOAD),
 			),
 			Risk: userRisk(),
-			Type: &riskv1.DetectionRule_Spec_Threshold_{
-				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
-					Window:  minutes(15),
-					DistinctCounts: []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
-						{
-							Field: riskv1.Event_SERVICE,
-							Min:   5,
-						},
-					},
-				},
-			},
+			Type: firstSeen(riskv1.Event_SERVICE, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "remote-access-fan-out",
+		DisplayName: "SSH or RDP access to many servers",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A HUMAN User accesses at least 10 distinct SSH or RDP Services within 10 minutes. It can be someone who moves from a server to another with a stolen Session. An administrator who uses a multi-server SSH tool also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1021"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_ACCESS),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchAny(
+					matchMode(corev1.Service_Spec_SSH),
+					matchMode(corev1.Service_Spec_RDP),
+					matchMode(corev1.Service_Spec_RDP_WEB),
+				),
+				matchUserType(corev1.User_Spec_HUMAN),
+			),
+			Risk: userRisk(),
+			Type: countDistinct(riskv1.Event_SERVICE, 10, 10, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "workload-ssh-shell",
+		DisplayName: "Interactive SSH shell of a workload",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A WORKLOAD User opens an interactive shell over SSH. Automation usually executes commands without a shell, so it can be a person who uses the credential of a workload. The tools that drive a shell (e.g. for network devices) also match.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1021.004", "T1059.004"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_SSH),
+				matchUserType(corev1.User_Spec_WORKLOAD),
+				matchCEL(`ctx.accessLog.entry.info.ssh.type == "SESSION_REQUEST_SHELL"`),
+			),
+			Risk:        userRisk(),
+			MergePeriod: minutes(1440),
+			Type:        countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "kubernetes-system-pod-exec",
+		DisplayName: "Command execution in a kube-system Pod",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A User executes a command in, attaches to or debugs a Pod of the kube-system namespace. These Pods usually have broad permissions over the Kubernetes cluster. The troubleshooting of an administrator also matches. Change the namespace in the expression to cover your own sensitive Pods.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1609"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_KUBERNETES),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchCEL(`ctx.accessLog.entry.info.kubernetes.resource == "pods" && ctx.accessLog.entry.info.kubernetes.namespace == "kube-system" && ctx.accessLog.entry.info.kubernetes.subresource in ["exec", "attach", "ephemeralcontainers"]`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "kubernetes-secrets-listing",
+		DisplayName: "Kubernetes Secrets listed across all the namespaces",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A User successfully lists or watches the Kubernetes Secrets of all the namespaces at once, which returns their contents. The tools that list their releases from the Secrets (e.g. helm list -A) also match.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1552.007"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_KUBERNETES),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchCode(200, 299),
+				matchCEL(`ctx.accessLog.entry.info.kubernetes.resource == "secrets" && ctx.accessLog.entry.info.kubernetes.verb in ["list", "watch"] && !has(ctx.accessLog.entry.info.kubernetes.namespace)`),
+			),
+			Risk:        userRisk(),
+			MergePeriod: minutes(1440),
+			Type:        countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "kubernetes-privilege-change",
+		DisplayName: "Change of the Kubernetes cluster permissions",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A User successfully creates or changes a ClusterRole or a ClusterRoleBinding, issues a ServiceAccount token or approves a certificate request. These give lasting privileges over the Kubernetes cluster that do not depend on Octelium. The installation of a Kubernetes operator also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1098.006"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_KUBERNETES),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchCode(200, 299),
+				matchCEL(`ctx.accessLog.entry.info.kubernetes.verb in ["create", "update", "patch"] && (ctx.accessLog.entry.info.kubernetes.resource in ["clusterroles", "clusterrolebindings"] || (ctx.accessLog.entry.info.kubernetes.resource == "serviceaccounts" && ctx.accessLog.entry.info.kubernetes.subresource == "token") || (ctx.accessLog.entry.info.kubernetes.resource == "certificatesigningrequests" && ctx.accessLog.entry.info.kubernetes.subresource == "approval"))`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "kubernetes-mass-deletion",
+		DisplayName: "Mass deletion of Kubernetes resources",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A User successfully deletes at least 30 Kubernetes resources within 10 minutes. The removal of a large application also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1485"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_KUBERNETES),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchCode(200, 299),
+				matchCEL(`ctx.accessLog.entry.info.kubernetes.verb in ["delete", "deletecollection"]`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(30, 10, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "postgres-dump",
+		DisplayName: "PostgreSQL database dump by a person",
+		Category:    riskv1.DetectionRuleTemplate_INFRASTRUCTURE,
+		Description: "A HUMAN User connects to a PostgreSQL Service with pg_dump or pg_dumpall, which export entire databases. The name of the application is reported by the client and can be changed. An expected manual backup also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1213.006"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_POSTGRES),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchUserType(corev1.User_Spec_HUMAN),
+				matchCEL(`ctx.accessLog.entry.info.postgres.start.applicationName in ["pg_dump", "pg_dumpall"]`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "http-scanning",
+		DisplayName: "Scanning of an HTTP Service",
+		Category:    riskv1.DetectionRuleTemplate_NETWORK,
+		Description: "A User receives at least 100 unauthorized, forbidden or not found responses from the same HTTP Service within 5 minutes. It can be a tool that looks for hidden paths or guesses the credentials of the application. A broken client that keeps polling also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1595.003"},
+			Filter: matchAll(
+				matchAny(
+					matchMode(corev1.Service_Spec_HTTP),
+					matchMode(corev1.Service_Spec_WEB),
+				),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchAny(
+					matchCode(401, 401),
+					matchCode(403, 404),
+				),
+			),
+			Risk: userRisk(),
+			Type: countEvents(100, 5, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "http-sensitive-paths",
+		DisplayName: "Probing of sensitive HTTP paths",
+		Category:    riskv1.DetectionRuleTemplate_NETWORK,
+		Description: "A User requests at least 3 paths that vulnerability scanners look for (e.g. /.env, /.git/config or /wp-config.php) from the same HTTP Service within 10 minutes. An authorized security scan also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1595.002"},
+			Filter: matchAll(
+				matchAny(
+					matchMode(corev1.Service_Spec_HTTP),
+					matchMode(corev1.Service_Spec_WEB),
+				),
+				matchCEL(`ctx.accessLog.entry.info.http.request.path.matches("(?i)^/(\\.env|\\.git/|\\.svn/|\\.aws/|\\.ssh/|\\.htpasswd|wp-config\\.php|phpinfo\\.php|cgi-bin/|actuator/heapdump)|/etc/passwd$")`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(3, 10, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "http-large-downloads",
+		DisplayName: "Repeated large downloads from an HTTP Service",
+		Category:    riskv1.DetectionRuleTemplate_NETWORK,
+		Description: "A HUMAN User downloads at least 10 responses of 100 MiB or more from the same HTTP Service within an hour. It can be an export of data before leaving the company. The Services that serve large files (e.g. artifact registries) also match.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1213"},
+			Filter: matchAll(
+				matchAny(
+					matchMode(corev1.Service_Spec_HTTP),
+					matchMode(corev1.Service_Spec_WEB),
+				),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchCode(200, 299),
+				matchUserType(corev1.User_Spec_HUMAN),
+				matchCEL(`uint(ctx.accessLog.entry.info.http.response.bodyBytes) >= 104857600u`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(10, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "cloud-metadata-access",
+		DisplayName: "Access to the cloud metadata service through a proxy",
+		Category:    riskv1.DetectionRuleTemplate_NETWORK,
+		Description: "A User connects, through an SSH port forwarding or a SOCKS5 Service, to the instance metadata service of a cloud provider, which gives out the cloud credentials of the server. There is rarely a legitimate reason for it.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1552.005"},
+			Filter: matchAll(
+				matchAny(
+					matchMode(corev1.Service_Spec_SSH),
+					matchMode(corev1.Service_Spec_SOCKS5),
+				),
+				matchCEL(`ctx.accessLog.entry.info.ssh.directTCPIPStart.host in ["169.254.169.254", "fd00:ec2::254", "100.100.100.200", "metadata.google.internal"] || ctx.accessLog.entry.info.socks5.host in ["169.254.169.254", "fd00:ec2::254", "100.100.100.200", "metadata.google.internal"]`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "dns-tunneling",
+		DisplayName: "Possible DNS tunneling",
+		Category:    riskv1.DetectionRuleTemplate_NETWORK,
+		Description: "A User resolves at least 50 names of 100 characters or more through a DNS Service within 5 minutes. It can be a tool that hides data inside DNS queries. Some antivirus and content delivery lookups have long names and also match.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1071.004", "T1572"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_DNS),
+				matchCEL(`size(ctx.accessLog.entry.info.dns.name) >= 100`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(50, 5, riskv1.Event_USER),
 		},
 	},
 	{
 		Name:        "llm-guardrail-violations",
 		DisplayName: "Repeated LLM guardrail violations",
-		Description: "A User repeatedly triggers denying guardrails of LLM Services, on either the request or the response.",
+		Category:    riskv1.DetectionRuleTemplate_AI,
+		Description: "The guardrails of the LLM Services, or the content filters of the LLM providers, stop at least 5 requests or responses of a User within an hour. It can be someone who attempts to bypass the restrictions of a model or an application that leaks sensitive data. A guardrail with a broad pattern also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1699"},
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Mode{Mode: corev1.Service_Spec_LLM}},
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_GUARDRAIL_DENIED}},
+				matchMode(corev1.Service_Spec_LLM),
+				matchAny(
+					matchFlag(riskv1.Event_GUARDRAIL_DENIED),
+					matchFlag(riskv1.Event_CONTENT_FILTERED),
+				),
 			),
 			Risk: userRisk(),
-			Type: &riskv1.DetectionRule_Spec_Threshold_{
-				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
-					Window:   minutes(60),
-					MinCount: 5,
-				},
-			},
+			Type: countEvents(5, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "llm-token-limit-exceeded",
+		DisplayName: "Repeatedly exceeded LLM token limit",
+		Category:    riskv1.DetectionRuleTemplate_AI,
+		Description: "The token rate limits of the LLM Services deny at least 20 requests of a User within an hour. It can be a stolen credential that is used to consume the model, or an AI agent in a loop. A limit that is too low also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1496.004"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_LLM),
+				matchFlag(riskv1.Event_TOKEN_RATE_LIMITED),
+			),
+			Risk: userRisk(),
+			Type: countEvents(20, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "mcp-blocked-tool-calls",
+		DisplayName: "Repeated blocked MCP tool calls",
+		Category:    riskv1.DetectionRuleTemplate_AI,
+		Description: "The Policies or the guardrails of the MCP Services block at least 5 tool calls of a User within 30 minutes. It can be an AI agent that was manipulated into calling tools that it must not use. An agent whose tools are not all allowed yet also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity: riskv1.Severity_MEDIUM,
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_MCP),
+				matchAny(
+					matchOutcome(riskv1.Event_DENIED),
+					matchCode(-40005, -40005),
+				),
+				matchCEL(`ctx.accessLog.entry.info.mcp.method == "tools/call"`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(5, 30, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "mcp-destructive-tool-calls",
+		DisplayName: "Burst of destructive MCP tool calls",
+		Category:    riskv1.DetectionRuleTemplate_AI,
+		Description: "A User calls MCP tools whose names suggest a deletion (e.g. delete_issue or dropTable) at least 10 times within 10 minutes. It can be an AI agent that makes destructive changes at scale. A requested cleanup also matches. Add the names of your own sensitive tools to the expression.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1485"},
+			Filter: matchAll(
+				matchMode(corev1.Service_Spec_MCP),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchCEL(`ctx.accessLog.entry.info.mcp.method == "tools/call" && ctx.accessLog.entry.info.mcp.name.matches("(?i)(delete|destroy|purge|truncate|terminate|wipe|drop[_-]?(table|database|schema|collection|index))")`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(10, 10, riskv1.Event_USER),
 		},
 	},
 	{
 		Name:        "mcp-tool-errors",
-		DisplayName: "MCP tool and protocol error burst",
-		Description: "A User causes many MCP tool or protocol errors on the same Service. A broken MCP client or tool also matches.",
+		DisplayName: "Burst of MCP errors",
+		Category:    riskv1.DetectionRuleTemplate_AI,
+		Description: "A User receives at least 20 tool or protocol errors from the same MCP Service within an hour. It can be an AI agent in a loop or someone who probes the tools. The errors of the requests that Octelium itself blocks are not counted. A broken MCP client or tool also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_LOW,
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Mode{Mode: corev1.Service_Spec_MCP}},
+				matchMode(corev1.Service_Spec_MCP),
+				matchOutcome(riskv1.Event_ALLOWED),
 				matchAny(
-					&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_TOOL_ERROR}},
-					&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_PROTOCOL_ERROR}},
+					matchFlag(riskv1.Event_TOOL_ERROR),
+					matchFlag(riskv1.Event_PROTOCOL_ERROR),
 				),
+				matchNot(matchCode(-40005, -40001)),
 			),
-			Type: &riskv1.DetectionRule_Spec_Threshold_{
-				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy:  []riskv1.Event_Field{riskv1.Event_USER, riskv1.Event_SERVICE},
-					Window:   minutes(60),
-					MinCount: 20,
-				},
-			},
+			Risk: userRisk(),
+			Type: countEvents(20, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
 		},
 	},
 	{
 		Name:        "bulk-deletions",
-		DisplayName: "Bulk resource deletions",
-		Description: "A User deletes many Cluster resources in a short period of time. A planned cleanup also matches.",
+		DisplayName: "Bulk deletion of Cluster resources",
+		Category:    riskv1.DetectionRuleTemplate_ADMINISTRATION,
+		Description: "A User deletes at least 20 resources of the Cluster (e.g. Users, Services or Policies) within 15 minutes. A planned cleanup also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
-			MitreTechniqueIDs: []string{"T1485"},
+			MitreTechniqueIDs: []string{"T1485", "T1531"},
 			Filter: matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUDIT}},
-				&riskv1.EventFilter{
-					Type: &riskv1.EventFilter_Match{
-						Match: `ctx.auditLog.entry.method.startsWith("Delete")`,
-					},
-				},
+				matchKind(riskv1.Event_AUDIT),
+				matchCEL(`ctx.auditLog.entry.method.startsWith("Delete")`),
 			),
 			Risk: userRisk(),
-			Type: &riskv1.DetectionRule_Spec_Threshold_{
-				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
-					Window:   minutes(15),
-					MinCount: 20,
-				},
-			},
+			Type: countEvents(20, 15, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "identity-provider-change",
+		DisplayName: "Change of an identity provider",
+		Category:    riskv1.DetectionRuleTemplate_ADMINISTRATION,
+		Description: "A User creates or changes an IdentityProvider or a DirectoryProvider. Whoever controls one of these can authenticate as the Users that it is trusted for. An expected change by an administrator also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1484.002"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUDIT),
+				matchCEL(`ctx.auditLog.entry.method in ["CreateIdentityProvider", "UpdateIdentityProvider", "CreateDirectoryProvider", "UpdateDirectoryProvider"]`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "authenticator-removal",
+		DisplayName: "Authenticator removed by an administrator",
+		Category:    riskv1.DetectionRuleTemplate_ADMINISTRATION,
+		Description: "A User deletes an Authenticator through the administration API, which lets its owner register a new one. It is often the result of someone who impersonates an employee to the help desk. The replacement of a lost device also matches. The Detection is about the administrator, not the owner of the Authenticator.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1556.006"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUDIT),
+				matchCEL(`ctx.auditLog.entry.method == "DeleteAuthenticator"`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "denied-admin-changes",
+		DisplayName: "Repeated denied changes of Cluster resources",
+		Category:    riskv1.DetectionRuleTemplate_ADMINISTRATION,
+		Description: "The Policies or the scopes deny at least 3 attempts of a User to create, change or delete resources of the Cluster through its API within 15 minutes. It can be someone who looks for more privileges with a stolen Session. An administrator whose permissions are too narrow also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1078", "T1098"},
+			Filter: matchAll(
+				matchDeniedByPolicy(),
+				matchMode(corev1.Service_Spec_GRPC),
+				matchCEL(`ctx.accessLog.entry.info.grpc.package.startsWith("octelium.api.main.") && ctx.accessLog.entry.info.grpc.method.matches("^(Create|Update|Delete|Generate)")`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(3, 15, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "detection-settings-change",
+		DisplayName: "Change of the detection settings",
+		Category:    riskv1.DetectionRuleTemplate_ADMINISTRATION,
+		Description: "A User changes or deletes a DetectionRule or a ResponsePolicy, or changes a ClusterConfig (e.g. its geolocation database), through the API of the Cluster. An attacker can do it to stay undetected. The tuning of your own rules also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1685"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_ACCESS),
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchMode(corev1.Service_Spec_GRPC),
+				matchCode(0, 0),
+				matchCEL(`ctx.accessLog.entry.info.grpc.package.startsWith("octelium.api.main.") && ctx.accessLog.entry.info.grpc.method.matches("^((Update|Delete)(DetectionRule|ResponsePolicy)|UpdateClusterConfig)$")`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "log-export-change",
+		DisplayName: "Change of the export of the logs",
+		Category:    riskv1.DetectionRuleTemplate_ADMINISTRATION,
+		Description: "A User changes or deletes a CollectorExporter, which can stop the logs from reaching your SIEM. An expected change by an administrator also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1685.002"},
+			Filter: matchAll(
+				matchKind(riskv1.Event_AUDIT),
+				matchCEL(`ctx.auditLog.entry.method in ["UpdateCollectorExporter", "DeleteCollectorExporter"]`),
+			),
+			Risk: userRisk(),
+			Type: countEvents(1, 60, riskv1.Event_USER),
 		},
 	},
 }

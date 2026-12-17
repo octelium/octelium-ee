@@ -75,10 +75,11 @@ const authentication = (outcome: string) => all({ kind: "AUTHENTICATION" }, { ou
 
 const templates = [
   {
-    name: "brute-force-then-success",
-    displayName: "Brute force followed by a success",
+    name: "mfa-failures-then-success",
+    displayName: "Repeated MFA failures followed by a success",
+    category: "AUTHENTICATION",
     description:
-      "Repeated authentication failures of a User followed by a successful authentication within an hour.",
+      "An Authenticator of a User fails at least 5 times, then succeeds within an hour.",
     spec: {
       severity: "HIGH",
       mitreTechniqueIDs: ["T1110", "T1078"],
@@ -93,12 +94,13 @@ const templates = [
     },
   },
   {
-    name: "password-spray",
-    displayName: "Password spray from a single source",
-    description: "Authentication failures against many distinct Users from the same source IP address.",
+    name: "many-users-one-ip-failures",
+    displayName: "Failed authentications of many Users from one IP address",
+    category: "AUTHENTICATION",
+    description: "At least 10 distinct Users fail to authenticate from the same IP address within 10 minutes.",
     spec: {
       severity: "HIGH",
-      mitreTechniqueIDs: ["T1110.003"],
+      mitreTechniqueIDs: ["T1110"],
       filter: authentication("FAILURE"),
       threshold: {
         groupBy: ["SOURCE_IP"],
@@ -110,6 +112,7 @@ const templates = [
   {
     name: "impossible-travel",
     displayName: "Impossible travel",
+    category: "AUTHENTICATION",
     description:
       "Two successful authentications of a User from locations too far apart for the time between them.",
     spec: {
@@ -122,6 +125,7 @@ const templates = [
   {
     name: "new-country",
     displayName: "Authentication from a new country",
+    category: "AUTHENTICATION",
     description:
       "A User successfully authenticates from a country not seen for that User during the learning period.",
     spec: {
@@ -135,6 +139,7 @@ const templates = [
   {
     name: "llm-guardrail-violations",
     displayName: "Repeated LLM guardrail violations",
+    category: "AI",
     description:
       "A User repeatedly triggers denying guardrails of LLM Services, on either the request or the response.",
     spec: {
@@ -147,7 +152,8 @@ const templates = [
   },
   {
     name: "bulk-deletions",
-    displayName: "Bulk resource deletions",
+    displayName: "Bulk deletion of Cluster resources",
+    category: "ADMINISTRATION",
     description:
       "A User deletes many Cluster resources in a short period of time. A planned cleanup also matches.",
     spec: {

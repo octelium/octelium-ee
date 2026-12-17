@@ -17,6 +17,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 )
@@ -527,6 +528,24 @@ func TestTemplates(t *testing.T) {
 	tmpls[0].Spec.Severity = riskv1.Severity_LOW
 	assert.True(t, pbutils.IsEqual(templates[0], GetTemplates()[0]))
 	assert.NotEqual(t, riskv1.Severity_LOW, GetTemplates()[0].Spec.Severity)
+}
+
+func TestTemplateMetadata(t *testing.T) {
+	for _, tmpl := range GetTemplates() {
+		assert.Nil(t, apivalidation.ValidateCommon(&riskv1.DetectionRule{
+			Metadata: &metav1.Metadata{
+				Name:        tmpl.Name,
+				DisplayName: tmpl.DisplayName,
+				Description: tmpl.Description,
+			},
+			Spec: tmpl.Spec,
+		}, &apivalidation.ValidateCommonOpts{
+			ValidateMetadataOpts: apivalidation.ValidateMetadataOpts{
+				RequireName: true,
+			},
+		}), tmpl.Name)
+		assert.NotEqual(t, riskv1.DetectionRuleTemplate_CATEGORY_UNSET, tmpl.Category, tmpl.Name)
+	}
 }
 
 func TestValidateMitreTechniqueIDs(t *testing.T) {

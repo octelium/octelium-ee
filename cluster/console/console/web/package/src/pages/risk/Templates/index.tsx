@@ -3,14 +3,15 @@ import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import RpcError from "@/components/RpcError";
 import { listAllRisk } from "@/utils/pb/risk";
-import { TextInput } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
-import { LayoutTemplate, Search } from "lucide-react";
+import { LayoutTemplate } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router";
 import {
-  sortTemplates,
+  EMPTY_TEMPLATE_FILTER,
+  filterTemplates,
   TemplateCard,
+  TemplateFilter,
   templateYAML,
   useDetectionRuleTemplates,
 } from "../DetectionRule/Templates";
@@ -30,24 +31,13 @@ const useDetectionRuleNames = () =>
       ),
   });
 
-const matches = (template: RiskP.DetectionRuleTemplate, query: string) =>
-  !query ||
-  [
-    template.name,
-    template.displayName,
-    template.description,
-    ...(template.spec?.mitreTechniqueIDs ?? []),
-  ].some((value) => value.toLowerCase().includes(query.toLowerCase()));
-
 export default () => {
   const navigate = useNavigate();
   const templates = useDetectionRuleTemplates();
   const names = useDetectionRuleNames();
-  const [query, setQuery] = React.useState("");
+  const [filter, setFilter] = React.useState(EMPTY_TEMPLATE_FILTER);
 
-  const items = sortTemplates(templates.data ?? []).filter((template) =>
-    matches(template, query.trim()),
-  );
+  const items = filterTemplates(templates.data ?? [], filter);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
@@ -69,14 +59,10 @@ export default () => {
           </div>
         </div>
         <div className="px-4 py-3 sm:px-5">
-          <TextInput
-            size="xs"
-            className="w-full sm:w-80"
-            aria-label="Search templates"
-            placeholder="Name, description or ATT&CK technique"
-            leftSection={<Search size={12} />}
-            value={query}
-            onChange={(event) => setQuery(event.currentTarget.value)}
+          <TemplateFilter
+            templates={templates.data ?? []}
+            value={filter}
+            onChange={setFilter}
           />
         </div>
       </section>

@@ -20,6 +20,20 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec",
                     "additionalProperties": false,
                     "description": "Spec is the DetectionRule specification of the template."
+                },
+                "category": {
+                    "enum": [
+                        "CATEGORY_UNSET",
+                        "AUTHENTICATION",
+                        "ACCESS",
+                        "INFRASTRUCTURE",
+                        "NETWORK",
+                        "AI",
+                        "ADMINISTRATION"
+                    ],
+                    "type": "string",
+                    "title": "Category",
+                    "description": "Category is what a template is about"
                 }
             },
             "additionalProperties": false,

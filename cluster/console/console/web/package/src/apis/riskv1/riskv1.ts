@@ -1100,6 +1100,62 @@ export interface DetectionRuleTemplate {
      * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec spec = 4
      */
     spec?: DetectionRule_Spec;
+    /**
+     * Category is what the template is about.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRuleTemplate.Category category = 5
+     */
+    category: DetectionRuleTemplate_Category;
+}
+/**
+ * Category is what a template is about
+ *
+ * @generated from protobuf enum octelium.api.main.risk.v1.DetectionRuleTemplate.Category
+ */
+export enum DetectionRuleTemplate_Category {
+    /**
+     * CATEGORY_UNSET is the default unset value.
+     *
+     * @generated from protobuf enum value: CATEGORY_UNSET = 0;
+     */
+    CATEGORY_UNSET = 0,
+    /**
+     * AUTHENTICATION is for the authentications of the Users.
+     *
+     * @generated from protobuf enum value: AUTHENTICATION = 1;
+     */
+    AUTHENTICATION = 1,
+    /**
+     * ACCESS is for the access to the Services, regardless of their modes.
+     *
+     * @generated from protobuf enum value: ACCESS = 2;
+     */
+    ACCESS = 2,
+    /**
+     * INFRASTRUCTURE is for the access to servers, Kubernetes clusters and
+     * databases.
+     *
+     * @generated from protobuf enum value: INFRASTRUCTURE = 3;
+     */
+    INFRASTRUCTURE = 3,
+    /**
+     * NETWORK is for the HTTP, DNS and proxied traffic.
+     *
+     * @generated from protobuf enum value: NETWORK = 4;
+     */
+    NETWORK = 4,
+    /**
+     * AI is for the LLM and MCP traffic.
+     *
+     * @generated from protobuf enum value: AI = 5;
+     */
+    AI = 5,
+    /**
+     * ADMINISTRATION is for the changes of the resources of the Cluster.
+     *
+     * @generated from protobuf enum value: ADMINISTRATION = 6;
+     */
+    ADMINISTRATION = 6
 }
 /**
  * DetectionRuleTemplateList is the list of DetectionRuleTemplates returned by
@@ -4993,7 +5049,8 @@ class DetectionRuleTemplate$Type extends MessageType<DetectionRuleTemplate> {
             { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 2, name: "displayName", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 3, name: "description", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 4, name: "spec", kind: "message", T: () => DetectionRule_Spec }
+            { no: 4, name: "spec", kind: "message", T: () => DetectionRule_Spec },
+            { no: 5, name: "category", kind: "enum", T: () => ["octelium.api.main.risk.v1.DetectionRuleTemplate.Category", DetectionRuleTemplate_Category] }
         ]);
     }
     create(value?: PartialMessage<DetectionRuleTemplate>): DetectionRuleTemplate {
@@ -5001,6 +5058,7 @@ class DetectionRuleTemplate$Type extends MessageType<DetectionRuleTemplate> {
         message.name = "";
         message.displayName = "";
         message.description = "";
+        message.category = 0;
         if (value !== undefined)
             reflectionMergePartial<DetectionRuleTemplate>(this, message, value);
         return message;
@@ -5021,6 +5079,9 @@ class DetectionRuleTemplate$Type extends MessageType<DetectionRuleTemplate> {
                     break;
                 case /* octelium.api.main.risk.v1.DetectionRule.Spec spec */ 4:
                     message.spec = DetectionRule_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionRuleTemplate.Category category */ 5:
+                    message.category = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -5046,6 +5107,9 @@ class DetectionRuleTemplate$Type extends MessageType<DetectionRuleTemplate> {
         /* octelium.api.main.risk.v1.DetectionRule.Spec spec = 4; */
         if (message.spec)
             DetectionRule_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionRuleTemplate.Category category = 5; */
+        if (message.category !== 0)
+            writer.tag(5, WireType.Varint).int32(message.category);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
