@@ -38,26 +38,48 @@ const (
 	actionRetention       = 90 * 24 * time.Hour
 )
 
-type failedErr struct {
-	msg string
+type stateErr struct {
+	state riskv1.ResponseAction_Status_State
+	msg   string
 }
 
-func (e *failedErr) Error() string {
+func (e *stateErr) Error() string {
 	return e.msg
 }
 
 func errFailed(format string, args ...any) error {
-	return &failedErr{msg: fmt.Sprintf(format, args...)}
+	return &stateErr{
+		state: riskv1.ResponseAction_Status_FAILED,
+		msg:   fmt.Sprintf(format, args...),
+	}
+}
+
+func errCancelled(format string, args ...any) error {
+	return &stateErr{
+		state: riskv1.ResponseAction_Status_CANCELLED,
+		msg:   fmt.Sprintf(format, args...),
+	}
 }
 
 type ActionController struct {
 	octeliumC octeliumc.ClientInterface
+	c         riskv1.MainServiceClient
 	mu        sync.Mutex
 }
 
-func NewActionController(octeliumC octeliumc.ClientInterface) *ActionController {
+func NewActionController(ctx context.Context, octeliumC octeliumc.ClientInterface) (*ActionController, error) {
+	c, err := newMainClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return newActionController(octeliumC, c), nil
+}
+
+func newActionController(octeliumC octeliumc.ClientInterface, c riskv1.MainServiceClient) *ActionController {
 	return &ActionController{
 		octeliumC: octeliumC,
+		c:         c,
 	}
 }
 
@@ -133,7 +155,8 @@ func isEnded(itm *riskv1.ResponseAction) bool {
 		riskv1.ResponseAction_Status_REJECTED,
 		riskv1.ResponseAction_Status_EXPIRED,
 		riskv1.ResponseAction_Status_REVERTED,
-		riskv1.ResponseAction_Status_FAILED:
+		riskv1.ResponseAction_Status_FAILED,
+		riskv1.ResponseAction_Status_CANCELLED:
 		return true
 	default:
 		return false
@@ -183,11 +206,10 @@ func isExpired(arg interface{ AsTime() time.Time }, now time.Time) bool {
 
 func isActionable(itm *riskv1.ResponseAction, now time.Time) bool {
 	switch itm.Status.GetState() {
-	case riskv1.ResponseAction_Status_PENDING_APPROVAL:
-		return isExpired(itm.Status.ApprovalExpiresAt, now)
 	case riskv1.ResponseAction_Status_APPLIED:
 		return isExpired(itm.Status.ExpiresAt, now)
-	case riskv1.ResponseAction_Status_APPROVED, riskv1.ResponseAction_Status_REVERTING:
+	case riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED,
+		riskv1.ResponseAction_Status_REVERTING:
 		return true
 	default:
 		return false
@@ -213,22 +235,32 @@ func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.ResponseAc
 
 	switch status.State {
 	case riskv1.ResponseAction_Status_PENDING_APPROVAL:
-		if status.ApprovalExpiresAt == nil || !isExpired(status.ApprovalExpiresAt, now) {
-			return nil
+		if status.ApprovalExpiresAt != nil && isExpired(status.ApprovalExpiresAt, now) {
+			status.State = riskv1.ResponseAction_Status_EXPIRED
+			status.Message = "The approval timed out"
+			break
 		}
-		status.State = riskv1.ResponseAction_Status_EXPIRED
-		status.Message = "The approval timed out"
+		if err := c.checkTrigger(ctx, itm); err != nil {
+			var sErr *stateErr
+			if !errors.As(err, &sErr) {
+				return err
+			}
+			status.State = sErr.state
+			status.Message = sErr.msg
+			break
+		}
+		return nil
 	case riskv1.ResponseAction_Status_APPROVED:
 		if err := c.apply(ctx, itm, now); err != nil {
-			var fErr *failedErr
-			if !errors.As(err, &fErr) {
+			var sErr *stateErr
+			if !errors.As(err, &sErr) {
 				return err
 			}
 			if err := c.deletePolicyTrigger(ctx, itm); err != nil {
 				return err
 			}
-			status.State = riskv1.ResponseAction_Status_FAILED
-			status.Message = fErr.msg
+			status.State = sErr.state
+			status.Message = sErr.msg
 		}
 	case riskv1.ResponseAction_Status_APPLIED:
 		if status.ExpiresAt == nil || !isExpired(status.ExpiresAt, now) {
@@ -251,17 +283,57 @@ func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.ResponseAc
 	return err
 }
 
-func (c *ActionController) isProtected(ctx context.Context, usr *corev1.User) (bool, error) {
-	cc, err := c.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
-	if err != nil {
-		return false, err
+func (c *ActionController) checkTrigger(ctx context.Context, itm *riskv1.ResponseAction) error {
+	policyRef, triggerRef := itm.Status.ResponsePolicyRef, itm.Status.TriggerRef
+	if policyRef == nil || triggerRef == nil {
+		return nil
 	}
 
+	if triggerRef.Kind == uriskv1.KindDetection {
+		det, err := c.c.GetDetection(ctx, &metav1.GetOptions{Uid: triggerRef.Uid})
+		switch {
+		case grpcerr.IsNotFound(err):
+			return nil
+		case err != nil:
+			return err
+		case det.Status.IsRetracted:
+			return errCancelled("The Detection has been retracted")
+		case riskutils.IsReviewDismissed(det.Status.GetReview().GetState()):
+			return errCancelled("The Detection has been dismissed")
+		default:
+			return nil
+		}
+	}
+
+	policy, err := c.octeliumC.RiskC().GetResponsePolicy(ctx, &rmetav1.GetOptions{Uid: policyRef.Uid})
+	if err != nil {
+		if grpcerr.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+
+	risk, err := c.c.GetEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: triggerRef})
+	if err != nil {
+		if grpcerr.IsNotFound(err) {
+			return nil
+		}
+		return err
+	}
+
+	if risk.Level < policy.Spec.GetTrigger().GetRiskLevel().GetMinLevel() {
+		return errCancelled("The risk of the %s has fallen below the level of the ResponsePolicy", triggerRef.Kind)
+	}
+
+	return nil
+}
+
+func isProtected(cc *riskv1.ClusterConfig, usr *corev1.User) bool {
 	return slices.ContainsFunc(cc.Spec.GetResponse().GetProtectedUserRefs(), func(ref *metav1.ObjectReference) bool {
 		return ref.Uid == usr.Metadata.Uid
 	}) || slices.ContainsFunc(cc.Spec.GetResponse().GetProtectedGroupRefs(), func(ref *metav1.ObjectReference) bool {
 		return slices.Contains(usr.Spec.Groups, ref.Name)
-	}), nil
+	})
 }
 
 func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction, now time.Time) error {
@@ -275,12 +347,19 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction
 		return err
 	}
 
-	isProtected, err := c.isProtected(ctx, usr)
+	cc, err := c.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
 	if err != nil {
 		return err
 	}
-	if isProtected {
+	if isProtected(cc, usr) {
 		return errFailed("The User is protected")
+	}
+	if status.ResponsePolicyRef != nil && cc.Spec.GetResponse().GetIsDisabled() {
+		return errCancelled("The ResponsePolicies are disabled in the ClusterConfig")
+	}
+
+	if err := c.checkTrigger(ctx, itm); err != nil {
+		return err
 	}
 
 	switch itm.Spec.Effect.GetType().(type) {
@@ -512,7 +591,7 @@ func (c *ActionController) buildPolicyTrigger(ctx context.Context,
 		})
 	}
 
-	if len(restrict.ServiceRefs)+len(restrict.NamespaceRefs) > 0 {
+	if !restrict.AllServices {
 		if len(targets) == 0 {
 			return nil, errFailed("The Services and the Namespaces do not exist")
 		}

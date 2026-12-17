@@ -19,6 +19,7 @@ import {
   Clock3,
   Crosshair,
   FileSearch,
+  History,
   Siren,
   TrendingUp,
   User,
@@ -159,6 +160,7 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
 };
 
 const getRiskText = (status?: RiskP.Detection_Status) => {
+  if (status?.isRetracted) return "Retracted: it no longer raises any risk.";
   if (status?.isPartial) return "Reported only: some logs are missing, so it raises no risk.";
   if (!status?.risk) return "Reported only: its Detection Rule raises no risk.";
   if (isDismissed(status.review?.state)) return "Dismissed: it no longer raises any risk.";
@@ -177,7 +179,11 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
 
   return (
     <OverviewHero
-      tone={isOpen(status?.review?.state) ? (severity?.tone ?? "warning") : "neutral"}
+      tone={
+        isOpen(status?.review?.state) && !status?.isRetracted
+          ? (severity?.tone ?? "warning")
+          : "neutral"
+      }
       icon={<Siren size={18} />}
       title={
         <span className="inline-flex flex-wrap items-center gap-x-1.5">
@@ -214,6 +220,12 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
           <span className="text-slate-500">
             {reviewerRef.name}, <TimeAgo rfc3339={status?.review?.updatedAt} />
           </span>
+        </OverviewNotice>
+      )}
+      {status?.isRetracted && (
+        <OverviewNotice tone="neutral" icon={History} title="Retracted.">
+          Logs that arrived late show that its Detection Rule does not match
+          anymore. It raises no risk and triggers no Response Policy.
         </OverviewNotice>
       )}
       {status?.isPartial && (

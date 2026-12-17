@@ -316,10 +316,19 @@ func (ts *riskTestServer) insertDetection(t *testing.T, arg *testDetection) *met
 func (ts *riskTestServer) review(t *testing.T, state riskv1.Detection_Status_Review_State, refs ...*metav1.ObjectReference) {
 	t.Helper()
 
-	_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
-		DetectionRefs: refs,
-		State:         state,
-	}, time.Now().UTC())
+	req := &riskv1.ReviewDetectionRequest{
+		State: state,
+	}
+	for _, ref := range refs {
+		det, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: ref.Uid})
+		require.Nil(t, err)
+		req.DetectionRefs = append(req.DetectionRefs, &metav1.ObjectReference{
+			Uid:             ref.Uid,
+			ResourceVersion: det.Metadata.ResourceVersion,
+		})
+	}
+
+	_, err := ts.srv.reviewDetection(ts.ctx, req, time.Now().UTC())
 	require.Nil(t, err)
 }
 
@@ -428,7 +437,10 @@ func TestEntityRiskAPI(t *testing.T) {
 	}, now)
 	assert.True(t, grpcerr.IsNotFound(err))
 
-	item, err = ts.srv.clearRiskOverride(ctx, &riskv1.ClearRiskOverrideRequest{EntityRef: usrRef}, now)
+	item, err = ts.srv.clearRiskOverride(ctx, &riskv1.ClearRiskOverrideRequest{
+		EntityRef:       usrRef,
+		ResourceVersion: item.Override.ResourceVersion,
+	}, now)
 	require.Nil(t, err)
 	assert.Equal(t, corev1.RiskState_MEDIUM, item.Level)
 	assert.Nil(t, item.Override)
@@ -514,7 +526,7 @@ func TestEntityRefs(t *testing.T) {
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
 		_, err = ts.srv.getEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: ref}, now)
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
-		_, err = ts.srv.clearRiskOverride(ctx, &riskv1.ClearRiskOverrideRequest{EntityRef: ref}, now)
+		_, err = ts.srv.clearRiskOverride(ctx, &riskv1.ClearRiskOverrideRequest{EntityRef: ref, ResourceVersion: "1"}, now)
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
 	}
 
@@ -589,4 +601,89 @@ ON CONFLICT (kind, uid) DO UPDATE SET level = excluded.level, expires_at = exclu
 	}
 
 	assert.Len(t, refresh(now.Add(2*time.Hour)), 0)
+}
+
+func TestRiskOverrideVersion(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	usr := ts.createUser(t)
+	usrRef := &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid}
+
+	set := func(level corev1.RiskState_Level, version string, at time.Time) (*riskv1.EntityRisk, error) {
+		return ts.srv.setRiskOverride(ts.ctx, &riskv1.SetRiskOverrideRequest{
+			EntityRef:       usrRef,
+			Level:           level,
+			Duration:        minutes(30),
+			Reason:          "x",
+			ResourceVersion: version,
+		}, at)
+	}
+	clearOverride := func(version string) (*riskv1.EntityRisk, error) {
+		return ts.srv.clearRiskOverride(ts.ctx, &riskv1.ClearRiskOverrideRequest{
+			EntityRef:       usrRef,
+			ResourceVersion: version,
+		}, now.Add(4*time.Minute))
+	}
+
+	_, err := set(corev1.RiskState_LOW, "unknown", now)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	item, err := set(corev1.RiskState_LOW, "", now)
+	require.Nil(t, err)
+	first := item.Override.ResourceVersion
+	assert.NotEmpty(t, first)
+
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now.Add(time.Minute)})
+	_, err = set(corev1.RiskState_LOW, "", now.Add(2*time.Minute))
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	assert.Equal(t, corev1.RiskState_HIGH, ts.getLevel(t, usrRef, now.Add(2*time.Minute)))
+
+	item, err = set(corev1.RiskState_CRITICAL, first, now.Add(3*time.Minute))
+	require.Nil(t, err)
+	second := item.Override.ResourceVersion
+	assert.NotEqual(t, first, second)
+
+	_, err = clearOverride("")
+	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	_, err = clearOverride(first)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	assert.Equal(t, corev1.RiskState_CRITICAL, ts.getLevel(t, usrRef, now.Add(4*time.Minute)))
+
+	for range 2 {
+		item, err = clearOverride(second)
+		require.Nil(t, err)
+		assert.Nil(t, item.Override)
+		assert.Equal(t, corev1.RiskState_HIGH, item.Level)
+	}
+
+	_, err = set(corev1.RiskState_LOW, "", now.Add(5*time.Minute))
+	require.Nil(t, err)
+	_, err = set(corev1.RiskState_MEDIUM, "", now.Add(time.Hour))
+	assert.Nil(t, err)
+}
+
+func TestEntityRiskNextLevel(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	usr := ts.createUser(t)
+	usrRef := &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid}
+
+	rule.Spec.Risk.Duration = minutes(5)
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_CRITICAL, usr: usr, at: now})
+	rule.Spec.Risk.Duration = minutes(10)
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now})
+
+	assert.Equal(t, corev1.RiskState_CRITICAL, ts.getLevel(t, usrRef, now.Add(4*time.Minute)))
+
+	item, err := ts.srv.getEntityRisk(ts.ctx, &riskv1.GetEntityRiskRequest{EntityRef: usrRef}, now.Add(6*time.Minute))
+	require.Nil(t, err)
+	assert.Equal(t, corev1.RiskState_HIGH, item.Level)
+	assert.Equal(t, now.Add(10*time.Minute).UnixMicro(), item.ExpiresAt.AsTime().UnixMicro())
+	assert.Len(t, item.Contributions, 1)
+
+	assert.Equal(t, corev1.RiskState_LEVEL_UNSET, ts.getLevel(t, usrRef, now.Add(11*time.Minute)))
 }

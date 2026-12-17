@@ -50,7 +50,9 @@ type detection struct {
 	eventCount   int
 
 	eventIDs  []string
+	oldItem   *riskv1.Detection
 	isNew     bool
+	isMatched bool
 	isChanged bool
 }
 
@@ -246,7 +248,29 @@ func (m *merger) raise(arg *match) {
 	m.changed = append(m.changed, det)
 }
 
+func (m *merger) getUnmatched(lo, hi time.Time) []*detection {
+	var ret []*detection
+	for _, group := range m.groups {
+		for _, det := range group {
+			if !det.isNew && !det.isMatched && !det.isFinal() &&
+				!det.firstMatchAt.Before(lo) && det.lastMatchAt.Before(hi) {
+				ret = append(ret, det)
+			}
+		}
+	}
+
+	return ret
+}
+
+func (m *merger) retract(det *detection) {
+	det.oldItem = pbutils.Clone(det.item).(*riskv1.Detection)
+	det.item.Status.IsRetracted = true
+	det.isChanged = true
+	m.changed = append(m.changed, det)
+}
+
 func (m *merger) merge(det *detection, arg *match) {
+	det.isMatched = true
 	status := det.item.Status
 	isChanged := mergeResult(status, arg.status)
 
@@ -333,7 +357,7 @@ func mergeResult(status, arg *riskv1.Detection_Status) bool {
 const detectionCols = `uid, name, resource_version, last_resource_version, created_at, updated_at,
 	actor_ref, actor_operation, rule_uid, rule_name, rule_version, revision, group_key, severity, category,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
-	first_event_at, last_event_at, first_match_at, last_match_at, is_partial,
+	first_event_at, last_event_at, first_match_at, last_match_at, is_partial, is_retracted,
 	risk_kind, risk_uid, risk_name, risk_expires_at, risk_duration_ms,
 	review_state, review_reason, review_user_uid, review_user_name, review_updated_at, body, event_count`
 
@@ -358,7 +382,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	var severity, category, reviewState int32
 	var riskKind sql.NullInt32
 	var riskDurationMs sql.NullInt64
-	var isPartial bool
+	var isPartial, isRetracted bool
 	var refs matchRefs
 	var body []byte
 
@@ -371,7 +395,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	}
 	all = append(all, refDests...)
 	all = append(all,
-		&firstEventAt, &lastEventAt, &ret.firstMatchAt, &ret.lastMatchAt, &isPartial,
+		&firstEventAt, &lastEventAt, &ret.firstMatchAt, &ret.lastMatchAt, &isPartial, &isRetracted,
 		&riskKind, &riskUID, &riskName, &riskExpiresAt, &riskDurationMs,
 		&reviewState, &reviewReason, &reviewUserUID, &reviewUserName, &reviewUpdatedAt, &body, &ret.eventCount)
 	all = append(all, dests...)
@@ -409,6 +433,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	status.FirstEventAt = pbutils.Timestamp(firstEventAt)
 	status.LastEventAt = pbutils.Timestamp(lastEventAt)
 	status.IsPartial = isPartial
+	status.IsRetracted = isRetracted
 	status.Review = &riskv1.Detection_Status_Review{
 		State:     riskv1.Detection_Status_Review_State(reviewState),
 		Reason:    reviewReason.String,
@@ -459,7 +484,7 @@ var detectionUpsert = func() string {
 	var sets []string
 	for _, col := range []string{
 		"resource_version", "last_resource_version", "updated_at", "actor_ref", "actor_operation",
-		"first_event_at", "last_event_at", "last_match_at", "is_partial", "risk_expires_at",
+		"first_event_at", "last_event_at", "last_match_at", "is_partial", "is_retracted", "risk_expires_at",
 		"review_state", "review_reason", "review_user_uid", "review_user_name", "review_updated_at",
 		"body", "event_count",
 	} {
@@ -539,7 +564,7 @@ func (d *detection) values() ([]any, error) {
 	}
 	ret = append(ret, nullStr(status.SourceIP),
 		status.FirstEventAt.AsTime(), status.LastEventAt.AsTime(), d.firstMatchAt.UTC(), d.lastMatchAt.UTC(),
-		status.IsPartial)
+		status.IsPartial, status.IsRetracted)
 
 	if risk := status.Risk; risk != nil {
 		ret = append(ret, int32(riskutils.GetEntityKind(risk.EntityRef)),

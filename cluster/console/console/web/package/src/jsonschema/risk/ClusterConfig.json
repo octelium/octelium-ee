@@ -197,7 +197,7 @@
             "properties": {
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. The existing ResponseActions are not affected."
+                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. The ResponseActions that they have already created cannot be approved and they are CANCELLED instead of being applied. The ResponseActions that are already applied and the ones that are created by the Users are not affected."
                 },
                 "protectedUserRefs": {
                     "items": {

@@ -206,6 +206,11 @@ export const MainInfo = (props: {
         primary: true,
         value: refValue(withKind(status?.creatorRef, "core/v1", "User")),
       },
+      {
+        label: "Triggered by",
+        primary: true,
+        value: refValue(status?.triggerRef),
+      },
       { label: "User", group: "Target", value: refValue(actionUserRef(item)) },
       {
         label: "Session",
@@ -229,13 +234,11 @@ export const MainInfo = (props: {
       {
         label: "Services",
         group: "Effect",
-        value: restrict
-          ? restrict.serviceRefs.length > 0
+        value: restrict?.allServices
+          ? "Every Service"
+          : restrict?.serviceRefs.length
             ? refList(restrict.serviceRefs, "core/v1", "Service")
-            : restrict.namespaceRefs.length === 0
-              ? "Every Service"
-              : undefined
-          : undefined,
+            : undefined,
       },
       {
         label: "Namespaces",

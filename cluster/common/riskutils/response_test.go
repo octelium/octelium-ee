@@ -99,7 +99,7 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 	}
 	assert.Nil(t, ValidateResponsePolicySpec(detection))
 	detection.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-		Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{},
+		Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{AllDetectionRules: true},
 	}
 	assert.Nil(t, ValidateResponsePolicySpec(detection))
 
@@ -123,7 +123,7 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 		}},
 		{"min severity", func(s *riskv1.ResponsePolicy_Spec) {
 			s.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{MinSeverity: 100},
+				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{MinSeverity: 100, AllDetectionRules: true},
 			}
 		}},
 		{"detection rule", func(s *riskv1.ResponsePolicy_Spec) {
@@ -138,7 +138,7 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 		{"duplicate effect type", func(s *riskv1.ResponsePolicy_Spec) {
 			s.Effects[1] = &riskv1.ResponseAction_Spec_Effect{
 				Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
-					RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{},
+					RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true},
 				},
 			}
 		}},
@@ -173,7 +173,7 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 func TestValidateResponseActionSpec(t *testing.T) {
 	restrict := &riskv1.ResponseAction_Spec_Effect{
 		Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
-			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{},
+			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true},
 		},
 	}
 
@@ -255,7 +255,7 @@ func TestValidateSetRiskOverride(t *testing.T) {
 
 func TestValidateReviewDetection(t *testing.T) {
 	req := &riskv1.ReviewDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{{Uid: "a"}, {Uid: "b"}},
+		DetectionRefs: []*metav1.ObjectReference{{Uid: "a", ResourceVersion: "1"}, {Uid: "b", ResourceVersion: "1"}},
 		State:         riskv1.Detection_Status_Review_FALSE_POSITIVE,
 	}
 	assert.Nil(t, ValidateReviewDetection(req))
@@ -288,4 +288,69 @@ func TestValidateClusterConfigSpec(t *testing.T) {
 			ProtectedGroupRefs: []*metav1.ObjectReference{{}},
 		},
 	}))
+}
+
+func TestValidateScope(t *testing.T) {
+	refs := []*metav1.ObjectReference{{Name: "db.default"}}
+
+	for _, tc := range []struct {
+		restrict *riskv1.ResponseAction_Spec_Effect_RestrictAccess
+		isValid  bool
+	}{
+		{&riskv1.ResponseAction_Spec_Effect_RestrictAccess{}, false},
+		{&riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true}, true},
+		{&riskv1.ResponseAction_Spec_Effect_RestrictAccess{ServiceRefs: refs}, true},
+		{&riskv1.ResponseAction_Spec_Effect_RestrictAccess{NamespaceRefs: refs}, true},
+		{&riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true, ServiceRefs: refs}, false},
+		{&riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true, NamespaceRefs: refs}, false},
+	} {
+		err := ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+			EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
+			Effect: &riskv1.ResponseAction_Spec_Effect{
+				Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{RestrictAccess: tc.restrict},
+			},
+		})
+		assert.Equal(t, tc.isValid, err == nil, "%+v", tc.restrict)
+	}
+
+	for _, tc := range []struct {
+		detection *riskv1.ResponsePolicy_Spec_Trigger_Detection
+		isValid   bool
+	}{
+		{&riskv1.ResponsePolicy_Spec_Trigger_Detection{}, false},
+		{&riskv1.ResponsePolicy_Spec_Trigger_Detection{AllDetectionRules: true}, true},
+		{&riskv1.ResponsePolicy_Spec_Trigger_Detection{DetectionRuleRefs: refs}, true},
+		{&riskv1.ResponsePolicy_Spec_Trigger_Detection{AllDetectionRules: true, DetectionRuleRefs: refs}, false},
+	} {
+		spec := newResponsePolicySpec()
+		spec.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{Detection: tc.detection}
+		assert.Equal(t, tc.isValid, ValidateResponsePolicySpec(spec) == nil, "%+v", tc.detection)
+	}
+}
+
+func TestValidateReviewDetectionRefs(t *testing.T) {
+	for _, tc := range []struct {
+		ref     *metav1.ObjectReference
+		isValid bool
+	}{
+		{&metav1.ObjectReference{Uid: "a", ResourceVersion: "1"}, true},
+		{&metav1.ObjectReference{Uid: "a", ResourceVersion: "1", Name: "x", Kind: "Detection"}, true},
+		{&metav1.ObjectReference{Uid: "a"}, false},
+		{&metav1.ObjectReference{Name: "a", ResourceVersion: "1"}, false},
+		{&metav1.ObjectReference{Uid: "a", ResourceVersion: "1", Kind: "User"}, false},
+		{nil, false},
+	} {
+		assert.Equal(t, tc.isValid, ValidateReviewDetection(&riskv1.ReviewDetectionRequest{
+			DetectionRefs: []*metav1.ObjectReference{tc.ref},
+			State:         riskv1.Detection_Status_Review_OPEN,
+		}) == nil, "%+v", tc.ref)
+	}
+}
+
+func TestValidateClearRiskOverride(t *testing.T) {
+	ref := &metav1.ObjectReference{Kind: "User", Name: "alice"}
+
+	assert.Nil(t, ValidateClearRiskOverride(&riskv1.ClearRiskOverrideRequest{EntityRef: ref, ResourceVersion: "1"}))
+	assert.NotNil(t, ValidateClearRiskOverride(&riskv1.ClearRiskOverrideRequest{EntityRef: ref}))
+	assert.NotNil(t, ValidateClearRiskOverride(&riskv1.ClearRiskOverrideRequest{ResourceVersion: "1"}))
 }

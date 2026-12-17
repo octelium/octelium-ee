@@ -8,6 +8,10 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
                     "description": "EntityRef is the reference of the User or the Session. Its kind must be set. Required."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the version of the Override that is removed. The request fails if the Override has been replaced since. Required."
                 }
             },
             "additionalProperties": false,

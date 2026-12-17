@@ -157,7 +157,8 @@ export interface IMainServiceClient {
     listEntityRisk(input: ListEntityRiskOptions, options?: RpcOptions): UnaryCall<ListEntityRiskOptions, EntityRiskList>;
     /**
      * SetRiskOverride manually sets the risk level of a User or a Session until
-     * it expires. It replaces the current Override, if any.
+     * it expires. It only replaces the current Override, if any, if the request
+     * has its resource version.
      *
      * @generated from protobuf rpc: SetRiskOverride
      */
@@ -400,7 +401,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     }
     /**
      * SetRiskOverride manually sets the risk level of a User or a Session until
-     * it expires. It replaces the current Override, if any.
+     * it expires. It only replaces the current Override, if any, if the request
+     * has its resource version.
      *
      * @generated from protobuf rpc: SetRiskOverride
      */

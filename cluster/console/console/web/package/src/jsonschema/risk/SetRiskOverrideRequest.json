@@ -29,6 +29,10 @@
                 "reason": {
                     "type": "string",
                     "description": "Reason is why the risk level is set. Required."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the version of the current Override that is replaced. The request fails if it is not the current version or if it is unset while there is already an Override."
                 }
             },
             "additionalProperties": false,

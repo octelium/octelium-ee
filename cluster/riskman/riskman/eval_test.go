@@ -10,12 +10,14 @@ package riskman
 
 import (
 	"fmt"
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -520,7 +522,7 @@ func TestRunRuleReviewed(t *testing.T) {
 
 	review := func(det *detection, state riskv1.Detection_Status_Review_State) {
 		_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
-			DetectionRefs: []*metav1.ObjectReference{{Uid: det.item.Metadata.Uid}},
+			DetectionRefs: []*metav1.ObjectReference{getDetectionRef(det)},
 			State:         state,
 		}, testBase.Add(5*time.Minute))
 		require.Nil(t, err)
@@ -651,4 +653,129 @@ func TestSyncUsersMany(t *testing.T) {
 		delete(names, usr.name)
 	}
 	assert.Len(t, names, 0)
+}
+
+func TestRunRuleRetracted(t *testing.T) {
+	ts := newTestServer(t)
+
+	spec := newBruteForceSpec()
+	spec.Risk = &riskv1.DetectionRule_Spec_Risk{Target: riskv1.EntityRisk_USER}
+	rule := newTestRule("brute-force", spec)
+	uid := rule.Metadata.Uid
+	ts.activate(t, rule, testBase)
+
+	insert := func(user string, outcome riskv1.Event_Outcome, offsets ...time.Duration) {
+		for _, offset := range offsets {
+			ts.insert(t, newTestAuth(testBase.Add(offset*time.Minute), user, outcome, ""))
+		}
+	}
+	run := func(offset time.Duration) {
+		ts.setWatermarks(t, testBase.Add(offset*time.Minute))
+		ts.run(t, rule, testBase.Add(offset*time.Minute))
+	}
+	getRisks := func(offset time.Duration) []string {
+		risks, err := listEntityRisks(ts.ctx, ts.srv.db, `expires_at > $1 ORDER BY uid`,
+			[]any{testBase.Add(offset * time.Minute)})
+		require.Nil(t, err)
+		var ret []string
+		for _, risk := range risks {
+			ret = append(ret, risk.uid)
+		}
+		return ret
+	}
+
+	users := []string{"alice", "bob", "carol", "dave"}
+	for _, user := range users {
+		insert(user, riskv1.Event_FAILURE, 1, 2, 4)
+		insert(user, riskv1.Event_SUCCESS, 5)
+	}
+	run(6)
+	detections := ts.getDetections(t, uid)
+	require.Len(t, detections, 4)
+	assert.Len(t, getRisks(6), 4)
+
+	byUser := func() map[string]*detection {
+		ret := make(map[string]*detection)
+		for _, det := range ts.getDetections(t, uid) {
+			ret[det.item.Status.UserRef.Name] = det
+		}
+		return ret
+	}
+	_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
+		DetectionRefs: []*metav1.ObjectReference{getDetectionRef(byUser()["carol"])},
+		State:         riskv1.Detection_Status_Review_TRUE_POSITIVE,
+	}, testBase.Add(6*time.Minute))
+	require.Nil(t, err)
+	before := byUser()
+
+	insert("alice", riskv1.Event_SUCCESS, 3)
+	insert("bob", riskv1.Event_FAILURE, 3)
+	insert("carol", riskv1.Event_SUCCESS, 3)
+	run(7)
+
+	after := byUser()
+	require.Len(t, after, 4)
+	for _, user := range users {
+		assert.Equal(t, user == "alice", after[user].item.Status.IsRetracted, user)
+		assert.Equal(t, before[user].item.Metadata.Uid, after[user].item.Metadata.Uid)
+	}
+	assert.NotEqual(t, before["alice"].item.Metadata.ResourceVersion, after["alice"].item.Metadata.ResourceVersion)
+	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, after["alice"].item.Status.Review.State)
+	assert.True(t, pbutils.IsEqual(before["dave"].item, after["dave"].item))
+	assert.Equal(t, []string{"uid-bob", "uid-carol", "uid-dave"}, getRisks(7))
+
+	var eventBytes []byte
+	require.Nil(t, ts.srv.db.QueryRow(`SELECT event FROM detection_feed ORDER BY seq DESC LIMIT 1`).Scan(&eventBytes))
+	event := &rmetav1.WatchEvent_Event{}
+	require.Nil(t, pbutils.Unmarshal(eventBytes, event))
+	newItem, oldItem := &riskv1.Detection{}, &riskv1.Detection{}
+	require.Nil(t, event.GetUpdate().NewItem.UnmarshalTo(newItem))
+	require.Nil(t, event.GetUpdate().OldItem.UnmarshalTo(oldItem))
+	assert.True(t, pbutils.IsEqual(after["alice"].item, newItem))
+	assert.True(t, pbutils.IsEqual(before["alice"].item, oldItem))
+
+	insert("alice", riskv1.Event_FAILURE, 8, 9, 10)
+	insert("alice", riskv1.Event_SUCCESS, 11)
+	run(12)
+	detections = ts.getDetections(t, uid)
+	require.Len(t, detections, 5)
+	assert.True(t, pbutils.IsEqual(after["alice"].item, detections[slices.IndexFunc(detections, func(det *detection) bool {
+		return det.item.Metadata.Uid == after["alice"].item.Metadata.Uid
+	})].item))
+	assert.Equal(t, testBase.Add(11*time.Minute), detections[4].firstMatchAt)
+	assert.False(t, detections[4].item.Status.IsRetracted)
+	assert.Len(t, getRisks(12), 4)
+}
+
+func TestRunRuleRetractedUsers(t *testing.T) {
+	ts := newTestServer(t)
+
+	spec := newBruteForceSpec()
+	spec.Filter = groupOf("admins")
+	rule := newTestRule("brute-force", spec)
+	ts.activate(t, rule, testBase)
+
+	alice := &corev1.User{
+		Metadata: &metav1.Metadata{Uid: "uid-alice", Name: "alice"},
+		Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Groups: []string{"admins"}},
+	}
+	ts.coreC.users = []*corev1.User{alice}
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+
+	for _, offset := range []time.Duration{1, 2, 4} {
+		ts.insert(t, newTestAuth(testBase.Add(offset*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.insert(t, newTestAuth(testBase.Add(5*time.Minute), "alice", riskv1.Event_SUCCESS, ""))
+	ts.setWatermarks(t, testBase.Add(6*time.Minute))
+	ts.run(t, rule, testBase.Add(6*time.Minute))
+	require.Len(t, ts.getDetections(t, rule.Metadata.Uid), 1)
+
+	alice.Spec.Groups = nil
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+	ts.insert(t, newTestAuth(testBase.Add(3*time.Minute), "bob", riskv1.Event_SUCCESS, ""))
+	ts.run(t, rule, testBase.Add(7*time.Minute))
+
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 1)
+	assert.False(t, detections[0].item.Status.IsRetracted)
 }

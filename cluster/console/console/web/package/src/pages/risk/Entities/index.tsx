@@ -11,6 +11,7 @@ import TimeAgo from "@/components/TimeAgo";
 import { onError } from "@/utils";
 import { getClientRisk } from "@/utils/client";
 import { Button, Pagination, SegmentedControl, Select, Tooltip } from "@mantine/core";
+import { RpcError as RpcErrorType } from "@protobuf-ts/runtime-rpc";
 import { useMutation } from "@tanstack/react-query";
 import { Eraser, Gauge, SlidersHorizontal, UserRoundX } from "lucide-react";
 import * as React from "react";
@@ -26,7 +27,7 @@ import {
   withKind,
 } from "../common";
 import { IssuesBox, SeverityPicker } from "../edit";
-import { invalidateRisk, useEntityRisks } from "../queries";
+import { invalidateRisk, useEntityRisk, useEntityRisks } from "../queries";
 import {
   DEFAULT_OVERRIDE_DURATION,
   durationRangeIssue,
@@ -54,6 +55,8 @@ export const SetRiskModal = (props: {
   const [duration, setDuration] = React.useState<RiskP.SetRiskOverrideRequest["duration"]>();
   const [reason, setReason] = React.useState("");
   const ref = props.pickTarget ? coreRef(kind, name) : props.target?.ref;
+  const entity = useEntityRisk(ref);
+  const override = entity.data?.override;
   const durationIssue = durationRangeIssue("duration", duration, 60, MAX_OVERRIDE_DURATION);
 
   const mutation = useMutation({
@@ -65,6 +68,7 @@ export const SetRiskModal = (props: {
             level,
             duration,
             reason: reason.trim(),
+            resourceVersion: override?.resourceVersion,
           }),
         )
       ).response,
@@ -73,7 +77,10 @@ export const SetRiskModal = (props: {
       notifyDone("Risk level set");
       props.onClose();
     },
-    onError,
+    onError: (err) => {
+      onError(err as RpcErrorType);
+      invalidateRisk();
+    },
   });
 
   return (
@@ -85,7 +92,14 @@ export const SetRiskModal = (props: {
       subtitle={props.pickTarget ? undefined : ref?.name}
       confirmLabel="Set risk level"
       loading={mutation.isPending}
-      disabled={!hasRef(ref) || !level || !!durationIssue || reasonBlocked(reason, true)}
+      disabled={
+        !hasRef(ref) ||
+        !entity.data ||
+        entity.isFetching ||
+        !level ||
+        !!durationIssue ||
+        reasonBlocked(reason, true)
+      }
       onConfirm={() => mutation.mutate()}
     >
       <p className="text-xs leading-5 text-slate-600">
@@ -119,6 +133,15 @@ export const SetRiskModal = (props: {
           />
         </div>
       )}
+      {entity.isError && <RpcError error={entity.error} />}
+      {override && (
+        <p className="text-xs leading-5 text-slate-600">
+          It replaces the current manual level{" "}
+          <SeverityBadge severity={override.level} />
+          {override.userRef?.name && `, set by ${override.userRef.name}`}
+          {override.reason && `: ${override.reason}`}
+        </p>
+      )}
       <div className="@container flex flex-col gap-1.5">
         <span className="text-xs font-semibold text-slate-800">Level</span>
         <SeverityPicker label="Level" hideDescriptions value={level} onChange={setLevel} />
@@ -146,7 +169,10 @@ const ClearRiskModal = (props: { entity: RiskP.EntityRisk; onClose: () => void }
     mutationFn: async () =>
       (
         await getClientRisk().clearRiskOverride(
-          RiskP.ClearRiskOverrideRequest.create({ entityRef: props.entity.entityRef }),
+          RiskP.ClearRiskOverrideRequest.create({
+            entityRef: props.entity.entityRef,
+            resourceVersion: props.entity.override?.resourceVersion,
+          }),
         )
       ).response,
     onSuccess: () => {
@@ -154,7 +180,11 @@ const ClearRiskModal = (props: { entity: RiskP.EntityRisk; onClose: () => void }
       notifyDone("Manual risk level cleared");
       props.onClose();
     },
-    onError,
+    onError: (err) => {
+      onError(err as RpcErrorType);
+      invalidateRisk();
+      if ((err as RpcErrorType).code === "FAILED_PRECONDITION") props.onClose();
+    },
   });
 
   return (

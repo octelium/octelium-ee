@@ -162,6 +162,10 @@
                     "type": "string",
                     "description": "ExpiresAt is the time at which the Override expires.",
                     "format": "date-time"
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the version of the Override. It changes whenever the Override is replaced."
                 }
             },
             "additionalProperties": false,

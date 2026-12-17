@@ -49,7 +49,7 @@ type publishedRisk struct {
 	risk *corev1.RiskState
 }
 
-func NewPublisher(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Publisher, error) {
+func newMainClient(ctx context.Context) (riskv1.MainServiceClient, error) {
 	var host string
 	switch {
 	case ovutils.IsMockMode():
@@ -70,7 +70,16 @@ func NewPublisher(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Pu
 		return nil, err
 	}
 
-	return newPublisher(octeliumC, riskv1.NewMainServiceClient(conn)), nil
+	return riskv1.NewMainServiceClient(conn), nil
+}
+
+func NewPublisher(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Publisher, error) {
+	c, err := newMainClient(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	return newPublisher(octeliumC, c), nil
 }
 
 func newPublisher(octeliumC octeliumc.ClientInterface, c riskv1.MainServiceClient) *Publisher {

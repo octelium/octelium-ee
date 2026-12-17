@@ -13,8 +13,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
@@ -186,7 +188,7 @@ func TestGetDetectionSummary(t *testing.T) {
 
 	_, err = ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
 		DetectionRefs: []*metav1.ObjectReference{
-			{Uid: ts.getDetections(t, bruteForce.Metadata.Uid)[0].item.Metadata.Uid},
+			getDetectionRef(ts.getDetections(t, bruteForce.Metadata.Uid)[0]),
 		},
 		State: riskv1.Detection_Status_Review_TRUE_POSITIVE,
 	}, testBase)
@@ -530,4 +532,43 @@ func TestListFilters(t *testing.T) {
 		UserRef: &metav1.ObjectReference{Kind: "Session", Name: "alice"},
 	}, testBase)
 	assert.True(t, grpcerr.IsInvalidArg(err))
+}
+
+func TestInitDBVersionColumns(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	usr := ts.createUser(t)
+	usrRef := umetav1.GetObjectReference(usr)
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now})
+	_, err := ts.srv.setRiskOverride(ts.ctx, &riskv1.SetRiskOverrideRequest{
+		EntityRef: usrRef, Level: corev1.RiskState_CRITICAL, Reason: "x",
+	}, now)
+	require.Nil(t, err)
+
+	for _, query := range []string{
+		`ALTER TABLE detection DROP COLUMN is_retracted`,
+		`ALTER TABLE risk_override DROP COLUMN resource_version`,
+	} {
+		_, err := ts.srv.db.Exec(query)
+		require.Nil(t, err)
+	}
+
+	for range 2 {
+		require.Nil(t, ts.srv.initDB(ts.ctx))
+	}
+
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 1)
+	assert.False(t, detections[0].item.Status.IsRetracted)
+
+	item, err := ts.srv.getEntityRisk(ts.ctx, &riskv1.GetEntityRiskRequest{EntityRef: usrRef}, now)
+	require.Nil(t, err)
+	require.NotEmpty(t, item.Override.ResourceVersion)
+	item, err = ts.srv.clearRiskOverride(ts.ctx, &riskv1.ClearRiskOverrideRequest{
+		EntityRef: usrRef, ResourceVersion: item.Override.ResourceVersion,
+	}, now)
+	require.Nil(t, err)
+	assert.Equal(t, corev1.RiskState_HIGH, item.Level)
 }

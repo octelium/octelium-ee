@@ -15,6 +15,7 @@ import (
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
@@ -99,6 +100,7 @@ func newRestrictSpec(ref *metav1.ObjectReference, services ...*metav1.ObjectRefe
 			Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
 				RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{
 					ServiceRefs: services,
+					AllServices: len(services) == 0,
 				},
 			},
 		},
@@ -157,7 +159,7 @@ func (e *tstEnv) reconcile(t *testing.T, ctl *ActionController, itm *riskv1.Resp
 
 func TestActionRestrictAccess(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -232,7 +234,7 @@ func TestActionRestrictAccess(t *testing.T) {
 
 func TestActionSessionActions(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -289,7 +291,7 @@ func TestActionSessionActions(t *testing.T) {
 
 func TestActionProtectionAndApproval(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
@@ -335,12 +337,31 @@ func TestActionProtectionAndApproval(t *testing.T) {
 
 type fakeMainC struct {
 	riskv1.MainServiceClient
-	items []*riskv1.EntityRisk
-	extra []*riskv1.EntityRisk
+	items      []*riskv1.EntityRisk
+	extra      []*riskv1.EntityRisk
+	detections []*riskv1.Detection
+	err        error
+}
+
+func (c *fakeMainC) GetDetection(ctx context.Context,
+	req *metav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	for _, itm := range c.detections {
+		if itm.Metadata.Uid == req.Uid {
+			return itm, nil
+		}
+	}
+
+	return nil, grpcutils.NotFound("not found")
 }
 
 func (c *fakeMainC) GetEntityRisk(ctx context.Context,
 	req *riskv1.GetEntityRiskRequest, opts ...grpc.CallOption) (*riskv1.EntityRisk, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
 	for _, itm := range append(c.items, c.extra...) {
 		if itm.EntityRef.Kind == req.EntityRef.Kind && itm.EntityRef.Uid == req.EntityRef.Uid {
 			return itm, nil
@@ -500,7 +521,7 @@ func newRestrictAction(e *tstEnv, t *testing.T, usr *corev1.User) *riskv1.Respon
 
 func TestActionStaleSnapshot(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -530,7 +551,7 @@ func TestActionStaleSnapshot(t *testing.T) {
 
 func TestActionRetryExistingTrigger(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -549,7 +570,7 @@ func TestActionRetryExistingTrigger(t *testing.T) {
 
 func TestActionSweep(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -606,7 +627,7 @@ func TestPublisherRecheck(t *testing.T) {
 
 func TestActionUserSessions(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -656,7 +677,7 @@ func TestActionUserSessions(t *testing.T) {
 
 func TestActionRestrictTargets(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	ns, err := e.octeliumC.CoreC().GetNamespace(e.ctx, &rmetav1.GetOptions{Name: "default"})
@@ -681,7 +702,7 @@ func TestActionRestrictTargets(t *testing.T) {
 
 func TestActionCleanup(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -733,7 +754,7 @@ func (e *tstEnv) createAuthenticator(t *testing.T, usr *corev1.User) *corev1.Aut
 
 func TestActionRetryRevokeSessions(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -779,7 +800,7 @@ func TestActionRetryRevokeSessions(t *testing.T) {
 
 func TestActionRetryReauthentication(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -840,7 +861,7 @@ func TestActionRetryReauthentication(t *testing.T) {
 
 func TestActionFailedRemovesTrigger(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := NewActionController(e.octeliumC)
+	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
@@ -895,13 +916,13 @@ func TestActionSweepListError(t *testing.T) {
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	approved := newRestrictAction(e, t, usr)
 
-	ctl := NewActionController(&failListOcteliumC{
+	ctl := newActionController(&failListOcteliumC{
 		ClientInterface: e.octeliumC,
 		riskC: &failListRiskC{
 			ResourceServiceClient: e.octeliumC.RiskC(),
 			state:                 riskv1.ResponseAction_Status_PENDING_APPROVAL,
 		},
-	})
+	}, nil)
 	assert.NotNil(t, ctl.sweep(e.ctx, now))
 
 	approved, err := e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: approved.Metadata.Uid})
@@ -971,4 +992,234 @@ func TestPublisherSyncMany(t *testing.T) {
 	require.Nil(t, p.syncPublished(e.ctx, now))
 	assert.Len(t, p.published, count+1)
 	assert.NotNil(t, p.published[getKey(umetav1.GetObjectReference(sess))])
+}
+
+func (e *tstEnv) createPolicy(t *testing.T, trigger *riskv1.ResponsePolicy_Spec_Trigger) *riskv1.ResponsePolicy {
+	t.Helper()
+
+	ret, err := e.octeliumC.RiskC().CreateResponsePolicy(e.ctx, &riskv1.ResponsePolicy{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: &riskv1.ResponsePolicy_Spec{
+			Mode:    riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL,
+			Trigger: trigger,
+			Target:  riskv1.EntityRisk_USER,
+		},
+		Status: &riskv1.ResponsePolicy_Status{},
+	})
+	require.Nil(t, err)
+
+	return ret
+}
+
+func (e *tstEnv) setResponseDisabled(t *testing.T, isDisabled bool) {
+	t.Helper()
+
+	cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
+	require.Nil(t, err)
+	cc.Spec.Response = &riskv1.ClusterConfig_Spec_Response{IsDisabled: isDisabled}
+	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
+	require.Nil(t, err)
+}
+
+func TestActionTriggerDetection(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	det := &riskv1.Detection{
+		Metadata: &metav1.Metadata{Uid: "det-1"},
+		Status: &riskv1.Detection_Status{
+			Review: &riskv1.Detection_Status_Review{},
+		},
+	}
+	mainC := &fakeMainC{
+		detections: []*riskv1.Detection{det},
+	}
+	ctl := newActionController(e.octeliumC, mainC)
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	policy := e.createPolicy(t, &riskv1.ResponsePolicy_Spec_Trigger{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
+			Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{AllDetectionRules: true},
+		},
+	})
+
+	for _, tc := range []struct {
+		name        string
+		review      riskv1.Detection_Status_Review_State
+		isRetracted bool
+		uid         string
+		isManual    bool
+		message     string
+	}{
+		{name: "open", review: riskv1.Detection_Status_Review_OPEN},
+		{name: "true positive", review: riskv1.Detection_Status_Review_TRUE_POSITIVE},
+		{name: "deleted", uid: "det-2"},
+		{
+			name: "false positive", review: riskv1.Detection_Status_Review_FALSE_POSITIVE,
+			message: "The Detection has been dismissed",
+		},
+		{
+			name: "benign", review: riskv1.Detection_Status_Review_BENIGN_POSITIVE,
+			message: "The Detection has been dismissed",
+		},
+		{
+			name: "retracted", review: riskv1.Detection_Status_Review_OPEN, isRetracted: true,
+			message: "The Detection has been retracted",
+		},
+		{name: "manual", review: riskv1.Detection_Status_Review_FALSE_POSITIVE, isManual: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			det.Status.Review.State = tc.review
+			det.Status.IsRetracted = tc.isRetracted
+
+			for _, state := range []riskv1.ResponseAction_Status_State{
+				riskv1.ResponseAction_Status_PENDING_APPROVAL,
+				riskv1.ResponseAction_Status_APPROVED,
+			} {
+				status := &riskv1.ResponseAction_Status{
+					State:             state,
+					UserRef:           umetav1.GetObjectReference(usr),
+					ResponsePolicyRef: umetav1.GetObjectReference(policy),
+					TriggerRef:        &metav1.ObjectReference{Kind: uriskv1.KindDetection, Uid: "det-1"},
+					ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+				}
+				if tc.uid != "" {
+					status.TriggerRef.Uid = tc.uid
+				}
+				if tc.isManual {
+					status.ResponsePolicyRef = nil
+				}
+
+				action := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), status)
+				action = e.reconcile(t, ctl, action, now)
+				assert.Equal(t, tc.message, action.Status.Message)
+
+				_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx,
+					&rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+				switch {
+				case tc.message != "":
+					assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, action.Status.State)
+					assert.True(t, grpcerr.IsNotFound(err))
+				case state == riskv1.ResponseAction_Status_APPROVED:
+					assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State)
+					assert.Nil(t, err)
+				default:
+					assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, action.Status.State)
+					assert.True(t, grpcerr.IsNotFound(err))
+				}
+			}
+		})
+	}
+}
+
+func TestActionTriggerRiskLevel(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	sess := e.createSession(t, usr)
+	risk := &riskv1.EntityRisk{EntityRef: umetav1.GetObjectReference(sess)}
+	mainC := &fakeMainC{
+		items: []*riskv1.EntityRisk{risk},
+	}
+	ctl := newActionController(e.octeliumC, mainC)
+
+	policy := e.createPolicy(t, &riskv1.ResponsePolicy_Spec_Trigger{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
+			RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
+				Kind:     riskv1.EntityRisk_SESSION,
+				MinLevel: corev1.RiskState_HIGH,
+			},
+		},
+	})
+	create := func(state riskv1.ResponseAction_Status_State) *riskv1.ResponseAction {
+		return e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+			State:             state,
+			UserRef:           umetav1.GetObjectReference(usr),
+			ResponsePolicyRef: umetav1.GetObjectReference(policy),
+			TriggerRef:        umetav1.GetObjectReference(sess),
+			ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+		})
+	}
+
+	pending := create(riskv1.ResponseAction_Status_PENDING_APPROVAL)
+	risk.Level = corev1.RiskState_CRITICAL
+	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, e.reconcile(t, ctl, pending, now).Status.State)
+	risk.Level = corev1.RiskState_HIGH
+	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, e.reconcile(t, ctl, pending, now).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED,
+		e.reconcile(t, ctl, create(riskv1.ResponseAction_Status_APPROVED), now).Status.State)
+
+	mainC.err = grpcutils.Internal("unavailable")
+	approved := create(riskv1.ResponseAction_Status_APPROVED)
+	assert.NotNil(t, ctl.Reconcile(e.ctx, approved, now))
+	assert.NotNil(t, ctl.Reconcile(e.ctx, pending, now))
+	expired := create(riskv1.ResponseAction_Status_PENDING_APPROVAL)
+	assert.Equal(t, riskv1.ResponseAction_Status_EXPIRED, e.reconcile(t, ctl, expired, now.Add(time.Hour)).Status.State)
+	mainC.err = nil
+
+	risk.Level = corev1.RiskState_MEDIUM
+	for _, action := range []*riskv1.ResponseAction{approved, pending} {
+		action = e.reconcile(t, ctl, action, now)
+		assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, action.Status.State)
+		assert.Equal(t, "The risk of the Session has fallen below the level of the ResponsePolicy", action.Status.Message)
+		assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, e.reconcile(t, ctl, action, now).Status.State)
+		assert.True(t, isEnded(action))
+	}
+
+	action := create(riskv1.ResponseAction_Status_APPROVED)
+	_, err := e.octeliumC.RiskC().DeleteResponsePolicy(e.ctx, &rmetav1.DeleteOptions{Uid: policy.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, e.reconcile(t, ctl, action, now).Status.State)
+}
+
+func TestActionResponseDisabled(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := newActionController(e.octeliumC, nil)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	create := func(state riskv1.ResponseAction_Status_State) *riskv1.ResponseAction {
+		return e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+			State:             state,
+			UserRef:           umetav1.GetObjectReference(usr),
+			ResponsePolicyRef: &metav1.ObjectReference{Name: "policy"},
+			ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+		})
+	}
+
+	applied := create(riskv1.ResponseAction_Status_APPROVED)
+	require.Nil(t, ctl.apply(e.ctx, applied, now))
+	e.setResponseDisabled(t, true)
+
+	for _, action := range []*riskv1.ResponseAction{applied, create(riskv1.ResponseAction_Status_APPROVED)} {
+		action = e.reconcile(t, ctl, action, now)
+		assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, action.Status.State)
+		assert.Equal(t, "The ResponsePolicies are disabled in the ClusterConfig", action.Status.Message)
+		_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+		assert.True(t, grpcerr.IsNotFound(err))
+	}
+
+	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL,
+		e.reconcile(t, ctl, create(riskv1.ResponseAction_Status_PENDING_APPROVAL), now).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED,
+		e.reconcile(t, ctl, newRestrictAction(e, t, usr), now).Status.State)
+}
+
+func TestActionRestrictScope(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := newActionController(e.octeliumC, nil)
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	action := newRestrictAction(e, t, usr)
+	action.Spec.Effect.GetRestrictAccess().AllServices = false
+	action, err := e.octeliumC.RiskC().UpdateResponseAction(e.ctx, action)
+	require.Nil(t, err)
+
+	action = e.reconcile(t, ctl, action, time.Now())
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
+	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	assert.True(t, grpcerr.IsNotFound(err))
 }

@@ -92,6 +92,7 @@ export const raisesRisk = (status?: Status, now = Date.now()) => {
     !!expiresAt &&
     expiresAt.getTime() > now &&
     !status?.isPartial &&
+    !status?.isRetracted &&
     !isDismissed(status?.review?.state)
   );
 };

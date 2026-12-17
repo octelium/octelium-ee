@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
@@ -335,7 +336,7 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 
 	startedAt := time.Now()
 
-	warning, err := s.evaluateRule(ctx, tx, rule, revision, lo, hi, now)
+	warning, err := s.evaluateRule(ctx, tx, rule, state, lo, hi, now)
 	if err != nil {
 		return false, err
 	}
@@ -368,7 +369,7 @@ func getLimitWarning(m *merger) string {
 	}
 }
 
-func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, revision string,
+func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, state *ruleState,
 	lo, hi, now time.Time) (string, error) {
 	uid := rule.Metadata.Uid
 
@@ -381,8 +382,8 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 
 	mergePeriod := riskutils.GetMergePeriod(rule.Spec)
 	detections, err := listDetections(ctx, tx,
-		`rule_uid = ? AND revision = ? AND last_match_at > ? AND first_match_at < ?`,
-		[]any{uid, revision, lo.Add(-mergePeriod).UTC(), hi.Add(mergePeriod).UTC()})
+		`rule_uid = ? AND revision = ? AND last_match_at > ? AND first_match_at < ? AND NOT is_retracted`,
+		[]any{uid, state.revision, lo.Add(-mergePeriod).UTC(), hi.Add(mergePeriod).UTC()})
 	if err != nil {
 		return "", err
 	}
@@ -392,8 +393,12 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 		return "", err
 	}
 
-	m := newMerger(rule, revision, maxRuleDetections-recentCount, detections)
+	m := newMerger(rule, state.revision, maxRuleDetections-recentCount, detections)
 	if err := s.evaluate(ctx, tx, rule.Spec, gaps, lo, hi, m); err != nil {
+		return "", err
+	}
+
+	if err := retractDetections(ctx, tx, rule.Spec, m, state.scannedThrough, lo, hi); err != nil {
 		return "", err
 	}
 
@@ -412,11 +417,15 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 	}
 
 	for _, det := range m.changed {
-		if !det.isNew {
-			continue
-		}
-		if err := s.addFeedCreate(ctx, tx, det.item, now); err != nil {
-			return "", err
+		switch {
+		case det.isNew:
+			if err := s.addFeedCreate(ctx, tx, det.item, now); err != nil {
+				return "", err
+			}
+		case det.item.Status.IsRetracted:
+			if err := s.addFeedUpdate(ctx, tx, det.item, det.oldItem, now); err != nil {
+				return "", err
+			}
 		}
 	}
 
@@ -427,6 +436,56 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 	}
 
 	return getLimitWarning(m), nil
+}
+
+func retractDetections(ctx context.Context, q querier, spec *riskv1.DetectionRule_Spec,
+	m *merger, scannedThrough, lo, hi time.Time) error {
+	if spec.GetSequence() == nil {
+		return nil
+	}
+
+	for _, det := range m.getUnmatched(lo, hi) {
+		hasLate, err := hasLateLastEvent(ctx, q, spec, det, scannedThrough)
+		if err != nil {
+			return err
+		}
+		if hasLate {
+			m.retract(det)
+		}
+	}
+
+	return nil
+}
+
+func hasLateLastEvent(ctx context.Context, q querier, spec *riskv1.DetectionRule_Spec,
+	det *detection, scannedThrough time.Time) (bool, error) {
+	seq := spec.GetSequence()
+
+	b := &builder{}
+	filter, err := b.ruleFilter(spec)
+	if err != nil {
+		return false, err
+	}
+	last, err := b.filter(seq.Last)
+	if err != nil {
+		return false, err
+	}
+
+	conds := []string{
+		filter, last,
+		fmt.Sprintf("e.ts >= %s", b.p(det.item.Status.FirstEventAt.AsTime())),
+		fmt.Sprintf("e.ts < %s", b.p(det.lastMatchAt.UTC())),
+		fmt.Sprintf("e.ingested_at > %s", b.p(scannedThrough.UTC())),
+	}
+	for i, val := range getGroupValues(det.groupKey) {
+		conds = append(conds, fmt.Sprintf("CAST(e.%s AS VARCHAR) = %s", fieldCols[seq.GroupBy[i]].col, b.p(val)))
+	}
+
+	var ret bool
+	err = q.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) > 0 FROM %s WHERE %s`,
+		b.from(), strings.Join(conds, " AND ")), b.args...).Scan(&ret)
+
+	return ret, err
 }
 
 func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,

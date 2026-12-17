@@ -569,7 +569,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "ServiceRefs is the list of the references of the restricted Services."
+                    "description": "ServiceRefs is the list of the references of the restricted Services. Either ServiceRefs or NamespaceRefs must be set unless AllServices is set."
                 },
                 "namespaceRefs": {
                     "items": {
@@ -577,7 +577,11 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "NamespaceRefs is the list of the references of the Namespaces whose Services are restricted. All the Services of the Cluster are restricted if both ServiceRefs and NamespaceRefs are unset."
+                    "description": "NamespaceRefs is the list of the references of the Namespaces whose Services are restricted."
+                },
+                "allServices": {
+                    "type": "boolean",
+                    "description": "AllServices restricts all the Services of the Cluster. It cannot be used with ServiceRefs or NamespaceRefs."
                 }
             },
             "additionalProperties": false,
@@ -704,7 +708,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "DetectionRuleRefs is the list of the references of the DetectionRules whose Detections are matched. The Detections of all the DetectionRules are matched if unset."
+                    "description": "DetectionRuleRefs is the list of the references of the DetectionRules whose Detections are matched. Required unless AllDetectionRules is set."
                 },
                 "minSeverity": {
                     "enum": [
@@ -717,12 +721,16 @@
                     "type": "string",
                     "title": "Severity",
                     "description": "Severity is the impact of a Detection if it is a real threat"
+                },
+                "allDetectionRules": {
+                    "type": "boolean",
+                    "description": "AllDetectionRules matches the Detections of all the DetectionRules. It cannot be used with DetectionRuleRefs."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Detection",
-            "description": "Detection matches whenever a Detection is raised"
+            "description": "Detection matches whenever a Detection is raised. The Detections that were raised more than 1 hour ago or before the ResponsePolicy was created are not matched."
         },
         "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel": {
             "properties": {

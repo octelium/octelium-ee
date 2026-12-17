@@ -379,6 +379,16 @@ const detections: Record<string, RiskP.Detection> = {
     newValue: { values: [{ fields: [{ field: "COUNTRY", value: "BR" }] }] },
     review: { state: "FALSE_POSITIVE", userRef: userRef("root"), updatedAt: at(-HOUR) },
   }),
+  "brute-force-then-success-m3r8t": detection(
+    "brute-force-then-success-m3r8t",
+    "brute-force-then-success",
+    {
+      isRetracted: true,
+      userRef: userRef("erin"),
+      sequence: { firstCount: 5 },
+      review: { state: "TRUE_POSITIVE" },
+    },
+  ),
 };
 
 const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
@@ -414,7 +424,10 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
         },
       },
       target: "USER",
-      effects: [{ revokeSessions: {} }, { restrictAccess: { duration: { hours: 1 } } }],
+      effects: [
+        { revokeSessions: {} },
+        { restrictAccess: { duration: { hours: 1 }, allServices: true } },
+      ],
       maxActionsPerHour: 10,
     },
   }),
@@ -454,7 +467,7 @@ const actions: Record<string, RiskP.ResponseAction> = {
     "revoke-on-travel-alice-1",
     {
       entityRef: sessionRef("alice-laptop"),
-      effect: { restrictAccess: { duration: { hours: 1 } } },
+      effect: { restrictAccess: { duration: { hours: 1 }, allServices: true } },
     },
     {
       state: "APPLIED",
@@ -467,6 +480,20 @@ const actions: Record<string, RiskP.ResponseAction> = {
       },
       appliedAt: at(-20 * MINUTE),
       expiresAt: at(40 * MINUTE),
+    },
+  ),
+  "restrict-high-risk-bob-1": action(
+    "restrict-high-risk-bob-1",
+    {
+      entityRef: userRef("bob"),
+      effect: { restrictAccess: { allServices: true } },
+    },
+    {
+      state: "CANCELLED",
+      message: "The risk of the Session has fallen below the level of the ResponsePolicy",
+      responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk"),
+      triggerRef: sessionRef("bob-cli"),
+      userRef: userRef("bob"),
     },
   ),
   "manual-carol-revoke": action(
@@ -513,6 +540,7 @@ const entityRisks = [
       userRef: userRef("root"),
       createdAt: at(-2 * HOUR),
       expiresAt: at(22 * HOUR),
+      resourceVersion: "version-dave-1",
     },
     updatedAt: at(-2 * HOUR),
   },

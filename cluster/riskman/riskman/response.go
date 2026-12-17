@@ -168,11 +168,12 @@ func (s *Server) getPolicyEntities(ctx context.Context,
 	conds := []string{
 		fmt.Sprintf("created_at >= %s", b.p(createdAfter)),
 		fmt.Sprintf("severity >= %s", b.p(int32(trigger.GetDetection().GetMinSeverity()))),
-		"NOT is_partial", "user_uid IS NOT NULL", "rule_uid IN (SELECT uid FROM rule_state)",
+		"NOT is_partial", "NOT is_retracted", "user_uid IS NOT NULL", "rule_uid IN (SELECT uid FROM rule_state)",
 		fmt.Sprintf("review_state NOT IN (%d, %d)",
 			riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE),
 	}
-	if refs := trigger.GetDetection().GetDetectionRuleRefs(); len(refs) > 0 {
+	if !trigger.GetDetection().GetAllDetectionRules() {
+		refs := trigger.GetDetection().GetDetectionRuleRefs()
 		uids := make([]any, 0, len(refs))
 		for _, ref := range refs {
 			uids = append(uids, ref.Uid)
@@ -461,19 +462,6 @@ func isActiveAction(state riskv1.ResponseAction_Status_State) bool {
 	}
 }
 
-func getEffectName(effect *riskv1.ResponseAction_Spec_Effect) string {
-	switch effect.GetType().(type) {
-	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
-		return "restrictAccess"
-	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_:
-		return "revokeSessions"
-	case *riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
-		return "requireReauthentication"
-	default:
-		return ""
-	}
-}
-
 func (s *Server) getPolicyEffects(ctx context.Context, policy *riskv1.ResponsePolicy,
 	targetRef *metav1.ObjectReference, prefix string) ([]int, error) {
 	actionList, err := s.octeliumC.RiskC().ListResponseAction(ctx, &rmetav1.ListOptions{
@@ -486,17 +474,12 @@ func (s *Server) getPolicyEffects(ctx context.Context, policy *riskv1.ResponsePo
 		return nil, err
 	}
 
-	current := make(map[string]bool)
-	for _, action := range actionList.Items {
-		if isActiveAction(action.GetStatus().GetState()) &&
-			(prefix == "" || !strings.HasPrefix(action.Metadata.Name, prefix+"-")) {
-			current[getEffectName(action.Spec.Effect)] = true
-		}
-	}
-
 	var ret []int
 	for idx, effect := range policy.Spec.Effects {
-		if !current[getEffectName(effect)] {
+		if !slices.ContainsFunc(actionList.Items, func(action *riskv1.ResponseAction) bool {
+			return isActiveAction(action.GetStatus().GetState()) && pbutils.IsEqual(action.Spec.Effect, effect) &&
+				(prefix == "" || !strings.HasPrefix(action.Metadata.Name, prefix+"-"))
+		}) {
 			ret = append(ret, idx)
 		}
 	}
@@ -603,11 +586,12 @@ func (s *Server) createActions(ctx context.Context, policy *riskv1.ResponsePolic
 	}
 
 	var detectionRefs []*metav1.ObjectReference
+	var triggerRef *metav1.ObjectReference
 	var reason string
 	switch {
 	case ent.detection != nil:
-		detectionRefs = append(detectionRefs, getRiskRef(uriskv1.KindDetection,
-			ent.detection.Metadata.Uid, ent.detection.Metadata.Name))
+		triggerRef = getRiskRef(uriskv1.KindDetection, ent.detection.Metadata.Uid, ent.detection.Metadata.Name)
+		detectionRefs = append(detectionRefs, triggerRef)
 		reason = fmt.Sprintf("The %s Detection %s has been raised",
 			ent.detection.Status.Severity, ent.detection.Metadata.Name)
 	case ent.risk != nil:
@@ -615,6 +599,7 @@ func (s *Server) createActions(ctx context.Context, policy *riskv1.ResponsePolic
 		if err != nil {
 			return err
 		}
+		triggerRef = risks[0].EntityRef
 		for _, contribution := range risks[0].Contributions {
 			detectionRefs = append(detectionRefs, contribution.DetectionRef)
 		}
@@ -630,6 +615,7 @@ func (s *Server) createActions(ctx context.Context, policy *riskv1.ResponsePolic
 		action := newEpisodeAction(policy, ep, idx, now)
 		action.Spec.Reason = reason
 		action.Spec.DetectionRefs = detectionRefs
+		action.Status.TriggerRef = triggerRef
 		if _, err := s.octeliumC.RiskC().CreateResponseAction(ctx, action); err != nil && !grpcerr.AlreadyExists(err) {
 			return err
 		}

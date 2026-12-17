@@ -176,6 +176,7 @@ export const DetectionTable = (props: {
                       {!props.hideRule && (
                         <CategoryLabel category={status?.category} />
                       )}
+                      {status?.isRetracted && <Chip>Retracted</Chip>}
                       {status?.isPartial && (
                         <Chip tone="warning">
                           <TriangleAlert size={10} /> Some logs are missing

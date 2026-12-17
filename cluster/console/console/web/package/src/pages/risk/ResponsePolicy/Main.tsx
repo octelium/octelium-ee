@@ -85,6 +85,7 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
               label: "Detection Rules",
               group: "Trigger",
               value:
+                !trigger.detection.allDetectionRules &&
                 trigger.detection.detectionRuleRefs.length > 0 ? (
                   <Chips>
                     {trigger.detection.detectionRuleRefs.map((ref) => (
@@ -94,7 +95,9 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
                     ))}
                   </Chips>
                 ) : (
-                  <MutedValue>Any Detection Rule</MutedValue>
+                  <MutedValue>
+                    {trigger.detection.allDetectionRules ? "Any Detection Rule" : "None"}
+                  </MutedValue>
                 ),
             },
             {

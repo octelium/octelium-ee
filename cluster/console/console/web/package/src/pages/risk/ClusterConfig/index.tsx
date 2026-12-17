@@ -135,7 +135,7 @@ const Edit = (props: {
           checked={!responsesOff}
           tone={responsesOff ? "warning" : "success"}
           on="Response Policies create Response Actions according to their mode."
-          off="No Response Policy creates any Response Action. The existing ones are kept until they end."
+          off="No Response Policy creates any Response Action and none of the pending ones can be approved. Those in effect are kept until they end."
           onChange={(checked) =>
             update((value) => {
               getResponse(value).isDisabled = !checked;

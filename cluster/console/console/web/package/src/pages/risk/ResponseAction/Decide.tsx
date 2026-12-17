@@ -6,6 +6,7 @@ import {
 import { onError } from "@/utils";
 import { getClientRisk } from "@/utils/client";
 import { getResourceRef } from "@/utils/pb";
+import { RpcError } from "@protobuf-ts/runtime-rpc";
 import { useMutation } from "@tanstack/react-query";
 import { Check, Undo2, X } from "lucide-react";
 import * as React from "react";
@@ -82,7 +83,10 @@ const Decide = (props: { item: RiskP.ResponseAction }) => {
       invalidateRisk(item);
       notifyDone(DECISION_META[arg].done);
     },
-    onError,
+    onError: (err) => {
+      onError(err as RpcError);
+      invalidateRisk(item);
+    },
   });
 
   const meta = decision ? DECISION_META[decision] : undefined;

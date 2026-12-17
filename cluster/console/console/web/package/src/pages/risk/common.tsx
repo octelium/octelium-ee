@@ -360,6 +360,7 @@ export const ACTION_STATE_META: Record<number, { label: string; tone: Tone }> = 
   [RiskP.ResponseAction_Status_State.REVERTING]: { label: "Reverting", tone: "info" },
   [RiskP.ResponseAction_Status_State.REVERTED]: { label: "Reverted", tone: "neutral" },
   [RiskP.ResponseAction_Status_State.EXPIRED]: { label: "Expired", tone: "neutral" },
+  [RiskP.ResponseAction_Status_State.CANCELLED]: { label: "Cancelled", tone: "neutral" },
   [RiskP.ResponseAction_Status_State.FAILED]: { label: "Failed", tone: "danger" },
 };
 
@@ -371,6 +372,7 @@ export const ACTION_STATES = [
   RiskP.ResponseAction_Status_State.REVERTED,
   RiskP.ResponseAction_Status_State.REJECTED,
   RiskP.ResponseAction_Status_State.EXPIRED,
+  RiskP.ResponseAction_Status_State.CANCELLED,
   RiskP.ResponseAction_Status_State.FAILED,
   RiskP.ResponseAction_Status_State.SIMULATED,
 ];

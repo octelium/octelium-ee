@@ -221,7 +221,10 @@ func runDefaultRegionControllers(ctx context.Context, octeliumC octeliumc.Client
 	}
 
 	{
-		ctl := riskcontroller.NewActionController(octeliumC)
+		ctl, err := riskcontroller.NewActionController(ctx, octeliumC)
+		if err != nil {
+			return err
+		}
 		if err := watchers.NewRiskV1(octeliumC).ResponseAction(ctx, nil,
 			ctl.OnAdd, ctl.OnUpdate, ctl.OnDelete); err != nil {
 			return err

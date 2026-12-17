@@ -48,6 +48,13 @@ export const effectIssues = (effect?: Effect): string[] => {
         MAX_RESTRICT_DURATION,
       );
       if (duration) issues.push(duration);
+      if (
+        !type.restrictAccess.allServices &&
+        type.restrictAccess.serviceRefs.length === 0 &&
+        type.restrictAccess.namespaceRefs.length === 0
+      ) {
+        issues.push("Choose the Services to restrict, or every Service");
+      }
       if (type.restrictAccess.serviceRefs.length > MAX_REFS) {
         issues.push(`Restrict at most ${MAX_REFS} Services`);
       }
@@ -115,6 +122,12 @@ export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[]
       }
       break;
     case "detection":
+      if (
+        !trigger.detection.allDetectionRules &&
+        trigger.detection.detectionRuleRefs.length === 0
+      ) {
+        issues.push("Choose the Detection Rules that trigger it, or every Detection Rule");
+      }
       if (trigger.detection.detectionRuleRefs.length > MAX_POLICY_RULES) {
         issues.push(`Choose at most ${MAX_POLICY_RULES} Detection Rules`);
       }
@@ -157,6 +170,7 @@ const namesText = (refs: ObjectReference[], many: string) =>
   refs.length <= 3 ? refNames(refs).join(", ") : `${refs.length} ${many}`;
 
 const restrictScope = (restrict: RiskP.ResponseAction_Spec_Effect_RestrictAccess) => {
+  if (restrict.allServices) return "every Service";
   const scope = [
     ...(restrict.serviceRefs.length > 0 ? [namesText(restrict.serviceRefs, "Services")] : []),
     ...(restrict.namespaceRefs.length > 0
@@ -165,7 +179,7 @@ const restrictScope = (restrict: RiskP.ResponseAction_Spec_Effect_RestrictAccess
         ]
       : []),
   ];
-  return scope.length > 0 ? scope.join(" and ") : "every Service";
+  return scope.length > 0 ? scope.join(" and ") : "the chosen Services";
 };
 
 export const describeEffect = (effect?: Effect, target?: RiskP.EntityRisk_Kind) => {
@@ -212,9 +226,10 @@ export const describeTrigger = (spec?: RiskP.ResponsePolicy_Spec) => {
     }
     case "detection": {
       const refs = trigger.detection.detectionRuleRefs;
-      const who =
-        refs.length === 0
-          ? "any Detection Rule"
+      const who = trigger.detection.allDetectionRules
+        ? "any Detection Rule"
+        : refs.length === 0
+          ? "a chosen Detection Rule"
           : refs.length === 1
             ? refNames(refs)[0]
             : `one of ${refs.length} Detection Rules`;

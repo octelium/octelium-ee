@@ -65,6 +65,7 @@ const restrictEffect = (hours: number) =>
       oneofKind: "restrictAccess",
       restrictAccess: RiskP.ResponseAction_Spec_Effect_RestrictAccess.create({
         duration: Duration.create({ type: { oneofKind: "hours", hours } }),
+        allServices: true,
       }),
     },
   });
@@ -76,7 +77,10 @@ const riskLevelTrigger = (kind: RiskP.EntityRisk_Kind, minLevel: number) =>
 
 const detectionTrigger = (minSeverity: RiskP.Severity) =>
   RiskP.ResponsePolicy_Spec_Trigger.create({
-    type: { oneofKind: "detection", detection: { detectionRuleRefs: [], minSeverity } },
+    type: {
+      oneofKind: "detection",
+      detection: { detectionRuleRefs: [], allDetectionRules: false, minSeverity },
+    },
   });
 
 type Preset = {
@@ -367,18 +371,40 @@ const Edit = (props: {
             <p className="text-xs leading-5 text-slate-600">
               It matches once for every new Detection.
             </p>
-            <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-              <RefsPicker
-                api="risk"
-                kind="DetectionRule"
-                label="Detection Rules"
-                description="Leave empty to match the Detections of every Detection Rule."
-                value={trigger.detection.detectionRuleRefs}
-                onChange={(refs) => {
-                  trigger.detection.detectionRuleRefs = refs;
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-semibold text-slate-800">Raised by</span>
+              <SegmentedControl
+                className="w-fit"
+                size="xs"
+                aria-label="Raised by"
+                value={trigger.detection.allDetectionRules ? "all" : "chosen"}
+                data={[
+                  { value: "chosen", label: "Chosen Detection Rules" },
+                  { value: "all", label: "Every Detection Rule" },
+                ]}
+                onChange={(value) => {
+                  trigger.detection.allDetectionRules = value === "all";
+                  if (trigger.detection.allDetectionRules) {
+                    trigger.detection.detectionRuleRefs = [];
+                  }
                   updateReq();
                 }}
               />
+            </div>
+            <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+              {!trigger.detection.allDetectionRules && (
+                <RefsPicker
+                  api="risk"
+                  kind="DetectionRule"
+                  label="Detection Rules"
+                  description="Only the Detections of these Detection Rules match."
+                  value={trigger.detection.detectionRuleRefs}
+                  onChange={(refs) => {
+                    trigger.detection.detectionRuleRefs = refs;
+                    updateReq();
+                  }}
+                />
+              )}
               <Select
                 label="Lowest severity"
                 description="Less severe Detections are ignored."

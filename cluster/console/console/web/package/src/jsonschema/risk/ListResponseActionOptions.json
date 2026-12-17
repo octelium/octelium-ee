@@ -21,7 +21,8 @@
                         "EXPIRED",
                         "REVERTING",
                         "REVERTED",
-                        "FAILED"
+                        "FAILED",
+                        "CANCELLED"
                     ],
                     "type": "string",
                     "title": "State",

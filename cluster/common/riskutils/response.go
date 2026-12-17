@@ -139,6 +139,13 @@ func validateEffect(effect *riskv1.ResponseAction_Spec_Effect) error {
 			time.Minute, MaxRestrictDuration); err != nil {
 			return err
 		}
+		hasRefs := len(restrict.GetServiceRefs())+len(restrict.GetNamespaceRefs()) > 0
+		switch {
+		case restrict.GetAllServices() && hasRefs:
+			return errors.Errorf("allServices cannot be used with serviceRefs or namespaceRefs")
+		case !restrict.GetAllServices() && !hasRefs:
+			return errors.Errorf("Either allServices, serviceRefs or namespaceRefs must be set")
+		}
 		if err := validateRefs("serviceRefs", restrict.GetServiceRefs(), ucorev1.KindService); err != nil {
 			return err
 		}
@@ -210,6 +217,13 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		}
 	case *riskv1.ResponsePolicy_Spec_Trigger_Detection_:
 		trigger := spec.Trigger.GetDetection()
+		hasRefs := len(trigger.GetDetectionRuleRefs()) > 0
+		switch {
+		case trigger.GetAllDetectionRules() && hasRefs:
+			return errors.Errorf("allDetectionRules cannot be used with detectionRuleRefs")
+		case !trigger.GetAllDetectionRules() && !hasRefs:
+			return errors.Errorf("Either allDetectionRules or detectionRuleRefs must be set")
+		}
 		if len(trigger.GetDetectionRuleRefs()) > maxTriggerRules {
 			return errors.Errorf("The detectionRuleRefs must not exceed %d", maxTriggerRules)
 		}
@@ -282,6 +296,17 @@ func ValidateSetRiskOverride(req *riskv1.SetRiskOverrideRequest) error {
 	return validateDuration("duration", req.Duration, time.Minute, MaxOverrideDuration)
 }
 
+func ValidateClearRiskOverride(req *riskv1.ClearRiskOverrideRequest) error {
+	if err := ValidateEntityRef(req.EntityRef); err != nil {
+		return err
+	}
+	if req.ResourceVersion == "" {
+		return errors.Errorf("The resourceVersion must be set")
+	}
+
+	return nil
+}
+
 func ValidateReviewDetection(req *riskv1.ReviewDetectionRequest) error {
 	if len(req.DetectionRefs) == 0 || len(req.DetectionRefs) > MaxReviewDetections {
 		return errors.Errorf("The detectionRefs must be between 1 and %d", MaxReviewDetections)
@@ -289,8 +314,11 @@ func ValidateReviewDetection(req *riskv1.ReviewDetectionRequest) error {
 
 	uids := make(map[string]bool, len(req.DetectionRefs))
 	for _, ref := range req.DetectionRefs {
-		if ref.GetUid() == "" {
-			return errors.Errorf("The uid of every Detection must be set")
+		if err := ValidateRef("detectionRefs", ref, uriskv1.KindDetection); err != nil {
+			return err
+		}
+		if ref.Uid == "" || ref.ResourceVersion == "" {
+			return errors.Errorf("The uid and the resourceVersion of every Detection must be set")
 		}
 		if uids[ref.Uid] {
 			return errors.Errorf("Duplicate Detection: %s", ref.Uid)

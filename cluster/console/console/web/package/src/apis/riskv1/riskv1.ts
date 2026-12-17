@@ -1385,6 +1385,15 @@ export interface Detection_Status {
      */
     isPartial: boolean;
     /**
+     * IsRetracted is true if some logs that were read late show that the Events
+     * do not match the DetectionRule (e.g. another Event of the last step of a
+     * Sequence that occurred in between). A retracted Detection no longer
+     * raises any risk and no longer triggers any ResponsePolicy.
+     *
+     * @generated from protobuf field: bool isRetracted = 20
+     */
+    isRetracted: boolean;
+    /**
      * Risk is the risk that the Detection raises, if any.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Risk risk = 14
@@ -1812,8 +1821,9 @@ export interface ListDetectionOptions {
 export interface ReviewDetectionRequest {
     /**
      * DetectionRefs is the list of the references of the Detections. It can
-     * include up to 100 Detections. The request fails if the resourceVersion of a
-     * reference is set and the Detection has changed since then. Required.
+     * include up to 100 Detections. The uid and the resourceVersion of every
+     * reference must be set. The request fails if a Detection has changed since
+     * then. Required.
      *
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 1
      */
@@ -2127,6 +2137,13 @@ export interface EntityRisk_Override {
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 5
      */
     expiresAt?: Timestamp;
+    /**
+     * ResourceVersion is the version of the Override. It changes whenever the
+     * Override is replaced.
+     *
+     * @generated from protobuf field: string resourceVersion = 6
+     */
+    resourceVersion: string;
 }
 /**
  * Contribution is a Detection that currently raises the risk
@@ -2295,6 +2312,14 @@ export interface SetRiskOverrideRequest {
      * @generated from protobuf field: string reason = 4
      */
     reason: string;
+    /**
+     * ResourceVersion is the version of the current Override that is replaced.
+     * The request fails if it is not the current version or if it is unset while
+     * there is already an Override.
+     *
+     * @generated from protobuf field: string resourceVersion = 5
+     */
+    resourceVersion: string;
 }
 /**
  * ClearRiskOverrideRequest is the request of the ClearRiskOverride method.
@@ -2309,6 +2334,13 @@ export interface ClearRiskOverrideRequest {
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 1
      */
     entityRef?: ObjectReference;
+    /**
+     * ResourceVersion is the version of the Override that is removed. The request
+     * fails if the Override has been replaced since. Required.
+     *
+     * @generated from protobuf field: string resourceVersion = 2
+     */
+    resourceVersion: string;
 }
 /**
  * ResponsePolicy creates ResponseActions whenever the risk of a User or a
@@ -2458,15 +2490,17 @@ export interface ResponsePolicy_Spec_Trigger_RiskLevel {
     minLevel: RiskState_Level;
 }
 /**
- * Detection matches whenever a Detection is raised
+ * Detection matches whenever a Detection is raised. The Detections that
+ * were raised more than 1 hour ago or before the ResponsePolicy was
+ * created are not matched.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection
  */
 export interface ResponsePolicy_Spec_Trigger_Detection {
     /**
      * DetectionRuleRefs is the list of the references of the
-     * DetectionRules whose Detections are matched. The Detections of all
-     * the DetectionRules are matched if unset.
+     * DetectionRules whose Detections are matched. Required unless
+     * AllDetectionRules is set.
      *
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRuleRefs = 1
      */
@@ -2477,6 +2511,13 @@ export interface ResponsePolicy_Spec_Trigger_Detection {
      * @generated from protobuf field: octelium.api.main.risk.v1.Severity minSeverity = 2
      */
     minSeverity: Severity;
+    /**
+     * AllDetectionRules matches the Detections of all the DetectionRules.
+     * It cannot be used with DetectionRuleRefs.
+     *
+     * @generated from protobuf field: bool allDetectionRules = 3
+     */
+    allDetectionRules: boolean;
 }
 /**
  * Mode is how the ResponseActions are created
@@ -2687,18 +2728,26 @@ export interface ResponseAction_Spec_Effect_RestrictAccess {
     duration?: Duration;
     /**
      * ServiceRefs is the list of the references of the restricted Services.
+     * Either ServiceRefs or NamespaceRefs must be set unless AllServices is
+     * set.
      *
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference serviceRefs = 2
      */
     serviceRefs: ObjectReference[];
     /**
      * NamespaceRefs is the list of the references of the Namespaces whose
-     * Services are restricted. All the Services of the Cluster are
-     * restricted if both ServiceRefs and NamespaceRefs are unset.
+     * Services are restricted.
      *
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs = 3
      */
     namespaceRefs: ObjectReference[];
+    /**
+     * AllServices restricts all the Services of the Cluster. It cannot be
+     * used with ServiceRefs or NamespaceRefs.
+     *
+     * @generated from protobuf field: bool allServices = 4
+     */
+    allServices: boolean;
 }
 /**
  * RevokeSessions deletes the Session, or all the Sessions of the User
@@ -2793,6 +2842,13 @@ export interface ResponseAction_Status {
      * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status.Decision reversion = 10
      */
     reversion?: ResponseAction_Status_Decision;
+    /**
+     * TriggerRef is the reference of what triggered the ResponsePolicy. It is
+     * the User or the Session whose risk reached the level or the Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference triggerRef = 11
+     */
+    triggerRef?: ObjectReference;
 }
 /**
  * Decision is a decision that is made by a User
@@ -2891,7 +2947,16 @@ export enum ResponseAction_Status_State {
      *
      * @generated from protobuf enum value: FAILED = 10;
      */
-    FAILED = 10
+    FAILED = 10,
+    /**
+     * CANCELLED means that the ResponseAction of a ResponsePolicy was stopped
+     * before it was applied. This happens once the risk falls below the level
+     * of the ResponsePolicy, once the Detection is dismissed or retracted or
+     * if the ResponsePolicies are disabled in the ClusterConfig.
+     *
+     * @generated from protobuf enum value: CANCELLED = 11;
+     */
+    CANCELLED = 11
 }
 /**
  * ResponseActionList is the list of ResponseActions returned by the
@@ -2966,7 +3031,8 @@ export interface ListResponseActionOptions {
  */
 export interface ApproveResponseActionRequest {
     /**
-     * ResponseActionRef is the reference of the ResponseAction. Required.
+     * ResponseActionRef is the reference of the ResponseAction. Required. The
+     * request fails if its resourceVersion is set and is no longer current.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responseActionRef = 1
      */
@@ -2986,7 +3052,8 @@ export interface ApproveResponseActionRequest {
  */
 export interface RejectResponseActionRequest {
     /**
-     * ResponseActionRef is the reference of the ResponseAction. Required.
+     * ResponseActionRef is the reference of the ResponseAction. Required. The
+     * request fails if its resourceVersion is set and is no longer current.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responseActionRef = 1
      */
@@ -3006,7 +3073,8 @@ export interface RejectResponseActionRequest {
  */
 export interface RevertResponseActionRequest {
     /**
-     * ResponseActionRef is the reference of the ResponseAction. Required.
+     * ResponseActionRef is the reference of the ResponseAction. Required. The
+     * request fails if its resourceVersion is set and is no longer current.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responseActionRef = 1
      */
@@ -3301,7 +3369,10 @@ export interface ClusterConfig_Spec_Publication {
 export interface ClusterConfig_Spec_Response {
     /**
      * IsDisabled stops all the ResponsePolicies from creating
-     * ResponseActions. The existing ResponseActions are not affected.
+     * ResponseActions. The ResponseActions that they have already created
+     * cannot be approved and they are CANCELLED instead of being applied.
+     * The ResponseActions that are already applied and the ones that are
+     * created by the Users are not affected.
      *
      * @generated from protobuf field: bool isDisabled = 1
      */
@@ -5318,6 +5389,7 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
             { no: 11, name: "lastEventAt", kind: "message", T: () => Timestamp },
             { no: 12, name: "events", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Event },
             { no: 13, name: "isPartial", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 20, name: "isRetracted", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 14, name: "risk", kind: "message", T: () => Detection_Status_Risk },
             { no: 15, name: "review", kind: "message", T: () => Detection_Status_Review },
             { no: 16, name: "threshold", kind: "message", oneof: "type", T: () => Detection_Status_Threshold },
@@ -5334,6 +5406,7 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
         message.sourceIP = "";
         message.events = [];
         message.isPartial = false;
+        message.isRetracted = false;
         message.type = { oneofKind: undefined };
         if (value !== undefined)
             reflectionMergePartial<Detection_Status>(this, message, value);
@@ -5382,6 +5455,9 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
                     break;
                 case /* bool isPartial */ 13:
                     message.isPartial = reader.bool();
+                    break;
+                case /* bool isRetracted */ 20:
+                    message.isRetracted = reader.bool();
                     break;
                 case /* octelium.api.main.risk.v1.Detection.Status.Risk risk */ 14:
                     message.risk = Detection_Status_Risk.internalBinaryRead(reader, reader.uint32(), options, message.risk);
@@ -5482,6 +5558,9 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
         /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 19; */
         if (message.type.oneofKind === "impossibleTravel")
             Detection_Status_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
+        /* bool isRetracted = 20; */
+        if (message.isRetracted !== false)
+            writer.tag(20, WireType.Varint).bool(message.isRetracted);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -6910,13 +6989,15 @@ class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
             { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
             { no: 4, name: "createdAt", kind: "message", T: () => Timestamp },
-            { no: 5, name: "expiresAt", kind: "message", T: () => Timestamp }
+            { no: 5, name: "expiresAt", kind: "message", T: () => Timestamp },
+            { no: 6, name: "resourceVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<EntityRisk_Override>): EntityRisk_Override {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.level = 0;
         message.reason = "";
+        message.resourceVersion = "";
         if (value !== undefined)
             reflectionMergePartial<EntityRisk_Override>(this, message, value);
         return message;
@@ -6940,6 +7021,9 @@ class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
                     break;
                 case /* google.protobuf.Timestamp expiresAt */ 5:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                case /* string resourceVersion */ 6:
+                    message.resourceVersion = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -6968,6 +7052,9 @@ class EntityRisk_Override$Type extends MessageType<EntityRisk_Override> {
         /* google.protobuf.Timestamp expiresAt = 5; */
         if (message.expiresAt)
             Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* string resourceVersion = 6; */
+        if (message.resourceVersion !== "")
+            writer.tag(6, WireType.LengthDelimited).string(message.resourceVersion);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7238,13 +7325,15 @@ class SetRiskOverrideRequest$Type extends MessageType<SetRiskOverrideRequest> {
             { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference },
             { no: 2, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 3, name: "duration", kind: "message", T: () => Duration },
-            { no: 4, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 4, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "resourceVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<SetRiskOverrideRequest>): SetRiskOverrideRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.level = 0;
         message.reason = "";
+        message.resourceVersion = "";
         if (value !== undefined)
             reflectionMergePartial<SetRiskOverrideRequest>(this, message, value);
         return message;
@@ -7265,6 +7354,9 @@ class SetRiskOverrideRequest$Type extends MessageType<SetRiskOverrideRequest> {
                     break;
                 case /* string reason */ 4:
                     message.reason = reader.string();
+                    break;
+                case /* string resourceVersion */ 5:
+                    message.resourceVersion = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7290,6 +7382,9 @@ class SetRiskOverrideRequest$Type extends MessageType<SetRiskOverrideRequest> {
         /* string reason = 4; */
         if (message.reason !== "")
             writer.tag(4, WireType.LengthDelimited).string(message.reason);
+        /* string resourceVersion = 5; */
+        if (message.resourceVersion !== "")
+            writer.tag(5, WireType.LengthDelimited).string(message.resourceVersion);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7304,11 +7399,13 @@ export const SetRiskOverrideRequest = new SetRiskOverrideRequest$Type();
 class ClearRiskOverrideRequest$Type extends MessageType<ClearRiskOverrideRequest> {
     constructor() {
         super("octelium.api.main.risk.v1.ClearRiskOverrideRequest", [
-            { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference }
+            { no: 1, name: "entityRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "resourceVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<ClearRiskOverrideRequest>): ClearRiskOverrideRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.resourceVersion = "";
         if (value !== undefined)
             reflectionMergePartial<ClearRiskOverrideRequest>(this, message, value);
         return message;
@@ -7320,6 +7417,9 @@ class ClearRiskOverrideRequest$Type extends MessageType<ClearRiskOverrideRequest
             switch (fieldNo) {
                 case /* octelium.api.main.meta.v1.ObjectReference entityRef */ 1:
                     message.entityRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.entityRef);
+                    break;
+                case /* string resourceVersion */ 2:
+                    message.resourceVersion = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7336,6 +7436,9 @@ class ClearRiskOverrideRequest$Type extends MessageType<ClearRiskOverrideRequest
         /* octelium.api.main.meta.v1.ObjectReference entityRef = 1; */
         if (message.entityRef)
             ObjectReference.internalBinaryWrite(message.entityRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string resourceVersion = 2; */
+        if (message.resourceVersion !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.resourceVersion);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7635,13 +7738,15 @@ class ResponsePolicy_Spec_Trigger_Detection$Type extends MessageType<ResponsePol
     constructor() {
         super("octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection", [
             { no: 1, name: "detectionRuleRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
-            { no: 2, name: "minSeverity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] }
+            { no: 2, name: "minSeverity", kind: "enum", T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
+            { no: 3, name: "allDetectionRules", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<ResponsePolicy_Spec_Trigger_Detection>): ResponsePolicy_Spec_Trigger_Detection {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.detectionRuleRefs = [];
         message.minSeverity = 0;
+        message.allDetectionRules = false;
         if (value !== undefined)
             reflectionMergePartial<ResponsePolicy_Spec_Trigger_Detection>(this, message, value);
         return message;
@@ -7656,6 +7761,9 @@ class ResponsePolicy_Spec_Trigger_Detection$Type extends MessageType<ResponsePol
                     break;
                 case /* octelium.api.main.risk.v1.Severity minSeverity */ 2:
                     message.minSeverity = reader.int32();
+                    break;
+                case /* bool allDetectionRules */ 3:
+                    message.allDetectionRules = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7675,6 +7783,9 @@ class ResponsePolicy_Spec_Trigger_Detection$Type extends MessageType<ResponsePol
         /* octelium.api.main.risk.v1.Severity minSeverity = 2; */
         if (message.minSeverity !== 0)
             writer.tag(2, WireType.Varint).int32(message.minSeverity);
+        /* bool allDetectionRules = 3; */
+        if (message.allDetectionRules !== false)
+            writer.tag(3, WireType.Varint).bool(message.allDetectionRules);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8060,13 +8171,15 @@ class ResponseAction_Spec_Effect_RestrictAccess$Type extends MessageType<Respons
         super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess", [
             { no: 1, name: "duration", kind: "message", T: () => Duration },
             { no: 2, name: "serviceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
-            { no: 3, name: "namespaceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference }
+            { no: 3, name: "namespaceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 4, name: "allServices", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<ResponseAction_Spec_Effect_RestrictAccess>): ResponseAction_Spec_Effect_RestrictAccess {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.serviceRefs = [];
         message.namespaceRefs = [];
+        message.allServices = false;
         if (value !== undefined)
             reflectionMergePartial<ResponseAction_Spec_Effect_RestrictAccess>(this, message, value);
         return message;
@@ -8084,6 +8197,9 @@ class ResponseAction_Spec_Effect_RestrictAccess$Type extends MessageType<Respons
                     break;
                 case /* repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs */ 3:
                     message.namespaceRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* bool allServices */ 4:
+                    message.allServices = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -8106,6 +8222,9 @@ class ResponseAction_Spec_Effect_RestrictAccess$Type extends MessageType<Respons
         /* repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs = 3; */
         for (let i = 0; i < message.namespaceRefs.length; i++)
             ObjectReference.internalBinaryWrite(message.namespaceRefs[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* bool allServices = 4; */
+        if (message.allServices !== false)
+            writer.tag(4, WireType.Varint).bool(message.allServices);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8205,7 +8324,8 @@ class ResponseAction_Status$Type extends MessageType<ResponseAction_Status> {
             { no: 7, name: "approval", kind: "message", T: () => ResponseAction_Status_Decision },
             { no: 8, name: "appliedAt", kind: "message", T: () => Timestamp },
             { no: 9, name: "expiresAt", kind: "message", T: () => Timestamp },
-            { no: 10, name: "reversion", kind: "message", T: () => ResponseAction_Status_Decision }
+            { no: 10, name: "reversion", kind: "message", T: () => ResponseAction_Status_Decision },
+            { no: 11, name: "triggerRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ResponseAction_Status>): ResponseAction_Status {
@@ -8251,6 +8371,9 @@ class ResponseAction_Status$Type extends MessageType<ResponseAction_Status> {
                 case /* octelium.api.main.risk.v1.ResponseAction.Status.Decision reversion */ 10:
                     message.reversion = ResponseAction_Status_Decision.internalBinaryRead(reader, reader.uint32(), options, message.reversion);
                     break;
+                case /* octelium.api.main.meta.v1.ObjectReference triggerRef */ 11:
+                    message.triggerRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.triggerRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -8293,6 +8416,9 @@ class ResponseAction_Status$Type extends MessageType<ResponseAction_Status> {
         /* octelium.api.main.risk.v1.ResponseAction.Status.Decision reversion = 10; */
         if (message.reversion)
             ResponseAction_Status_Decision.internalBinaryWrite(message.reversion, writer.tag(10, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference triggerRef = 11; */
+        if (message.triggerRef)
+            ObjectReference.internalBinaryWrite(message.triggerRef, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

@@ -51,6 +51,13 @@ func TestReviewDetection(t *testing.T) {
 		{State: riskv1.Detection_Status_Review_OPEN},
 		{DetectionRefs: []*metav1.ObjectReference{{Name: "name"}}, State: riskv1.Detection_Status_Review_OPEN},
 		{DetectionRefs: []*metav1.ObjectReference{refs[0], refs[0]}, State: riskv1.Detection_Status_Review_OPEN},
+		{DetectionRefs: []*metav1.ObjectReference{{Uid: refs[0].Uid}}, State: riskv1.Detection_Status_Review_OPEN},
+		{
+			DetectionRefs: []*metav1.ObjectReference{
+				{Uid: refs[0].Uid, ResourceVersion: refs[0].ResourceVersion, Name: "other"},
+			},
+			State: riskv1.Detection_Status_Review_OPEN,
+		},
 	} {
 		_, err := ts.srv.reviewDetection(ts.ctx, req, now)
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
@@ -89,7 +96,7 @@ func TestReviewDetection(t *testing.T) {
 	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
 
 	_, err = ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{current[0], {Uid: "missing"}},
+		DetectionRefs: []*metav1.ObjectReference{current[0], {Uid: "missing", ResourceVersion: "1"}},
 		State:         riskv1.Detection_Status_Review_FALSE_POSITIVE,
 	}, now)
 	assert.True(t, grpcerr.IsNotFound(err), "%+v", err)
@@ -99,7 +106,7 @@ func TestReviewDetection(t *testing.T) {
 	}
 
 	list, err = ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{{Uid: current[0].Uid}},
+		DetectionRefs: []*metav1.ObjectReference{current[0]},
 		State:         riskv1.Detection_Status_Review_OPEN,
 	}, now)
 	require.Nil(t, err)
@@ -125,7 +132,7 @@ func TestReviewDetectionMany(t *testing.T) {
 		State: riskv1.Detection_Status_Review_BENIGN_POSITIVE,
 	}
 	for _, det := range ts.getDetections(t, rule.Metadata.Uid) {
-		req.DetectionRefs = append(req.DetectionRefs, &metav1.ObjectReference{Uid: det.item.Metadata.Uid})
+		req.DetectionRefs = append(req.DetectionRefs, getDetectionRef(det))
 	}
 
 	list, err := ts.srv.reviewDetection(ts.ctx, req, now)

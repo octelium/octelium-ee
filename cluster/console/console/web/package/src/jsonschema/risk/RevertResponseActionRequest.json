@@ -7,7 +7,7 @@
                 "responseActionRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "ResponseActionRef is the reference of the ResponseAction. Required."
+                    "description": "ResponseActionRef is the reference of the ResponseAction. Required. The request fails if its resourceVersion is set and is no longer current."
                 },
                 "reason": {
                     "type": "string",

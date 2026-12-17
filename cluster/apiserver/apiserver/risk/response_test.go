@@ -45,7 +45,7 @@ func (c *fakeMainC) SetRiskOverride(ctx context.Context,
 func newRestrictEffect() *riskv1.ResponseAction_Spec_Effect {
 	return &riskv1.ResponseAction_Spec_Effect{
 		Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
-			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{},
+			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true},
 		},
 	}
 }
@@ -383,6 +383,7 @@ func TestResponsePolicyRefs(t *testing.T) {
 
 	policy, err := create(func(spec *riskv1.ResponsePolicy_Spec) {
 		setTrigger(spec, &metav1.ObjectReference{Name: rule.Metadata.Name})
+		spec.Effects[0].GetRestrictAccess().AllServices = false
 		spec.Effects[0].GetRestrictAccess().NamespaceRefs = []*metav1.ObjectReference{{Name: "default"}}
 		spec.Condition = &corev1.Condition{
 			Type: &corev1.Condition_Match{Match: `"contractors" in ctx.user.spec.groups`},
@@ -404,6 +405,7 @@ func TestResponsePolicyRefs(t *testing.T) {
 			setTrigger(spec, &metav1.ObjectReference{Uid: rule.Metadata.Uid})
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
+			spec.Effects[0].GetRestrictAccess().AllServices = false
 			spec.Effects[0].GetRestrictAccess().ServiceRefs = []*metav1.ObjectReference{{Name: "missing"}}
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
@@ -524,4 +526,73 @@ func TestUpdateResourceVersion(t *testing.T) {
 	policy.Spec.IsDisabled = true
 	_, err = srv.UpdateResponsePolicy(ctx, policy)
 	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+}
+
+func TestResponseActionDecisionChecks(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	srv := &Server{
+		octeliumC: tst.C.OcteliumC,
+	}
+
+	create := func(policyRef *metav1.ObjectReference) *riskv1.ResponseAction {
+		ret, err := tst.C.OcteliumC.RiskC().CreateResponseAction(ctx, &riskv1.ResponseAction{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: &riskv1.ResponseAction_Spec{
+				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Name: "alice"},
+				Effect:    newRestrictEffect(),
+			},
+			Status: &riskv1.ResponseAction_Status{
+				State:             riskv1.ResponseAction_Status_PENDING_APPROVAL,
+				ApprovalExpiresAt: pbutils.Timestamp(time.Now().Add(time.Hour)),
+				ResponsePolicyRef: policyRef,
+			},
+		})
+		require.Nil(t, err)
+		return ret
+	}
+	approve := func(item *riskv1.ResponseAction, version string) (*riskv1.ResponseAction, error) {
+		return srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{
+			ResponseActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid, ResourceVersion: version},
+		})
+	}
+	setDisabled := func(isDisabled bool) {
+		cc, err := tst.C.OcteliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+		require.Nil(t, err)
+		cc.Spec.Response = &riskv1.ClusterConfig_Spec_Response{IsDisabled: isDisabled}
+		_, err = tst.C.OcteliumC.RiskC().UpdateClusterConfig(ctx, cc)
+		require.Nil(t, err)
+	}
+
+	policyRef := &metav1.ObjectReference{Name: "policy"}
+	item := create(policyRef)
+
+	setDisabled(true)
+	_, err = approve(item, "")
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	_, err = approve(create(nil), "")
+	assert.Nil(t, err)
+	_, err = srv.RejectResponseAction(ctx, &riskv1.RejectResponseActionRequest{
+		ResponseActionRef: &metav1.ObjectReference{Uid: create(policyRef).Metadata.Uid},
+	})
+	assert.Nil(t, err)
+	setDisabled(false)
+
+	version := item.Metadata.ResourceVersion
+	item.Status.Message = "updated"
+	item, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, item)
+	require.Nil(t, err)
+	_, err = approve(item, version)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	item, err = approve(item, item.Metadata.ResourceVersion)
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, item.Status.State)
 }

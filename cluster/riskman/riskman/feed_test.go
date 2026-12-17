@@ -101,7 +101,7 @@ func TestWatchDetection(t *testing.T) {
 	detections := ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 3)
 	_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{{Uid: detections[0].item.Metadata.Uid}},
+		DetectionRefs: []*metav1.ObjectReference{getDetectionRef(detections[0])},
 		State:         riskv1.Detection_Status_Review_FALSE_POSITIVE,
 	}, now)
 	require.Nil(t, err)

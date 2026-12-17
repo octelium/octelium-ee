@@ -243,6 +243,13 @@ func (ts *testServer) getDetections(t *testing.T, ruleUID string) []*detection {
 	return ret
 }
 
+func getDetectionRef(det *detection) *metav1.ObjectReference {
+	return &metav1.ObjectReference{
+		Uid:             det.item.Metadata.Uid,
+		ResourceVersion: det.item.Metadata.ResourceVersion,
+	}
+}
+
 func getEventIDs(det *riskv1.Detection) []string {
 	var ret []string
 	for _, ev := range det.Status.Events {

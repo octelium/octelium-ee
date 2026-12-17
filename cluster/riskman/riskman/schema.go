@@ -167,6 +167,8 @@ var schemaQueries = []string{
 )`,
 	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS risk_duration_ms UBIGINT`,
 	`ALTER TABLE response_episode ADD COLUMN IF NOT EXISTS effect_mask UTINYINT`,
+	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS is_retracted BOOLEAN DEFAULT false`,
+	`ALTER TABLE risk_override ADD COLUMN IF NOT EXISTS resource_version VARCHAR DEFAULT '0'`,
 }
 
 var schemaTables = []string{

@@ -61,6 +61,9 @@ func (s *Server) addFeedCreate(ctx context.Context, tx *sql.Tx, item *riskv1.Det
 }
 
 func (s *Server) addFeedUpdate(ctx context.Context, tx *sql.Tx, newItem, oldItem *riskv1.Detection, now time.Time) error {
+	newItem = pbutils.Clone(newItem).(*riskv1.Detection)
+	newItem.Status.Events = nil
+
 	return s.addFeedEvent(ctx, tx, &rmetav1.WatchEvent_Event{
 		ApiVersion: uriskv1.APIVersion,
 		Kind:       uriskv1.KindDetection,

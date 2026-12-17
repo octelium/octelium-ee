@@ -310,6 +310,10 @@ func (s *Server) decideResponseAction(ctx context.Context, ref *metav1.ObjectRef
 		return nil, grpcutils.InvalidArg("The uid and the name of the ResponseAction do not match")
 	}
 
+	if err := checkResourceVersion(&metav1.Metadata{ResourceVersion: ref.ResourceVersion}, item.Metadata); err != nil {
+		return nil, err
+	}
+
 	if item.Status.State != from {
 		return nil, grpcutils.InvalidArg("The ResponseAction must be in the %s state", from)
 	}
@@ -317,6 +321,16 @@ func (s *Server) decideResponseAction(ctx context.Context, ref *metav1.ObjectRef
 	if to == riskv1.ResponseAction_Status_APPROVED &&
 		(item.Status.ApprovalExpiresAt == nil || !time.Now().Before(item.Status.ApprovalExpiresAt.AsTime())) {
 		return nil, status.Error(codes.FailedPrecondition, "The approval of the ResponseAction has expired")
+	}
+
+	if to == riskv1.ResponseAction_Status_APPROVED && item.Status.ResponsePolicyRef != nil {
+		cc, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+		if err != nil {
+			return nil, serr.InternalWithErr(err)
+		}
+		if cc.Spec.GetResponse().GetIsDisabled() {
+			return nil, status.Error(codes.FailedPrecondition, "The ResponsePolicies are disabled in the ClusterConfig")
+		}
 	}
 
 	userRef, err := riskutils.GetActorUserRef(ctx, s.octeliumC.CoreC())

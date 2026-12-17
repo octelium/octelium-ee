@@ -84,7 +84,10 @@ func (s *Server) doReviewDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 		}
 
 		md := det.item.Metadata
-		if ref.ResourceVersion != "" && ref.ResourceVersion != md.ResourceVersion {
+		if ref.Name != "" && ref.Name != md.Name {
+			return grpcutils.InvalidArg("The uid and the name of the Detection do not match")
+		}
+		if ref.ResourceVersion != md.ResourceVersion {
 			return status.Errorf(codes.FailedPrecondition, "The Detection %s has changed. Please try again", md.Name)
 		}
 

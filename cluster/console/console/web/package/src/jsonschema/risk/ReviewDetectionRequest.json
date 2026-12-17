@@ -10,7 +10,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "DetectionRefs is the list of the references of the Detections. It can include up to 100 Detections. The request fails if the resourceVersion of a reference is set and the Detection has changed since then. Required."
+                    "description": "DetectionRefs is the list of the references of the Detections. It can include up to 100 Detections. The uid and the resourceVersion of every reference must be set. The request fails if a Detection has changed since then. Required."
                 },
                 "state": {
                     "enum": [

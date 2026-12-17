@@ -70,6 +70,7 @@ type riskOverride struct {
 	actorName string
 	createdAt time.Time
 	expiresAt time.Time
+	version   string
 }
 
 type riskContribution struct {
@@ -83,7 +84,7 @@ type riskContribution struct {
 }
 
 func getContributionCond(b *builder, now time.Time) string {
-	return fmt.Sprintf(`d.risk_expires_at > %s AND NOT d.is_partial AND d.review_state NOT IN (%d, %d)
+	return fmt.Sprintf(`d.risk_expires_at > %s AND NOT d.is_partial AND NOT d.is_retracted AND d.review_state NOT IN (%d, %d)
 	AND d.rule_uid IN (SELECT uid FROM rule_state)`, b.p(now),
 		riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE)
 }
@@ -118,16 +119,17 @@ WHERE %s GROUP BY 1, 2, 3, 4`, b.p(now), getContributionCond(b, now))
 func getRiskOverrides(ctx context.Context, q queryer, now time.Time) ([]*riskOverride, error) {
 	var ret []*riskOverride
 	err := queryRows(ctx, q, `
-SELECT kind, uid, name, user_uid, user_name, level, reason, actor_uid, actor_name, created_at, expires_at
+SELECT kind, uid, name, user_uid, user_name, level, reason, actor_uid, actor_name, created_at, expires_at, resource_version
 FROM risk_override WHERE expires_at > $1`, []any{now}, func(row rowScanner) error {
 		item := &riskOverride{}
-		var name, userUID, userName, actorUID, actorName sql.NullString
+		var name, userUID, userName, actorUID, actorName, version sql.NullString
 		if err := row.Scan(&item.kind, &item.uid, &name, &userUID, &userName, &item.level, &item.reason,
-			&actorUID, &actorName, &item.createdAt, &item.expiresAt); err != nil {
+			&actorUID, &actorName, &item.createdAt, &item.expiresAt, &version); err != nil {
 			return err
 		}
 		item.name, item.userUID, item.userName = name.String, userUID.String, userName.String
 		item.actorUID, item.actorName = actorUID.String, actorName.String
+		item.version = version.String
 		ret = append(ret, item)
 		return nil
 	})
@@ -311,11 +313,12 @@ func getEntityRisksProto(ctx context.Context, q queryer, items []*entityRisk, no
 	for _, o := range overrides {
 		if ent, ok := byKey[o.entityKey]; ok {
 			ent.Override = &riskv1.EntityRisk_Override{
-				Level:     o.level,
-				Reason:    o.reason,
-				UserRef:   getRef(ucorev1.KindUser, o.actorUID, o.actorName),
-				CreatedAt: pbutils.Timestamp(o.createdAt),
-				ExpiresAt: pbutils.Timestamp(o.expiresAt),
+				Level:           o.level,
+				Reason:          o.reason,
+				UserRef:         getRef(ucorev1.KindUser, o.actorUID, o.actorName),
+				CreatedAt:       pbutils.Timestamp(o.createdAt),
+				ExpiresAt:       pbutils.Timestamp(o.expiresAt),
+				ResourceVersion: o.version,
 			}
 		}
 	}

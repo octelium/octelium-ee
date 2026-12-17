@@ -10,6 +10,7 @@ package riskman
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -22,6 +23,7 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rriskv1"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/common/rgx"
@@ -93,7 +95,7 @@ func (ts *riskTestServer) completeActions(t *testing.T, policy *riskv1.ResponseP
 func newRestrictEffect() *riskv1.ResponseAction_Spec_Effect {
 	return &riskv1.ResponseAction_Spec_Effect{
 		Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
-			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{},
+			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true},
 		},
 	}
 }
@@ -119,7 +121,8 @@ func newRiskLevelTrigger(kind riskv1.EntityRisk_Kind, level corev1.RiskState_Lev
 
 func newDetectionTrigger(severity riskv1.Severity, rules ...*riskv1.DetectionRule) *riskv1.ResponsePolicy_Spec_Trigger {
 	ret := &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-		MinSeverity: severity,
+		MinSeverity:       severity,
+		AllDetectionRules: len(rules) == 0,
 	}
 	for _, rule := range rules {
 		ret.DetectionRuleRefs = append(ret.DetectionRuleRefs, umetav1.GetObjectReference(rule))
@@ -765,4 +768,109 @@ func TestResponseConditionExpiredRisk(t *testing.T) {
 		require.Len(t, actions, 1)
 		assert.Equal(t, usable.Metadata.Uid, actions[0].Spec.EntityRef.Uid)
 	}
+}
+
+func TestResponseTriggerRef(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule := ts.createRule(t, riskv1.EntityRisk_SESSION)
+	usr := ts.createUser(t)
+	sess := ts.createSession(t, usr)
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+
+	create := func(trigger *riskv1.ResponsePolicy_Spec_Trigger) *riskv1.ResponsePolicy {
+		return ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+			Mode:    riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL,
+			Trigger: trigger,
+			Target:  riskv1.EntityRisk_USER,
+			Effects: []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
+		})
+	}
+	riskPolicy := create(newRiskLevelTrigger(riskv1.EntityRisk_SESSION, corev1.RiskState_HIGH))
+	detectionPolicy := create(newDetectionTrigger(riskv1.Severity_HIGH))
+
+	now = now.Add(time.Second)
+	ref := ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, sess: sess, at: now})
+	require.Nil(t, ts.srv.syncResponses(ts.ctx, now))
+
+	actions := ts.listActions(t, riskPolicy)
+	require.Len(t, actions, 1)
+	assert.Equal(t, ucorev1.KindUser, actions[0].Spec.EntityRef.Kind)
+	assert.Equal(t, ucorev1.KindSession, actions[0].Status.TriggerRef.Kind)
+	assert.Equal(t, sess.Metadata.Uid, actions[0].Status.TriggerRef.Uid)
+
+	actions = ts.listActions(t, detectionPolicy)
+	require.Len(t, actions, 1)
+	assert.Equal(t, "Detection", actions[0].Status.TriggerRef.Kind)
+	assert.Equal(t, ref.Uid, actions[0].Status.TriggerRef.Uid)
+}
+
+func TestResponseRetracted(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	usr := ts.createUser(t)
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+
+	var policies []*riskv1.ResponsePolicy
+	for _, trigger := range []*riskv1.ResponsePolicy_Spec_Trigger{
+		newDetectionTrigger(riskv1.Severity_HIGH),
+		newRiskLevelTrigger(riskv1.EntityRisk_USER, corev1.RiskState_HIGH),
+	} {
+		policies = append(policies, ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+			Mode:    riskv1.ResponsePolicy_Spec_AUTOMATIC,
+			Trigger: trigger,
+			Target:  riskv1.EntityRisk_USER,
+			Effects: []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
+		}))
+	}
+
+	now = now.Add(time.Second)
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now})
+	_, err := ts.srv.db.Exec(`UPDATE detection SET is_retracted = true`)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.withTx(ts.ctx, func(tx *sql.Tx) error {
+		return ts.srv.refreshEntityRisks(ts.ctx, tx, now)
+	}))
+
+	require.Nil(t, ts.srv.syncResponses(ts.ctx, now))
+	for _, policy := range policies {
+		assert.Len(t, ts.listActions(t, policy), 0)
+	}
+}
+
+func TestResponseEditedEffect(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule := ts.createRule(t, riskv1.EntityRisk_USER)
+	usr := ts.createUser(t)
+	require.Nil(t, ts.srv.syncUsers(ts.ctx))
+
+	narrow := newRestrictEffect()
+	narrow.GetRestrictAccess().AllServices = false
+	narrow.GetRestrictAccess().ServiceRefs = []*metav1.ObjectReference{testRef("db.default")}
+	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
+		Mode:    riskv1.ResponsePolicy_Spec_AUTOMATIC,
+		Trigger: newDetectionTrigger(riskv1.Severity_HIGH),
+		Target:  riskv1.EntityRisk_USER,
+		Effects: []*riskv1.ResponseAction_Spec_Effect{narrow},
+	})
+
+	raise := func(offset time.Duration) int {
+		at := now.Add(offset)
+		ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: at})
+		require.Nil(t, ts.srv.syncResponses(ts.ctx, at))
+		return len(ts.listActions(t, policy))
+	}
+
+	assert.Equal(t, 1, raise(time.Second))
+	assert.Equal(t, 1, raise(2*time.Second))
+
+	policy.Spec.Effects = []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()}
+	policy = ts.updatePolicy(t, policy)
+	assert.Equal(t, 2, raise(3*time.Second))
+	assert.Equal(t, 2, raise(4*time.Second))
 }

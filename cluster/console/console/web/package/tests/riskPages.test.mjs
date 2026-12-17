@@ -491,6 +491,7 @@ describe("Risk Detections", () => {
     assert.equal(raises({ risk: value, review: { state: "TRUE_POSITIVE" } }), true);
     assert.equal(raises({ risk: value, review: { state: "FALSE_POSITIVE" } }), false);
     assert.equal(raises({ risk: value, isPartial: true }), false);
+    assert.equal(raises({ risk: value, isRetracted: true }), false);
     assert.equal(raises({ risk: { expiresAt: "2026-12-15T00:00:00Z" } }), false);
     assert.equal(raises({}), false);
   });
@@ -546,7 +547,10 @@ describe("Risk Response Policy rules", () => {
           trigger: riskLevel,
           condition: { match: '!("sre-oncall" in ctx.user.spec.groups)' },
           target: "USER",
-          effects: [{ restrictAccess: { duration: { hours: 4 } } }, { revokeSessions: {} }],
+          effects: [
+            { restrictAccess: { duration: { hours: 4 }, allServices: true } },
+            { revokeSessions: {} },
+          ],
         }),
       ),
       [],
@@ -555,7 +559,7 @@ describe("Risk Response Policy rules", () => {
       rules.responsePolicyIssues(
         policy({
           mode: "AUTOMATIC",
-          trigger: { detection: {} },
+          trigger: { detection: { allDetectionRules: true } },
           target: "SESSION",
           effects: [{ revokeSessions: {} }],
           maxActionsPerHour: 10000,
@@ -635,15 +639,15 @@ describe("Risk Response Policy rules", () => {
 
   it("validates manual Response Actions", () => {
     const issues = (json) => rules.responseActionIssues(action(json));
-    assert.deepEqual(issues({ entityRef: user, effect: { restrictAccess: {} } }), []);
+    assert.deepEqual(issues({ entityRef: user, effect: { restrictAccess: { allServices: true } } }), []);
     assert.deepEqual(issues({ entityRef: user, effect: { revokeSessions: {} } }), []);
-    assert.deepEqual(issues({ entityRef: { kind: "User" }, effect: { restrictAccess: {} } }), [
+    assert.deepEqual(issues({ entityRef: { kind: "User" }, effect: { restrictAccess: { allServices: true } } }), [
       "Choose a User or a Session",
     ]);
     assert.deepEqual(
       issues({
         entityRef: session,
-        effect: { restrictAccess: { duration: { seconds: 30 } } },
+        effect: { restrictAccess: { duration: { seconds: 30 }, allServices: true } },
         reason: "x".repeat(1025),
       }),
       [
@@ -652,6 +656,23 @@ describe("Risk Response Policy rules", () => {
       ],
     );
     assert.deepEqual(issues({ entityRef: user }), ["Choose what is done"]);
+  });
+
+  it("asks for an explicit scope", () => {
+    const scope = "Choose the Services to restrict, or every Service";
+    const issues = (restrictAccess) =>
+      rules.responseActionIssues(action({ entityRef: user, effect: { restrictAccess } }));
+    assert.deepEqual(issues({}), [scope]);
+    assert.deepEqual(issues({ allServices: true }), []);
+    assert.deepEqual(issues({ serviceRefs: [{ name: "payments.production" }] }), []);
+    assert.deepEqual(issues({ namespaceRefs: [{ name: "staging" }] }), []);
+
+    const rule = "Choose the Detection Rules that trigger it, or every Detection Rule";
+    const hasIssue = (detection) =>
+      rules.responsePolicyIssues(policy({ trigger: { detection } })).includes(rule);
+    assert.equal(hasIssue({}), true);
+    assert.equal(hasIssue({ allDetectionRules: true }), false);
+    assert.equal(hasIssue({ detectionRuleRefs: [{ name: "a" }] }), false);
   });
 
   it("describes the triggers and the Response Actions", () => {
@@ -664,7 +685,11 @@ describe("Risk Response Policy rules", () => {
       trigger({ detection: { detectionRuleRefs: [{ name: "a" }, { name: "b" }], minSeverity: "MEDIUM" } }),
       "When one of 2 Detection Rules raises a medium or more severe Detection",
     );
-    assert.equal(trigger({ detection: {} }), "When any Detection Rule raises a Detection");
+    assert.equal(
+      trigger({ detection: { allDetectionRules: true } }),
+      "When any Detection Rule raises a Detection",
+    );
+    assert.equal(trigger({ detection: {} }), "When a chosen Detection Rule raises a Detection");
     assert.equal(rules.describeTrigger(policy({})), "No trigger");
 
     const describe = (entityRef, effect) => rules.describeAction(action({ entityRef, effect }));
@@ -678,7 +703,14 @@ describe("Risk Response Policy rules", () => {
       }),
       "Restrict access to payments.production and the Namespace staging for 4h",
     );
-    assert.equal(describe(user, { restrictAccess: {} }), "Restrict access to every Service for 1h");
+    assert.equal(
+      describe(user, { restrictAccess: { allServices: true } }),
+      "Restrict access to every Service for 1h",
+    );
+    assert.equal(
+      describe(user, { restrictAccess: {} }),
+      "Restrict access to the chosen Services for 1h",
+    );
     assert.equal(describe(user, { revokeSessions: {} }), "Revoke every Session of the User");
     assert.equal(describe(session, { revokeSessions: {} }), "Revoke the Session");
   });
@@ -1056,11 +1088,14 @@ describe("Risk pages", () => {
       "Detection brute-force-then-success-7k2qd",
     );
     assert.match(await page.getByRole("textbox", { name: /^Name/ }).inputValue(), /^alice-/);
+    await page.getByText("Choose the Services to restrict, or every Service").first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Create ResponseAction" }).isDisabled(), true);
+    await page.locator('label:has-text("Every Service")').click();
     await page.getByRole("button", { name: "Create ResponseAction" }).click();
     const request = await waitForCall("createResponseAction");
     assert.equal(request.spec.entityRef.kind, "User");
     assert.equal(request.spec.entityRef.uid, "uid-alice");
-    assert.deepEqual(request.spec.effect, { restrictAccess: {} });
+    assert.deepEqual(request.spec.effect, { restrictAccess: { allServices: true } });
     assert.equal(request.spec.detectionRefs[0].name, "brute-force-then-success-7k2qd");
   });
 
@@ -1260,6 +1295,62 @@ describe("Risk pages", () => {
     await page.getByRole("button", { name: "Clear the manual level of dave" }).click();
     await modal("Clear the manual risk level").getByRole("button", { name: "Clear" }).click();
     assert.equal((await waitForCall("clearRiskOverride")).entityRef.name, "dave");
+  });
+
+  it("replaces and clears the manual level that was shown", async () => {
+    await open("/risk/entities");
+    await page.getByRole("row", { name: /dave/ }).getByRole("button", { name: "Set level" }).click();
+    const dialog = modal("Set the risk level");
+    await dialog.getByText("It replaces the current manual level", { exact: false }).waitFor();
+    await dialog.getByText("set by root", { exact: false }).waitFor();
+    await dialog.getByRole("radio", { name: /^Low/ }).click();
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Password reset");
+    await dialog.getByRole("button", { name: "Set risk level" }).click();
+    const request = await waitForCall("setRiskOverride");
+    assert.equal(request.entityRef.name, "dave");
+    assert.equal(request.level, "LOW");
+    assert.equal(request.resourceVersion, "version-dave-1");
+    await dialog.waitFor({ state: "detached" });
+
+    await page.getByRole("row", { name: /alice/ }).getByRole("button", { name: "Set level" }).click();
+    await dialog.getByRole("radio", { name: /^Low/ }).waitFor();
+    assert.equal(await dialog.getByText("It replaces the current manual level", { exact: false }).count(), 0);
+    await dialog.getByRole("button", { name: "Cancel" }).click();
+
+    await page.getByRole("button", { name: "Clear the manual level of dave" }).click();
+    await modal("Clear the manual risk level").getByRole("button", { name: "Clear" }).click();
+    assert.equal((await waitForCall("clearRiskOverride")).resourceVersion, "version-dave-1");
+  });
+
+  it("explains a retracted Detection and a cancelled Response Action", async () => {
+    await open("/risk/detections/brute-force-then-success-m3r8t");
+    await overview();
+    await page.getByText("Logs that arrived late show", { exact: false }).waitFor();
+    await page.getByText("Retracted: it no longer raises any risk.").waitFor();
+    await open("/risk/responses/restrict-high-risk-bob-1");
+    await overview();
+    await page.getByText("Cancelled").first().waitFor();
+    await page.getByText("has fallen below the level", { exact: false }).waitFor();
+    await page.getByRole("link", { name: /bob-cli/ }).first().waitFor();
+  });
+
+  it("chooses the Detection Rules and the Services of a Response Policy", async () => {
+    await open("/risk/responsepolicies/revoke-on-travel/edit");
+    await page.getByText("Automatic Response Actions per hour").waitFor();
+    const save = page.getByRole("button", { name: "Save changes" });
+    await page.locator('label:has-text("Every Detection Rule")').click();
+    await page.locator('label:has-text("Chosen Services")').click();
+    await page.getByText("Choose the Services to restrict, or every Service").first().waitFor();
+    assert.equal(await save.isDisabled(), true);
+    await page.locator('label:has-text("Every Service")').click();
+    await save.click();
+    const request = await waitForCall("updateResponsePolicy");
+    assert.deepEqual(request.spec.trigger, {
+      detection: { allDetectionRules: true, minSeverity: "HIGH" },
+    });
+    assert.deepEqual(request.spec.effects.at(-1), {
+      restrictAccess: { duration: { hours: 1 }, allServices: true },
+    });
   });
 
   it("creates a Response Policy from a preset", async () => {

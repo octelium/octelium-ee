@@ -395,7 +395,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "ServiceRefs is the list of the references of the restricted Services."
+                    "description": "ServiceRefs is the list of the references of the restricted Services. Either ServiceRefs or NamespaceRefs must be set unless AllServices is set."
                 },
                 "namespaceRefs": {
                     "items": {
@@ -403,7 +403,11 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "NamespaceRefs is the list of the references of the Namespaces whose Services are restricted. All the Services of the Cluster are restricted if both ServiceRefs and NamespaceRefs are unset."
+                    "description": "NamespaceRefs is the list of the references of the Namespaces whose Services are restricted."
+                },
+                "allServices": {
+                    "type": "boolean",
+                    "description": "AllServices restricts all the Services of the Cluster. It cannot be used with ServiceRefs or NamespaceRefs."
                 }
             },
             "additionalProperties": false,
@@ -431,7 +435,8 @@
                         "EXPIRED",
                         "REVERTING",
                         "REVERTED",
-                        "FAILED"
+                        "FAILED",
+                        "CANCELLED"
                     ],
                     "type": "string",
                     "title": "State",
@@ -480,6 +485,11 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Status.Decision",
                     "additionalProperties": false,
                     "description": "Reversion is the decision that reverted the ResponseAction, if any."
+                },
+                "triggerRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "TriggerRef is the reference of what triggered the ResponsePolicy. It is the User or the Session whose risk reached the level or the Detection."
                 }
             },
             "additionalProperties": false,

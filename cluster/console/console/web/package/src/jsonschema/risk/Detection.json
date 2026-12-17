@@ -276,6 +276,10 @@
                     "type": "boolean",
                     "description": "IsPartial is true if some missing logs make the Detection less certain (e.g. a new value whose learning period has a gap). A partial Detection never raises any risk and never triggers a ResponsePolicy."
                 },
+                "isRetracted": {
+                    "type": "boolean",
+                    "description": "IsRetracted is true if some logs that were read late show that the Events do not match the DetectionRule (e.g. another Event of the last step of a Sequence that occurred in between). A retracted Detection no longer raises any risk and no longer triggers any ResponsePolicy."
+                },
                 "risk": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Risk",
                     "additionalProperties": false,

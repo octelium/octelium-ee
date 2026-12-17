@@ -11,6 +11,7 @@ package riskman
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -22,8 +23,10 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
+	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/grpcerr"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
 
@@ -89,10 +92,16 @@ func (s *Server) getEntityRisk(ctx context.Context,
 
 func (s *Server) doGetEntityRisk(ctx context.Context, q queryer,
 	entity *entityRisk, now time.Time) (*riskv1.EntityRisk, error) {
-	items, err := listEntityRisks(ctx, q, `kind = $1 AND uid = $2 AND expires_at > $3`,
-		[]any{int32(entity.kind), entity.uid, now})
+	items, err := listEntityRisks(ctx, q, `kind = $1 AND uid = $2`, []any{int32(entity.kind), entity.uid})
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	if len(items) > 0 && !items[0].expiresAt.After(now) {
+		items, err = getNextEntityRisks(ctx, q, items[0], now)
+		if err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
 	}
 
 	if len(items) == 0 {
@@ -108,6 +117,26 @@ func (s *Server) doGetEntityRisk(ctx context.Context, q queryer,
 	}
 
 	return ret[0], nil
+}
+
+func getNextEntityRisks(ctx context.Context, q queryer, cur *entityRisk, now time.Time) ([]*entityRisk, error) {
+	contributions, err := getRiskContributions(ctx, q, now)
+	if err != nil {
+		return nil, err
+	}
+
+	overrides, err := getRiskOverrides(ctx, q, now)
+	if err != nil {
+		return nil, err
+	}
+
+	item, ok := computeEntityRisks(contributions, overrides)[cur.entityKey]
+	if !ok {
+		return nil, nil
+	}
+	item.updatedAt = cur.expiresAt
+
+	return []*entityRisk{item}, nil
 }
 
 func (s *Server) listEntityRisk(ctx context.Context,
@@ -199,6 +228,23 @@ func (s *Server) updateRiskOverride(ctx context.Context, entity *entityRisk,
 	return ret, nil
 }
 
+func getOverrideVersion(ctx context.Context, tx *sql.Tx, entity *entityRisk, now time.Time) (string, error) {
+	var ret string
+	err := tx.QueryRowContext(ctx,
+		`SELECT resource_version FROM risk_override WHERE kind = ? AND uid = ? AND expires_at > ?`,
+		int32(entity.kind), entity.uid, now).Scan(&ret)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+
+	return ret, err
+}
+
+func errOverrideChanged(entity *entityRisk) error {
+	return status.Errorf(codes.FailedPrecondition,
+		"The risk Override of the %s %s has changed. Please try again", entity.entityRef().Kind, entity.name)
+}
+
 func (s *Server) setRiskOverride(ctx context.Context,
 	req *riskv1.SetRiskOverrideRequest, now time.Time) (*riskv1.EntityRisk, error) {
 	if err := riskutils.ValidateSetRiskOverride(req); err != nil {
@@ -216,29 +262,49 @@ func (s *Server) setRiskOverride(ctx context.Context,
 	}
 
 	return s.updateRiskOverride(ctx, entity, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, `
+		version, err := getOverrideVersion(ctx, tx, entity, now)
+		if err != nil {
+			return err
+		}
+		if req.ResourceVersion != version {
+			return errOverrideChanged(entity)
+		}
+
+		_, err = tx.ExecContext(ctx, `
 INSERT INTO risk_override
-	(kind, uid, name, user_uid, user_name, level, reason, actor_uid, actor_name, created_at, expires_at)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	(kind, uid, name, user_uid, user_name, level, reason, actor_uid, actor_name, created_at, expires_at, resource_version)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (kind, uid) DO UPDATE SET level = excluded.level, reason = excluded.reason,
 	actor_uid = excluded.actor_uid, actor_name = excluded.actor_name,
-	created_at = excluded.created_at, expires_at = excluded.expires_at`,
+	created_at = excluded.created_at, expires_at = excluded.expires_at, resource_version = excluded.resource_version`,
 			int32(entity.kind), entity.uid, entity.name, nullStr(entity.userUID), nullStr(entity.userName),
 			int32(req.Level), req.Reason, nullStr(actor.GetUid()), nullStr(actor.GetName()),
-			now, now.Add(riskutils.GetOverrideDuration(req)))
+			now, now.Add(riskutils.GetOverrideDuration(req)), vutils.UUIDv7())
 		return err
 	}, now)
 }
 
 func (s *Server) clearRiskOverride(ctx context.Context,
 	req *riskv1.ClearRiskOverrideRequest, now time.Time) (*riskv1.EntityRisk, error) {
+	if err := riskutils.ValidateClearRiskOverride(req); err != nil {
+		return nil, grpcutils.InvalidArgWithErr(err)
+	}
+
 	entity, err := s.resolveEntity(ctx, req.EntityRef)
 	if err != nil {
 		return nil, err
 	}
 
 	return s.updateRiskOverride(ctx, entity, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx,
+		version, err := getOverrideVersion(ctx, tx, entity, now)
+		if err != nil {
+			return err
+		}
+		if version != "" && req.ResourceVersion != version {
+			return errOverrideChanged(entity)
+		}
+
+		_, err = tx.ExecContext(ctx,
 			`DELETE FROM risk_override WHERE kind = ? AND uid = ?`, int32(entity.kind), entity.uid)
 		return err
 	}, now)

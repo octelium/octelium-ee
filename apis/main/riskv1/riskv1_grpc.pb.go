@@ -105,7 +105,8 @@ type MainServiceClient interface {
 	// risk, highest risk first
 	ListEntityRisk(ctx context.Context, in *ListEntityRiskOptions, opts ...grpc.CallOption) (*EntityRiskList, error)
 	// SetRiskOverride manually sets the risk level of a User or a Session until
-	// it expires. It replaces the current Override, if any.
+	// it expires. It only replaces the current Override, if any, if the request
+	// has its resource version.
 	SetRiskOverride(ctx context.Context, in *SetRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error)
 	// ClearRiskOverride removes the Override of a User or a Session, if any
 	ClearRiskOverride(ctx context.Context, in *ClearRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error)
@@ -487,7 +488,8 @@ type MainServiceServer interface {
 	// risk, highest risk first
 	ListEntityRisk(context.Context, *ListEntityRiskOptions) (*EntityRiskList, error)
 	// SetRiskOverride manually sets the risk level of a User or a Session until
-	// it expires. It replaces the current Override, if any.
+	// it expires. It only replaces the current Override, if any, if the request
+	// has its resource version.
 	SetRiskOverride(context.Context, *SetRiskOverrideRequest) (*EntityRisk, error)
 	// ClearRiskOverride removes the Override of a User or a Session, if any
 	ClearRiskOverride(context.Context, *ClearRiskOverrideRequest) (*EntityRisk, error)
