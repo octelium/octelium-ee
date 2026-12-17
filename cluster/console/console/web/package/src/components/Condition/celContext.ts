@@ -563,7 +563,7 @@ export const celContexts: Record<CELContext, CELContextDef> = {
   },
   responsePolicy: {
     schema: inputSchema(
-      "Ctx is the input of the ResponsePolicy condition.",
+      "Ctx is the input of the expressions of the ResponsePolicy trigger.",
       {
         user: core("User", "User is the User at risk."),
         session: core("Session", "Session is the Session at risk, if any."),
@@ -594,8 +594,8 @@ export const celContexts: Record<CELContext, CELContextDef> = {
         expr: "has(ctx.session) && ctx.session.status.isBrowser",
       },
       {
-        title: "Category of the Detection",
-        expr: 'ctx.detection.status.category == "AUTHENTICATION"',
+        title: "ATT&CK technique of the Detection",
+        expr: 'ctx.detection.status.mitreTechniqueIDs.exists(id, id.startsWith("T1110"))',
       },
       {
         title: "Detection outside a network",

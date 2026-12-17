@@ -2,7 +2,6 @@ import * as RiskP from "@/apis/riskv1/riskv1";
 import SeriesChart from "@/components/Charts/SeriesChart";
 import {
   Breakdown,
-  Meter,
   MiniStat,
   MiniStatGrid,
   Panel,
@@ -31,7 +30,6 @@ import {
 import * as React from "react";
 import { Link } from "react-router";
 import {
-  CATEGORY_META,
   EFFECT_META,
   EVENT_KIND_META,
   plural,
@@ -102,7 +100,6 @@ const RefCounts = (props: {
 const DetectionsPanel = (props: { seconds: number; rangeLabel: string }) => {
   const summary = useDetectionSummary(props.seconds);
   const data = summary.data;
-  const total = data?.totalCount ?? 0;
 
   return (
     <Panel
@@ -129,29 +126,7 @@ const DetectionsPanel = (props: { seconds: number; rangeLabel: string }) => {
             }))}
             emptyLabel={`No Detection was raised in the last ${props.rangeLabel}`}
           />
-          <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
-            <Breakdown title="By category" note={total.toLocaleString()}>
-              {(data?.categories ?? []).length === 0 ? (
-                <span className="text-xs text-slate-500">No Detection</span>
-              ) : (
-                (data?.categories ?? [])
-                  .slice()
-                  .sort((a, b) => b.count - a.count)
-                  .map((item) => (
-                    <div key={item.category} className="flex flex-col gap-1">
-                      <span className="text-xs font-semibold text-slate-700">
-                        {CATEGORY_META[item.category]?.label ?? "Uncategorized"}
-                      </span>
-                      <Meter
-                        value={item.count}
-                        total={total}
-                        label={item.count.toLocaleString()}
-                        color={seriesColor(0)}
-                      />
-                    </div>
-                  ))
-              )}
-            </Breakdown>
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
             <Breakdown title="Top Detection Rules">
               <RefCounts
                 items={data?.topDetectionRules ?? []}

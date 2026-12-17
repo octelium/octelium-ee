@@ -1,14 +1,18 @@
-import { Condition } from "@/apis/corev1/corev1";
 import { Duration, ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
-import { isConditionComplete } from "@/components/Condition";
 import { durationSeconds, formatSeconds } from "@/components/ResourceLayout/overview";
 import { Effect, EffectKind, MAX_REASON, reasonTooLong, SEVERITY_META } from "../common";
 import { refNames } from "../refs";
+import {
+  ConditionField,
+  filterIssues,
+  getFilterRef,
+  parseFilter,
+  TriggerFilter,
+} from "./filter";
 
 export const MAX_ACTIONS_PER_HOUR = 10000;
 export const DEFAULT_MAX_ACTIONS_PER_HOUR = 20;
-export const MAX_POLICY_RULES = 32;
 export const MAX_REFS = 64;
 export const MAX_ACTION_DETECTIONS = 20;
 export const DEFAULT_RESTRICT_DURATION = 3600;
@@ -88,22 +92,6 @@ export const responseActionIssues = (spec?: RiskP.ResponseAction_Spec): string[]
   return issues;
 };
 
-export const hasOPA = (condition?: Condition): boolean => {
-  const type = condition?.type;
-  switch (type?.oneofKind) {
-    case "opa":
-      return true;
-    case "all":
-      return type.all.of.some(hasOPA);
-    case "any":
-      return type.any.of.some(hasOPA);
-    case "none":
-      return type.none.of.some(hasOPA);
-    default:
-      return false;
-  }
-};
-
 export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[] => {
   if (!spec) return ["Configure the Response Policy"];
   const issues: string[] = [];
@@ -120,28 +108,13 @@ export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[]
       ) {
         issues.push("The risk of a User can only act on the User");
       }
+      issues.push(...filterIssues(trigger.riskLevel.filter, false));
       break;
     case "detection":
-      if (
-        !trigger.detection.allDetectionRules &&
-        trigger.detection.detectionRuleRefs.length === 0
-      ) {
-        issues.push("Choose the Detection Rules that trigger it, or every Detection Rule");
-      }
-      if (trigger.detection.detectionRuleRefs.length > MAX_POLICY_RULES) {
-        issues.push(`Choose at most ${MAX_POLICY_RULES} Detection Rules`);
-      }
+      issues.push(...filterIssues(trigger.detection.filter, true));
       break;
     default:
       issues.push("Choose what triggers it");
-  }
-
-  if (spec.condition) {
-    if (hasOPA(spec.condition)) {
-      issues.push("The condition does not support OPA policies");
-    } else if (!isConditionComplete(spec.condition)) {
-      issues.push("Complete the condition or remove it");
-    }
   }
 
   if (!spec.target) issues.push("Choose whether it acts on the User or only on the Session");
@@ -216,28 +189,46 @@ export const getEntityKind = (ref?: ObjectReference) =>
 export const describeAction = (spec?: RiskP.ResponseAction_Spec) =>
   describeEffect(spec?.effect, getEntityKind(spec?.entityRef));
 
+const describeDetections = (filter?: TriggerFilter) => {
+  if (!filter) return "When a chosen Detection is raised";
+  const root = parseFilter(filter);
+  const conditions = root.op === "all" ? [...root.children] : [];
+  const take = (field: ConditionField) => {
+    const index = conditions.findIndex(
+      (node) => node.kind === "condition" && node.field === field && !node.negate,
+    );
+    const [node] = index >= 0 ? conditions.splice(index, 1) : [];
+    return node?.kind === "condition" ? node.values : undefined;
+  };
+
+  const refs = take("detectionRuleRef")?.map((value) => getFilterRef(value)!);
+  const severity = take("minSeverity")?.[0].type;
+  const who = !refs
+    ? "any Detection Rule"
+    : refs.length === 0
+      ? "a chosen Detection Rule"
+      : refs.length === 1
+        ? refNames(refs)[0]
+        : `one of ${refs.length} Detection Rules`;
+  const level =
+    severity?.oneofKind === "minSeverity" && severity.minSeverity > RiskP.Severity.LOW
+      ? `${SEVERITY_META[severity.minSeverity]?.label.toLowerCase()} or more severe `
+      : "";
+  const rest = root.op !== "all" || conditions.length > 0 ? " that matches its filter" : "";
+  return `When ${who} raises a ${level}Detection${rest}`;
+};
+
 export const describeTrigger = (spec?: RiskP.ResponsePolicy_Spec) => {
   const trigger = spec?.trigger?.type;
   switch (trigger?.oneofKind) {
     case "riskLevel": {
       const who = trigger.riskLevel.kind === EntityKind.SESSION ? "a Session" : "a User";
       const level = SEVERITY_META[trigger.riskLevel.minLevel]?.label.toLowerCase() ?? "…";
-      return `When the risk of ${who} reaches ${level}`;
+      const filter = trigger.riskLevel.filter ? " that matches its filter" : "";
+      return `When the risk of ${who}${filter} reaches ${level}`;
     }
-    case "detection": {
-      const refs = trigger.detection.detectionRuleRefs;
-      const who = trigger.detection.allDetectionRules
-        ? "any Detection Rule"
-        : refs.length === 0
-          ? "a chosen Detection Rule"
-          : refs.length === 1
-            ? refNames(refs)[0]
-            : `one of ${refs.length} Detection Rules`;
-      const severity = SEVERITY_META[trigger.detection.minSeverity]?.label.toLowerCase();
-      return severity
-        ? `When ${who} raises a ${severity} or more severe Detection`
-        : `When ${who} raises a Detection`;
-    }
+    case "detection":
+      return describeDetections(trigger.detection.filter);
     default:
       return "No trigger";
   }

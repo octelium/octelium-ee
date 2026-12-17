@@ -149,7 +149,7 @@ func TestGetRevision(t *testing.T) {
 	revision := getRevision(spec)
 
 	spec.Severity = riskv1.Severity_LOW
-	spec.Category = riskv1.DetectionRule_Spec_ACCESS
+	spec.MitreTechniqueIDs = []string{"T1078"}
 	spec.IsDisabled = true
 	spec.Risk = &riskv1.DetectionRule_Spec_Risk{}
 	spec.MergePeriod = minutes(10)

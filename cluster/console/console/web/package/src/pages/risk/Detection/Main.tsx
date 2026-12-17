@@ -25,7 +25,6 @@ import {
   User,
 } from "lucide-react";
 import {
-  CategoryLabel,
   Chip,
   Chips,
   EVENT_KIND_META,
@@ -37,6 +36,7 @@ import {
   SeverityBadge,
   withKind,
 } from "../common";
+import { MitreTechniques } from "../MitreTechniques";
 import { useEntityRisk } from "../queries";
 import { describeResult, isDismissed, isOpen, raisesRisk } from "./result";
 import {
@@ -198,9 +198,6 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
         <>
           <SeverityBadge severity={status?.severity} />
           <TonePill tone={review.tone}>{review.label}</TonePill>
-          <TonePill>
-            <CategoryLabel category={status?.category} />
-          </TonePill>
         </>
       }
       aside={
@@ -359,6 +356,13 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
         group: "What happened",
         value: <FieldValue item={value} />,
       })),
+      {
+        label: "MITRE ATT&CK",
+        group: "What happened",
+        value: status?.mitreTechniqueIDs.length ? (
+          <MitreTechniques ids={status.mitreTechniqueIDs} />
+        ) : undefined,
+      },
       { label: "User", group: "Who", value: refValue(userRef) },
       { label: "Session", group: "Who", value: refValue(detectionSessionRef(item)) },
       {

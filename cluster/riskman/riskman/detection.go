@@ -186,7 +186,7 @@ func (m *merger) raise(arg *match) {
 	status.DetectionRuleRef = getRiskRef(uriskv1.KindDetectionRule, m.rule.Metadata.Uid, m.rule.Metadata.Name)
 	status.DetectionRuleRef.ResourceVersion = m.rule.Metadata.ResourceVersion
 	status.Severity = spec.Severity
-	status.Category = spec.Category
+	status.MitreTechniqueIDs = spec.MitreTechniqueIDs
 	status.SessionRef = getRef(ucorev1.KindSession, arg.refs.sessionUID, arg.refs.sessionName)
 	status.DeviceRef = getRef(ucorev1.KindDevice, arg.refs.deviceUID, arg.refs.deviceName)
 	status.ServiceRef = getRef(ucorev1.KindService, arg.refs.serviceUID, arg.refs.serviceName)
@@ -355,7 +355,7 @@ func mergeResult(status, arg *riskv1.Detection_Status) bool {
 }
 
 const detectionCols = `uid, name, resource_version, last_resource_version, created_at, updated_at,
-	actor_ref, actor_operation, rule_uid, rule_name, rule_version, revision, group_key, severity, category,
+	actor_ref, actor_operation, rule_uid, rule_name, rule_version, revision, group_key, severity, mitre_techniques,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
 	first_event_at, last_event_at, first_match_at, last_match_at, is_partial, is_retracted,
 	risk_kind, risk_uid, risk_name, risk_expires_at, risk_duration_ms,
@@ -379,11 +379,12 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	var lastVersion, actorRef, actorOperation, ruleVersion sql.NullString
 	var riskUID, riskName, reviewReason, reviewUserUID, reviewUserName sql.NullString
 	var ruleUID, ruleName string
-	var severity, category, reviewState int32
+	var severity, reviewState int32
 	var riskKind sql.NullInt32
 	var riskDurationMs sql.NullInt64
 	var isPartial, isRetracted bool
 	var refs matchRefs
+	var mitreTechniques any
 	var body []byte
 
 	refDests, setRefs := scanRefs(&refs)
@@ -391,7 +392,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	all := []any{
 		&md.Uid, &md.Name, &md.ResourceVersion, &lastVersion, &createdAt, &updatedAt,
 		&actorRef, &actorOperation, &ruleUID, &ruleName, &ruleVersion, &ret.revision, &ret.groupKey,
-		&severity, &category,
+		&severity, &mitreTechniques,
 	}
 	all = append(all, refDests...)
 	all = append(all,
@@ -424,7 +425,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	status.DetectionRuleRef = getRiskRef(uriskv1.KindDetectionRule, ruleUID, ruleName)
 	status.DetectionRuleRef.ResourceVersion = ruleVersion.String
 	status.Severity = riskv1.Severity(severity)
-	status.Category = riskv1.DetectionRule_Spec_Category(category)
+	status.MitreTechniqueIDs = toStrings(mitreTechniques)
 	status.UserRef = getRef(ucorev1.KindUser, refs.userUID, refs.userName)
 	status.SessionRef = getRef(ucorev1.KindSession, refs.sessionUID, refs.sessionName)
 	status.DeviceRef = getRef(ucorev1.KindDevice, refs.deviceUID, refs.deviceName)
@@ -555,7 +556,7 @@ func (d *detection) values() ([]any, error) {
 		md.Uid, md.Name, md.ResourceVersion, nullStr(md.LastResourceVersion),
 		md.CreatedAt.AsTime(), getTime(md.UpdatedAt), actorRef, nullStr(md.ActorOperation),
 		status.DetectionRuleRef.Uid, status.DetectionRuleRef.Name, nullStr(status.DetectionRuleRef.ResourceVersion),
-		d.revision, d.groupKey, int32(status.Severity), int32(status.Category),
+		d.revision, d.groupKey, int32(status.Severity), status.MitreTechniqueIDs,
 	}
 	for _, ref := range []*metav1.ObjectReference{
 		status.UserRef, status.SessionRef, status.DeviceRef, status.ServiceRef,

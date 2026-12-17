@@ -109,6 +109,15 @@ func enumCond[T ~int32](b *builder, col string, vals []T, names map[int32]string
 	return b.in(col, enumArgs(vals)), nil
 }
 
+func mitreCond(b *builder, ids []string) string {
+	conds := make([]string, 0, len(ids))
+	for _, id := range ids {
+		conds = append(conds, fmt.Sprintf("id = %s OR starts_with(id, %s)", b.p(id), b.p(id+".")))
+	}
+
+	return fmt.Sprintf("EXISTS (SELECT 1 FROM unnest(mitre_techniques) AS t(id) WHERE %s)", strings.Join(conds, " OR "))
+}
+
 func getTime(arg *timestamppb.Timestamp, def time.Time) (time.Time, error) {
 	if arg == nil {
 		return def, nil
@@ -244,12 +253,11 @@ func (s *Server) listDetection(ctx context.Context, req *riskv1.ListDetectionOpt
 		}
 		conds = append(conds, cond)
 	}
-	if len(req.Categories) > 0 {
-		cond, err := enumCond(b, "category", req.Categories, riskv1.DetectionRule_Spec_Category_name)
-		if err != nil {
-			return nil, err
+	if len(req.MitreTechniqueIDs) > 0 {
+		if err := riskutils.ValidateMitreTechniqueIDs(req.MitreTechniqueIDs); err != nil {
+			return nil, grpcutils.InvalidArgWithErr(err)
 		}
-		conds = append(conds, cond)
+		conds = append(conds, mitreCond(b, req.MitreTechniqueIDs))
 	}
 	if len(req.ReviewStates) > 0 {
 		cond, err := enumCond(b, "review_state", req.ReviewStates, riskv1.Detection_Status_Review_State_name)
@@ -369,14 +377,6 @@ func (s *Server) getDetectionSummary(ctx context.Context,
 				item := &riskv1.GetDetectionSummaryResponse_SeverityCount{}
 				ret.Severities = append(ret.Severities, item)
 				return row.Scan(&item.Severity, &item.Count)
-			},
-		},
-		{
-			query: `SELECT category, COUNT(*) FROM detection WHERE %s GROUP BY category ORDER BY category`,
-			scan: func(row rowScanner) error {
-				item := &riskv1.GetDetectionSummaryResponse_CategoryCount{}
-				ret.Categories = append(ret.Categories, item)
-				return row.Scan(&item.Category, &item.Count)
 			},
 		},
 		{

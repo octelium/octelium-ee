@@ -36,7 +36,7 @@ const (
 	maxPolicyEffects  = 3
 	maxActionsPerHour = 10000
 	maxRefs           = 64
-	maxTriggerRules   = 32
+	maxTriggerMatch   = 8192
 )
 
 func ToRiskLevel(severity riskv1.Severity) corev1.RiskState_Level {
@@ -191,6 +191,72 @@ func validateEntityKind(name string, kind riskv1.EntityRisk_Kind) error {
 	}
 }
 
+type triggerFilterValidator struct {
+	isDetection bool
+	nodes       int
+}
+
+func (v *triggerFilterValidator) validate(f *riskv1.ResponsePolicy_Spec_Trigger_Filter, depth int) error {
+	if f == nil {
+		return errors.Errorf("The filter must be set")
+	}
+	if depth > MaxFilterDepth {
+		return errors.Errorf("The filter nesting must not exceed %d", MaxFilterDepth)
+	}
+
+	v.nodes++
+	if v.nodes > MaxFilterNodes {
+		return errors.Errorf("The filter must not exceed %d conditions", MaxFilterNodes)
+	}
+
+	validateChildren := func(name string, children []*riskv1.ResponsePolicy_Spec_Trigger_Filter) error {
+		if len(children) == 0 {
+			return errors.Errorf("Empty %s filter", name)
+		}
+		for _, child := range children {
+			if err := v.validate(child, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	switch f.Type.(type) {
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_All_:
+		return validateChildren("all", f.GetAll().GetOf())
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Any_:
+		return validateChildren("any", f.GetAny().GetOf())
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Not:
+		return v.validate(f.GetNot(), depth+1)
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_DetectionRuleRef:
+		if !v.isDetection {
+			return errors.Errorf("detectionRuleRef requires a Detection trigger")
+		}
+		return ValidateRef("detectionRuleRef", f.GetDetectionRuleRef(), uriskv1.KindDetectionRule)
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_MinSeverity:
+		if !v.isDetection {
+			return errors.Errorf("minSeverity requires a Detection trigger")
+		}
+		return validateSeverity("minSeverity", f.GetMinSeverity())
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_UserRef:
+		return ValidateRef("userRef", f.GetUserRef(), ucorev1.KindUser)
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_UserType:
+		return validateEnum("userType", f.GetUserType(), corev1.User_Spec_Type_name)
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_GroupRef:
+		return ValidateRef("groupRef", f.GetGroupRef(), ucorev1.KindGroup)
+	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Match:
+		if strings.TrimSpace(f.GetMatch()) == "" {
+			return errors.Errorf("The match expression must be set")
+		}
+		if len(f.GetMatch()) > maxTriggerMatch {
+			return errors.Errorf("The match expression must not exceed %d bytes", maxTriggerMatch)
+		}
+		return nil
+	default:
+		return errors.Errorf("The filter type must be set")
+	}
+}
+
 func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 	if spec == nil {
 		return errors.Errorf("Nil spec")
@@ -215,26 +281,18 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		if trigger.Kind == riskv1.EntityRisk_USER && spec.Target == riskv1.EntityRisk_SESSION {
 			return errors.Errorf("A SESSION target requires a trigger that has a Session")
 		}
-	case *riskv1.ResponsePolicy_Spec_Trigger_Detection_:
-		trigger := spec.Trigger.GetDetection()
-		hasRefs := len(trigger.GetDetectionRuleRefs()) > 0
-		switch {
-		case trigger.GetAllDetectionRules() && hasRefs:
-			return errors.Errorf("allDetectionRules cannot be used with detectionRuleRefs")
-		case !trigger.GetAllDetectionRules() && !hasRefs:
-			return errors.Errorf("Either allDetectionRules or detectionRuleRefs must be set")
-		}
-		if len(trigger.GetDetectionRuleRefs()) > maxTriggerRules {
-			return errors.Errorf("The detectionRuleRefs must not exceed %d", maxTriggerRules)
-		}
-		if err := validateRefs("detectionRuleRefs",
-			trigger.GetDetectionRuleRefs(), uriskv1.KindDetectionRule); err != nil {
-			return err
-		}
-		if trigger.GetMinSeverity() != riskv1.Severity_SEVERITY_UNSET {
-			if err := validateSeverity("trigger minSeverity", trigger.MinSeverity); err != nil {
-				return err
+		if trigger.Filter != nil {
+			v := &triggerFilterValidator{}
+			if err := v.validate(trigger.Filter, 1); err != nil {
+				return errors.Wrap(err, "trigger filter")
 			}
+		}
+	case *riskv1.ResponsePolicy_Spec_Trigger_Detection_:
+		v := &triggerFilterValidator{
+			isDetection: true,
+		}
+		if err := v.validate(spec.Trigger.GetDetection().GetFilter(), 1); err != nil {
+			return errors.Wrap(err, "trigger filter")
 		}
 	default:
 		return errors.Errorf("The trigger type must be set")

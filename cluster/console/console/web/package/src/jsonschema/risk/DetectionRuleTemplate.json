@@ -191,19 +191,12 @@
                     "title": "Severity",
                     "description": "Severity is the impact of a Detection if it is a real threat"
                 },
-                "category": {
-                    "enum": [
-                        "CATEGORY_UNSET",
-                        "AUTHENTICATION",
-                        "ACCESS",
-                        "ADMINISTRATION",
-                        "AI",
-                        "DATA",
-                        "NETWORK"
-                    ],
-                    "type": "string",
-                    "title": "Category",
-                    "description": "Category is the kind of threat that the DetectionRule detects"
+                "mitreTechniqueIDs": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "MitreTechniqueIDs is the list of the IDs of the MITRE ATT\u0026CK techniques and sub-techniques that the raised Detections may indicate (e.g. `T1078` or `T1110.003`). It is only informational. It does not affect how the DetectionRule is evaluated."
                 },
                 "filter": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",

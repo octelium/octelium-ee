@@ -4,12 +4,7 @@ import { twMerge } from "@/lib/utils";
 import { getClientRisk } from "@/utils/client";
 import { resourceToYAML } from "@/utils/pb";
 import { useQuery } from "@tanstack/react-query";
-import {
-  CATEGORY_META,
-  CategoryLabel,
-  RULE_META,
-  SeverityBadge,
-} from "../common";
+import { RULE_META, SeverityBadge } from "../common";
 import { describeRule, getRuleKind } from "./rules";
 
 export const useDetectionRuleTemplates = () =>
@@ -88,8 +83,12 @@ export const TemplateCard = (props: {
       )}
       <span className="mt-auto flex min-w-0 items-center gap-3 border-t border-slate-100 pt-2 text-micro text-slate-500">
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <CategoryLabel category={template.spec?.category} />
           {kind && <span>{RULE_META[kind].label}</span>}
+          {(template.spec?.mitreTechniqueIDs ?? []).map((id) => (
+            <span key={id} className="font-mono">
+              {id}
+            </span>
+          ))}
           {props.installed && (
             <span className="font-semibold text-emerald-700">
               Already created
@@ -107,12 +106,6 @@ export const TemplateCard = (props: {
 export const sortTemplates = (templates: RiskP.DetectionRuleTemplate[]) =>
   [...templates].sort(
     (a, b) =>
-      (a.spec?.category ?? 0) - (b.spec?.category ?? 0) ||
       (b.spec?.severity ?? 0) - (a.spec?.severity ?? 0) ||
       a.name.localeCompare(b.name),
   );
-
-export const templateCategories = (templates: RiskP.DetectionRuleTemplate[]) =>
-  [...new Set(templates.map((template) => template.spec?.category ?? 0))]
-    .filter((category) => CATEGORY_META[category])
-    .sort((a, b) => a - b);

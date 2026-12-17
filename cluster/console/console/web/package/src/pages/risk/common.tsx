@@ -7,17 +7,11 @@ import { twMerge } from "@/lib/utils";
 import type { ResourceStatusTone } from "@/pages/utils/types";
 import {
   Ban,
-  BrainCircuit,
-  Database,
-  DoorOpen,
-  Fingerprint,
   GitCompareArrows,
   KeyRound,
   LogOut,
   LucideIcon,
-  Network,
   Plane,
-  Settings2,
   Sparkle,
   TrendingUp,
 } from "lucide-react";
@@ -95,62 +89,6 @@ export const SeverityBadge = (props: {
         )}
       />
       {meta?.label ?? props.emptyLabel ?? "None"}
-    </span>
-  );
-};
-
-export const CATEGORY_META: Record<
-  number,
-  { label: string; icon: LucideIcon; description: string }
-> = {
-  [RiskP.DetectionRule_Spec_Category.AUTHENTICATION]: {
-    label: "Authentication",
-    icon: Fingerprint,
-    description: "How the Users authenticate",
-  },
-  [RiskP.DetectionRule_Spec_Category.ACCESS]: {
-    label: "Access",
-    icon: DoorOpen,
-    description: "How the Users access the Services",
-  },
-  [RiskP.DetectionRule_Spec_Category.ADMINISTRATION]: {
-    label: "Administration",
-    icon: Settings2,
-    description: "Changes of the Cluster's resources",
-  },
-  [RiskP.DetectionRule_Spec_Category.AI]: {
-    label: "AI",
-    icon: BrainCircuit,
-    description: "LLM and MCP Services and AI agents",
-  },
-  [RiskP.DetectionRule_Spec_Category.DATA]: {
-    label: "Data",
-    icon: Database,
-    description: "Access to databases and secrets",
-  },
-  [RiskP.DetectionRule_Spec_Category.NETWORK]: {
-    label: "Network",
-    icon: Network,
-    description: "DNS and network connections",
-  },
-};
-
-export const CATEGORIES = Object.keys(CATEGORY_META).map(
-  (key) => Number(key) as RiskP.DetectionRule_Spec_Category,
-);
-
-export const categoryLabel = (category?: RiskP.DetectionRule_Spec_Category) =>
-  category ? (CATEGORY_META[category]?.label ?? "Unknown") : "Uncategorized";
-
-export const CategoryLabel = (props: {
-  category?: RiskP.DetectionRule_Spec_Category;
-}) => {
-  const meta = props.category ? CATEGORY_META[props.category] : undefined;
-  const Icon = meta?.icon;
-  return (
-    <span className="inline-flex items-center gap-1.5">
-      {Icon && <Icon size={12} strokeWidth={2.3} className="shrink-0 text-slate-500" />}
-      {meta?.label ?? "Uncategorized"}
     </span>
   );
 };

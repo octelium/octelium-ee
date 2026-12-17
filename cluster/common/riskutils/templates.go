@@ -55,9 +55,9 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Brute force followed by a success",
 		Description: "Repeated authentication failures of a User followed by a successful authentication within an hour. A User who mistypes their own password many times before it succeeds also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
-			Risk:     userRisk(),
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1110", "T1078"},
+			Risk:              userRisk(),
 			Type: &riskv1.DetectionRule_Spec_Sequence_{
 				Sequence: &riskv1.DetectionRule_Spec_Sequence{
 					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
@@ -80,8 +80,8 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Password spray from a single source",
 		Description: "Authentication failures against many distinct Users from the same source IP address. A shared office or VPN egress IP address can also match.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1110.003"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_FAILURE}},
@@ -105,8 +105,8 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Authentication failure burst",
 		Description: "A burst of authentication failures for a single User. A client with an expired Credential that keeps retrying also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_MEDIUM,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1110"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_FAILURE}},
@@ -126,9 +126,9 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Impossible travel",
 		Description: "Two successful authentications of a User from locations too far apart for the time between them. VPNs, proxies and mobile carriers can also match because the location of an IP address is approximate.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
-			Risk:     userRisk(),
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1078"},
+			Risk:              userRisk(),
 			Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
 				ImpossibleTravel: &riskv1.DetectionRule_Spec_ImpossibleTravel{},
 			},
@@ -139,8 +139,8 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Authentication from a new country",
 		Description: "A User successfully authenticates from a country not seen for that User during the learning period. The first trip of a User to a country also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_MEDIUM,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1078"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUTHENTICATION}},
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_SUCCESS}},
@@ -159,8 +159,8 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Denied access across many Services",
 		Description: "A User is denied access to many distinct Services in a short period of time. A new User that explores the Cluster before being granted access also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_MEDIUM,
-			Category: riskv1.DetectionRule_Spec_ACCESS,
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1046"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_ACCESS}},
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: riskv1.Event_DENIED}},
@@ -185,8 +185,8 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Repeated LLM guardrail violations",
 		Description: "A User repeatedly triggers denying guardrails of LLM Services, on either the request or the response.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_MEDIUM,
-			Category: riskv1.DetectionRule_Spec_AI,
+			Severity:          riskv1.Severity_MEDIUM,
+			MitreTechniqueIDs: []string{"T1699"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Mode{Mode: corev1.Service_Spec_LLM}},
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_GUARDRAIL_DENIED}},
@@ -207,7 +207,6 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Description: "A User causes many MCP tool or protocol errors on the same Service. A broken MCP client or tool also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_LOW,
-			Category: riskv1.DetectionRule_Spec_AI,
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Mode{Mode: corev1.Service_Spec_MCP}},
 				matchAny(
@@ -229,8 +228,8 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		DisplayName: "Bulk resource deletions",
 		Description: "A User deletes many distinct Cluster resources in a short period of time. A planned cleanup also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_ADMINISTRATION,
+			Severity:          riskv1.Severity_HIGH,
+			MitreTechniqueIDs: []string{"T1485"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUDIT}},
 				&riskv1.EventFilter{

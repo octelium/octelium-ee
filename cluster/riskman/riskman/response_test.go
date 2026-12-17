@@ -119,27 +119,90 @@ func newRiskLevelTrigger(kind riskv1.EntityRisk_Kind, level corev1.RiskState_Lev
 	}
 }
 
-func newDetectionTrigger(severity riskv1.Severity, rules ...*riskv1.DetectionRule) *riskv1.ResponsePolicy_Spec_Trigger {
-	ret := &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-		MinSeverity:       severity,
-		AllDetectionRules: len(rules) == 0,
-	}
-	for _, rule := range rules {
-		ret.DetectionRuleRefs = append(ret.DetectionRuleRefs, umetav1.GetObjectReference(rule))
-	}
-
+func newFilterTrigger(filter *riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger {
 	return &riskv1.ResponsePolicy_Spec_Trigger{
 		Type: &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-			Detection: ret,
+			Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
+				Filter: filter,
+			},
 		},
 	}
 }
 
-func newMatchCondition(arg string) *corev1.Condition {
-	return &corev1.Condition{
-		Type: &corev1.Condition_Match{
-			Match: arg,
+func newDetectionTrigger(severity riskv1.Severity, rules ...*riskv1.DetectionRule) *riskv1.ResponsePolicy_Spec_Trigger {
+	if len(rules) == 0 {
+		return newFilterTrigger(triggerSeverity(severity))
+	}
+
+	var refs []*riskv1.ResponsePolicy_Spec_Trigger_Filter
+	for _, rule := range rules {
+		refs = append(refs, triggerRule(rule))
+	}
+
+	return newFilterTrigger(triggerAll(triggerSeverity(severity), triggerAny(refs...)))
+}
+
+func triggerAll(of ...*riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All_{
+			All: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All{Of: of},
 		},
+	}
+}
+
+func triggerAny(of ...*riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Any_{
+			Any: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Any{Of: of},
+		},
+	}
+}
+
+func triggerNot(f *riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Not{Not: f},
+	}
+}
+
+func triggerRule(rule *riskv1.DetectionRule) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_DetectionRuleRef{
+			DetectionRuleRef: umetav1.GetObjectReference(rule),
+		},
+	}
+}
+
+func triggerSeverity(severity riskv1.Severity) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_MinSeverity{MinSeverity: severity},
+	}
+}
+
+func triggerUser(usr *corev1.User) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_UserRef{
+			UserRef: umetav1.GetObjectReference(usr),
+		},
+	}
+}
+
+func triggerUserType(typ corev1.User_Spec_Type) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_UserType{UserType: typ},
+	}
+}
+
+func triggerGroup(name string) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_GroupRef{
+			GroupRef: &metav1.ObjectReference{Name: name},
+		},
+	}
+}
+
+func triggerMatch(match string) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Match{Match: match},
 	}
 }
 
@@ -330,7 +393,7 @@ func TestResponseRateLimit(t *testing.T) {
 	}, countStates())
 }
 
-func TestResponseCondition(t *testing.T) {
+func TestResponseMatch(t *testing.T) {
 	ts := newRiskTestServer(t)
 	ctx := ts.ctx
 
@@ -338,28 +401,31 @@ func TestResponseCondition(t *testing.T) {
 	contractor, employee := ts.createUser(t, "contractors"), ts.createUser(t)
 	require.Nil(t, ts.srv.syncUsers(ctx))
 
+	newUserTrigger := func(match string) *riskv1.ResponsePolicy_Spec_Trigger {
+		ret := newRiskLevelTrigger(riskv1.EntityRisk_USER, corev1.RiskState_MEDIUM)
+		ret.GetRiskLevel().Filter = triggerMatch(match)
+		return ret
+	}
+
 	riskPolicy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
-		Mode:    riskv1.ResponsePolicy_Spec_REPORT_ONLY,
-		Trigger: newRiskLevelTrigger(riskv1.EntityRisk_USER, corev1.RiskState_MEDIUM),
-		Condition: newMatchCondition(
+		Mode: riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: newUserTrigger(
 			`"contractors" in ctx.user.spec.groups && ctx.entityRisk.level == "HIGH" && ctx.entityRisk.contributions.size() == 1`),
 		Target:  riskv1.EntityRisk_USER,
 		Effects: []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
 	})
 	detectionPolicy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
-		Mode:    riskv1.ResponsePolicy_Spec_REPORT_ONLY,
-		Trigger: newDetectionTrigger(riskv1.Severity_LOW),
-		Condition: newMatchCondition(
-			fmt.Sprintf(`ctx.detection.status.severity == "HIGH" && ctx.session.status.userRef.name == "%s"`, employee.Metadata.Name)),
+		Mode: riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: newFilterTrigger(triggerMatch(
+			fmt.Sprintf(`ctx.detection.status.severity == "HIGH" && ctx.session.status.userRef.name == "%s"`, employee.Metadata.Name))),
 		Target:  riskv1.EntityRisk_SESSION,
 		Effects: []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
 	})
 	errorPolicy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
-		Mode:      riskv1.ResponsePolicy_Spec_REPORT_ONLY,
-		Trigger:   newRiskLevelTrigger(riskv1.EntityRisk_USER, corev1.RiskState_MEDIUM),
-		Condition: newMatchCondition(`ctx.user.(`),
-		Target:    riskv1.EntityRisk_USER,
-		Effects:   []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
+		Mode:    riskv1.ResponsePolicy_Spec_REPORT_ONLY,
+		Trigger: newUserTrigger(`ctx.user.(`),
+		Target:  riskv1.EntityRisk_USER,
+		Effects: []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
 	})
 
 	now := time.Now().UTC()
@@ -391,7 +457,7 @@ func TestResponseCondition(t *testing.T) {
 	assert.NotEmpty(t, ts.srv.getPolicyError(errorPolicy.Metadata.Uid))
 	assert.Empty(t, ts.srv.getPolicyError(riskPolicy.Metadata.Uid))
 
-	riskPolicy.Spec.Condition = newMatchCondition(`ctx.user.metadata.name != ""`)
+	riskPolicy.Spec.Trigger = newUserTrigger(`ctx.user.metadata.name != ""`)
 	riskPolicy = ts.updatePolicy(t, riskPolicy)
 	require.Nil(t, ts.srv.syncResponses(ctx, now.Add(time.Second)))
 	assert.Len(t, ts.listActions(t, riskPolicy), 2)
@@ -699,7 +765,9 @@ func TestResponseReservedEffects(t *testing.T) {
 
 	now := time.Now().UTC()
 	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now})
-	items, err := ts.srv.getPolicyEntities(ctx, policy, now)
+	detections, err := ts.srv.getTriggerDetections(ctx, []*riskv1.ResponsePolicy{policy}, now)
+	require.Nil(t, err)
+	items, err := ts.srv.getPolicyEntities(ctx, policy, detections, now)
 	require.Nil(t, err)
 	require.Len(t, items, 1)
 	require.Nil(t, ts.srv.startEpisode(ctx, policy, getPolicyRevision(policy.Spec), items[0], now))
@@ -721,18 +789,17 @@ func TestResponseReservedEffects(t *testing.T) {
 	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, created[0].Status.State)
 }
 
-func TestResponseConditionExpiredRisk(t *testing.T) {
+func TestResponseMatchExpiredRisk(t *testing.T) {
 	ts := newRiskTestServer(t)
 	ctx := ts.ctx
 
 	rule := ts.createRule(t, riskv1.EntityRisk_USER)
-	newPolicy := func(condition string) *riskv1.ResponsePolicy {
+	newPolicy := func(match string) *riskv1.ResponsePolicy {
 		return ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
-			Mode:      riskv1.ResponsePolicy_Spec_AUTOMATIC,
-			Trigger:   newDetectionTrigger(riskv1.Severity_LOW),
-			Condition: newMatchCondition(condition),
-			Target:    riskv1.EntityRisk_USER,
-			Effects:   []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
+			Mode:    riskv1.ResponsePolicy_Spec_AUTOMATIC,
+			Trigger: newFilterTrigger(triggerMatch(match)),
+			Target:  riskv1.EntityRisk_USER,
+			Effects: []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
 		})
 	}
 	policies := []*riskv1.ResponsePolicy{

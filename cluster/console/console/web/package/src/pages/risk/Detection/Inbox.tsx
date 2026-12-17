@@ -13,13 +13,12 @@ import { CheckCheck, RefreshCw, X } from "lucide-react";
 import * as React from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import {
-  CATEGORIES,
-  CATEGORY_META,
   plural,
   REVIEW_META,
   SEVERITIES,
   SEVERITY_META,
 } from "../common";
+import { MitreTechniquesInput } from "../MitreTechniques";
 import { useDetections, useDetectionSummary } from "../queries";
 import {
   DETECTIONS_PATH,
@@ -138,7 +137,9 @@ const Inbox = () => {
   const totalPages = Math.max(1, Math.ceil(totalCount / INBOX_PAGE_SIZE));
   const refs = REF_FILTERS.filter((filter) => !!params.get(filter.key));
   const isFiltered =
-    refs.length > 0 || params.has("severities[]") || params.has("categories[]");
+    refs.length > 0 ||
+    params.has("severities[]") ||
+    params.has("mitreTechniqueIDs[]");
   const tabs = [
     { value: "", label: "To review" },
     { value: "reviewed", label: "Reviewed" },
@@ -177,20 +178,13 @@ const Inbox = () => {
               value={options.severities.map((item) => RiskP.Severity[item])}
               onChange={(value) => setList("severities[]", value)}
             />
-            <MultiSelect
+            <MitreTechniquesInput
               size="xs"
               className="w-56"
-              aria-label="Categories"
-              placeholder={options.categories.length ? "" : "Any category"}
-              clearable
-              data={CATEGORIES.map((item) => ({
-                value: RiskP.DetectionRule_Spec_Category[item],
-                label: CATEGORY_META[item].label,
-              }))}
-              value={options.categories.map(
-                (item) => RiskP.DetectionRule_Spec_Category[item],
-              )}
-              onChange={(value) => setList("categories[]", value)}
+              ariaLabel="ATT&CK techniques"
+              placeholder="Any ATT&CK technique"
+              value={options.mitreTechniqueIDs}
+              onChange={(value) => setList("mitreTechniqueIDs[]", value)}
             />
             <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">
               {query.data && plural(totalCount, "Detection")}

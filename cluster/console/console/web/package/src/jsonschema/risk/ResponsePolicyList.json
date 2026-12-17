@@ -31,210 +31,6 @@
             "title": "Response Policy List",
             "description": "ResponsePolicyList is the list of ResponsePolicies returned by the ListResponsePolicy method."
         },
-        "octelium.api.main.core.v1.Condition": {
-            "properties": {
-                "matchAny": {
-                    "type": "boolean",
-                    "description": "MatchAny matches anything"
-                },
-                "match": {
-                    "type": "string",
-                    "description": "Match contains a single CEL expression"
-                },
-                "all": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.All",
-                    "additionalProperties": false,
-                    "description": "All acts as a logical AND operator on its list of CEL expressions"
-                },
-                "any": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.Any",
-                    "additionalProperties": false,
-                    "description": "Any acts as a logical OR operator on its list of CEL expressions"
-                },
-                "not": {
-                    "type": "string",
-                    "description": "Not acts as a logical NOT operator of a single CEL expression"
-                },
-                "none": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.None",
-                    "additionalProperties": false,
-                    "description": "None acts as a logical NOR operator on its list of CEL expressions (i.e. none of the expressions matches)"
-                },
-                "opa": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition.OPA",
-                    "additionalProperties": false,
-                    "description": "OPA contains an OPA (Open Policy Agent) Rego script"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "matchAny"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "match"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "all"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "any"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "not"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "none"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "opa"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "matchAny"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "match"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "all"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "any"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "not"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "none"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "opa"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Condition",
-            "description": "Condition is a policy-as-code expression that is evaluated against the request context. It is used by the Policy rules, the Service dynamic configuration rules, the HTTP Plugins as well as by the IdentityProvider rules."
-        },
-        "octelium.api.main.core.v1.Condition.All": {
-            "properties": {
-                "of": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Of is the list of the Conditions that must all match"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "All",
-            "description": "All acts as a logical AND operator on its list of Conditions"
-        },
-        "octelium.api.main.core.v1.Condition.Any": {
-            "properties": {
-                "of": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Of is the list of the Conditions of which at least one must match"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Any",
-            "description": "Any acts as a logical OR operator on its list of Conditions"
-        },
-        "octelium.api.main.core.v1.Condition.None": {
-            "properties": {
-                "of": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.core.v1.Condition"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Of is the list of the Conditions of which none must match"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "None",
-            "description": "None acts as a logical NOR operator on its list of Conditions"
-        },
-        "octelium.api.main.core.v1.Condition.OPA": {
-            "properties": {
-                "inline": {
-                    "type": "string",
-                    "description": "Inline is the OPA Rego script directly provided as a string"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "inline"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "inline"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "OPA",
-            "description": "OPA evaluates the Condition via an Open Policy Agent Rego script"
-        },
         "octelium.api.main.meta.v1.Duration": {
             "properties": {
                 "milliseconds": {
@@ -670,11 +466,6 @@
                     "additionalProperties": false,
                     "description": "Trigger is when the ResponsePolicy creates its ResponseActions. Required."
                 },
-                "condition": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition",
-                    "additionalProperties": false,
-                    "description": "Condition restricts the ResponsePolicy. It is evaluated with `ctx.user` (the User), `ctx.session` (the Session, if any), `ctx.entityRisk` (the EntityRisk of a RiskLevel Trigger) and `ctx.detection` (the Detection of a Detection Trigger). The ResponsePolicy always applies if unset."
-                },
                 "target": {
                     "enum": [
                         "KIND_UNSET",
@@ -755,13 +546,38 @@
         },
         "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Detection": {
             "properties": {
-                "detectionRuleRefs": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
-                    },
+                "filter": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter",
                     "additionalProperties": false,
-                    "type": "array",
-                    "description": "DetectionRuleRefs is the list of the references of the DetectionRules whose Detections are matched. Required unless AllDetectionRules is set."
+                    "description": "Filter matches the Detections and their Users. A `minSeverity` of LOW matches all the Detections, including the ones of the DetectionRules that are created later. Required."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Detection",
+            "description": "Detection matches whenever a Detection is raised. The Detections that were raised more than 1 hour ago or before the ResponsePolicy was created are not matched."
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter": {
+            "properties": {
+                "all": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter.All",
+                    "additionalProperties": false,
+                    "description": "All matches if all of its Filters match."
+                },
+                "any": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter.Any",
+                    "additionalProperties": false,
+                    "description": "Any matches if at least one of its Filters matches."
+                },
+                "not": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter",
+                    "additionalProperties": false,
+                    "description": "Not matches if its Filter does not match."
+                },
+                "detectionRuleRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRuleRef matches the Detections of a DetectionRule. It is only valid for the Detection Triggers."
                 },
                 "minSeverity": {
                     "enum": [
@@ -775,15 +591,169 @@
                     "title": "Severity",
                     "description": "Severity is the impact of a Detection if it is a real threat"
                 },
-                "allDetectionRules": {
-                    "type": "boolean",
-                    "description": "AllDetectionRules matches the Detections of all the DetectionRules. It cannot be used with DetectionRuleRefs."
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef matches a User."
+                },
+                "userType": {
+                    "enum": [
+                        "TYPE_UNKNOWN",
+                        "HUMAN",
+                        "WORKLOAD"
+                    ],
+                    "type": "string",
+                    "title": "Type",
+                    "description": "Type is the type of the User"
+                },
+                "groupRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "GroupRef matches the Users that belong to a Group."
+                },
+                "match": {
+                    "type": "string",
+                    "description": "Match is a CEL expression. It is evaluated with `ctx.user` (the User), `ctx.session` (the Session, if any), `ctx.entityRisk` (the EntityRisk of a RiskLevel Trigger) and `ctx.detection` (the Detection of a Detection Trigger). An expression that cannot be evaluated (e.g. it uses a field that is not set) never matches, even within a Not."
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Detection",
-            "description": "Detection matches whenever a Detection is raised. The Detections that were raised more than 1 hour ago or before the ResponsePolicy was created are not matched."
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "all"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "any"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "not"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "detectionRuleRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minSeverity"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "userRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "userType"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "groupRef"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "match"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "all"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "any"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "not"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "detectionRuleRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minSeverity"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "userRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "userType"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "groupRef"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "match"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Filter",
+            "description": "Filter matches what the ResponsePolicy responds to. It is evaluated only once, when the risk reaches the level or when the Detection is raised."
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter.All": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of Filters."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "All",
+            "description": "All matches if all of its Filters match"
+        },
+        "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter.Any": {
+            "properties": {
+                "of": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Of is the list of Filters."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Any",
+            "description": "Any matches if at least one of its Filters matches"
         },
         "octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.RiskLevel": {
             "properties": {
@@ -808,6 +778,11 @@
                     "type": "string",
                     "title": "Level",
                     "description": "Level is a risk level"
+                },
+                "filter": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponsePolicy.Spec.Trigger.Filter",
+                    "additionalProperties": false,
+                    "description": "Filter restricts the matched Users, or the Users of the matched Sessions. All of them are matched if unset."
                 }
             },
             "additionalProperties": false,

@@ -3,16 +3,14 @@ import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import RpcError from "@/components/RpcError";
 import { listAllRisk } from "@/utils/pb/risk";
-import { SegmentedControl, TextInput } from "@mantine/core";
+import { TextInput } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutTemplate, Search } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router";
-import { CATEGORY_META } from "../common";
 import {
   sortTemplates,
   TemplateCard,
-  templateCategories,
   templateYAML,
   useDetectionRuleTemplates,
 } from "../DetectionRule/Templates";
@@ -34,21 +32,21 @@ const useDetectionRuleNames = () =>
 
 const matches = (template: RiskP.DetectionRuleTemplate, query: string) =>
   !query ||
-  [template.name, template.displayName, template.description].some((value) =>
-    value.toLowerCase().includes(query.toLowerCase()),
-  );
+  [
+    template.name,
+    template.displayName,
+    template.description,
+    ...(template.spec?.mitreTechniqueIDs ?? []),
+  ].some((value) => value.toLowerCase().includes(query.toLowerCase()));
 
 export default () => {
   const navigate = useNavigate();
   const templates = useDetectionRuleTemplates();
   const names = useDetectionRuleNames();
-  const [category, setCategory] = React.useState("all");
   const [query, setQuery] = React.useState("");
 
-  const items = sortTemplates(templates.data ?? []).filter(
-    (template) =>
-      (category === "all" || `${template.spec?.category ?? 0}` === category) &&
-      matches(template, query.trim()),
+  const items = sortTemplates(templates.data ?? []).filter((template) =>
+    matches(template, query.trim()),
   );
 
   return (
@@ -70,27 +68,12 @@ export default () => {
             </p>
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
-          <div className="max-w-full overflow-x-auto">
-            <SegmentedControl
-              size="xs"
-              aria-label="Category"
-              value={category}
-              data={[
-                { value: "all", label: "All" },
-                ...templateCategories(templates.data ?? []).map((value) => ({
-                  value: `${value}`,
-                  label: CATEGORY_META[value].label,
-                })),
-              ]}
-              onChange={setCategory}
-            />
-          </div>
+        <div className="px-4 py-3 sm:px-5">
           <TextInput
             size="xs"
-            className="ml-auto w-full sm:w-60"
+            className="w-full sm:w-80"
             aria-label="Search templates"
-            placeholder="Search templates"
+            placeholder="Name, description or ATT&CK technique"
             leftSection={<Search size={12} />}
             value={query}
             onChange={(event) => setQuery(event.currentTarget.value)}

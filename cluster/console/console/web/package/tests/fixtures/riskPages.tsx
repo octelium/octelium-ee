@@ -67,6 +67,7 @@ const ref = (apiVersion: string, kind: string, name: string) => ({
 
 const userRef = (name: string) => ref("core/v1", "User", name);
 const sessionRef = (name: string) => ref("core/v1", "Session", name);
+const groupRef = (name: string) => ref("core/v1", "Group", name);
 
 const all = (...of: object[]) => ({ all: { of } });
 const any = (...of: object[]) => ({ any: { of } });
@@ -80,7 +81,7 @@ const templates = [
       "Repeated authentication failures of a User followed by a successful authentication within an hour.",
     spec: {
       severity: "HIGH",
-      category: "AUTHENTICATION",
+      mitreTechniqueIDs: ["T1110", "T1078"],
       sequence: {
         groupBy: ["USER"],
         first: authentication("FAILURE"),
@@ -97,7 +98,7 @@ const templates = [
     description: "Authentication failures against many distinct Users from the same source IP address.",
     spec: {
       severity: "HIGH",
-      category: "AUTHENTICATION",
+      mitreTechniqueIDs: ["T1110.003"],
       filter: authentication("FAILURE"),
       threshold: {
         groupBy: ["SOURCE_IP"],
@@ -113,7 +114,7 @@ const templates = [
       "Two successful authentications of a User from locations too far apart for the time between them.",
     spec: {
       severity: "HIGH",
-      category: "AUTHENTICATION",
+      mitreTechniqueIDs: ["T1078"],
       impossibleTravel: {},
       risk: { target: "USER" },
     },
@@ -125,7 +126,7 @@ const templates = [
       "A User successfully authenticates from a country not seen for that User during the learning period.",
     spec: {
       severity: "MEDIUM",
-      category: "AUTHENTICATION",
+      mitreTechniqueIDs: ["T1078"],
       filter: authentication("SUCCESS"),
       newValue: { groupBy: ["USER"], fields: ["COUNTRY"] },
       risk: { target: "USER" },
@@ -138,7 +139,7 @@ const templates = [
       "A User repeatedly triggers denying guardrails of LLM Services, on either the request or the response.",
     spec: {
       severity: "MEDIUM",
-      category: "AI",
+      mitreTechniqueIDs: ["T1699"],
       filter: all({ mode: "LLM" }, { flag: "GUARDRAIL_DENIED" }),
       threshold: { groupBy: ["USER"], minCount: 5, window: { minutes: 60 } },
       risk: { target: "USER" },
@@ -150,7 +151,7 @@ const templates = [
     description: "A User deletes many distinct Cluster resources in a short period of time.",
     spec: {
       severity: "HIGH",
-      category: "ADMINISTRATION",
+      mitreTechniqueIDs: ["T1485"],
       filter: all({ kind: "AUDIT" }, { action: { prefix: "Delete" } }),
       threshold: {
         groupBy: ["USER"],
@@ -247,7 +248,7 @@ const detection = (
     status: {
       detectionRuleRef: ref("risk/v1", "DetectionRule", ruleName),
       severity: "HIGH",
-      category: "AUTHENTICATION",
+      mitreTechniqueIDs: ["T1110", "T1078"],
       groupBy: [{ field: "USER", value: "alice" }],
       userRef: userRef("alice"),
       sessionRef: sessionRef("alice-laptop"),
@@ -291,6 +292,7 @@ const detections: Record<string, RiskP.Detection> = {
     },
   ),
   "impossible-travel-p9x3m": detection("impossible-travel-p9x3m", "impossible-travel", {
+    mitreTechniqueIDs: ["T1078"],
     sourceIP: "198.51.100.23",
     isPartial: true,
     risk: null,
@@ -323,7 +325,7 @@ const detections: Record<string, RiskP.Detection> = {
     ],
   }),
   "bulk-deletions-q1w8e": detection("bulk-deletions-q1w8e", "bulk-deletions", {
-    category: "ADMINISTRATION",
+    mitreTechniqueIDs: ["T1485"],
     groupBy: [{ field: "USER", value: "bob" }],
     userRef: userRef("bob"),
     sessionRef: sessionRef("bob-cli"),
@@ -350,7 +352,7 @@ const detections: Record<string, RiskP.Detection> = {
     "llm-guardrail-violations",
     {
       severity: "MEDIUM",
-      category: "AI",
+      mitreTechniqueIDs: ["T1699"],
       groupBy: [{ field: "SESSION", value: "carol-cli" }],
       userRef: userRef("carol"),
       sessionRef: sessionRef("carol-cli"),
@@ -375,6 +377,7 @@ const detections: Record<string, RiskP.Detection> = {
   ),
   "new-country-h4t2c": detection("new-country-h4t2c", "new-country", {
     severity: "MEDIUM",
+    mitreTechniqueIDs: ["T1078"],
     risk: null,
     newValue: { values: [{ fields: [{ field: "COUNTRY", value: "BR" }] }] },
     review: { state: "FALSE_POSITIVE", userRef: userRef("root"), updatedAt: at(-HOUR) },
@@ -398,8 +401,19 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
     metadata: { ...metadata("restrict-high-risk"), displayName: "Restrict high-risk Users" },
     spec: {
       mode: "REQUIRE_APPROVAL",
-      trigger: { riskLevel: { kind: "USER", minLevel: "HIGH" } },
-      condition: { match: '!("sre-oncall" in ctx.user.spec.groups)' },
+      trigger: {
+        riskLevel: {
+          kind: "USER",
+          minLevel: "HIGH",
+          filter: all(
+            { not: any({ groupRef: groupRef("sre-oncall") }, { groupRef: groupRef("break-glass") }) },
+            any(
+              { userType: "HUMAN" },
+              { match: "size(ctx.entityRisk.contributions) >= 2" },
+            ),
+          ),
+        },
+      },
       target: "USER",
       effects: [
         {
@@ -419,8 +433,10 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
       mode: "AUTOMATIC",
       trigger: {
         detection: {
-          detectionRuleRefs: [ref("risk/v1", "DetectionRule", "impossible-travel")],
-          minSeverity: "HIGH",
+          filter: all(
+            { detectionRuleRef: ref("risk/v1", "DetectionRule", "impossible-travel") },
+            { minSeverity: "HIGH" },
+          ),
         },
       },
       target: "USER",
@@ -647,6 +663,10 @@ const filterDetections = (request: RiskP.ListDetectionOptions) =>
         item.status?.detectionRuleRef?.name === request.detectionRuleRef.name) &&
       (!request.userRef?.name || item.status?.userRef?.name === request.userRef.name) &&
       (request.severities.length === 0 || request.severities.includes(item.status!.severity)) &&
+      (request.mitreTechniqueIDs.length === 0 ||
+        request.mitreTechniqueIDs.some((id) =>
+          item.status!.mitreTechniqueIDs.some((cur) => cur === id || cur.startsWith(`${id}.`)),
+        )) &&
       (request.reviewStates.length === 0 ||
         request.reviewStates.includes(item.status!.review!.state)),
   );
@@ -701,11 +721,6 @@ const handlers: Record<string, (request: any) => unknown> = {
         { severity: "MEDIUM", count: 13 },
         { severity: "HIGH", count: 5 },
         { severity: "CRITICAL", count: 1 },
-      ],
-      categories: [
-        { category: "AUTHENTICATION", count: 26 },
-        { category: "AI", count: 9 },
-        { category: "ADMINISTRATION", count: 6 },
       ],
       topDetectionRules: [
         { ref: ref("risk/v1", "DetectionRule", "brute-force-then-success"), count: 14 },

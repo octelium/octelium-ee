@@ -6,7 +6,6 @@ import { Checkbox } from "@mantine/core";
 import { TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import {
-  CategoryLabel,
   Chip,
   FIELD_META,
   REVIEW_META,
@@ -173,9 +172,12 @@ export const DetectionTable = (props: {
                       </span>
                     )}
                     <span className="flex flex-wrap items-center gap-1.5 text-micro text-slate-500">
-                      {!props.hideRule && (
-                        <CategoryLabel category={status?.category} />
-                      )}
+                      {!props.hideRule &&
+                        status?.mitreTechniqueIDs.map((id) => (
+                          <span key={id} className="font-mono">
+                            {id}
+                          </span>
+                        ))}
                       {status?.isRetracted && <Chip>Retracted</Chip>}
                       {status?.isPartial && (
                         <Chip tone="warning">

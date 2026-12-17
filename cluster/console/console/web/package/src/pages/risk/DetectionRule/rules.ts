@@ -5,6 +5,7 @@ import {
   formatSeconds,
 } from "@/components/ResourceLayout/overview";
 import { EVENT_KINDS, FIELD_META, RuleKind } from "../common";
+import { mitreTechniqueIssues } from "../mitre";
 import {
   ALL_KINDS,
   countNodes,
@@ -360,7 +361,7 @@ export const specIssues = (spec?: RiskP.DetectionRule_Spec): string[] => {
   if (!spec) return ["Configure the Detection Rule"];
   const issues: string[] = [];
   if (!spec.severity) issues.push("Choose the severity of the Detections");
-  if (!spec.category) issues.push("Choose a category");
+  issues.push(...mitreTechniqueIssues(spec.mitreTechniqueIDs));
 
   issues.push(...filterIssues(spec.filter, "The filter"));
   if (spec.exceptions.length > MAX_EXCEPTIONS) {

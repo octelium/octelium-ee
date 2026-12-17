@@ -13,7 +13,6 @@ export const EditSection = (props: {
   icon: LucideIcon;
   title: string;
   hint?: React.ReactNode;
-  aside?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) => {
@@ -39,7 +38,6 @@ export const EditSection = (props: {
             </span>
           )}
         </span>
-        {props.aside && <span className="shrink-0">{props.aside}</span>}
       </header>
       <div className="flex min-w-0 flex-col gap-3 pl-0 @2xl:pl-8">
         {props.children}

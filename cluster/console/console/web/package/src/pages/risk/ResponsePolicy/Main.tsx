@@ -1,6 +1,5 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import {
-  MutedValue,
   OverviewHero,
   OverviewNotice,
   TonePill,
@@ -9,15 +8,14 @@ import { ResourceMainInfo } from "@/pages/utils/types";
 import {
   AlertTriangle,
   CirclePause,
-  Code2,
   Gauge,
   UserRound,
   Workflow,
   Zap,
 } from "lucide-react";
-import { Chip, Chips, EFFECT_META, MODE_META, refValue, severityLabel, withKind } from "../common";
+import { Chip, EFFECT_META, MODE_META } from "../common";
 import { useRiskStatus } from "../queries";
-import { ConditionView } from "./ConditionView";
+import { FilterView } from "./FilterView";
 import {
   DEFAULT_MAX_ACTIONS_PER_HOUR,
   describeEffect,
@@ -38,6 +36,12 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
   const spec = props.item.spec;
   const mode = spec?.mode ? MODE_META[spec.mode] : undefined;
   const trigger = spec?.trigger?.type;
+  const filter =
+    trigger?.oneofKind === "riskLevel"
+      ? trigger.riskLevel.filter
+      : trigger?.oneofKind === "detection"
+        ? trigger.detection.filter
+        : undefined;
   const effects = spec?.effects ?? [];
   const status = useRiskStatus();
   const lastError = findPolicyState(status.data, props.item)?.lastError;
@@ -73,52 +77,17 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
           : undefined,
     groupOrder: [
       { title: "Trigger", icon: Zap },
-      { title: "Condition", icon: Code2 },
       { title: "Response", icon: UserRound },
       { title: "Limits", icon: Gauge },
     ],
     items: [
       { label: "When", group: "Trigger", span: "full", value: describeTrigger(spec) },
-      ...(trigger?.oneofKind === "detection"
-        ? [
-            {
-              label: "Detection Rules",
-              group: "Trigger",
-              value:
-                !trigger.detection.allDetectionRules &&
-                trigger.detection.detectionRuleRefs.length > 0 ? (
-                  <Chips>
-                    {trigger.detection.detectionRuleRefs.map((ref) => (
-                      <span key={ref.uid || ref.name}>
-                        {refValue(withKind(ref, "risk/v1", "DetectionRule"))}
-                      </span>
-                    ))}
-                  </Chips>
-                ) : (
-                  <MutedValue>
-                    {trigger.detection.allDetectionRules ? "Any Detection Rule" : "None"}
-                  </MutedValue>
-                ),
-            },
-            {
-              label: "Lowest severity",
-              group: "Trigger",
-              value: trigger.detection.minSeverity
-                ? severityLabel(trigger.detection.minSeverity)
-                : "Any",
-            },
-          ]
-        : []),
       {
         label: "Only if",
-        group: "Condition",
+        group: "Trigger",
         layout: "stacked",
         span: "full",
-        value: spec?.condition ? (
-          <ConditionView condition={spec.condition} />
-        ) : (
-          <MutedValue>Always</MutedValue>
-        ),
+        value: <FilterView filter={filter} empty="Always" />,
       },
       {
         label: "Acts on",

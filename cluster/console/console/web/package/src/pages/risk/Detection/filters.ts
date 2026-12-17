@@ -1,6 +1,7 @@
 import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
-import { CATEGORIES, REVIEW_STATES, ReviewState, SEVERITIES } from "../common";
+import { REVIEW_STATES, ReviewState, SEVERITIES } from "../common";
+import { parseMitreTechniques } from "../mitre";
 
 export const DETECTIONS_PATH = "/risk/detections";
 export const INBOX_PAGE_SIZE = 25;
@@ -47,7 +48,6 @@ export const getListOptions = (
   params: URLSearchParams,
 ): RiskP.ListDetectionOptions => {
   const severities = params.getAll("severities[]");
-  const categories = params.getAll("categories[]");
   return RiskP.ListDetectionOptions.create({
     common: { page: getPage(params), itemsPerPage: INBOX_PAGE_SIZE },
     userRef: named(params.get("userRef.name")),
@@ -58,8 +58,8 @@ export const getListOptions = (
     severities: SEVERITIES.filter((item) =>
       severities.includes(RiskP.Severity[item]),
     ),
-    categories: CATEGORIES.filter((item) =>
-      categories.includes(RiskP.DetectionRule_Spec_Category[item]),
+    mitreTechniqueIDs: parseMitreTechniques(
+      params.getAll("mitreTechniqueIDs[]"),
     ),
     reviewStates: getReviewStates(params.get("review")),
   });

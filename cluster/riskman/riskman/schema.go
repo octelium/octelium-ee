@@ -104,7 +104,7 @@ var schemaQueries = []string{
 	revision VARCHAR NOT NULL,
 	group_key VARCHAR NOT NULL,
 	severity UTINYINT NOT NULL,
-	category UTINYINT NOT NULL,
+	mitre_techniques VARCHAR[],
 	` + refColumns + `,
 	first_event_at TIMESTAMP NOT NULL,
 	last_event_at TIMESTAMP NOT NULL,
@@ -169,6 +169,8 @@ var schemaQueries = []string{
 	`ALTER TABLE response_episode ADD COLUMN IF NOT EXISTS effect_mask UTINYINT`,
 	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS is_retracted BOOLEAN DEFAULT false`,
 	`ALTER TABLE risk_override ADD COLUMN IF NOT EXISTS resource_version VARCHAR DEFAULT '0'`,
+	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS mitre_techniques VARCHAR[]`,
+	`ALTER TABLE detection DROP COLUMN IF EXISTS category`,
 }
 
 var schemaTables = []string{

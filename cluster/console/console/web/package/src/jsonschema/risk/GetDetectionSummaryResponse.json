@@ -16,14 +16,6 @@
                     "type": "array",
                     "description": "Severities is the number of the Detections per severity."
                 },
-                "categories": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Categories is the number of the Detections per category."
-                },
                 "reviewStates": {
                     "items": {
                         "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount"
@@ -89,32 +81,6 @@
             "type": "object",
             "title": "Object Reference",
             "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
-        },
-        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.CategoryCount": {
-            "properties": {
-                "category": {
-                    "enum": [
-                        "CATEGORY_UNSET",
-                        "AUTHENTICATION",
-                        "ACCESS",
-                        "ADMINISTRATION",
-                        "AI",
-                        "DATA",
-                        "NETWORK"
-                    ],
-                    "type": "string",
-                    "title": "Category",
-                    "description": "Category is the kind of threat that the DetectionRule detects"
-                },
-                "count": {
-                    "type": "integer",
-                    "description": "Count is the number of the Detections."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Category Count",
-            "description": "CategoryCount is the number of the Detections of a category"
         },
         "octelium.api.main.risk.v1.GetDetectionSummaryResponse.DataPoint": {
             "properties": {

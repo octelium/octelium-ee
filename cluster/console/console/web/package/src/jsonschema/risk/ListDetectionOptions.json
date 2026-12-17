@@ -47,21 +47,12 @@
                     "title": "Severity",
                     "description": "Severity is the impact of a Detection if it is a real threat"
                 },
-                "categories": {
+                "mitreTechniqueIDs": {
                     "items": {
-                        "enum": [
-                            "CATEGORY_UNSET",
-                            "AUTHENTICATION",
-                            "ACCESS",
-                            "ADMINISTRATION",
-                            "AI",
-                            "DATA",
-                            "NETWORK"
-                        ]
+                        "type": "string"
                     },
                     "type": "array",
-                    "title": "Category",
-                    "description": "Category is the kind of threat that the DetectionRule detects"
+                    "description": "MitreTechniqueIDs filters by the IDs of the MITRE ATT\u0026CK techniques. The Detections that have at least one of the techniques, or one of their sub-techniques (e.g. `T1110.003` for `T1110`), are listed."
                 },
                 "reviewStates": {
                     "items": {

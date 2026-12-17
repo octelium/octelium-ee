@@ -371,26 +371,46 @@ func TestResponsePolicyRefs(t *testing.T) {
 		})
 	}
 
-	setTrigger := func(spec *riskv1.ResponsePolicy_Spec, refs ...*metav1.ObjectReference) {
+	setTrigger := func(spec *riskv1.ResponsePolicy_Spec, of ...*riskv1.ResponsePolicy_Spec_Trigger_Filter) {
 		spec.Trigger = &riskv1.ResponsePolicy_Spec_Trigger{
 			Type: &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
 				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-					DetectionRuleRefs: refs,
+					Filter: &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+						Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All_{
+							All: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All{Of: of},
+						},
+					},
 				},
 			},
 		}
 	}
+	ruleFilter := func(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+		return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_DetectionRuleRef{DetectionRuleRef: ref},
+		}
+	}
+	matchFilter := func(match string) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+		return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Match{Match: match},
+		}
+	}
+	notFilter := func(f *riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
+		return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Not{Not: f},
+		}
+	}
+	getRuleRef := func(policy *riskv1.ResponsePolicy) *metav1.ObjectReference {
+		return policy.Spec.Trigger.GetDetection().Filter.GetAll().Of[0].GetNot().GetDetectionRuleRef()
+	}
 
 	policy, err := create(func(spec *riskv1.ResponsePolicy_Spec) {
-		setTrigger(spec, &metav1.ObjectReference{Name: rule.Metadata.Name})
+		setTrigger(spec, notFilter(ruleFilter(&metav1.ObjectReference{Name: rule.Metadata.Name})),
+			matchFilter(`"contractors" in ctx.user.spec.groups`))
 		spec.Effects[0].GetRestrictAccess().AllServices = false
 		spec.Effects[0].GetRestrictAccess().NamespaceRefs = []*metav1.ObjectReference{{Name: "default"}}
-		spec.Condition = &corev1.Condition{
-			Type: &corev1.Condition_Match{Match: `"contractors" in ctx.user.spec.groups`},
-		}
 	})
 	require.Nil(t, err, "%+v", err)
-	assert.Equal(t, rule.Metadata.Uid, policy.Spec.Trigger.GetDetection().DetectionRuleRefs[0].Uid)
+	assert.Equal(t, rule.Metadata.Uid, getRuleRef(policy).Uid)
 	assert.NotEmpty(t, policy.Spec.Effects[0].GetRestrictAccess().NamespaceRefs[0].Uid)
 
 	_, err = srv.DeleteDetectionRule(ctx, &metav1.DeleteOptions{Uid: rule.Metadata.Uid})
@@ -398,24 +418,24 @@ func TestResponsePolicyRefs(t *testing.T) {
 	policy.Spec.IsDisabled = true
 	policy, err = srv.UpdateResponsePolicy(ctx, policy)
 	require.Nil(t, err)
-	assert.Equal(t, rule.Metadata.Uid, policy.Spec.Trigger.GetDetection().DetectionRuleRefs[0].Uid)
+	assert.Equal(t, rule.Metadata.Uid, getRuleRef(policy).Uid)
 
 	for _, fn := range []func(spec *riskv1.ResponsePolicy_Spec){
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			setTrigger(spec, &metav1.ObjectReference{Uid: rule.Metadata.Uid})
+			setTrigger(spec, ruleFilter(&metav1.ObjectReference{Uid: rule.Metadata.Uid}))
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
 			spec.Effects[0].GetRestrictAccess().AllServices = false
 			spec.Effects[0].GetRestrictAccess().ServiceRefs = []*metav1.ObjectReference{{Name: "missing"}}
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			spec.Condition = &corev1.Condition{}
+			setTrigger(spec)
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			spec.Condition = &corev1.Condition{Type: &corev1.Condition_Match{Match: "ctx.("}}
+			setTrigger(spec, notFilter(matchFilter("ctx.(")))
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			spec.Condition = &corev1.Condition{Type: &corev1.Condition_All_{All: &corev1.Condition_All{}}}
+			spec.Trigger.GetRiskLevel().Filter = matchFilter(`"not a boolean"`)
 		},
 	} {
 		_, err = create(fn)

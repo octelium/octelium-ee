@@ -10,6 +10,7 @@ package riskutils
 
 import (
 	"math"
+	"regexp"
 	"slices"
 	"time"
 
@@ -35,18 +36,21 @@ const (
 	DefaultMaxSpeedKmh     = 1000
 	DefaultMinDistanceKm   = 500
 
-	maxGroupBy        = 3
-	maxNewValueField  = 3
-	maxDistinctCounts = 4
-	maxExceptions     = 16
-	maxDescription    = 1024
-	maxFirstCount     = 10000
-	minSpeedKmh       = 100
-	maxSpeedKmh       = 20000
-	maxDistanceKm     = 20000
+	maxGroupBy         = 3
+	maxNewValueField   = 3
+	maxDistinctCounts  = 4
+	maxExceptions      = 16
+	maxDescription     = 1024
+	maxFirstCount      = 10000
+	minSpeedKmh        = 100
+	maxSpeedKmh        = 20000
+	maxDistanceKm      = 20000
+	maxMitreTechniques = 16
 
 	maxEarthDistanceKm = 20016
 )
+
+var rgxMitreTechnique = regexp.MustCompile(`^T[0-9]{4}(\.[0-9]{3})?$`)
 
 func toDuration(d *metav1.Duration, def time.Duration) time.Duration {
 	if d == nil {
@@ -157,11 +161,8 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 	if err := validateSeverity("severity", spec.Severity); err != nil {
 		return err
 	}
-	if spec.Category == riskv1.DetectionRule_Spec_CATEGORY_UNSET {
-		return errors.Errorf("The category must be set")
-	}
-	if _, ok := riskv1.DetectionRule_Spec_Category_name[int32(spec.Category)]; !ok {
-		return errors.Errorf("Invalid category: %d", spec.Category)
+	if err := ValidateMitreTechniqueIDs(spec.MitreTechniqueIDs); err != nil {
+		return err
 	}
 
 	v := &filterValidator{}
@@ -247,6 +248,23 @@ func validateRisk(spec *riskv1.DetectionRule_Spec) error {
 	}
 
 	return validateDuration("risk duration", spec.Risk.Duration, MinRiskDuration, MaxRiskDuration)
+}
+
+func ValidateMitreTechniqueIDs(ids []string) error {
+	if len(ids) > maxMitreTechniques {
+		return errors.Errorf("The mitreTechniqueIDs must not exceed %d", maxMitreTechniques)
+	}
+
+	for i, id := range ids {
+		if !rgxMitreTechnique.MatchString(id) {
+			return errors.Errorf("Invalid MITRE ATT&CK technique ID: %s", id)
+		}
+		if slices.Contains(ids[:i], id) {
+			return errors.Errorf("Duplicate MITRE ATT&CK technique ID: %s", id)
+		}
+	}
+
+	return nil
 }
 
 func validateSeverity(name string, arg riskv1.Severity) error {

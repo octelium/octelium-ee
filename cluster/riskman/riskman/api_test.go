@@ -9,6 +9,8 @@
 package riskman
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -70,7 +72,7 @@ func TestListDetection(t *testing.T) {
 	for _, det := range list.Items {
 		assert.Equal(t, failures.Metadata.Uid, det.Status.DetectionRuleRef.Uid)
 		assert.Equal(t, riskv1.Severity_HIGH, det.Status.Severity)
-		assert.Equal(t, riskv1.DetectionRule_Spec_AUTHENTICATION, det.Status.Category)
+		assert.Equal(t, []string{"T1110.001"}, det.Status.MitreTechniqueIDs)
 		assert.Equal(t, uint32(3), det.Status.GetThreshold().Count)
 		assert.Equal(t, riskv1.Detection_Status_Review_OPEN, det.Status.Review.State)
 		assert.Len(t, det.Status.Events, 0)
@@ -96,9 +98,6 @@ func TestListDetection(t *testing.T) {
 		{req: &riskv1.ListDetectionOptions{To: pbutils.Timestamp(testBase.Add(6 * time.Minute))}, count: 0},
 		{req: &riskv1.ListDetectionOptions{SourceIP: "203.0.113.7"}, count: 3},
 		{req: &riskv1.ListDetectionOptions{SourceIP: "203.0.113.8"}, count: 0},
-		{req: &riskv1.ListDetectionOptions{
-			Categories: []riskv1.DetectionRule_Spec_Category{riskv1.DetectionRule_Spec_ACCESS},
-		}, count: 0},
 		{req: &riskv1.ListDetectionOptions{
 			ReviewStates: []riskv1.Detection_Status_Review_State{riskv1.Detection_Status_Review_OPEN},
 		}, count: 3},
@@ -168,8 +167,6 @@ func TestGetDetectionSummary(t *testing.T) {
 	assert.Equal(t, uint32(2), resp.Severities[0].Count)
 	assert.Equal(t, riskv1.Severity_CRITICAL, resp.Severities[1].Severity)
 	assert.Equal(t, uint32(1), resp.Severities[1].Count)
-	require.Len(t, resp.Categories, 1)
-	assert.Equal(t, uint32(3), resp.Categories[0].Count)
 	require.Len(t, resp.ReviewStates, 1)
 	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, resp.ReviewStates[0].State)
 	assert.Equal(t, uint32(3), resp.ReviewStates[0].Count)
@@ -506,7 +503,7 @@ func TestListFilters(t *testing.T) {
 		{DetectionRuleRef: &metav1.ObjectReference{Kind: "Detection", Name: failures.Metadata.Name}},
 		{Severities: []riskv1.Severity{riskv1.Severity_SEVERITY_UNSET}},
 		{Severities: []riskv1.Severity{riskv1.Severity_HIGH, 100}},
-		{Categories: []riskv1.DetectionRule_Spec_Category{100}},
+		{MitreTechniqueIDs: []string{"T1110", "brute-force"}},
 		{ReviewStates: []riskv1.Detection_Status_Review_State{100}},
 	} {
 		_, err := ts.srv.listDetection(ts.ctx, req)
@@ -571,4 +568,83 @@ func TestInitDBVersionColumns(t *testing.T) {
 	}, now)
 	require.Nil(t, err)
 	assert.Equal(t, corev1.RiskState_HIGH, item.Level)
+}
+
+func TestListDetectionMitre(t *testing.T) {
+	ts := newTestServer(t)
+
+	now := testBase.Add(time.Minute)
+	for name, ids := range map[string][]string{
+		"none":       nil,
+		"technique":  {"T1078"},
+		"sub":        {"T1110.003"},
+		"both":       {"T1110", "T1078.004"},
+		"unrelated":  {"T1485"},
+		"same-start": {"T1111"},
+	} {
+		spec := newFailureThresholdSpec(1)
+		spec.MitreTechniqueIDs = ids
+		rule := newTestRule(name, spec)
+		ts.activate(t, rule, testBase)
+		ts.insert(t, newTestAuth(now, "user-"+name, riskv1.Event_FAILURE, ""))
+		ts.setWatermarks(t, now.Add(time.Minute))
+		ts.run(t, rule, now.Add(time.Minute))
+
+		rule.Spec.MitreTechniqueIDs = []string{"T1046"}
+		for _, det := range ts.getDetections(t, rule.Metadata.Uid) {
+			assert.ElementsMatch(t, ids, det.item.Status.MitreTechniqueIDs)
+		}
+	}
+
+	for _, tc := range []struct {
+		ids   []string
+		rules []string
+	}{
+		{ids: []string{"T1078"}, rules: []string{"technique", "both"}},
+		{ids: []string{"T1078.004"}, rules: []string{"both"}},
+		{ids: []string{"T1110"}, rules: []string{"sub", "both"}},
+		{ids: []string{"T1110.003"}, rules: []string{"sub"}},
+		{ids: []string{"T1110.001"}},
+		{ids: []string{"T1111", "T1110.003"}, rules: []string{"sub", "same-start"}},
+	} {
+		itemList, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{MitreTechniqueIDs: tc.ids})
+		require.Nil(t, err)
+
+		rules := make(map[string]bool)
+		for _, item := range itemList.Items {
+			rules[item.Status.DetectionRuleRef.Name] = true
+		}
+		assert.ElementsMatch(t, tc.rules, slices.Collect(maps.Keys(rules)), "%+v", tc.ids)
+	}
+}
+
+func TestInitDBCategory(t *testing.T) {
+	ts := newRiskTestServer(t)
+	now := time.Now().UTC()
+
+	rule, usr := ts.createRule(t, riskv1.EntityRisk_USER), ts.createUser(t)
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now})
+
+	for _, query := range []string{
+		`ALTER TABLE detection DROP COLUMN mitre_techniques`,
+		`ALTER TABLE detection ADD COLUMN category UTINYINT DEFAULT 1`,
+		`ALTER TABLE detection ALTER COLUMN category SET NOT NULL`,
+	} {
+		_, err := ts.srv.db.Exec(query)
+		require.Nil(t, err)
+	}
+
+	for range 2 {
+		require.Nil(t, ts.srv.initDB(ts.ctx))
+	}
+
+	_, err := ts.srv.db.Exec(`SELECT category FROM detection`)
+	assert.NotNil(t, err)
+
+	ts.insertDetection(t, &testDetection{rule: rule, severity: riskv1.Severity_HIGH, usr: usr, at: now.Add(time.Second)})
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 2)
+	for i, ids := range [][]string{nil, rule.Spec.MitreTechniqueIDs} {
+		assert.ElementsMatch(t, ids, detections[i].item.Status.MitreTechniqueIDs)
+	}
 }

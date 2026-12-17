@@ -1,20 +1,15 @@
-import { Condition } from "@/apis/corev1/corev1";
 import { Duration } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
-import Cond from "@/components/Condition";
 import { twMerge } from "@/lib/utils";
 import { useFormIssues } from "@/utils/forms";
-import { Button, Checkbox, NumberInput, SegmentedControl, Select } from "@mantine/core";
+import { Checkbox, NumberInput, SegmentedControl } from "@mantine/core";
 import {
-  Code2,
   Eye,
   FilePlus2,
   Gauge,
   LogOut,
-  Plus,
   ShieldBan,
   Siren,
-  Trash2,
   UserRound,
   Workflow,
   Zap,
@@ -29,8 +24,6 @@ import {
   MODE_META,
   newEffect,
   RiskLevel,
-  SEVERITIES,
-  SEVERITY_META,
 } from "../common";
 import {
   EditSection,
@@ -38,10 +31,11 @@ import {
   InfoCallout,
   IssuesBox,
   RadioCards,
-  RefsPicker,
   SeverityPicker,
 } from "../edit";
 import { RestrictEdit } from "../ResponseAction/EffectEdit";
+import { newLeaf } from "./filter";
+import { FilterEdit } from "./FilterEdit";
 import {
   DEFAULT_MAX_ACTIONS_PER_HOUR,
   MAX_ACTIONS_PER_HOUR,
@@ -79,7 +73,7 @@ const detectionTrigger = (minSeverity: RiskP.Severity) =>
   RiskP.ResponsePolicy_Spec_Trigger.create({
     type: {
       oneofKind: "detection",
-      detection: { detectionRuleRefs: [], allDetectionRules: false, minSeverity },
+      detection: { filter: newLeaf({ oneofKind: "minSeverity", minSeverity }) },
     },
   });
 
@@ -131,7 +125,7 @@ const PRESETS: Preset[] = [
   {
     id: "detection",
     label: "React to Detections",
-    description: "Act on the Detections of chosen rules",
+    description: "Act on high and critical Detections",
     icon: Siren,
     build: () => ({
       mode: Mode.REQUIRE_APPROVAL,
@@ -199,6 +193,13 @@ const EffectCard = (props: {
     </li>
   );
 };
+
+const FilterField = (props: { label: string; children: React.ReactNode }) => (
+  <div className="flex min-w-0 flex-col gap-1.5">
+    <span className="text-xs font-semibold text-slate-800">{props.label}</span>
+    {props.children}
+  </div>
+);
 
 const Edit = (props: {
   item: RiskP.ResponsePolicy;
@@ -364,6 +365,23 @@ const Edit = (props: {
                 }}
               />
             </div>
+            <FilterField
+              label={isUserRisk ? "Only the Users where" : "Only the Sessions where"}
+            >
+              <FilterEdit
+                isDetection={false}
+                value={trigger.riskLevel.filter}
+                emptyLabel={
+                  isUserRisk
+                    ? "Optional. Every User that reaches the level matches."
+                    : "Optional. Every Session that reaches the level matches."
+                }
+                onChange={(value) => {
+                  trigger.riskLevel.filter = value;
+                  updateReq();
+                }}
+              />
+            </FilterField>
           </>
         )}
         {trigger?.oneofKind === "detection" && (
@@ -371,105 +389,18 @@ const Edit = (props: {
             <p className="text-xs leading-5 text-slate-600">
               It matches once for every new Detection.
             </p>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-slate-800">Raised by</span>
-              <SegmentedControl
-                className="w-fit"
-                size="xs"
-                aria-label="Raised by"
-                value={trigger.detection.allDetectionRules ? "all" : "chosen"}
-                data={[
-                  { value: "chosen", label: "Chosen Detection Rules" },
-                  { value: "all", label: "Every Detection Rule" },
-                ]}
+            <FilterField label="Only the Detections where">
+              <FilterEdit
+                isDetection
+                value={trigger.detection.filter}
+                emptyLabel="Add at least one condition, such as a Detection Rule or the lowest severity."
                 onChange={(value) => {
-                  trigger.detection.allDetectionRules = value === "all";
-                  if (trigger.detection.allDetectionRules) {
-                    trigger.detection.detectionRuleRefs = [];
-                  }
+                  trigger.detection.filter = value;
                   updateReq();
                 }}
               />
-            </div>
-            <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-              {!trigger.detection.allDetectionRules && (
-                <RefsPicker
-                  api="risk"
-                  kind="DetectionRule"
-                  label="Detection Rules"
-                  description="Only the Detections of these Detection Rules match."
-                  value={trigger.detection.detectionRuleRefs}
-                  onChange={(refs) => {
-                    trigger.detection.detectionRuleRefs = refs;
-                    updateReq();
-                  }}
-                />
-              )}
-              <Select
-                label="Lowest severity"
-                description="Less severe Detections are ignored."
-                placeholder="Any severity"
-                clearable
-                data={SEVERITIES.map((severity) => ({
-                  value: `${severity}`,
-                  label: SEVERITY_META[severity].label,
-                }))}
-                value={
-                  trigger.detection.minSeverity ? `${trigger.detection.minSeverity}` : null
-                }
-                onChange={(value) => {
-                  trigger.detection.minSeverity = Number(value ?? 0);
-                  updateReq();
-                }}
-              />
-            </div>
+            </FilterField>
           </>
-        )}
-      </EditSection>
-
-      <EditSection
-        icon={Code2}
-        title="Condition"
-        hint="Optional. Restrict it further, for instance to the members of a Group or to some hours."
-        aside={
-          spec.condition && (
-            <Button
-              variant="subtle"
-              color="gray"
-              size="compact-xs"
-              leftSection={<Trash2 size={12} />}
-              onClick={() => {
-                spec.condition = undefined;
-                updateReq();
-              }}
-            >
-              Remove
-            </Button>
-          )
-        }
-      >
-        {spec.condition ? (
-          <Cond
-            item={spec.condition}
-            context="responsePolicy"
-            onChange={(condition) => {
-              spec.condition = condition;
-              updateReq();
-            }}
-          />
-        ) : (
-          <Button
-            variant="default"
-            size="compact-sm"
-            className="w-fit"
-            leftSection={<Plus size={13} />}
-            onClick={() => {
-              spec.condition = Condition.create({ type: { oneofKind: "match", match: "" } });
-              updateReq();
-            }}
-          >
-            Add condition
-          </Button>
         )}
       </EditSection>
 

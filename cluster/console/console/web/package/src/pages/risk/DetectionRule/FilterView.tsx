@@ -1,5 +1,5 @@
-import { MutedValue } from "@/components/ResourceLayout/overview";
 import { Chip, Chips } from "../common";
+import { FilterTreeView } from "../FilterTreeView";
 import {
   conditionVerb,
   EventFilter,
@@ -8,33 +8,11 @@ import {
   isRefField,
   parseFilter,
   valueText,
-  type FilterNode,
-  type GroupOp,
+  type ConditionNode,
 } from "./filter";
 
-const GROUP_TEXT: Record<GroupOp, string> = {
-  all: "All of",
-  any: "Any of",
-  none: "None of",
-  notAll: "Not all of",
-};
-
-const NodeView = (props: { node: FilterNode }) => {
+const ConditionView = (props: { node: ConditionNode }) => {
   const { node } = props;
-  if (node.kind === "group") {
-    return (
-      <span className="flex min-w-0 flex-col gap-1">
-        <span className="text-micro font-semibold text-slate-500">
-          {GROUP_TEXT[node.op]}
-        </span>
-        <span className="flex min-w-0 flex-col gap-1 border-l-2 border-slate-200 pl-2.5">
-          {node.children.map((child) => (
-            <NodeView key={child.key} node={child} />
-          ))}
-        </span>
-      </span>
-    );
-  }
   const mono =
     isMatchField(node.field) ||
     isRefField(node.field) ||
@@ -55,16 +33,10 @@ const NodeView = (props: { node: FilterNode }) => {
   );
 };
 
-export const FilterView = (props: { filter?: EventFilter; empty: string }) => {
-  if (!props.filter) return <MutedValue>{props.empty}</MutedValue>;
-  const root = parseFilter(props.filter);
-  return root.op === "all" ? (
-    <span className="flex min-w-0 flex-col gap-1">
-      {root.children.map((child) => (
-        <NodeView key={child.key} node={child} />
-      ))}
-    </span>
-  ) : (
-    <NodeView node={root} />
-  );
-};
+export const FilterView = (props: { filter?: EventFilter; empty: string }) => (
+  <FilterTreeView
+    root={props.filter && parseFilter(props.filter)}
+    empty={props.empty}
+    renderCondition={(node) => <ConditionView node={node} />}
+  />
+);

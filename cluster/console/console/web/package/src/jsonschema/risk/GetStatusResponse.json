@@ -221,7 +221,7 @@
                 },
                 "lastError": {
                     "type": "string",
-                    "description": "LastError is the error of the last evaluation, if it failed (e.g. an error of its Condition)."
+                    "description": "LastError is the error of the last evaluation, if it failed (e.g. an error of a CEL expression of its Trigger)."
                 }
             },
             "additionalProperties": false,

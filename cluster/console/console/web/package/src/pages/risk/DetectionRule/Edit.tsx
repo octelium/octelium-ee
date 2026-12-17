@@ -3,7 +3,7 @@ import DurationPicker from "@/components/DurationPicker";
 import { formatSeconds } from "@/components/ResourceLayout/overview";
 import TimestampPicker from "@/components/TimestampPicker";
 import { useFormIssues, useListKeys } from "@/utils/forms";
-import { ActionIcon, Button, Select, TextInput, Tooltip } from "@mantine/core";
+import { ActionIcon, Button, TextInput, Tooltip } from "@mantine/core";
 import {
   Ban,
   BellRing,
@@ -17,8 +17,6 @@ import {
 import * as React from "react";
 import { useLocation } from "react-router";
 import {
-  CATEGORIES,
-  CATEGORY_META,
   EVENT_KINDS,
   EVENT_KIND_META,
   RISK_TARGET_META,
@@ -33,6 +31,7 @@ import {
   RadioCards,
   SeverityPicker,
 } from "../edit";
+import { MitreTechniquesInput } from "../MitreTechniques";
 import { FilterEdit } from "./edit/Filter";
 import { Preview } from "./edit/Preview";
 import { RuleEdit, RuleKindPicker } from "./edit/Rule";
@@ -215,10 +214,6 @@ const Edit = (props: {
           onBlank={(kind) => {
             spec.type = newRule(kind);
             spec.severity = RiskP.Severity.MEDIUM;
-            spec.category =
-              kind === "threshold"
-                ? RiskP.DetectionRule_Spec_Category.ACCESS
-                : RiskP.DetectionRule_Spec_Category.AUTHENTICATION;
             setRisk(RiskP.EntityRisk_Kind.USER);
             updateReq();
           }}
@@ -261,23 +256,6 @@ const Edit = (props: {
         title="What it detects"
         hint={ruleKind ? describeRule(spec) : "Choose a rule."}
       >
-        <Select
-          className="max-w-xs"
-          label="Category"
-          description="The kind of threat. Used to group and filter the Detections."
-          placeholder="Choose a category"
-          required
-          allowDeselect={false}
-          data={CATEGORIES.map((category) => ({
-            value: `${category}`,
-            label: CATEGORY_META[category].label,
-          }))}
-          value={spec.category ? `${spec.category}` : null}
-          onChange={(value) => {
-            spec.category = Number(value ?? 0);
-            updateReq();
-          }}
-        />
         <RuleKindPicker value={ruleKind} onChange={setRuleKind} />
         {ruleKind && <RuleEdit spec={spec} onUpdate={updateReq} />}
       </EditSection>
@@ -455,6 +433,16 @@ const Edit = (props: {
             }}
           />
         </div>
+        <MitreTechniquesInput
+          label="MITRE ATT&CK techniques"
+          description="Optional. What the Detections are tagged with, to find and report them by technique."
+          placeholder="T1110, T1110.003"
+          value={spec.mitreTechniqueIDs}
+          onChange={(value) => {
+            spec.mitreTechniqueIDs = value;
+            updateReq();
+          }}
+        />
       </EditSection>
 
       <EditSection

@@ -178,20 +178,20 @@ describe("Risk event filters", () => {
 });
 
 describe("Risk Detection Rules", () => {
-  let modules, risk, rules;
+  let modules, risk, rules, mitre;
   const spec = (json) => risk.DetectionRule_Spec.fromJson(json);
   const valid = (json) => ({
     severity: "HIGH",
-    category: "AUTHENTICATION",
     risk: { target: "USER" },
     ...json,
   });
 
   before(async () => {
     modules = await createConsoleModules();
-    [risk, rules] = await Promise.all([
+    [risk, rules, mitre] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/DetectionRule/rules.ts"),
+      modules.load("pages/risk/mitre.ts"),
     ]);
   });
   after(async () => modules?.close());
@@ -200,7 +200,6 @@ describe("Risk Detection Rules", () => {
     for (const kind of ["threshold", "newValue", "sequence", "impossibleTravel"]) {
       const value = risk.DetectionRule_Spec.create({
         severity: risk.Severity.HIGH,
-        category: risk.DetectionRule_Spec_Category.AUTHENTICATION,
         risk: { target: risk.EntityRisk_Kind.USER },
         type: rules.newRule(kind),
       });
@@ -208,10 +207,9 @@ describe("Risk Detection Rules", () => {
     }
   });
 
-  it("asks for a severity, a category and a rule", () => {
+  it("asks for a severity and a rule", () => {
     assert.deepEqual(rules.specIssues(risk.DetectionRule_Spec.create()), [
       "Choose the severity of the Detections",
-      "Choose a category",
       "Choose what the Detection Rule detects",
     ]);
     assert.deepEqual(rules.specIssues(undefined), ["Configure the Detection Rule"]);
@@ -310,6 +308,24 @@ describe("Risk Detection Rules", () => {
       "The merge period must be between 2h and 1d",
     ],
     [
+      "an invalid technique",
+      { mitreTechniqueIDs: ["T1110", "T1110.3"], impossibleTravel: {} },
+      "Use MITRE ATT&CK technique IDs such as T1110 or T1110.003",
+    ],
+    [
+      "a repeated technique",
+      { mitreTechniqueIDs: ["T1110", "T1110"], impossibleTravel: {} },
+      "Use each MITRE ATT&CK technique only once",
+    ],
+    [
+      "too many techniques",
+      {
+        mitreTechniqueIDs: Array.from({ length: 17 }, (_, index) => `T${1000 + index}`),
+        impossibleTravel: {},
+      },
+      "Use at most 16 MITRE ATT&CK techniques",
+    ],
+    [
       "a risk that is raised for too long",
       { risk: { target: "USER", duration: { days: 31 } }, impossibleTravel: {} },
       "The risk duration must be between 5m and 30d",
@@ -320,6 +336,18 @@ describe("Risk Detection Rules", () => {
       assert.ok(issues.includes(issue), JSON.stringify(issues));
     });
   }
+
+  it("reads and links the MITRE ATT&CK techniques", () => {
+    assert.deepEqual(mitre.parseMitreTechniques([" t1110.003", "T1078", "T1078", "T10", ""]), [
+      "T1110.003",
+      "T1078",
+    ]);
+    assert.equal(mitre.mitreTechniqueURL("T1078"), "https://attack.mitre.org/techniques/T1078/");
+    assert.equal(
+      mitre.mitreTechniqueURL("T1110.003"),
+      "https://attack.mitre.org/techniques/T1110/003/",
+    );
+  });
 
   it("raises the risk of the Session of an impossible travel", () => {
     assert.deepEqual(
@@ -509,6 +537,10 @@ describe("Risk Detections", () => {
       userRef: { name: "alice" },
     });
     assert.deepEqual(options("review=TRUE_POSITIVE").reviewStates, ["TRUE_POSITIVE"]);
+    assert.deepEqual(
+      options("mitreTechniqueIDs[]=t1110&mitreTechniqueIDs[]=x").mitreTechniqueIDs,
+      ["T1110"],
+    );
   });
 
   it("keeps the filters of the list behind an open Detection", () => {
@@ -522,30 +554,64 @@ describe("Risk Detections", () => {
 });
 
 describe("Risk Response Policy rules", () => {
-  let modules, risk, rules, seed;
+  let modules, risk, rules, filters, seed;
   const policy = (json) => risk.ResponsePolicy_Spec.fromJson(json);
   const action = (json) => risk.ResponseAction_Spec.fromJson(json);
   const user = { kind: "User", name: "alice" };
   const session = { kind: "Session", name: "alice-laptop" };
   const riskLevel = { riskLevel: { kind: "USER", minLevel: "HIGH" } };
+  const withRiskFilter = (filter) => ({ riskLevel: { ...riskLevel.riskLevel, filter } });
 
   before(async () => {
     modules = await createConsoleModules();
-    [risk, rules, seed] = await Promise.all([
+    [risk, rules, filters, seed] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/ResponsePolicy/rules.ts"),
+      modules.load("pages/risk/ResponsePolicy/filter.ts"),
       modules.load("pages/risk/ResponseAction/seed.ts"),
     ]);
   });
   after(async () => modules?.close());
+
+  for (const json of [
+    { minSeverity: "HIGH" },
+    { not: { match: "ctx.user.spec.isDisabled" } },
+    { any: { of: [{ match: "true" }, { match: "has(ctx.session)" }] } },
+    { any: { of: [{ minSeverity: "LOW" }, { minSeverity: "HIGH" }] } },
+    {
+      all: {
+        of: [
+          { any: { of: [{ detectionRuleRef: { name: "a" } }, { detectionRuleRef: { name: "b" } }] } },
+          { not: { groupRef: { name: "break-glass" } } },
+          { not: { any: { of: [{ userRef: { name: "root" } }, { userType: "WORKLOAD" }] } } },
+        ],
+      },
+    },
+  ]) {
+    it(`keeps the trigger filter ${JSON.stringify(json).slice(0, 60)} unchanged`, () => {
+      const { fromJson, toJson } = risk.ResponsePolicy_Spec_Trigger_Filter;
+      const filter = fromJson.call(risk.ResponsePolicy_Spec_Trigger_Filter, json);
+      assert.deepEqual(
+        toJson.call(
+          risk.ResponsePolicy_Spec_Trigger_Filter,
+          filters.compileFilter(filters.parseFilter(filter)),
+        ),
+        json,
+      );
+    });
+  }
 
   it("accepts a complete Response Policy", () => {
     assert.deepEqual(
       rules.responsePolicyIssues(
         policy({
           mode: "REQUIRE_APPROVAL",
-          trigger: riskLevel,
-          condition: { match: '!("sre-oncall" in ctx.user.spec.groups)' },
+          trigger: {
+            riskLevel: {
+              ...riskLevel.riskLevel,
+              filter: { not: { groupRef: { name: "sre-oncall" } } },
+            },
+          },
           target: "USER",
           effects: [
             { restrictAccess: { duration: { hours: 4 }, allServices: true } },
@@ -559,7 +625,7 @@ describe("Risk Response Policy rules", () => {
       rules.responsePolicyIssues(
         policy({
           mode: "AUTOMATIC",
-          trigger: { detection: { allDetectionRules: true } },
+          trigger: { detection: { filter: { minSeverity: "LOW" } } },
           target: "SESSION",
           effects: [{ revokeSessions: {} }],
           maxActionsPerHour: 10000,
@@ -580,15 +646,62 @@ describe("Risk Response Policy rules", () => {
 
   for (const [name, json, issue] of [
     [
-      "a Detection trigger with too many Detection Rules",
+      "a Detection trigger without a filter",
+      { trigger: { detection: {} } },
+      "Choose the Detections that trigger it",
+    ],
+    [
+      "a risk trigger with a Detection condition",
+      { trigger: withRiskFilter({ not: { minSeverity: "HIGH" } }) },
+      "Only Detections can be filtered by Severity",
+    ],
+    [
+      "an empty group",
+      { trigger: withRiskFilter({ all: { of: [{ userType: "HUMAN" }, { any: {} }] } }) },
+      "The filter has a condition without a value",
+    ],
+    [
+      "an unset severity",
+      { trigger: { detection: { filter: { minSeverity: "SEVERITY_UNSET" } } } },
+      "Choose the severity of the filter",
+    ],
+    [
+      "a reference without a name",
+      { trigger: withRiskFilter({ userRef: {} }) },
+      "The filter has an empty User",
+    ],
+    [
+      "an empty expression",
+      { trigger: withRiskFilter({ match: " " }) },
+      "Complete the expression of the filter or remove it",
+    ],
+    [
+      "an incomplete expression",
+      { trigger: withRiskFilter({ match: 'ctx.user.spec.type == "HUMAN" &&' }) },
+      "Complete the expression of the filter or remove it",
+    ],
+    [
+      "a too long expression",
+      { trigger: withRiskFilter({ match: `"${"x".repeat(8192)}" != ""` }) },
+      "An expression must not exceed 8,192 bytes",
+    ],
+    [
+      "too many nested groups",
       {
-        trigger: {
-          detection: {
-            detectionRuleRefs: Array.from({ length: 33 }, (_, index) => ({ name: `rule-${index}` })),
-          },
-        },
+        trigger: withRiskFilter(
+          Array.from({ length: 8 }).reduce((filter) => ({ not: filter }), { userType: "HUMAN" }),
+        ),
       },
-      "Choose at most 32 Detection Rules",
+      "The filter has too many nested groups",
+    ],
+    [
+      "too many conditions",
+      {
+        trigger: withRiskFilter({
+          any: { of: Array.from({ length: 256 }, (_, index) => ({ userRef: { name: `u-${index}` } })) },
+        }),
+      },
+      "Use at most 256 conditions in the filter",
     ],
     [
       "a risk trigger without a level",
@@ -609,16 +722,6 @@ describe("Risk Response Policy rules", () => {
       "effects that contradict each other",
       { effects: [{ revokeSessions: {} }, { requireReauthentication: {} }] },
       "Either revoke the Sessions or require a re-authentication, not both",
-    ],
-    [
-      "an OPA condition",
-      { condition: { all: { of: [{ opa: { inline: "package octelium.condition" } }] } } },
-      "The condition does not support OPA policies",
-    ],
-    [
-      "an empty condition",
-      { condition: { match: "" } },
-      "Complete the condition or remove it",
     ],
     [
       "too many Response Actions per hour",
@@ -666,13 +769,6 @@ describe("Risk Response Policy rules", () => {
     assert.deepEqual(issues({ allServices: true }), []);
     assert.deepEqual(issues({ serviceRefs: [{ name: "payments.production" }] }), []);
     assert.deepEqual(issues({ namespaceRefs: [{ name: "staging" }] }), []);
-
-    const rule = "Choose the Detection Rules that trigger it, or every Detection Rule";
-    const hasIssue = (detection) =>
-      rules.responsePolicyIssues(policy({ trigger: { detection } })).includes(rule);
-    assert.equal(hasIssue({}), true);
-    assert.equal(hasIssue({ allDetectionRules: true }), false);
-    assert.equal(hasIssue({ detectionRuleRefs: [{ name: "a" }] }), false);
   });
 
   it("describes the triggers and the Response Actions", () => {
@@ -682,14 +778,35 @@ describe("Risk Response Policy rules", () => {
       "When the risk of a Session reaches critical",
     );
     assert.equal(
-      trigger({ detection: { detectionRuleRefs: [{ name: "a" }, { name: "b" }], minSeverity: "MEDIUM" } }),
+      trigger(withRiskFilter({ userType: "HUMAN" })),
+      "When the risk of a User that matches its filter reaches high",
+    );
+    const detection = (filter) => trigger({ detection: { filter } });
+    const ruleRefs = {
+      any: { of: [{ detectionRuleRef: { name: "a" } }, { detectionRuleRef: { name: "b" } }] },
+    };
+    assert.equal(
+      detection({ all: { of: [ruleRefs, { minSeverity: "MEDIUM" }] } }),
       "When one of 2 Detection Rules raises a medium or more severe Detection",
     );
     assert.equal(
-      trigger({ detection: { allDetectionRules: true } }),
-      "When any Detection Rule raises a Detection",
+      detection({ detectionRuleRef: { name: "a" } }),
+      "When a raises a Detection",
     );
-    assert.equal(trigger({ detection: {} }), "When a chosen Detection Rule raises a Detection");
+    assert.equal(detection({ minSeverity: "LOW" }), "When any Detection Rule raises a Detection");
+    assert.equal(
+      detection({ all: { of: [{ minSeverity: "HIGH" }, { not: ruleRefs }] } }),
+      "When any Detection Rule raises a high or more severe Detection that matches its filter",
+    );
+    assert.equal(
+      detection({ any: { of: [{ minSeverity: "HIGH" }, { userType: "HUMAN" }] } }),
+      "When any Detection Rule raises a Detection that matches its filter",
+    );
+    assert.equal(
+      detection({ not: { minSeverity: "HIGH" } }),
+      "When any Detection Rule raises a Detection that matches its filter",
+    );
+    assert.equal(trigger({ detection: {} }), "When a chosen Detection is raised");
     assert.equal(rules.describeTrigger(policy({})), "No trigger");
 
     const describe = (entityRef, effect) => rules.describeAction(action({ entityRef, effect }));
@@ -844,7 +961,7 @@ describe("Risk pages", () => {
         ["/risk/responses/revoke-on-travel-alice-1", overview],
         ["/risk/responsepolicies/restrict-high-risk", overview],
         ["/risk/responsepolicies/revoke-on-travel/edit", () => page.getByText("Automatic Response Actions per hour").waitFor()],
-        ["/risk/responsepolicies/restrict-high-risk/edit", () => page.getByText("Lowest severity").or(page.getByText("Reaches at least")).first().waitFor()],
+        ["/risk/responsepolicies/restrict-high-risk/edit", () => page.getByText("Reaches at least").waitFor()],
         ["/risk/clusterconfig", () => page.getByText("Publish risk levels").waitFor()],
       ]) {
         await open(path, { theme });
@@ -916,6 +1033,38 @@ describe("Risk pages", () => {
     const request = await waitForCall("listDetection");
     assert.deepEqual(request.severities, ["HIGH", "CRITICAL"]);
     assert.equal(await page.getByText("12 Events").count(), 0);
+  });
+
+  it("filters the Detections by MITRE ATT&CK technique", async () => {
+    await open("/risk/detections");
+    await page.getByText("12 Events").waitFor();
+    const techniques = page.getByRole("combobox", { name: "ATT&CK techniques" });
+    await techniques.fill("phishing");
+    await techniques.press("Enter");
+    await page.getByText("phishing is not a technique ID such as T1110.003").waitFor();
+    assert.equal(await location(), "/risk/detections");
+    await techniques.fill("t1110");
+    await techniques.press("Enter");
+    await page.getByText("12 Events").waitFor({ state: "detached" });
+    await page.getByText("9 Events of the first step, followed by the last step").waitFor();
+    assert.equal(
+      decodeURIComponent(await location()),
+      "/risk/detections?mitreTechniqueIDs[]=T1110",
+    );
+    assert.deepEqual((await calls("listDetection")).at(-1).request.mitreTechniqueIDs, ["T1110"]);
+    assert.equal(
+      await page.getByText("is not a technique ID", { exact: false }).count(),
+      0,
+    );
+  });
+
+  it("links the MITRE ATT&CK techniques of a Detection", async () => {
+    await open("/risk/detections/brute-force-then-success-7k2qd");
+    await overview();
+    assert.equal(
+      await page.getByRole("link", { name: "T1110", exact: true }).getAttribute("href"),
+      "https://attack.mitre.org/techniques/T1110/",
+    );
   });
 
   it("reviews several Detections at once", async () => {
@@ -1126,17 +1275,18 @@ describe("Risk pages", () => {
     });
     assert.deepEqual(request.spec.filter, authentication("FAILURE"));
     assert.equal(request.spec.severity, "HIGH");
+    assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1110.003"]);
   });
 
-  it("marks the templates of existing Detection Rules and filters them by category", async () => {
+  it("marks the templates of existing Detection Rules and searches them", async () => {
     await open("/risk/templates");
     const card = (name) => page.getByRole("button", { name: `Create Detection Rule: ${name}` });
     await card("Impossible travel").waitFor();
     assert.match(await card("Impossible travel").textContent(), /Already created/);
     assert.doesNotMatch(await card("Password spray from a single source").textContent(), /Already created/);
-    await page.locator('label:has-text("AI")').first().click();
+    await page.getByRole("textbox", { name: "Search templates" }).fill("t1699");
+    await card("Impossible travel").waitFor({ state: "detached" });
     await card("Repeated LLM guardrail violations").waitFor();
-    assert.equal(await card("Impossible travel").count(), 0);
   });
 
   it("starts a new Detection Rule from a template or a blank rule", async () => {
@@ -1334,11 +1484,17 @@ describe("Risk pages", () => {
     await page.getByRole("link", { name: /bob-cli/ }).first().waitFor();
   });
 
-  it("chooses the Detection Rules and the Services of a Response Policy", async () => {
+  it("chooses the Detections and the Services of a Response Policy", async () => {
     await open("/risk/responsepolicies/revoke-on-travel/edit");
     await page.getByText("Automatic Response Actions per hour").waitFor();
     const save = page.getByRole("button", { name: "Save changes" });
-    await page.locator('label:has-text("Every Detection Rule")').click();
+    await page.getByRole("button", { name: "Remove severity" }).click();
+    await page.getByRole("button", { name: "Remove detection rule" }).click();
+    await page.getByText("Choose the Detections that trigger it").first().waitFor();
+    assert.equal(await save.isDisabled(), true);
+    await page.getByRole("button", { name: "Add condition" }).click();
+    await page.getByRole("menuitem", { name: /^Severity/ }).click();
+    await radio("Severity", "Medium").click();
     await page.locator('label:has-text("Chosen Services")').click();
     await page.getByText("Choose the Services to restrict, or every Service").first().waitFor();
     assert.equal(await save.isDisabled(), true);
@@ -1346,7 +1502,7 @@ describe("Risk pages", () => {
     await save.click();
     const request = await waitForCall("updateResponsePolicy");
     assert.deepEqual(request.spec.trigger, {
-      detection: { allDetectionRules: true, minSeverity: "HIGH" },
+      detection: { filter: { minSeverity: "MEDIUM" } },
     });
     assert.deepEqual(request.spec.effects.at(-1), {
       restrictAccess: { duration: { hours: 1 }, allServices: true },
@@ -1383,7 +1539,59 @@ describe("Risk pages", () => {
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateResponsePolicy");
     assert.deepEqual(request.spec.effects, [{ revokeSessions: {} }]);
-    assert.equal(request.spec.trigger.detection.detectionRuleRefs[0].uid, "uid-impossible-travel");
+    assert.equal(
+      request.spec.trigger.detection.filter.all.of[0].detectionRuleRef.uid,
+      "uid-impossible-travel",
+    );
+  });
+
+  it("edits the nested filter of a risk trigger", async () => {
+    await open("/risk/responsepolicies/restrict-high-risk/edit");
+    await page.getByText("Only the Users where").waitFor();
+    const group = page.getByRole("region", { name: "Group of conditions" });
+    await group.getByRole("button", { name: "Remove expression" }).click();
+    await group.getByRole("button", { name: "Add condition" }).click();
+    assert.equal(await page.getByRole("menuitem", { name: /^Detection Rule/ }).count(), 0);
+    await page.getByRole("menuitem", { name: /^Expression/ }).click();
+    await page.getByText("Complete the expression of the filter or remove it").first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
+    await group.getByRole("textbox", { name: "CEL expression" }).fill("ctx.user.spec.isDisabled");
+    await group
+      .getByRole("radiogroup", { name: "Expression comparison" })
+      .locator("label", { hasText: "is false" })
+      .click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateResponsePolicy");
+    const { all } = request.spec.trigger.riskLevel.filter;
+    assert.deepEqual(
+      all.of[0].not.any.of.map((item) => item.groupRef.uid),
+      ["uid-sre-oncall", "uid-break-glass"],
+    );
+    assert.deepEqual(all.of[1], {
+      any: { of: [{ userType: "HUMAN" }, { not: { match: "ctx.user.spec.isDisabled" } }] },
+    });
+  });
+
+  it("shows the filter of a Response Policy", async () => {
+    await open("/risk/responsepolicies/restrict-high-risk");
+    await overview();
+    await page
+      .getByText("When the risk of a User that matches its filter reaches high", { exact: false })
+      .first()
+      .waitFor();
+    await page.getByText("Group is not").waitFor();
+    await page.getByText("Any of").waitFor();
+    await page.getByText("size(ctx.entityRisk.contributions) >= 2").waitFor();
+  });
+
+  it("tags a Detection Rule with MITRE ATT&CK techniques", async () => {
+    await open("/risk/rules/impossible-travel/edit");
+    const techniques = page.getByRole("combobox", { name: "MITRE ATT&CK techniques" });
+    await techniques.fill("t1090");
+    await techniques.press("Enter");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1078", "T1090"]);
   });
 
   it("stops publishing the risk from the ClusterConfig", async () => {

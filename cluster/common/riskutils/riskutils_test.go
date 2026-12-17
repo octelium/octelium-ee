@@ -9,6 +9,7 @@
 package riskutils
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -23,7 +24,6 @@ import (
 func newThresholdSpec() *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_MEDIUM,
-		Category: riskv1.DetectionRule_Spec_ACCESS,
 		Type: &riskv1.DetectionRule_Spec_Threshold_{
 			Threshold: &riskv1.DetectionRule_Spec_Threshold{
 				GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
@@ -153,10 +153,10 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 			spec.Severity = riskv1.Severity(100)
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Category = riskv1.DetectionRule_Spec_Category(100)
+			spec.MitreTechniqueIDs = []string{"TA0006"}
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Category = riskv1.DetectionRule_Spec_CATEGORY_UNSET
+			spec.MitreTechniqueIDs = []string{"T1078", "T1078"}
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
 			spec.GetThreshold().Window = &metav1.Duration{Type: &metav1.Duration_Seconds{Seconds: 30}}
@@ -350,7 +350,6 @@ func TestValidateNewValue(t *testing.T) {
 	newSpec := func() *riskv1.DetectionRule_Spec {
 		return &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_LOW,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 			Type: &riskv1.DetectionRule_Spec_NewValue_{
 				NewValue: &riskv1.DetectionRule_Spec_NewValue{
 					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
@@ -389,7 +388,6 @@ func TestValidateSequence(t *testing.T) {
 	newSpec := func() *riskv1.DetectionRule_Spec {
 		return &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 			Filter:   kindFilter(riskv1.Event_AUTHENTICATION),
 			Type: &riskv1.DetectionRule_Spec_Sequence_{
 				Sequence: &riskv1.DetectionRule_Spec_Sequence{
@@ -440,7 +438,6 @@ func TestValidateImpossibleTravel(t *testing.T) {
 	newSpec := func(travel *riskv1.DetectionRule_Spec_ImpossibleTravel) *riskv1.DetectionRule_Spec {
 		return &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 			Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
 				ImpossibleTravel: travel,
 			},
@@ -494,6 +491,38 @@ func TestTemplates(t *testing.T) {
 	assert.NotEqual(t, riskv1.Severity_LOW, GetTemplates()[0].Spec.Severity)
 }
 
+func TestValidateMitreTechniqueIDs(t *testing.T) {
+	var ids []string
+	for i := range maxMitreTechniques + 1 {
+		ids = append(ids, fmt.Sprintf("T1%03d", i))
+	}
+
+	for _, tc := range []struct {
+		ids     []string
+		isValid bool
+	}{
+		{nil, true},
+		{[]string{"T1078"}, true},
+		{[]string{"T1110", "T1110.003"}, true},
+		{ids[:maxMitreTechniques], true},
+		{ids, false},
+		{[]string{""}, false},
+		{[]string{"t1078"}, false},
+		{[]string{"T107"}, false},
+		{[]string{"T10781"}, false},
+		{[]string{"T1110.3"}, false},
+		{[]string{"T1110.0031"}, false},
+		{[]string{" T1078"}, false},
+		{[]string{"T1078\n"}, false},
+		{[]string{"AML.T0051"}, false},
+		{[]string{"T1078", "T1110", "T1078"}, false},
+	} {
+		spec := newThresholdSpec()
+		spec.MitreTechniqueIDs = tc.ids
+		assert.Equal(t, tc.isValid, ValidateDetectionRuleSpec(spec) == nil, "%+v", tc.ids)
+	}
+}
+
 func TestValidateRisk(t *testing.T) {
 	spec := newThresholdSpec()
 	spec.Risk = &riskv1.DetectionRule_Spec_Risk{}
@@ -523,7 +552,6 @@ func TestValidateRisk(t *testing.T) {
 
 	travel := &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_HIGH,
-		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 		Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
 			ImpossibleTravel: &riskv1.DetectionRule_Spec_ImpossibleTravel{},
 		},

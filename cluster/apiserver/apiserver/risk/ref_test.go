@@ -88,7 +88,6 @@ func TestDetectionRuleRefs(t *testing.T) {
 	newSpec := func(ref *metav1.ObjectReference) *riskv1.DetectionRule_Spec {
 		return &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_HIGH,
-			Category: riskv1.DetectionRule_Spec_ACCESS,
 			Filter: &riskv1.EventFilter{
 				Type: &riskv1.EventFilter_Not{
 					Not: &riskv1.EventFilter{

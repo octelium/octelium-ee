@@ -34,7 +34,7 @@ var refKinds = map[string]string{
 	"namespaceRefs":      ucorev1.KindNamespace,
 	"protectedUserRefs":  ucorev1.KindUser,
 	"protectedGroupRefs": ucorev1.KindGroup,
-	"detectionRuleRefs":  uriskv1.KindDetectionRule,
+	"detectionRuleRef":   uriskv1.KindDetectionRule,
 	"detectionRefs":      uriskv1.KindDetection,
 }
 

@@ -3,6 +3,19 @@ import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { printServiceMode } from "@/utils/pb";
 import { EVENT_KIND_META, FLAG_META, OUTCOME_META } from "../common";
+import {
+  countNodes,
+  createFilterTree,
+  getDepth,
+  getLeaves,
+  hasEmptyGroup,
+  MAX_FILTER_DEPTH,
+  MAX_FILTER_NODES,
+  type ConditionNode as TreeConditionNode,
+  type MatchOp,
+} from "../filterTree";
+
+export { countNodes, MAX_FILTER_DEPTH, MAX_FILTER_NODES };
 
 export type EventFilter = RiskP.EventFilter;
 type FilterType = EventFilter["type"];
@@ -12,7 +25,6 @@ export type ConditionField = Exclude<
   "all" | "any" | "not"
 >;
 
-export type MatchOp = "exact" | "prefix" | "suffix" | "contains";
 export type MatchField = "reason" | "action" | "target";
 export type RefField =
   | "userRef"
@@ -22,28 +34,8 @@ export type RefField =
   | "serviceRef"
   | "namespaceRef";
 
-export type GroupOp = "all" | "any" | "none" | "notAll";
+export type ConditionNode = TreeConditionNode<EventFilter, ConditionField>;
 
-export type ConditionNode = {
-  key: string;
-  kind: "condition";
-  field: ConditionField;
-  op: MatchOp;
-  negate: boolean;
-  values: EventFilter[];
-};
-
-export type GroupNode = {
-  key: string;
-  kind: "group";
-  op: GroupOp;
-  children: FilterNode[];
-};
-
-export type FilterNode = ConditionNode | GroupNode;
-
-export const MAX_FILTER_DEPTH = 8;
-export const MAX_FILTER_NODES = 256;
 export const MAX_FILTER_STRING = 256;
 
 export const FIELD_SECTIONS: { title: string; fields: ConditionField[] }[] = [
@@ -131,10 +123,6 @@ export const isMatchField = (field: ConditionField): field is MatchField =>
 export const isRefField = (field: ConditionField): field is RefField =>
   field in REF_KINDS;
 
-let keyCounter = 0;
-
-const newKey = () => `filter-${++keyCounter}`;
-
 export const newLeaf = (type: FilterType): EventFilter =>
   RiskP.EventFilter.create({ type });
 
@@ -202,153 +190,16 @@ export const getFilterRef = (
 const getMatchOp = (filter: EventFilter): MatchOp =>
   getMatch(filter)?.type.oneofKind ?? "exact";
 
-export const conditionNode = (
-  field: ConditionField,
-  values: EventFilter[] = [],
-): ConditionNode => ({
-  key: newKey(),
-  kind: "condition",
-  field,
-  op: values[0] ? getMatchOp(values[0]) : "exact",
-  negate: false,
-  values,
+export const {
+  condition: conditionNode,
+  parse: parseFilter,
+  compile: compileFilter,
+} = createFilterTree<EventFilter, ConditionField>({
+  create: newLeaf,
+  clone: (filter) => RiskP.EventFilter.clone(filter),
+  getOp: getMatchOp,
+  singleFields: ["code"],
 });
-
-export const groupNode = (
-  op: GroupOp,
-  children: FilterNode[] = [],
-): GroupNode => ({
-  key: newKey(),
-  kind: "group",
-  op,
-  children,
-});
-
-const NEGATED: Record<GroupOp, GroupOp> = {
-  all: "notAll",
-  notAll: "all",
-  any: "none",
-  none: "any",
-};
-
-const isLeaf = (filter: EventFilter) =>
-  !!filter.type.oneofKind &&
-  !["all", "any", "not"].includes(filter.type.oneofKind);
-
-const mergeLeaves = (filters: EventFilter[]): ConditionNode | undefined => {
-  const [first] = filters;
-  if (!first || !isLeaf(first) || first.type.oneofKind === "code")
-    return undefined;
-  const field = first.type.oneofKind as ConditionField;
-  const op = getMatchOp(first);
-  return filters.every(
-    (item) => item.type.oneofKind === field && getMatchOp(item) === op,
-  )
-    ? conditionNode(
-        field,
-        filters.map((item) => RiskP.EventFilter.clone(item)),
-      )
-    : undefined;
-};
-
-const parseNode = (filter: EventFilter): FilterNode => {
-  const type = filter.type;
-  switch (type.oneofKind) {
-    case "all":
-      return groupNode("all", type.all.of.map(parseNode));
-    case "any":
-      return (
-        mergeLeaves(type.any.of) ?? groupNode("any", type.any.of.map(parseNode))
-      );
-    case "not": {
-      const inner = parseNode(type.not);
-      return inner.kind === "condition"
-        ? { ...inner, negate: !inner.negate }
-        : { ...inner, op: NEGATED[inner.op] };
-    }
-    case undefined:
-      return groupNode("all");
-    default:
-      return conditionNode(type.oneofKind, [RiskP.EventFilter.clone(filter)]);
-  }
-};
-
-export const parseFilter = (filter?: EventFilter): GroupNode => {
-  if (!filter) return groupNode("all");
-  const node = parseNode(filter);
-  return node.kind === "group" ? node : groupNode("all", [node]);
-};
-
-const compileAny = (of: EventFilter[]) =>
-  of.length === 1 ? of[0] : newLeaf({ oneofKind: "any", any: { of } });
-
-const compileNot = (filter: EventFilter) =>
-  newLeaf({ oneofKind: "not", not: filter });
-
-const compileNode = (node: FilterNode): EventFilter => {
-  if (node.kind === "condition") {
-    const ret = compileAny(
-      node.values.map((item) => RiskP.EventFilter.clone(item)),
-    );
-    return node.negate ? compileNot(ret) : ret;
-  }
-  const of = node.children.map(compileNode);
-  switch (node.op) {
-    case "any":
-      return newLeaf({ oneofKind: "any", any: { of } });
-    case "none":
-      return compileNot(newLeaf({ oneofKind: "any", any: { of } }));
-    case "notAll":
-      return compileNot(newLeaf({ oneofKind: "all", all: { of } }));
-    default:
-      return newLeaf({ oneofKind: "all", all: { of } });
-  }
-};
-
-export const compileFilter = (root: GroupNode): EventFilter | undefined => {
-  if (root.children.length === 0) return undefined;
-  if (root.children.length === 1 && (root.op === "all" || root.op === "any")) {
-    return compileNode(root.children[0]);
-  }
-  return compileNode(root);
-};
-
-export const replaceNode = (
-  root: GroupNode,
-  key: string,
-  next?: FilterNode,
-): GroupNode => ({
-  ...root,
-  children: root.children.flatMap((child): FilterNode[] => {
-    if (child.key === key) return next ? [next] : [];
-    return [child.kind === "group" ? replaceNode(child, key, next) : child];
-  }),
-});
-
-const getChildren = (filter: EventFilter): EventFilter[] => {
-  const type = filter.type;
-  switch (type.oneofKind) {
-    case "all":
-      return type.all.of;
-    case "any":
-      return type.any.of;
-    case "not":
-      return [type.not];
-    default:
-      return [];
-  }
-};
-
-export const countNodes = (filter?: EventFilter): number =>
-  filter
-    ? getChildren(filter).reduce((total, child) => total + countNodes(child), 1)
-    : 0;
-
-const getDepth = (filter: EventFilter): number =>
-  1 + Math.max(0, ...getChildren(filter).map(getDepth));
-
-const getLeaves = (filter: EventFilter): EventFilter[] =>
-  isLeaf(filter) ? [filter] : getChildren(filter).flatMap(getLeaves);
 
 const isIPv4 = (value: string) => {
   const parts = value.split(".");
@@ -380,10 +231,6 @@ export const isValidNetwork = (value: string) => {
 };
 
 export const isValidCountry = (value: string) => /^[A-Z]{2}$/.test(value);
-
-const hasEmptyGroup = (filter: EventFilter): boolean =>
-  !isLeaf(filter) &&
-  (getChildren(filter).length === 0 || getChildren(filter).some(hasEmptyGroup));
 
 export const filterIssues = (filter?: EventFilter, label = "The filter") => {
   if (!filter) return [];

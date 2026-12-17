@@ -232,7 +232,6 @@ func TestFilters(t *testing.T) {
 func newNewCountrySpec() *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_MEDIUM,
-		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 		Filter:   newAuthFilter(riskv1.Event_SUCCESS),
 		Type: &riskv1.DetectionRule_Spec_NewValue_{
 			NewValue: &riskv1.DetectionRule_Spec_NewValue{
@@ -312,7 +311,6 @@ func TestNewValue(t *testing.T) {
 func newBruteForceSpec() *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_HIGH,
-		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 		Type: &riskv1.DetectionRule_Spec_Sequence_{
 			Sequence: &riskv1.DetectionRule_Spec_Sequence{
 				GroupBy:       []riskv1.Event_Field{riskv1.Event_USER},
@@ -374,7 +372,6 @@ func TestSequence(t *testing.T) {
 func newTravelSpec() *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_HIGH,
-		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
 		Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
 			ImpossibleTravel: &riskv1.DetectionRule_Spec_ImpossibleTravel{},
 		},

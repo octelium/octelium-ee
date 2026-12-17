@@ -1041,7 +1041,11 @@ func TestActionTriggerDetection(t *testing.T) {
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	policy := e.createPolicy(t, &riskv1.ResponsePolicy_Spec_Trigger{
 		Type: &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-			Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{AllDetectionRules: true},
+			Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
+				Filter: &riskv1.ResponsePolicy_Spec_Trigger_Filter{
+					Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_MinSeverity{MinSeverity: riskv1.Severity_LOW},
+				},
+			},
 		},
 	})
 

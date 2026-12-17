@@ -26,13 +26,13 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 import {
-  CategoryLabel,
   RISK_TARGET_META,
   RULE_META,
   SeverityBadge,
   fieldList,
 } from "../common";
 import { DetectionTable } from "../Detection/shared";
+import { MitreTechniques } from "../MitreTechniques";
 import { useDetections, useRiskStatus } from "../queries";
 import { FilterView } from "./FilterView";
 import {
@@ -98,9 +98,6 @@ const RuleHero = (props: {
       meta={
         <>
           <SeverityBadge severity={spec?.severity} />
-          <TonePill>
-            <CategoryLabel category={spec?.category} />
-          </TonePill>
           <TonePill tone={spec?.risk ? "warning" : "neutral"}>
             {spec?.risk
               ? `Raises ${RISK_TARGET_META[spec.risk.target]?.label} risk`
@@ -291,6 +288,13 @@ export const MainInfo = (props: {
           spec?.mergePeriod,
           `${formatSeconds(getDefaultMergePeriod(spec))} (default)`,
         ),
+      },
+      {
+        label: "MITRE ATT&CK",
+        group: "Detections",
+        value: spec?.mitreTechniqueIDs.length ? (
+          <MitreTechniques ids={spec.mitreTechniqueIDs} />
+        ) : undefined,
       },
       {
         label: "Evaluated through",

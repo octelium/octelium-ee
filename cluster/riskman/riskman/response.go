@@ -18,6 +18,7 @@ import (
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -41,6 +42,7 @@ const (
 
 type responseEntity struct {
 	key       string
+	usr       *dimUser
 	userRef   *metav1.ObjectReference
 	sessRef   *metav1.ObjectReference
 	risk      *entityRisk
@@ -58,6 +60,7 @@ type responseEpisode struct {
 
 type dimUser struct {
 	name   string
+	typ    corev1.User_Spec_Type
 	groups []string
 }
 
@@ -78,14 +81,19 @@ func (s *Server) runRisk(ctx context.Context) {
 
 func (s *Server) getDimUsers(ctx context.Context) (map[string]*dimUser, error) {
 	ret := make(map[string]*dimUser)
-	if err := queryRows(ctx, s.db, `SELECT uid, name, groups FROM dim_user`, nil, func(row rowScanner) error {
+	if err := queryRows(ctx, s.db, `SELECT uid, name, type, groups FROM dim_user`, nil, func(row rowScanner) error {
 		var uid string
 		var name sql.NullString
+		var typ sql.NullInt32
 		var groups any
-		if err := row.Scan(&uid, &name, &groups); err != nil {
+		if err := row.Scan(&uid, &name, &typ, &groups); err != nil {
 			return err
 		}
-		ret[uid] = &dimUser{name: name.String, groups: toStrings(groups)}
+		ret[uid] = &dimUser{
+			name:   name.String,
+			typ:    corev1.User_Spec_Type(typ.Int32),
+			groups: toStrings(groups),
+		}
 		return nil
 	}); err != nil {
 		return nil, err
@@ -131,11 +139,28 @@ func getDetectionSession(det *riskv1.Detection) *metav1.ObjectReference {
 	return det.Status.SessionRef
 }
 
-func (s *Server) getPolicyEntities(ctx context.Context,
-	policy *riskv1.ResponsePolicy, now time.Time) ([]*responseEntity, error) {
-	trigger := policy.Spec.Trigger
+func (s *Server) getTriggerDetections(ctx context.Context,
+	policies []*riskv1.ResponsePolicy, now time.Time) ([]*detection, error) {
+	if !slices.ContainsFunc(policies, func(policy *riskv1.ResponsePolicy) bool {
+		return policy.Spec.GetTrigger().GetDetection() != nil
+	}) {
+		return nil, nil
+	}
 
-	if riskLevel := trigger.GetRiskLevel(); riskLevel != nil {
+	b := &builder{}
+	conds := []string{
+		fmt.Sprintf("created_at >= %s", b.p(now.Add(-detectionTriggerHorizon))),
+		"NOT is_partial", "NOT is_retracted", "user_uid IS NOT NULL", "rule_uid IN (SELECT uid FROM rule_state)",
+		fmt.Sprintf("review_state NOT IN (%d, %d)",
+			riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE),
+	}
+
+	return listDetections(ctx, s.db, strings.Join(conds, " AND ")+" ORDER BY created_at, uid", b.args)
+}
+
+func (s *Server) getPolicyEntities(ctx context.Context,
+	policy *riskv1.ResponsePolicy, detections []*detection, now time.Time) ([]*responseEntity, error) {
+	if riskLevel := policy.Spec.Trigger.GetRiskLevel(); riskLevel != nil {
 		items, err := listEntityRisks(ctx, s.db, `kind = $1 AND level >= $2 AND expires_at > $3`,
 			[]any{int32(riskLevel.Kind), int32(riskLevel.MinLevel), now})
 		if err != nil {
@@ -159,36 +184,12 @@ func (s *Server) getPolicyEntities(ctx context.Context,
 		return ret, nil
 	}
 
-	createdAfter := now.Add(-detectionTriggerHorizon)
-	if createdAt := policy.Metadata.CreatedAt.AsTime(); createdAt.After(createdAfter) {
-		createdAfter = createdAt
-	}
-
-	b := &builder{}
-	conds := []string{
-		fmt.Sprintf("created_at >= %s", b.p(createdAfter)),
-		fmt.Sprintf("severity >= %s", b.p(int32(trigger.GetDetection().GetMinSeverity()))),
-		"NOT is_partial", "NOT is_retracted", "user_uid IS NOT NULL", "rule_uid IN (SELECT uid FROM rule_state)",
-		fmt.Sprintf("review_state NOT IN (%d, %d)",
-			riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE),
-	}
-	if !trigger.GetDetection().GetAllDetectionRules() {
-		refs := trigger.GetDetection().GetDetectionRuleRefs()
-		uids := make([]any, 0, len(refs))
-		for _, ref := range refs {
-			uids = append(uids, ref.Uid)
-		}
-		conds = append(conds, b.in("rule_uid", uids))
-	}
-
-	detections, err := listDetections(ctx, s.db,
-		strings.Join(conds, " AND ")+" ORDER BY created_at, uid", b.args)
-	if err != nil {
-		return nil, err
-	}
-
+	createdAt := policy.Metadata.CreatedAt.AsTime().Truncate(time.Microsecond)
 	ret := make([]*responseEntity, 0, len(detections))
 	for _, det := range detections {
+		if det.item.Metadata.CreatedAt.AsTime().Before(createdAt) {
+			continue
+		}
 		ret = append(ret, &responseEntity{
 			key:       getEntityKey(uriskv1.KindDetection, det.item.Metadata.Uid),
 			userRef:   det.item.Status.UserRef,
@@ -198,51 +199,6 @@ func (s *Server) getPolicyEntities(ctx context.Context,
 	}
 
 	return ret, nil
-}
-
-func (s *Server) matchesCondition(ctx context.Context,
-	policy *riskv1.ResponsePolicy, ent *responseEntity, now time.Time) (bool, error) {
-	if policy.Spec.Condition == nil {
-		return true, nil
-	}
-
-	usr, err := s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Uid: ent.userRef.GetUid()})
-	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			return false, nil
-		}
-		return false, err
-	}
-
-	ctxMap := map[string]any{
-		"user": pbutils.MustConvertToMap(ucorev1.GetEffectiveUser(usr, now)),
-	}
-
-	if ent.sessRef != nil {
-		sess, err := s.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: ent.sessRef.Uid})
-		switch {
-		case err == nil:
-			ctxMap["session"] = pbutils.MustConvertToMap(ucorev1.GetEffectiveSession(sess, now))
-		case !grpcerr.IsNotFound(err):
-			return false, err
-		}
-	}
-
-	if ent.detection != nil {
-		ctxMap["detection"] = pbutils.MustConvertToMap(ent.detection)
-	}
-
-	if ent.risk != nil {
-		risks, err := getEntityRisksProto(ctx, s.db, []*entityRisk{ent.risk}, now)
-		if err != nil {
-			return false, err
-		}
-		ctxMap["entityRisk"] = pbutils.MustConvertToMap(risks[0])
-	}
-
-	return s.celEngine.EvalCondition(ctx, policy.Spec.Condition, map[string]any{
-		"ctx": ctxMap,
-	})
 }
 
 func getActionState(mode riskv1.ResponsePolicy_Spec_Mode, isRateLimited bool) riskv1.ResponseAction_Status_State {
@@ -322,9 +278,14 @@ func (s *Server) syncResponses(ctx context.Context, now time.Time) error {
 		return err
 	}
 
+	detections, err := s.getTriggerDetections(ctx, policies, now)
+	if err != nil {
+		return err
+	}
+
 	errs := make(map[string]string)
 	for _, policy := range policies {
-		if err := s.syncResponsePolicy(ctx, policy, cfg.Spec, users, now); err != nil {
+		if err := s.syncResponsePolicy(ctx, policy, cfg.Spec, users, detections, now); err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
@@ -365,7 +326,7 @@ func (s *Server) endStaleEpisodes(ctx context.Context, active map[string]bool, n
 }
 
 func (s *Server) syncResponsePolicy(ctx context.Context, policy *riskv1.ResponsePolicy,
-	cfg *riskv1.ClusterConfig_Spec, users map[string]*dimUser, now time.Time) error {
+	cfg *riskv1.ClusterConfig_Spec, users map[string]*dimUser, detections []*detection, now time.Time) error {
 	if err := riskutils.ValidateResponsePolicySpec(policy.Spec); err != nil {
 		return err
 	}
@@ -380,7 +341,7 @@ WHERE policy_uid = ? AND ended_at IS NULL AND policy_revision <> ? AND (NOT is_d
 		return err
 	}
 
-	items, err := s.getPolicyEntities(ctx, policy, now)
+	items, err := s.getPolicyEntities(ctx, policy, detections, now)
 	if err != nil {
 		return err
 	}
@@ -393,6 +354,7 @@ WHERE policy_uid = ? AND ended_at IS NULL AND policy_revision <> ? AND (NOT is_d
 			getTargetRef(policy, ent.userRef, ent.sessRef) == nil {
 			continue
 		}
+		ent.usr = usr
 		entities[ent.key] = ent
 		keys = append(keys, ent.key)
 	}
@@ -430,7 +392,7 @@ WHERE policy_uid = ? AND ended_at IS NULL AND policy_revision <> ? AND (NOT is_d
 
 	var retErr error
 	for _, key := range keys {
-		if _, ok := seen[key]; ok {
+		if _, ok := seen[key]; ok || !canMatchTrigger(policy, entities[key]) {
 			continue
 		}
 		if err := s.startEpisode(ctx, policy, revision, entities[key], now); err != nil {
@@ -489,7 +451,7 @@ func (s *Server) getPolicyEffects(ctx context.Context, policy *riskv1.ResponsePo
 
 func (s *Server) startEpisode(ctx context.Context, policy *riskv1.ResponsePolicy,
 	revision string, ent *responseEntity, now time.Time) error {
-	isMatched, err := s.matchesCondition(ctx, policy, ent, now)
+	isMatched, err := s.matchesTrigger(ctx, policy, ent, now)
 	if err != nil {
 		return err
 	}

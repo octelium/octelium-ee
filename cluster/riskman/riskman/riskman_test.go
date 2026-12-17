@@ -362,9 +362,9 @@ func newAuthFilter(outcome riskv1.Event_Outcome) *riskv1.EventFilter {
 
 func newFailureThresholdSpec(min uint32) *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
-		Severity: riskv1.Severity_HIGH,
-		Category: riskv1.DetectionRule_Spec_AUTHENTICATION,
-		Filter:   newAuthFilter(riskv1.Event_FAILURE),
+		Severity:          riskv1.Severity_HIGH,
+		MitreTechniqueIDs: []string{"T1110.001"},
+		Filter:            newAuthFilter(riskv1.Event_FAILURE),
 		Type: &riskv1.DetectionRule_Spec_Threshold_{
 			Threshold: &riskv1.DetectionRule_Spec_Threshold{
 				GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
