@@ -10,6 +10,7 @@ package logstore
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -267,6 +268,139 @@ func TestReadLogsByteBudget(t *testing.T) {
 
 	assert.Equal(t, ids, got)
 	assert.Equal(t, []int{2, 2, 1}, pages)
+}
+
+func TestGetLogs(t *testing.T) {
+	ts := newTestServer(t)
+	if ts == nil {
+		return
+	}
+
+	_, err := ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	_, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
+		Table: criskv1.ReadLogsRequest_ACCESS,
+		Seqs:  make([]uint64, maxGetLogsSeqs+1),
+	})
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	resp, err := ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
+		Table: criskv1.ReadLogsRequest_ACCESS,
+	})
+	assert.Nil(t, err, "%+v", err)
+	assert.Len(t, resp.Items, 0)
+	assert.Equal(t, uint64(0), resp.NextSeq)
+	assert.Equal(t, ts.srv.tailEpoch, resp.Epoch)
+
+	now := time.Now().UTC().Truncate(time.Second)
+
+	var logs []*corev1.AccessLog
+	for idx := range 3 {
+		log := newAccessLog(&accessLogOptions{CreatedAt: now.Add(time.Duration(idx) * time.Second)})
+		log.Entry.Info = &corev1.AccessLog_Entry_Info{
+			Type: &corev1.AccessLog_Entry_Info_Kubernetes_{
+				Kubernetes: &corev1.AccessLog_Entry_Info_Kubernetes{
+					Verb:      "delete",
+					Namespace: "kube-system",
+					Http: &corev1.AccessLog_Entry_Info_HTTP{
+						Request: &corev1.AccessLog_Entry_Info_HTTP_Request{
+							Body:    []byte("secret"),
+							Headers: map[string]string{"authorization": "Bearer x"},
+						},
+					},
+				},
+			},
+		}
+		logs = append(logs, log)
+		insertLogJSON(t, ts.srv, "access_logs", marshalLog(t, log))
+	}
+
+	resp, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
+		Table: criskv1.ReadLogsRequest_ACCESS,
+		Epoch: ts.srv.tailEpoch,
+		Seqs:  []uint64{99, 3, 1, 3},
+	})
+	assert.Nil(t, err, "%+v", err)
+	assert.Equal(t, uint64(99), resp.NextSeq)
+	assert.Len(t, resp.Items, 2)
+	assert.Equal(t, uint64(1), resp.Items[0].Seq)
+	assert.Equal(t, logs[0].Metadata.Id, resp.Items[0].GetAccessLog().Metadata.Id)
+	assert.Equal(t, uint64(3), resp.Items[1].Seq)
+	assert.Equal(t, logs[2].Metadata.Id, resp.Items[1].GetAccessLog().Metadata.Id)
+
+	k8s := resp.Items[1].GetAccessLog().Entry.Info.GetKubernetes()
+	assert.Equal(t, "kube-system", k8s.Namespace)
+	assert.Nil(t, k8s.Http.Request.Body)
+	assert.Nil(t, k8s.Http.Request.Headers)
+
+	resp, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
+		Table: criskv1.ReadLogsRequest_ACCESS,
+		Epoch: "other",
+		Seqs:  []uint64{1, 2},
+	})
+	assert.Nil(t, err, "%+v", err)
+	assert.Len(t, resp.Items, 0)
+	assert.Equal(t, uint64(2), resp.NextSeq)
+	assert.Equal(t, ts.srv.tailEpoch, resp.Epoch)
+
+	resp, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
+		Table: criskv1.ReadLogsRequest_AUDIT,
+		Epoch: ts.srv.tailEpoch,
+		Seqs:  []uint64{1},
+	})
+	assert.Nil(t, err, "%+v", err)
+	assert.Len(t, resp.Items, 0)
+}
+
+func TestGetLogsByteBudget(t *testing.T) {
+	ts := newTestServer(t)
+	if ts == nil {
+		return
+	}
+
+	now := time.Now().UTC().Truncate(time.Second)
+
+	var ids []string
+	var seqs []uint64
+	for idx := range 5 {
+		log := newAccessLog(&accessLogOptions{CreatedAt: now})
+		log.Entry.Info = &corev1.AccessLog_Entry_Info{
+			Type: &corev1.AccessLog_Entry_Info_Http{
+				Http: &corev1.AccessLog_Entry_Info_HTTP{
+					Request: &corev1.AccessLog_Entry_Info_HTTP_Request{
+						Path: "/" + strings.Repeat("x", 1<<20),
+					},
+				},
+			},
+		}
+		ids = append(ids, log.Metadata.Id)
+		seqs = append(seqs, uint64(idx+1))
+		insertLogJSON(t, ts.srv, "access_logs", marshalLog(t, log))
+	}
+
+	var got []string
+	for range 10 {
+		resp, err := ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
+			Table: criskv1.ReadLogsRequest_ACCESS,
+			Epoch: ts.srv.tailEpoch,
+			Seqs:  seqs,
+		})
+		assert.Nil(t, err, "%+v", err)
+		assert.LessOrEqual(t, proto.Size(resp), maxTailBytes+1024)
+		for _, item := range resp.Items {
+			got = append(got, item.GetAccessLog().Metadata.Id)
+		}
+
+		seqs = slices.DeleteFunc(seqs, func(seq uint64) bool {
+			return seq <= resp.NextSeq
+		})
+		if len(seqs) == 0 {
+			break
+		}
+	}
+
+	assert.Equal(t, ids, got)
 }
 
 func TestReadLogsRetention(t *testing.T) {

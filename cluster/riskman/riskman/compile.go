@@ -37,8 +37,6 @@ var fieldCols = map[riskv1.Event_Field]fieldCol{
 	riskv1.Event_SOURCE_IP: {col: "source_ip"},
 	riskv1.Event_COUNTRY:   {col: "country"},
 	riskv1.Event_ASN:       {col: "asn"},
-	riskv1.Event_ACTION:    {col: "action"},
-	riskv1.Event_TARGET:    {col: "target"},
 	riskv1.Event_REASON:    {col: "reason"},
 }
 
@@ -104,10 +102,14 @@ type ruleQuery struct {
 	where string
 }
 
-func newRuleQuery(spec *riskv1.DetectionRule_Spec, lo, hi time.Time, lookback time.Duration,
+func newRuleQuery(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time, lookback time.Duration,
 	notNull []riskv1.Event_Field, conds ...string) (*ruleQuery, error) {
 	ret := &ruleQuery{
-		builder: &builder{},
+		builder: &builder{
+			mc:   mc,
+			tsLo: lo.Add(-lookback),
+			tsHi: hi,
+		},
 	}
 
 	ret.lo = ret.p(lo.UTC())
@@ -288,26 +290,26 @@ func scanRefs(refs *matchRefs) ([]any, func()) {
 	}
 }
 
-func compile(spec *riskv1.DetectionRule_Spec, lo, hi time.Time) (*compiled, error) {
+func compile(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	switch spec.Type.(type) {
 	case *riskv1.DetectionRule_Spec_Threshold_:
-		return compileThreshold(spec, lo, hi)
+		return compileThreshold(spec, mc, lo, hi)
 	case *riskv1.DetectionRule_Spec_NewValue_:
-		return compileNewValue(spec, lo, hi)
+		return compileNewValue(spec, mc, lo, hi)
 	case *riskv1.DetectionRule_Spec_Sequence_:
-		return compileSequence(spec, lo, hi)
+		return compileSequence(spec, mc, lo, hi)
 	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
-		return compileImpossibleTravel(spec, lo, hi)
+		return compileImpossibleTravel(spec, mc, lo, hi)
 	default:
 		return nil, errors.Errorf("Unsupported DetectionRule type")
 	}
 }
 
-func compileThreshold(spec *riskv1.DetectionRule_Spec, lo, hi time.Time) (*compiled, error) {
+func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	threshold := spec.GetThreshold()
 	window := riskutils.GetWindow(spec)
 
-	q, err := newRuleQuery(spec, lo, hi, window, threshold.GroupBy)
+	q, err := newRuleQuery(spec, mc, lo, hi, window, threshold.GroupBy)
 	if err != nil {
 		return nil, err
 	}
@@ -375,12 +377,12 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 	}, nil
 }
 
-func compileNewValue(spec *riskv1.DetectionRule_Spec, lo, hi time.Time) (*compiled, error) {
+func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	nv := spec.GetNewValue()
 	learningPeriod := riskutils.GetLearningPeriod(nv)
 	nGroup, nValue := len(nv.GroupBy), len(nv.Fields)
 
-	q, err := newRuleQuery(spec, lo, hi, learningPeriod,
+	q, err := newRuleQuery(spec, mc, lo, hi, learningPeriod,
 		append(append([]riskv1.Event_Field{}, nv.GroupBy...), nv.Fields...))
 	if err != nil {
 		return nil, err
@@ -468,11 +470,11 @@ func intervalLiteral(d time.Duration) string {
 	return fmt.Sprintf("INTERVAL '%d microseconds'", d.Microseconds())
 }
 
-func compileSequence(spec *riskv1.DetectionRule_Spec, lo, hi time.Time) (*compiled, error) {
+func compileSequence(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	seq := spec.GetSequence()
 	window := riskutils.GetWindow(spec)
 
-	q, err := newRuleQuery(spec, lo, hi, window, seq.GroupBy)
+	q, err := newRuleQuery(spec, mc, lo, hi, window, seq.GroupBy)
 	if err != nil {
 		return nil, err
 	}
@@ -541,12 +543,12 @@ SELECT %s FROM w WHERE is_last AND ts >= %s AND c >= %d ORDER BY ts, id`,
 	}, nil
 }
 
-func compileImpossibleTravel(spec *riskv1.DetectionRule_Spec, lo, hi time.Time) (*compiled, error) {
+func compileImpossibleTravel(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	travel := spec.GetImpossibleTravel()
 	lookback := riskutils.GetTravelLookback(travel)
 	fields := riskutils.GetGroupBy(spec)
 
-	q, err := newRuleQuery(spec, lo, hi, lookback, []riskv1.Event_Field{riskv1.Event_USER},
+	q, err := newRuleQuery(spec, mc, lo, hi, lookback, []riskv1.Event_Field{riskv1.Event_USER},
 		fmt.Sprintf("e.kind = %d", riskv1.Event_AUTHENTICATION),
 		fmt.Sprintf("e.outcome = %d", riskv1.Event_SUCCESS),
 		"e.lat IS NOT NULL", "e.lon IS NOT NULL")

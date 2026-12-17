@@ -54,6 +54,10 @@ type Server struct {
 
 	dbMu sync.Mutex
 
+	exprMu     sync.Mutex
+	exprs      map[string]*matchExpr
+	lastExprID uint32
+
 	mu           sync.Mutex
 	sourceErrors map[riskv1.Event_Kind]string
 	policyErrors map[string]string
@@ -82,6 +86,7 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		policyErrors:       make(map[string]string),
 		attempts:           make(map[string]*ruleAttempt),
 		sweeps:             make(map[riskv1.Event_Kind]*sweep),
+		exprs:              make(map[string]*matchExpr),
 		feedCh:             make(chan struct{}),
 		doneCh:             make(chan struct{}),
 	}

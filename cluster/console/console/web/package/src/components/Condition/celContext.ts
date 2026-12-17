@@ -5,9 +5,12 @@ import Space from "@/jsonschema/cordium/Space.json";
 import Template from "@/jsonschema/cordium/Template.json";
 import Volume from "@/jsonschema/cordium/Volume.json";
 import Workspace from "@/jsonschema/cordium/Workspace.json";
+import AccessLog from "@/jsonschema/core/AccessLog.json";
 import AuthenticatorList from "@/jsonschema/core/AuthenticatorList.json";
 import IdentityProvider from "@/jsonschema/core/IdentityProvider.json";
 import RequestContext from "@/jsonschema/core/RequestContext.json";
+import AuditLog from "@/jsonschema/enterprise/AuditLog.json";
+import AuthenticationLog from "@/jsonschema/enterprise/AuthenticationLog.json";
 import RiskDetection from "@/jsonschema/risk/Detection.json";
 import EntityRisk from "@/jsonschema/risk/EntityRisk.json";
 
@@ -24,7 +27,8 @@ export type CELContext =
   | "volumeSnapshotClass"
   | "volumeStorageClass"
   | "notification"
-  | "responsePolicy";
+  | "responsePolicy"
+  | "detectionRule";
 
 export type CELExample = { title: string; expr: string };
 
@@ -45,6 +49,9 @@ const template = Template as JSONSchema7;
 const volume = Volume as JSONSchema7;
 const riskDetection = RiskDetection as JSONSchema7;
 const entityRisk = EntityRisk as JSONSchema7;
+const accessLog = AccessLog as JSONSchema7;
+const authenticationLog = AuthenticationLog as JSONSchema7;
+const auditLog = AuditLog as JSONSchema7;
 
 const core = (kind: string, description: string): JSONSchema7 => ({
   $ref: `#/definitions/octelium.api.main.core.v1.${kind}`,
@@ -604,6 +611,57 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       {
         title: "Risk raised by several Detections",
         expr: "size(ctx.entityRisk.contributions) >= 2",
+      },
+    ],
+  },
+  detectionRule: {
+    schema: inputSchema(
+      "Ctx is the log of the Event. Only one of its logs is set. The HTTP bodies and headers, the SSH commands, the SQL queries and the external authentication attributes are not available.",
+      {
+        accessLog: resource(
+          accessLog,
+          "AccessLog is the access log of an access Event.",
+        ),
+        authenticationLog: resource(
+          authenticationLog,
+          "AuthenticationLog is the authentication log of an authentication Event.",
+        ),
+        auditLog: resource(
+          auditLog,
+          "AuditLog is the audit log of an audit Event.",
+        ),
+      },
+      [accessLog, authenticationLog, auditLog],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "Kubernetes exec",
+        expr: 'ctx.accessLog.entry.info.kubernetes.verb == "create" && ctx.accessLog.entry.info.kubernetes.subresource == "exec"',
+      },
+      {
+        title: "HTTP path prefix",
+        expr: 'ctx.accessLog.entry.info.http.request.path.startsWith("/admin")',
+      },
+      {
+        title: "MCP tool",
+        expr: 'ctx.accessLog.entry.info.mcp.name == "delete_repository"',
+      },
+      {
+        title: "LLM model",
+        expr: 'ctx.accessLog.entry.info.llm.model.effective.startsWith("gpt-")',
+      },
+      {
+        title: "IdentityProvider",
+        expr: 'ctx.authenticationLog.entry.authentication.info.identityProvider.identityProviderRef.name == "github"',
+      },
+      {
+        title: "Single-factor authentication",
+        expr: 'ctx.authenticationLog.entry.authentication.info.aal == "AAL1"',
+      },
+      {
+        title: "Deletions of Cluster resources",
+        expr: 'ctx.auditLog.entry.method.startsWith("Delete")',
       },
     ],
   },

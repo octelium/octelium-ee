@@ -39,8 +39,6 @@ const (
 	maxGroupBy         = 3
 	maxNewValueField   = 3
 	maxDistinctCounts  = 4
-	maxExceptions      = 16
-	maxDescription     = 1024
 	maxFirstCount      = 10000
 	minSpeedKmh        = 100
 	maxSpeedKmh        = 20000
@@ -173,21 +171,6 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 		}
 	}
 
-	if len(spec.Exceptions) > maxExceptions {
-		return errors.Errorf("The exceptions must not exceed %d", maxExceptions)
-	}
-	for _, exception := range spec.Exceptions {
-		if err := v.validate(exception.GetFilter(), 1); err != nil {
-			return errors.Wrap(err, "exception")
-		}
-		if len(exception.Description) > maxDescription {
-			return errors.Errorf("The description of an exception must not exceed %d bytes", maxDescription)
-		}
-		if exception.ExpiresAt != nil && !exception.ExpiresAt.IsValid() {
-			return errors.Errorf("Invalid expiresAt of an exception")
-		}
-	}
-
 	var err error
 	switch spec.Type.(type) {
 	case *riskv1.DetectionRule_Spec_Threshold_:
@@ -212,6 +195,10 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 
 	if err := validateRisk(spec); err != nil {
 		return err
+	}
+
+	if len(GetMatches(spec)) > maxMatches {
+		return errors.Errorf("The distinct match expressions must not exceed %d", maxMatches)
 	}
 
 	if len(GetKinds(spec)) == 0 {

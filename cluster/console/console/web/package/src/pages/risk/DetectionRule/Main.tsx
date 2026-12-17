@@ -8,7 +8,6 @@ import {
   TonePill,
   formatDuration,
   formatSeconds,
-  toDate,
 } from "@/components/ResourceLayout/overview";
 import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
@@ -16,7 +15,6 @@ import { getResourceRef } from "@/utils/pb";
 import { Button } from "@mantine/core";
 import {
   AlertTriangle,
-  Ban,
   BellRing,
   CirclePause,
   Crosshair,
@@ -56,11 +54,6 @@ export const findRuleState = (
 
 const detectionsPath = (item: RiskP.DetectionRule) =>
   `/risk/detections?review=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
-
-const isExpired = (exception: RiskP.DetectionRule_Spec_Exception) => {
-  const expiresAt = toDate(exception.expiresAt);
-  return !!expiresAt && expiresAt.getTime() <= Date.now();
-};
 
 const runText = (duration?: Duration) => {
   if (duration?.type.oneofKind === "milliseconds") {
@@ -233,37 +226,6 @@ export const MainInfo = (props: {
             }),
           )
         : []),
-      {
-        label: "Exceptions",
-        group: "Events",
-        layout: "stacked",
-        span: "full",
-        icon: Ban,
-        value:
-          (spec?.exceptions.length ?? 0) > 0 ? (
-            <span className="flex flex-col gap-2">
-              {spec!.exceptions.map((exception, index) => (
-                <span key={index} className="flex flex-col gap-0.5">
-                  <FilterView filter={exception.filter} empty="Empty" />
-                  {(exception.description || exception.expiresAt) && (
-                    <span className="text-micro text-slate-500">
-                      {exception.description}
-                      {exception.description && exception.expiresAt && " · "}
-                      {exception.expiresAt && (
-                        <>
-                          {isExpired(exception) ? "Expired " : "Until "}
-                          <TimeAgo rfc3339={exception.expiresAt} />
-                        </>
-                      )}
-                    </span>
-                  )}
-                </span>
-              ))}
-            </span>
-          ) : (
-            <MutedValue>None</MutedValue>
-          ),
-      },
       {
         label: "Severity",
         group: "Detections",

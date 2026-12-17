@@ -102,8 +102,6 @@ export const FIELD_META: Record<number, { label: string; plural: string }> = {
   [RiskP.Event_Field.SOURCE_IP]: { label: "Source IP", plural: "source IPs" },
   [RiskP.Event_Field.COUNTRY]: { label: "Country", plural: "countries" },
   [RiskP.Event_Field.ASN]: { label: "ASN", plural: "ASNs" },
-  [RiskP.Event_Field.ACTION]: { label: "Action", plural: "actions" },
-  [RiskP.Event_Field.TARGET]: { label: "Target", plural: "targets" },
   [RiskP.Event_Field.REASON]: { label: "Reason", plural: "reasons" },
 };
 

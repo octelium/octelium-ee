@@ -23,6 +23,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rriskv1"
+	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/require"
@@ -72,12 +73,20 @@ func (c *fakeOcteliumC) CoreC() rcorev1.ResourceServiceClient {
 }
 
 type fakeTailC struct {
-	fn func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error)
+	fn     func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error)
+	getFn  func(req *criskv1.GetLogsRequest) (*criskv1.GetLogsResponse, error)
+	getReq []*criskv1.GetLogsRequest
 }
 
 func (c *fakeTailC) ReadLogs(ctx context.Context,
 	req *criskv1.ReadLogsRequest, opts ...grpc.CallOption) (*criskv1.ReadLogsResponse, error) {
 	return c.fn(req)
+}
+
+func (c *fakeTailC) GetLogs(ctx context.Context,
+	req *criskv1.GetLogsRequest, opts ...grpc.CallOption) (*criskv1.GetLogsResponse, error) {
+	c.getReq = append(c.getReq, req)
+	return c.getFn(req)
 }
 
 type testServer struct {
@@ -109,6 +118,8 @@ func newTestServer(t *testing.T) *testServer {
 		coreC: ret.coreC,
 	}, ret.tailC, db)
 
+	ret.srv.celEngine, err = celengine.New(ret.ctx, &celengine.Opts{})
+	require.Nil(t, err)
 	require.Nil(t, ret.srv.initDB(ret.ctx))
 
 	return ret
@@ -163,7 +174,7 @@ func (ts *testServer) insert(t *testing.T, records ...*eventRecord) {
 
 	tx, err := conn.BeginTx(ts.ctx, nil)
 	require.Nil(t, err)
-	require.Nil(t, ts.srv.insertEvents(ts.ctx, conn, records))
+	require.Nil(t, ts.srv.insertEvents(ts.ctx, conn, records, ts.srv.lastExprID))
 	require.Nil(t, tx.Commit())
 }
 
@@ -172,7 +183,7 @@ func (ts *testServer) getMatches(t *testing.T, spec *riskv1.DetectionRule_Spec, 
 
 	require.Nil(t, riskutils.ValidateDetectionRuleSpec(spec))
 
-	c, err := compile(spec, lo, hi)
+	c, err := compile(spec, nil, lo, hi)
 	require.Nil(t, err)
 
 	rows, err := ts.srv.db.QueryContext(ts.ctx, c.query, c.args...)
@@ -196,8 +207,8 @@ func (ts *testServer) evaluate(t *testing.T, spec *riskv1.DetectionRule_Spec, lo
 	require.Nil(t, riskutils.ValidateDetectionRuleSpec(spec))
 
 	m := newMerger(newTestRule("rule", spec), "", maxPreviewDetections, nil)
-	require.Nil(t, ts.srv.evaluate(ts.ctx, ts.srv.db, spec, nil, lo, hi, m))
-	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, m.changed))
+	require.Nil(t, ts.srv.evaluate(ts.ctx, ts.srv.db, spec, nil, nil, lo, hi, m))
+	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, nil, m.changed))
 
 	var ret []*riskv1.Detection
 	for _, det := range m.changed {
@@ -223,7 +234,7 @@ func (ts *testServer) activate(t *testing.T, rule *riskv1.DetectionRule, from ti
 func (ts *testServer) run(t *testing.T, rule *riskv1.DetectionRule, now time.Time) {
 	t.Helper()
 
-	_, err := ts.srv.runRule(ts.ctx, rule, now)
+	_, err := ts.srv.prepareAndRunRule(ts.ctx, rule, now)
 	require.Nil(t, err, "%+v", err)
 }
 

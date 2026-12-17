@@ -75,8 +75,6 @@ func TestGetAccessEvent(t *testing.T) {
 		assert.Equal(t, riskv1.Event_DENIED, ev.Outcome)
 		assert.Equal(t, "NO_POLICY_MATCH", ev.Reason)
 		assert.Equal(t, corev1.Service_Spec_HTTP, ev.Mode)
-		assert.Equal(t, "POST", ev.Action)
-		assert.Equal(t, "/admin", ev.Target)
 		assert.Equal(t, int32(403), ev.GetCode())
 		assert.Equal(t, "alice", ev.UserRef.Name)
 		assert.Equal(t, "svc.default", ev.ServiceRef.Name)
@@ -93,11 +91,15 @@ func TestGetAccessEvent(t *testing.T) {
 					Verb:        "create",
 					Resource:    "pods",
 					Subresource: "exec",
+					Http: &corev1.AccessLog_Entry_Info_HTTP{
+						Response: &corev1.AccessLog_Entry_Info_HTTP_Response{
+							Code: 201,
+						},
+					},
 				},
 			},
 		})).ev
-		assert.Equal(t, "create", ev.Action)
-		assert.Equal(t, "pods/exec", ev.Target)
+		assert.Equal(t, int32(201), ev.GetCode())
 	}
 
 	{
@@ -113,8 +115,7 @@ func TestGetAccessEvent(t *testing.T) {
 				},
 			},
 		})).ev
-		assert.Equal(t, "START", ev.Action)
-		assert.Equal(t, "root", ev.Target)
+		assert.Nil(t, ev.Code)
 
 		assert.Nil(t, getAccessEvent(newTestAccessLog(&corev1.AccessLog_Entry_Info{
 			Type: &corev1.AccessLog_Entry_Info_Ssh{
@@ -135,8 +136,6 @@ func TestGetAccessEvent(t *testing.T) {
 				},
 			},
 		})).ev
-		assert.Equal(t, "A", ev.Action)
-		assert.Equal(t, "example.com", ev.Target)
 		assert.Equal(t, int32(3), ev.GetCode())
 	}
 
@@ -152,8 +151,6 @@ func TestGetAccessEvent(t *testing.T) {
 				},
 			},
 		})).ev
-		assert.Equal(t, "tools/call", ev.Action)
-		assert.Equal(t, "delete_repo", ev.Target)
 		assert.Equal(t, int32(-32000), ev.GetCode())
 		assert.Equal(t, []riskv1.Event_Flag{riskv1.Event_TOOL_ERROR}, ev.Flags)
 
@@ -188,8 +185,6 @@ func TestGetAccessEvent(t *testing.T) {
 				},
 			},
 		})).ev
-		assert.Equal(t, "GENERATE", ev.Action)
-		assert.Equal(t, "effective", ev.Target)
 		assert.Equal(t, []riskv1.Event_Flag{
 			riskv1.Event_GUARDRAIL_DENIED, riskv1.Event_TOKEN_RATE_LIMITED, riskv1.Event_CONTENT_FILTERED,
 		}, ev.Flags)
@@ -252,8 +247,6 @@ func TestGetAuthenticationEvent(t *testing.T) {
 	ev := record.ev
 	assert.Equal(t, riskv1.Event_AUTHENTICATION, ev.Kind)
 	assert.Equal(t, riskv1.Event_SUCCESS, ev.Outcome)
-	assert.Equal(t, "IDENTITY_PROVIDER", ev.Action)
-	assert.Equal(t, "github", ev.Target)
 	assert.Equal(t, "203.0.113.7", ev.SourceIP)
 	assert.Equal(t, "FR", ev.Country)
 	assert.Equal(t, int64(3215), ev.Asn)
@@ -313,8 +306,6 @@ func TestGetAuditEvent(t *testing.T) {
 	assert.NotNil(t, record)
 	assert.Equal(t, riskv1.Event_AUDIT, record.ev.Kind)
 	assert.Equal(t, riskv1.Event_SUCCESS, record.ev.Outcome)
-	assert.Equal(t, "DeleteUser", record.ev.Action)
-	assert.Equal(t, "core/v1/User/bob", record.ev.Target)
 }
 
 func TestFlagsCapacity(t *testing.T) {

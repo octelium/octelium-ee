@@ -34,8 +34,6 @@ var schemaQueries = []string{
 	outcome UTINYINT NOT NULL,
 	reason VARCHAR,
 	mode UTINYINT,
-	action VARCHAR,
-	target VARCHAR,
 	code INTEGER,
 	user_uid VARCHAR, user_name VARCHAR,
 	session_uid VARCHAR, session_name VARCHAR,
@@ -49,7 +47,9 @@ var schemaQueries = []string{
 	lat DOUBLE,
 	lon DOUBLE,
 	radius DOUBLE,
-	flags UINTEGER NOT NULL
+	flags UINTEGER NOT NULL,
+	seq UBIGINT,
+	expr_through UINTEGER
 )`,
 	`CREATE TABLE IF NOT EXISTS source_state (
 	kind UTINYINT PRIMARY KEY,
@@ -171,11 +171,27 @@ var schemaQueries = []string{
 	`ALTER TABLE risk_override ADD COLUMN IF NOT EXISTS resource_version VARCHAR DEFAULT '0'`,
 	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS mitre_techniques VARCHAR[]`,
 	`ALTER TABLE detection DROP COLUMN IF EXISTS category`,
+	`ALTER TABLE event DROP COLUMN IF EXISTS action`,
+	`ALTER TABLE event DROP COLUMN IF EXISTS target`,
+	`ALTER TABLE event ADD COLUMN IF NOT EXISTS seq UBIGINT`,
+	`ALTER TABLE event ADD COLUMN IF NOT EXISTS expr_through UINTEGER`,
+	`ALTER TABLE rule_state ADD COLUMN IF NOT EXISTS match_id UINTEGER`,
+	`ALTER TABLE rule_state ADD COLUMN IF NOT EXISTS match_from TIMESTAMP`,
+	`CREATE TABLE IF NOT EXISTS match_expr (
+	id UINTEGER PRIMARY KEY,
+	expression VARCHAR NOT NULL,
+	used_at TIMESTAMP NOT NULL
+)`,
+	`CREATE TABLE IF NOT EXISTS event_match (
+	id VARCHAR NOT NULL,
+	ts TIMESTAMP NOT NULL,
+	expr UINTEGER NOT NULL
+)`,
 }
 
 var schemaTables = []string{
 	"event", "source_state", "coverage_gap", "session_location", "dim_user", "rule_state", "detection",
-	"detection_feed", "entity_risk", "risk_override", "response_episode",
+	"detection_feed", "entity_risk", "risk_override", "response_episode", "match_expr", "event_match",
 }
 
 var legacyTables = []string{"detection_state", "match", "signal"}
@@ -223,7 +239,7 @@ func (s *Server) initDB(ctx context.Context) error {
 	}
 	s.feedEpoch = feedEpoch
 
-	return nil
+	return s.loadExprs(ctx)
 }
 
 func resetDB(ctx context.Context, tx *sql.Tx) error {

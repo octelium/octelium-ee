@@ -1,4 +1,5 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
+import LogEditor from "@/components/AccessLogViewer/Editor";
 import CopyText from "@/components/CopyText";
 import { formatLatLng, hasCoordinates } from "@/components/GeoMap/geo";
 import { RefLabel, hasRef } from "@/components/ResourceLayout/overviewItems";
@@ -38,6 +39,7 @@ import {
 } from "../common";
 import { MitreTechniques } from "../MitreTechniques";
 import { useEntityRisk } from "../queries";
+import { describeEventLog, getEventLog } from "./eventLog";
 import { describeResult, isDismissed, isOpen, raisesRisk } from "./result";
 import {
   detectionRuleRef,
@@ -63,7 +65,7 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
           <tr>
             <th className="px-3 py-2 font-semibold">Event</th>
             <th className="px-3 py-2 font-semibold">Outcome</th>
-            <th className="px-3 py-2 font-semibold">Action and target</th>
+            <th className="px-3 py-2 font-semibold">What happened</th>
             <th className="px-3 py-2 font-semibold">Subject</th>
             <th className="px-3 py-2 font-semibold">Source</th>
           </tr>
@@ -72,6 +74,7 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
           {props.events.map((event, index) => {
             const known = !!event.createdAt;
             const outcome = OUTCOME_META[event.outcome];
+            const log = getEventLog(event);
             return (
               <tr key={`${event.id}-${index}`} className="align-top">
                 <td className="px-3 py-2">
@@ -113,9 +116,16 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
                           {printServiceMode(event.mode)}
                         </span>
                       )}
-                      <span className="font-mono text-slate-800 [overflow-wrap:anywhere]">
-                        {[event.action, event.target].filter(Boolean).join(" ") || "—"}
-                      </span>
+                      {log ? (
+                        <span className="flex flex-col items-start gap-1">
+                          <span className="font-mono text-slate-800 [overflow-wrap:anywhere]">
+                            {describeEventLog(event) || "—"}
+                          </span>
+                          <LogEditor item={log} />
+                        </span>
+                      ) : (
+                        <span className="text-micro text-slate-400">The log is no longer stored</span>
+                      )}
                       {event.flags.length > 0 && (
                         <Chips>
                           {event.flags.map((flag) => (

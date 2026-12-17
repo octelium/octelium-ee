@@ -10,7 +10,6 @@ package riskman
 
 import (
 	"encoding/hex"
-	"fmt"
 	"net/netip"
 	"slices"
 	"strings"
@@ -24,6 +23,8 @@ import (
 type eventRecord struct {
 	ev          *riskv1.Event
 	coordinates *corev1.GeoIP_Coordinates
+	seq         uint64
+	item        *criskv1.ReadLogsResponse_Item
 }
 
 func getEventRecord(item *criskv1.ReadLogsResponse_Item) *eventRecord {
@@ -41,6 +42,9 @@ func getEventRecord(item *criskv1.ReadLogsResponse_Item) *eventRecord {
 	if ret == nil || ret.ev.Id == "" || ret.ev.CreatedAt == nil {
 		return nil
 	}
+
+	ret.seq = item.Seq
+	ret.item = item
 
 	if addr, err := netip.ParseAddr(ret.ev.SourceIP); err == nil {
 		ret.ev.SourceIP = addr.Unmap().WithZone("").String()
@@ -87,62 +91,25 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 
 	switch {
 	case info.GetHttp() != nil:
-		setHTTPEvent(ev, info.GetHttp())
+		ev.Code = getHTTPCode(info.GetHttp())
 	case info.GetKubernetes() != nil:
-		k8s := info.GetKubernetes()
-		ev.Action = k8s.Verb
-		ev.Target = k8s.Resource
-		if k8s.Subresource != "" {
-			ev.Target = fmt.Sprintf("%s/%s", k8s.Resource, k8s.Subresource)
-		}
-		ev.Code = getHTTPCode(k8s.GetHttp())
+		ev.Code = getHTTPCode(info.GetKubernetes().GetHttp())
 	case info.GetGrpc() != nil:
-		grpc := info.GetGrpc()
-		ev.Action = grpc.Method
-		ev.Target = grpc.ServiceFullName
 		if ev.Outcome != riskv1.Event_DENIED {
-			ev.Code = &grpc.Status
+			ev.Code = &info.GetGrpc().Status
 		}
 	case info.GetSsh() != nil:
-		ssh := info.GetSsh()
-		if ssh.Type == corev1.AccessLog_Entry_Info_SSH_SESSION_RECORDING {
+		if info.GetSsh().Type == corev1.AccessLog_Entry_Info_SSH_SESSION_RECORDING {
 			return nil
 		}
-		ev.Action = getEnumName(ssh.Type)
-		switch {
-		case ssh.GetStart() != nil:
-			ev.Target = ssh.GetStart().User
-		case ssh.GetDirectTCPIPStart() != nil:
-			ev.Target = fmt.Sprintf("%s:%d", ssh.GetDirectTCPIPStart().Host, ssh.GetDirectTCPIPStart().Port)
-		}
-	case info.GetPostgres() != nil:
-		pg := info.GetPostgres()
-		ev.Action = getEnumName(pg.Type)
-		ev.Target = pg.GetStart().GetDatabase()
-	case info.GetMysql() != nil:
-		mysql := info.GetMysql()
-		ev.Action = getEnumName(mysql.Type)
-		switch {
-		case mysql.GetInitDB() != nil:
-			ev.Target = mysql.GetInitDB().Database
-		case mysql.GetCreateDB() != nil:
-			ev.Target = mysql.GetCreateDB().Database
-		case mysql.GetDropDB() != nil:
-			ev.Target = mysql.GetDropDB().Database
-		}
 	case info.GetDns() != nil:
-		dns := info.GetDns()
-		ev.Action = getEnumName(dns.Type)
-		ev.Target = dns.Name
-		rcode := int32(dns.Rcode)
+		rcode := int32(info.GetDns().Rcode)
 		ev.Code = &rcode
 	case info.GetMcp() != nil:
 		mcp := info.GetMcp()
 		if mcp.Type == corev1.AccessLog_Entry_Info_MCP_STREAM_START {
 			return nil
 		}
-		ev.Action = mcp.Method
-		ev.Target = mcp.Name
 		if mcp.ErrorCode != 0 {
 			ev.Code = &mcp.ErrorCode
 		}
@@ -157,11 +124,6 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		if llm.Type == corev1.AccessLog_Entry_Info_LLM_STREAM_START {
 			return nil
 		}
-		ev.Action = getEnumName(llm.Operation)
-		ev.Target = llm.GetModel().GetEffective()
-		if ev.Target == "" {
-			ev.Target = llm.GetModel().GetRequested()
-		}
 		ev.Code = getHTTPCode(llm.GetHttp())
 		ev.Flags = getLLMFlags(llm)
 	}
@@ -169,12 +131,6 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 	return &eventRecord{
 		ev: ev,
 	}
-}
-
-func setHTTPEvent(ev *riskv1.Event, info *corev1.AccessLog_Entry_Info_HTTP) {
-	ev.Action = info.GetRequest().GetMethod()
-	ev.Target = info.GetRequest().GetPath()
-	ev.Code = getHTTPCode(info)
 }
 
 func getHTTPCode(info *corev1.AccessLog_Entry_Info_HTTP) *int32 {
@@ -229,7 +185,6 @@ func getAuthenticationEvent(log *enterprisev1.AuthenticationLog) *eventRecord {
 		Kind:       riskv1.Event_AUTHENTICATION,
 		Id:         log.GetMetadata().GetId(),
 		CreatedAt:  log.GetMetadata().GetCreatedAt(),
-		Action:     getEnumName(info.GetType()),
 		UserRef:    entry.UserRef,
 		SessionRef: entry.SessionRef,
 		DeviceRef:  entry.DeviceRef,
@@ -244,15 +199,6 @@ func getAuthenticationEvent(log *enterprisev1.AuthenticationLog) *eventRecord {
 	case enterprisev1.AuthenticationLog_Entry_FAILURE:
 		ev.Outcome = riskv1.Event_FAILURE
 		ev.Reason = getEnumName(entry.GetFailure().GetReason())
-	}
-
-	switch {
-	case info.GetIdentityProvider() != nil:
-		ev.Target = info.GetIdentityProvider().GetIdentityProviderRef().GetName()
-	case info.GetCredential() != nil:
-		ev.Target = info.GetCredential().GetCredentialRef().GetName()
-	case info.GetAuthenticator() != nil:
-		ev.Target = info.GetAuthenticator().GetAuthenticatorRef().GetName()
 	}
 
 	return &eventRecord{
@@ -272,14 +218,9 @@ func getAuditEvent(log *enterprisev1.AuditLog) *eventRecord {
 		Id:         log.GetMetadata().GetId(),
 		CreatedAt:  log.GetMetadata().GetCreatedAt(),
 		Outcome:    riskv1.Event_SUCCESS,
-		Action:     entry.Method,
 		UserRef:    entry.UserRef,
 		SessionRef: entry.SessionRef,
 		DeviceRef:  entry.DeviceRef,
-	}
-
-	if ref := entry.ResourceRef; ref != nil {
-		ev.Target = strings.Trim(strings.Join([]string{ref.ApiVersion, ref.Kind, ref.Name}, "/"), "/")
 	}
 
 	return &eventRecord{

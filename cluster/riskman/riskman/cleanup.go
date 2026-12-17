@@ -35,6 +35,7 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 		arg   time.Time
 	}{
 		{query: `DELETE FROM event WHERE ts < ?`, arg: eventCutoff},
+		{query: `DELETE FROM event_match WHERE ts < ?`, arg: eventCutoff},
 		{query: `DELETE FROM session_location WHERE updated_at < ?`, arg: eventCutoff},
 		{query: `DELETE FROM coverage_gap WHERE detected_at < ?`, arg: detectionCutoff},
 	} {

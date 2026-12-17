@@ -44,6 +44,10 @@ func (s *Server) CreateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
+	if err := validateMatches(ctx, riskutils.GetMatches(req.Spec)); err != nil {
+		return nil, err
+	}
+
 	if err := s.resolveRefs(ctx, req.Spec, nil); err != nil {
 		return nil, err
 	}
@@ -119,6 +123,10 @@ func (s *Server) UpdateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
+	if err := validateMatches(ctx, riskutils.GetMatches(req.Spec)); err != nil {
+		return nil, err
+	}
+
 	item, err := s.octeliumC.RiskC().GetDetectionRule(ctx, apivalidation.ObjectToRGetOptions(req))
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
@@ -164,6 +172,10 @@ func (s *Server) ListDetectionRuleTemplate(ctx context.Context, req *riskv1.List
 func (s *Server) PreviewDetectionRule(ctx context.Context, req *riskv1.PreviewDetectionRuleRequest) (*riskv1.PreviewDetectionRuleResponse, error) {
 	if err := riskutils.ValidateDetectionRuleSpec(req.Spec); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
+	}
+
+	if err := validateMatches(ctx, riskutils.GetMatches(req.Spec)); err != nil {
+		return nil, err
 	}
 
 	if err := s.resolveRefs(ctx, req.Spec, nil); err != nil {

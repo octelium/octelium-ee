@@ -12,7 +12,9 @@ import {
   filterIssues,
   getFieldKinds,
   getFilterKinds,
+  getMatches,
   MAX_FILTER_NODES,
+  MAX_MATCHES,
   newLeaf,
 } from "./filter";
 
@@ -36,8 +38,6 @@ export const MAX_MIN_DISTANCE = 20000;
 export const MAX_GROUP_BY = 3;
 export const MAX_NEW_VALUE_FIELDS = 3;
 export const MAX_DISTINCT_COUNTS = 4;
-export const MAX_EXCEPTIONS = 16;
-export const MAX_DESCRIPTION = 1024;
 export const MAX_THRESHOLD_MIN = 1_000_000_000;
 export const MAX_FIRST_COUNT = 10000;
 
@@ -348,14 +348,15 @@ const riskIssues = (spec: RiskP.DetectionRule_Spec) => {
   return issues;
 };
 
+const getSpecFilters = (spec: RiskP.DetectionRule_Spec) => [
+  spec.filter,
+  ...(spec.type.oneofKind === "sequence"
+    ? [spec.type.sequence.first, spec.type.sequence.last]
+    : []),
+];
+
 const countSpecNodes = (spec: RiskP.DetectionRule_Spec) =>
-  [
-    spec.filter,
-    ...spec.exceptions.map((exception) => exception.filter),
-    ...(spec.type.oneofKind === "sequence"
-      ? [spec.type.sequence.first, spec.type.sequence.last]
-      : []),
-  ].reduce((total, filter) => total + countNodes(filter), 0);
+  getSpecFilters(spec).reduce((total, filter) => total + countNodes(filter), 0);
 
 export const specIssues = (spec?: RiskP.DetectionRule_Spec): string[] => {
   if (!spec) return ["Configure the Detection Rule"];
@@ -364,22 +365,9 @@ export const specIssues = (spec?: RiskP.DetectionRule_Spec): string[] => {
   issues.push(...mitreTechniqueIssues(spec.mitreTechniqueIDs));
 
   issues.push(...filterIssues(spec.filter, "The filter"));
-  if (spec.exceptions.length > MAX_EXCEPTIONS) {
-    issues.push(`Use at most ${MAX_EXCEPTIONS} exceptions`);
+  if (new Set(getSpecFilters(spec).flatMap(getMatches)).size > MAX_MATCHES) {
+    issues.push(`Use at most ${MAX_MATCHES} different log expressions`);
   }
-  spec.exceptions.forEach((exception, index) => {
-    const label = `Exception ${index + 1}`;
-    if (!exception.filter) {
-      issues.push(`${label} needs at least one condition`);
-    } else {
-      issues.push(...filterIssues(exception.filter, label));
-    }
-    if (
-      new TextEncoder().encode(exception.description).length > MAX_DESCRIPTION
-    ) {
-      issues.push(`The description of exception ${index + 1} is too long`);
-    }
-  });
   if (countSpecNodes(spec) > MAX_FILTER_NODES) {
     issues.push(
       `Use at most ${MAX_FILTER_NODES} conditions in the whole Detection Rule`,

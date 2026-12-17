@@ -110,6 +110,21 @@ func TestDetectionRule(t *testing.T) {
 	})
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
+	for _, match := range []string{"ctx.(", `"not a boolean"`} {
+		spec := proto.Clone(tmpl.Spec).(*riskv1.DetectionRule_Spec)
+		spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: match}}
+		_, err = srv.CreateDetectionRule(ctx, &riskv1.DetectionRule{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: spec,
+		})
+		assert.True(t, grpcerr.IsInvalidArg(err), match)
+
+		_, err = srv.PreviewDetectionRule(ctx, &riskv1.PreviewDetectionRuleRequest{Spec: spec})
+		assert.True(t, grpcerr.IsInvalidArg(err), match)
+	}
+
 	detG, err := srv.GetDetectionRule(ctx, &metav1.GetOptions{Uid: det.Metadata.Uid})
 	require.Nil(t, err)
 	assert.Equal(t, det.Metadata.Name, detG.Metadata.Name)
@@ -128,6 +143,15 @@ func TestDetectionRule(t *testing.T) {
 	invalid.Spec.Type = nil
 	_, err = srv.UpdateDetectionRule(ctx, invalid)
 	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	invalid = proto.Clone(det).(*riskv1.DetectionRule)
+	invalid.Spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: "ctx.("}}
+	_, err = srv.UpdateDetectionRule(ctx, invalid)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	det.Spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{
+		Match: `ctx.authenticationLog.entry.authentication.info.downstream.ipAddress != "10.0.0.1"`,
+	}}
 
 	det.Spec.IsDisabled = true
 	det.Spec.Severity = riskv1.Severity_CRITICAL

@@ -1,6 +1,9 @@
 import * as CoreP from "@/apis/corev1/corev1";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import { CELEditor } from "@/components/Condition/CELEditor";
+import { looksComplete } from "@/components/Condition/cel";
 import SelectCountry from "@/components/SelectCountry";
+import TimestampPicker from "@/components/TimestampPicker";
 import { printServiceMode } from "@/utils/pb";
 import { MultiSelect, NumberInput, Select, TagsInput } from "@mantine/core";
 import * as React from "react";
@@ -43,8 +46,6 @@ const MODES = Object.values(CoreP.Service_Spec_Mode).filter(
 );
 
 const PLACEHOLDERS: Partial<Record<ConditionField, string>> = {
-  action: "DELETE, tools/call, DeleteUser",
-  target: "/admin, secrets, core/v1/User/alice",
   reason: "POLICY_DENIED",
   sourceNetwork: "10.0.0.0/8, 192.0.2.10",
   asn: "64500",
@@ -98,6 +99,42 @@ const CodeInput = (props: {
           />
         </React.Fragment>
       ))}
+    </div>
+  );
+};
+
+const TimeRangeInput = (props: {
+  value?: EventFilter;
+  onChange: (value: EventFilter) => void;
+}) => {
+  const range =
+    props.value?.type.oneofKind === "createdAt"
+      ? props.value.type.createdAt
+      : RiskP.EventFilter_TimeRange.create();
+  const set = (patch: Partial<RiskP.EventFilter_TimeRange>) =>
+    props.onChange(
+      newLeaf({
+        oneofKind: "createdAt",
+        createdAt: RiskP.EventFilter_TimeRange.create({ ...range, ...patch }),
+      }),
+    );
+  return (
+    <div className="grid min-w-0 grid-cols-1 gap-2 @2xl:grid-cols-2">
+      <TimestampPicker
+        label="From"
+        placeholder="No start"
+        value={range.from}
+        onChange={(from) => set({ from })}
+      />
+      <TimestampPicker
+        isFuture
+        disableExcludePast
+        label="To"
+        description="Not included."
+        placeholder="No end"
+        value={range.to}
+        onChange={(to) => set({ to })}
+      />
     </div>
   );
 };
@@ -234,6 +271,27 @@ const ConditionInput = (props: {
       return (
         <CodeInput value={values[0]} onChange={(value) => onChange([value])} />
       );
+    case "createdAt":
+      return (
+        <TimeRangeInput
+          value={values[0]}
+          onChange={(value) => onChange([value])}
+        />
+      );
+    case "match": {
+      const type = values[0]?.type;
+      const match = type?.oneofKind === "match" ? type.match : "";
+      return (
+        <CELEditor
+          context="detectionRule"
+          invalid={match.trim() !== "" && !looksComplete(match)}
+          exp={match}
+          onChange={(next) =>
+            onChange([newLeaf({ oneofKind: "match", match: next })])
+          }
+        />
+      );
+    }
     case "asn":
       return (
         <TextValues
@@ -267,16 +325,28 @@ const ConditionInput = (props: {
   }
 };
 
+const newValues = (field: ConditionField): EventFilter[] => {
+  switch (field) {
+    case "code":
+      return [newLeaf({ oneofKind: "code", code: { min: 500, max: 599 } })];
+    case "createdAt":
+      return [
+        newLeaf({
+          oneofKind: "createdAt",
+          createdAt: RiskP.EventFilter_TimeRange.create(),
+        }),
+      ];
+    case "match":
+      return [newLeaf({ oneofKind: "match", match: "" })];
+    default:
+      return [];
+  }
+};
+
 const FIELDS: FilterFields<EventFilter, ConditionField> = {
   meta: FILTER_META,
   sections: FIELD_SECTIONS,
-  newCondition: (field) =>
-    conditionNode(
-      field,
-      field === "code"
-        ? [newLeaf({ oneofKind: "code", code: { min: 500, max: 599 } })]
-        : [],
-    ),
+  newCondition: (field) => conditionNode(field, newValues(field)),
   renderInput: (node, onChange) => (
     <ConditionInput node={node} onChange={onChange} />
   ),

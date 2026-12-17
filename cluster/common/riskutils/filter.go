@@ -11,6 +11,8 @@ package riskutils
 import (
 	"net/netip"
 	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -24,6 +26,8 @@ const (
 	MaxFilterNodes = 256
 
 	maxFilterString = 256
+	maxMatch        = 8192
+	maxMatches      = 8
 )
 
 var rgxCountry = regexp.MustCompile(`^[A-Z]{2}$`)
@@ -76,10 +80,6 @@ func (v *filterValidator) validate(f *riskv1.EventFilter, depth int) error {
 		return validateEnum("userType", f.GetUserType(), corev1.User_Spec_Type_name)
 	case *riskv1.EventFilter_Reason:
 		return validateStringMatch("reason", f.GetReason())
-	case *riskv1.EventFilter_Action:
-		return validateStringMatch("action", f.GetAction())
-	case *riskv1.EventFilter_Target:
-		return validateStringMatch("target", f.GetTarget())
 	case *riskv1.EventFilter_Code:
 		if f.GetCode().GetMin() > f.GetCode().GetMax() {
 			return errors.Errorf("The max code must not be lower than the min code")
@@ -110,9 +110,36 @@ func (v *filterValidator) validate(f *riskv1.EventFilter, depth int) error {
 			return errors.Errorf("Invalid asn: %d", f.GetAsn())
 		}
 		return nil
+	case *riskv1.EventFilter_CreatedAt:
+		return validateTimeRange(f.GetCreatedAt())
+	case *riskv1.EventFilter_Match:
+		if strings.TrimSpace(f.GetMatch()) == "" {
+			return errors.Errorf("The match expression must be set")
+		}
+		if len(f.GetMatch()) > maxMatch {
+			return errors.Errorf("The match expression must not exceed %d bytes", maxMatch)
+		}
+		return nil
 	default:
 		return errors.Errorf("The filter type must be set")
 	}
+}
+
+func validateTimeRange(arg *riskv1.EventFilter_TimeRange) error {
+	if arg.GetFrom() == nil && arg.GetTo() == nil {
+		return errors.Errorf("Either the from or the to of the createdAt must be set")
+	}
+	if arg.From != nil && !arg.From.IsValid() {
+		return errors.Errorf("Invalid from of the createdAt")
+	}
+	if arg.To != nil && !arg.To.IsValid() {
+		return errors.Errorf("Invalid to of the createdAt")
+	}
+	if arg.From != nil && arg.To != nil && !arg.From.AsTime().Before(arg.To.AsTime()) {
+		return errors.Errorf("The to of the createdAt must be after its from")
+	}
+
+	return nil
 }
 
 func validateEnum[T ~int32](name string, arg T, names map[int32]string) error {
@@ -288,6 +315,37 @@ func GetKinds(spec *riskv1.DetectionRule_Spec) []riskv1.Event_Kind {
 	}
 
 	return ret
+}
+
+func listFilterMatches(f *riskv1.EventFilter) []string {
+	switch f.GetType().(type) {
+	case *riskv1.EventFilter_Match:
+		return []string{f.GetMatch()}
+	case *riskv1.EventFilter_All_:
+		var ret []string
+		for _, child := range f.GetAll().GetOf() {
+			ret = append(ret, listFilterMatches(child)...)
+		}
+		return ret
+	case *riskv1.EventFilter_Any_:
+		var ret []string
+		for _, child := range f.GetAny().GetOf() {
+			ret = append(ret, listFilterMatches(child)...)
+		}
+		return ret
+	case *riskv1.EventFilter_Not:
+		return listFilterMatches(f.GetNot())
+	default:
+		return nil
+	}
+}
+
+func GetMatches(spec *riskv1.DetectionRule_Spec) []string {
+	ret := slices.Concat(listFilterMatches(spec.GetFilter()),
+		listFilterMatches(spec.GetSequence().GetFirst()), listFilterMatches(spec.GetSequence().GetLast()))
+	slices.Sort(ret)
+
+	return slices.Compact(ret)
 }
 
 func HasUserCondition(f *riskv1.EventFilter) bool {

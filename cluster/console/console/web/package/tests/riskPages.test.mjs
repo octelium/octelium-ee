@@ -46,9 +46,11 @@ describe("Risk event filters", () => {
             of: [
               { kind: "ACCESS" },
               { any: { of: [{ country: "US" }, { country: "DE" }] } },
-              { not: { any: { of: [{ action: { prefix: "Get" } }, { action: { prefix: "List" } }] } } },
+              { not: { any: { of: [{ reason: { prefix: "Get" } }, { reason: { prefix: "List" } }] } } },
               { any: { of: [{ country: "FR" }, { outcome: "DENIED" }] } },
-              { any: { of: [{ target: { exact: "a" } }, { target: { prefix: "b" } }] } },
+              { any: { of: [{ reason: { exact: "a" } }, { reason: { prefix: "b" } }] } },
+              { any: { of: [{ match: "ctx.a" }, { match: "ctx.b" }] } },
+              { not: { match: "ctx.c" } },
             ],
           },
         }),
@@ -57,9 +59,11 @@ describe("Risk event filters", () => {
         all: [
           { kind: ["Access"] },
           { country: ["US", "DE"] },
-          { action: ["Get", "List"], not: true, op: "prefix" },
+          { reason: ["Get", "List"], not: true, op: "prefix" },
           { any: [{ country: ["FR"] }, { outcome: ["Denied"] }] },
-          { any: [{ target: ["a"] }, { target: ["b"], op: "prefix" }] },
+          { any: [{ reason: ["a"] }, { reason: ["b"], op: "prefix" }] },
+          { any: [{ match: ["ctx.a"] }, { match: ["ctx.b"] }] },
+          { match: ["ctx.c"], not: true },
         ],
       },
     );
@@ -78,8 +82,18 @@ describe("Risk event filters", () => {
           { code: { min: 500, max: 599 } },
           { asn: "64500" },
           { userRef: { apiVersion: "core/v1", kind: "User", name: "alice", uid: "uid-alice" } },
-          { not: { target: { contains: "/admin" } } },
+          { not: { reason: { contains: "/admin" } } },
           { any: { of: [{ flag: "TOOL_ERROR" }, { all: { of: [{ kind: "AUDIT" }, { reason: { suffix: "ED" } }] } }] } },
+        ],
+      },
+    },
+    {
+      all: {
+        of: [
+          { kind: "AUDIT" },
+          { match: 'ctx.auditLog.entry.method.startsWith("Delete")' },
+          { not: { createdAt: { from: "2026-12-01T00:00:00Z", to: "2026-12-02T00:00:00Z" } } },
+          { createdAt: { to: "2026-12-03T00:00:00Z" } },
         ],
       },
     },
@@ -102,19 +116,43 @@ describe("Risk event filters", () => {
           { any: { of: [{ country: "DEU" }, { sourceNetwork: "10.0.0.300" }] } },
           { sourceNetwork: "10.0.0.0/8" },
           { not: { sourceNetwork: "2001:db8::/129" } },
-          { action: { exact: "" } },
+          { reason: { exact: "" } },
           { code: { min: 10, max: 2 } },
+          { createdAt: {} },
+          { createdAt: { from: "2026-12-02T00:00:00Z", to: "2026-12-01T00:00:00Z" } },
+          { not: { match: "ctx.auditLog.entry.method ==" } },
           { any: {} },
         ],
       },
     });
-    assert.deepEqual(filters.filterIssues(filter, "Exception 2"), [
-      "Exception 2 has a condition without a value",
-      "Exception 2 has an empty or too long action",
-      "Exception 2 needs a lowest status code below the highest one",
+    assert.deepEqual(filters.filterIssues(filter, "The first step"), [
+      "The first step has a condition without a value",
+      "The first step has an empty or too long reason",
+      "The first step needs a lowest status code below the highest one",
+      "The first step needs the start or the end of a time",
+      "The first step needs a time that ends after it starts",
+      "Complete the log expression of the first step",
       "Use two-letter country codes such as US or DE (de, DEU)",
       "Use IP addresses or CIDRs (10.0.0.300, 2001:db8::/129)",
     ]);
+    assert.deepEqual(
+      filters.filterIssues(risk.EventFilter.fromJson({ match: `ctx.a == "${"a".repeat(8192)}"` })),
+      ["A log expression must not exceed 8,192 bytes"],
+    );
+    assert.deepEqual(
+      filters.filterIssues(
+        risk.EventFilter.fromJson({
+          all: {
+            of: [
+              { createdAt: { from: "2026-12-01T00:00:00Z" } },
+              { createdAt: { to: "2026-12-01T00:00:00Z" } },
+              { match: 'ctx.auditLog.entry.method == "DeleteUser"' },
+            ],
+          },
+        }),
+      ),
+      [],
+    );
   });
 
   it("accepts IP addresses and CIDRs only", () => {
@@ -168,12 +206,44 @@ describe("Risk event filters", () => {
     );
     assert.deepEqual(
       exception({
-        groupBy: [{ field: "TARGET", value: "/admin" }],
+        groupBy: [{ field: "REASON", value: "INVALID_CREDENTIAL" }],
         threshold: { count: 3 },
       }),
-      { target: { exact: "/admin" } },
+      { reason: { exact: "INVALID_CREDENTIAL" } },
     );
     assert.equal(filters.getExceptionFilter(risk.Detection.create()), undefined);
+  });
+
+  it("adds an exception to a filter as a negated condition", () => {
+    const add = (filter, exception) =>
+      risk.EventFilter.toJson(
+        filters.addException(filter && risk.EventFilter.fromJson(filter), risk.EventFilter.fromJson(exception)),
+      );
+    const workload = { userType: "WORKLOAD" };
+    assert.deepEqual(add(undefined, workload), { not: workload });
+    assert.deepEqual(add({ kind: "AUDIT" }, workload), { all: { of: [{ kind: "AUDIT" }, { not: workload }] } });
+    assert.deepEqual(add({ any: { of: [{ kind: "AUDIT" }, { country: "US" }] } }, workload), {
+      all: { of: [{ any: { of: [{ kind: "AUDIT" }, { country: "US" }] } }, { not: workload }] },
+    });
+    assert.deepEqual(add({ all: { of: [{ kind: "AUDIT" }, { country: "US" }] } }, workload), {
+      all: { of: [{ kind: "AUDIT" }, { country: "US" }, { not: workload }] },
+    });
+  });
+
+  it("describes the time and the log expression of a condition", () => {
+    const text = (json) => filters.valueText(risk.EventFilter.fromJson(json));
+    assert.match(text({ createdAt: { from: "2026-12-01T12:00:00Z" } }), /^after Dec [12], 2026 · /);
+    assert.match(text({ createdAt: { to: "2026-12-01T12:00:00Z" } }), /^before Dec [12], 2026 · /);
+    assert.match(
+      text({ createdAt: { from: "2026-12-01T12:00:00Z", to: "2026-12-05T12:00:00Z" } }),
+      /^Dec [12], 2026 · .+ – Dec [56], 2026 · /,
+    );
+    assert.equal(text({ match: "ctx.a" }), "ctx.a");
+    const verb = (json) => filters.conditionVerb(filters.parseFilter(risk.EventFilter.fromJson(json)).children[0]);
+    assert.equal(verb({ match: "ctx.a" }), "is true");
+    assert.equal(verb({ not: { match: "ctx.a" } }), "is false");
+    assert.equal(verb({ not: { createdAt: { to: "2026-12-01T12:00:00Z" } } }), "is not within");
+    assert.equal(verb({ not: { reason: { prefix: "a" } } }), "not: starts with");
   });
 });
 
@@ -285,9 +355,12 @@ describe("Risk Detection Rules", () => {
       "The speed must be between 100 and 20,000 km/h",
     ],
     [
-      "an empty exception",
-      { exceptions: [{}], threshold: { groupBy: ["USER"], minCount: 3 } },
-      "Exception 1 needs at least one condition",
+      "too many log expressions",
+      {
+        filter: { any: { of: Array.from({ length: 9 }, (_, index) => ({ match: `ctx.a == ${index}` })) } },
+        threshold: { groupBy: ["USER"], minCount: 3 },
+      },
+      "Use at most 8 different log expressions",
     ],
     [
       "a User risk target without a User or a Session group",
@@ -478,8 +551,8 @@ describe("Risk Detections", () => {
   it("describes the result of every kind of rule", () => {
     for (const [json, text] of [
       [
-        { threshold: { count: 36, distinctCounts: [{ field: "TARGET", count: 34 }] } },
-        "36 Events and 34 distinct targets",
+        { threshold: { count: 36, distinctCounts: [{ field: "SOURCE_IP", count: 34 }] } },
+        "36 Events and 34 distinct source IPs",
       ],
       [{ threshold: { count: 1 } }, "1 Event"],
       [
@@ -908,6 +981,8 @@ describe("Risk pages", () => {
   const location = () => page.getByTestId("location").textContent();
   const overview = () =>
     page.getByRole("radiogroup", { name: "Overview content" }).waitFor();
+  const events = () =>
+    page.getByRole("radiogroup", { name: "Overview content" }).locator('label:has-text("Events")').click();
   const modal = (title) =>
     page.locator(".mantine-Modal-content").filter({ hasText: title });
   const radio = (group, name) =>
@@ -1003,14 +1078,14 @@ describe("Risk pages", () => {
     await page.getByText("9 Events of the first step, followed by the last step").waitFor();
     const request = await waitForCall("listDetection");
     assert.deepEqual(request.reviewStates, ["OPEN", "ACKNOWLEDGED"]);
-    assert.equal(await page.getByText("36 Events and 34 distinct targets").count(), 0);
+    assert.equal(await page.getByText("36 Events", { exact: true }).count(), 0);
 
     await page.getByRole("button", { name: /^carol/ }).click();
     await page.getByText("9 Events of the first step", { exact: false }).waitFor({ state: "detached" });
     assert.equal(await location(), "/risk/detections?userRef.name=carol");
     await page.getByRole("button", { name: "Remove the User filter" }).click();
     await page.locator('label:has-text("Reviewed")').click();
-    await page.getByText("36 Events and 34 distinct targets").waitFor();
+    await page.getByText("36 Events", { exact: true }).waitFor();
     await page.getByText("First seen: Country Brazil").waitFor();
     assert.equal(await location(), "/risk/detections?review=reviewed");
   });
@@ -1023,7 +1098,7 @@ describe("Risk pages", () => {
       document.querySelector('button[aria-label="Remove the User filter"]').click();
       [...document.querySelectorAll("label")].find((item) => item.textContent === "Reviewed").click();
     });
-    await page.getByText("36 Events and 34 distinct targets").waitFor();
+    await page.getByText("36 Events", { exact: true }).waitFor();
     assert.equal(await location(), "/risk/detections?review=reviewed");
   });
 
@@ -1180,6 +1255,27 @@ describe("Risk pages", () => {
     assert.equal(await page.getByRole("button", { name: "Respond" }).count(), 0);
   });
 
+  it("shows what happened in the logs of the evidence Events", async () => {
+    await open("/risk/detections/brute-force-then-success-7k2qd");
+    await overview();
+    await events();
+    await page.getByText("CREDENTIAL alice-password", { exact: true }).waitFor();
+    await page.getByText("IDENTITY_PROVIDER github", { exact: true }).waitFor();
+    assert.equal(await page.getByText("The log is no longer stored").count(), 1);
+    await page.getByRole("button", { name: "JSON" }).first().click();
+    await page.getByText("AuthenticationLog", { exact: true }).waitFor();
+
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    await events();
+    await page.getByText("DeleteService core/v1/Service/payments.production", { exact: true }).waitFor();
+
+    await open("/risk/detections/llm-guardrail-violations-z5v6b");
+    await overview();
+    await events();
+    await page.getByText("GENERATE gpt-4.1", { exact: true }).waitFor();
+  });
+
   it("adds an exception to the rule of a dismissed Detection", async () => {
     await open("/risk/detections/bulk-deletions-q1w8e");
     await overview();
@@ -1188,14 +1284,11 @@ describe("Risk pages", () => {
     assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateDetectionRule");
-    assert.deepEqual(request.spec.exceptions, [
-      {
-        filter: {
-          userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-bob", name: "bob" },
-        },
-        description: "Planned cleanup of the staging Namespace.",
-      },
-    ]);
+    assert.deepEqual(request.spec.filter.all.of.at(-1), {
+      not: { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-bob", name: "bob" } },
+    });
+    assert.equal(request.spec.filter.all.of.length, 4);
+    assert.equal(request.spec.exceptions, undefined);
   });
 
   it("does not add an exception to another Detection Rule with the same name", async () => {
@@ -1205,7 +1298,7 @@ describe("Risk pages", () => {
     await page.getByRole("button", { name: "Add exception" }).click();
     await page.getByText("Its exception has not been added to this one", { exact: false }).waitFor();
     assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
-    assert.equal(await page.getByText("Planned cleanup of the staging Namespace.").count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Remove bob" }).count(), 0);
   });
 
   it("removes the selected resources of a condition with the keyboard", async () => {
@@ -1213,7 +1306,11 @@ describe("Risk pages", () => {
     await overview();
     await page.getByRole("button", { name: "Add exception" }).click();
     await page.getByText("What it detects").waitFor();
-    const exception = page.getByRole("listitem").filter({ hasText: "Exception 1" });
+    const exception = page
+      .getByRole("listitem")
+      .filter({ has: page.getByRole("button", { name: "Remove user", exact: true }) })
+      .last();
+    await exception.getByText("bob").waitFor();
     const trigger = exception.getByRole("button", { name: "Select one or more User resources…" });
     await trigger.click();
     await page.getByRole("dialog").getByRole("button", { name: "Done" }).click();
@@ -1352,10 +1449,11 @@ describe("Risk pages", () => {
     assert.deepEqual(request.spec.risk, { target: "SESSION" });
     assert.deepEqual(request.spec.sequence.groupBy, ["USER", "SESSION"]);
     assert.deepEqual(request.spec.sequence.first, authentication("FAILURE"));
-    assert.deepEqual(request.spec.exceptions[0].filter, {
-      all: { of: [{ sourceNetwork: "10.20.0.0/16" }, { userType: "WORKLOAD" }] },
-    });
-    assert.equal(request.spec.exceptions[0].description, "The nightly login checks");
+    assert.deepEqual(request.spec.filter.not.all.of.slice(0, 2), [
+      { sourceNetwork: "10.20.0.0/16" },
+      { userType: "WORKLOAD" },
+    ]);
+    assert.ok(request.spec.filter.not.all.of[2].createdAt.to);
   });
 
   it("previews the current rule over the chosen time range", async () => {
@@ -1377,7 +1475,7 @@ describe("Risk pages", () => {
     await overview();
     await page.getByText("The evaluation is failing").waitFor();
     await page.getByText('Binder Error: Referenced column "target" not found', { exact: false }).waitFor();
-    await page.getByText("At least 20 distinct targets", { exact: false }).first().waitFor();
+    await page.getByText("At least 20 Events for the same User", { exact: false }).first().waitFor();
     await page.getByText("None of", { exact: true }).waitFor();
     assert.equal(
       await page.getByRole("link", { name: /View Detections/ }).getAttribute("href"),

@@ -1,18 +1,14 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import DurationPicker from "@/components/DurationPicker";
 import { formatSeconds } from "@/components/ResourceLayout/overview";
-import TimestampPicker from "@/components/TimestampPicker";
-import { useFormIssues, useListKeys } from "@/utils/forms";
-import { ActionIcon, Button, TextInput, Tooltip } from "@mantine/core";
+import { useFormIssues } from "@/utils/forms";
+import { Button } from "@mantine/core";
 import {
-  Ban,
   BellRing,
   Crosshair,
   Filter,
   FlaskConical,
   LayoutTemplate,
-  Plus,
-  Trash2,
 } from "lucide-react";
 import * as React from "react";
 import { useLocation } from "react-router";
@@ -33,10 +29,10 @@ import {
 } from "../edit";
 import { MitreTechniquesInput } from "../MitreTechniques";
 import { FilterEdit } from "./edit/Filter";
+import { addException } from "./filter";
 import { Preview } from "./edit/Preview";
 import { RuleEdit, RuleKindPicker } from "./edit/Rule";
 import {
-  MAX_EXCEPTIONS,
   describeRule,
   getDefaultMergePeriod,
   getDefaultRiskDuration,
@@ -136,9 +132,7 @@ const useExceptionSeed = (item: RiskP.DetectionRule) => {
       return { isReplaced: true };
     try {
       return {
-        exception: RiskP.DetectionRule_Spec_Exception.fromJsonString(
-          state.exceptionJSON,
-        ),
+        exception: RiskP.EventFilter.fromJsonString(state.exceptionJSON),
       };
     } catch {
       return {};
@@ -155,11 +149,11 @@ const Edit = (props: {
   const { exception, isReplaced } = useExceptionSeed(item);
   const [req, setReq] = React.useState(() => {
     const ret = RiskP.DetectionRule.clone(item);
-    if (exception && ret.spec) ret.spec.exceptions.push(exception);
+    if (exception && ret.spec)
+      ret.spec.filter = addException(ret.spec.filter, exception);
     return ret;
   });
   const stash = React.useRef<Stash>({});
-  const rows = useListKeys();
 
   React.useEffect(() => {
     if (exception) onUpdate(RiskP.DetectionRule.clone(req));
@@ -268,7 +262,7 @@ const Edit = (props: {
             ? "Impossible travel only reads successful sign-ins. Narrow them down, for instance to human Users."
             : kinds.length > 0 && kinds.length < EVENT_KINDS.length
               ? `Reads the ${kinds.map((kind) => EVENT_KIND_META[kind].label.toLowerCase()).join(" and ")}.`
-              : "Narrow down the Events that the rule reads."
+              : "Narrow down the Events that the rule reads. Negate a condition to ignore harmless Events, for instance a scanner or a break-glass User."
         }
       >
         <FilterEdit
@@ -279,91 +273,6 @@ const Edit = (props: {
             updateReq();
           }}
         />
-      </EditSection>
-
-      <EditSection
-        icon={Ban}
-        title="Exceptions"
-        hint="Events that match any exception are ignored, for instance a scanner or a break-glass User."
-      >
-        {spec.exceptions.length === 0 && (
-          <p className="text-xs text-slate-500">No exception.</p>
-        )}
-        <ul className="flex min-w-0 flex-col gap-2">
-          {spec.exceptions.map((exception, index) => (
-            <li
-              key={rows.keyAt("exceptions", index)}
-              className="flex min-w-0 flex-col gap-2 rounded-lg border border-slate-200 bg-slate-50/40 px-3 py-2.5"
-            >
-              <span className="flex items-center gap-2">
-                <span className="text-xs font-bold text-slate-800">
-                  Exception {index + 1}
-                </span>
-                <Tooltip label="Remove exception" withArrow>
-                  <ActionIcon
-                    variant="subtle"
-                    color="red"
-                    size="sm"
-                    className="ml-auto"
-                    aria-label={`Remove exception ${index + 1}`}
-                    onClick={() => {
-                      spec.exceptions.splice(index, 1);
-                      rows.removeAt("exceptions", index);
-                      updateReq();
-                    }}
-                  >
-                    <Trash2 size={13} />
-                  </ActionIcon>
-                </Tooltip>
-              </span>
-              <FilterEdit
-                value={exception.filter}
-                emptyLabel="Add at least one condition."
-                onChange={(value) => {
-                  exception.filter = value;
-                  updateReq();
-                }}
-              />
-              <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-                <TextInput
-                  label="Why"
-                  description="Shown to the other administrators."
-                  placeholder="The nightly vulnerability scanner"
-                  value={exception.description}
-                  onChange={(event) => {
-                    exception.description = event.currentTarget.value;
-                    updateReq();
-                  }}
-                />
-                <TimestampPicker
-                  isFuture
-                  label="Until"
-                  description="The exception is ignored afterwards."
-                  placeholder="Never expires"
-                  value={exception.expiresAt}
-                  onChange={(value) => {
-                    exception.expiresAt = value;
-                    updateReq();
-                  }}
-                />
-              </div>
-            </li>
-          ))}
-        </ul>
-        {spec.exceptions.length < MAX_EXCEPTIONS && (
-          <Button
-            variant="default"
-            size="compact-sm"
-            className="w-fit"
-            leftSection={<Plus size={13} />}
-            onClick={() => {
-              spec.exceptions.push(RiskP.DetectionRule_Spec_Exception.create());
-              updateReq();
-            }}
-          >
-            Add exception
-          </Button>
-        )}
       </EditSection>
 
       <EditSection

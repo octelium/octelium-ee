@@ -229,15 +229,7 @@
                 "filter": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
                     "additionalProperties": false,
-                    "description": "Filter selects the Events that are evaluated. All the Events are evaluated if unset."
-                },
-                "exceptions": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Exception"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Exceptions is the list of the Exceptions."
+                    "description": "Filter selects the Events that are evaluated (e.g. a Not ignores the Events that are known to be harmless). All the Events are evaluated if unset."
                 },
                 "mergePeriod": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
@@ -327,28 +319,6 @@
             "title": "Spec",
             "description": "Spec is the DetectionRule specification"
         },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.Exception": {
-            "properties": {
-                "filter": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
-                    "additionalProperties": false,
-                    "description": "Filter matches the Events that are ignored. Required."
-                },
-                "description": {
-                    "type": "string",
-                    "description": "Description explains why the Events are ignored."
-                },
-                "expiresAt": {
-                    "type": "string",
-                    "description": "ExpiresAt is the time at which the Exception ends. The Events that occur after it are no longer ignored. The Exception never ends if unset.",
-                    "format": "date-time"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Exception",
-            "description": "Exception excludes Events that are known to be harmless"
-        },
         "octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel": {
             "properties": {
                 "maxSpeedKmh": {
@@ -379,8 +349,6 @@
                             "SOURCE_IP",
                             "COUNTRY",
                             "ASN",
-                            "ACTION",
-                            "TARGET",
                             "REASON"
                         ]
                     },
@@ -400,8 +368,6 @@
                             "SOURCE_IP",
                             "COUNTRY",
                             "ASN",
-                            "ACTION",
-                            "TARGET",
                             "REASON"
                         ]
                     },
@@ -461,8 +427,6 @@
                             "SOURCE_IP",
                             "COUNTRY",
                             "ASN",
-                            "ACTION",
-                            "TARGET",
                             "REASON"
                         ]
                     },
@@ -509,8 +473,6 @@
                             "SOURCE_IP",
                             "COUNTRY",
                             "ASN",
-                            "ACTION",
-                            "TARGET",
                             "REASON"
                         ]
                     },
@@ -554,8 +516,6 @@
                         "SOURCE_IP",
                         "COUNTRY",
                         "ASN",
-                        "ACTION",
-                        "TARGET",
                         "REASON"
                     ],
                     "type": "string",
@@ -665,16 +625,6 @@
                     "title": "Mode",
                     "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
                 },
-                "action": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.StringMatch",
-                    "additionalProperties": false,
-                    "description": "Action matches the action."
-                },
-                "target": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.StringMatch",
-                    "additionalProperties": false,
-                    "description": "Target matches the target."
-                },
                 "code": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.CodeRange",
                     "additionalProperties": false,
@@ -746,6 +696,15 @@
                 "asn": {
                     "type": "integer",
                     "description": "ASN matches the autonomous system number of the downstream IP address."
+                },
+                "createdAt": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.TimeRange",
+                    "additionalProperties": false,
+                    "description": "CreatedAt matches the creation time of the log. Within a Not, it can ignore some Events only until a time (e.g. a Not of an All of a SourceNetwork and of a CreatedAt that only sets To)."
+                },
+                "match": {
+                    "type": "string",
+                    "description": "Match is a CEL expression that matches the content of the log that the Event comes from (e.g. `ctx.accessLog.entry.info.kubernetes.namespace == \"kube-system\"`). It is evaluated with `ctx.accessLog` (the AccessLog of an ACCESS Event), `ctx.authenticationLog` (the AuthenticationLog of an AUTHENTICATION Event) or `ctx.auditLog` (the AuditLog of an AUDIT Event). The bodies and the headers of the HTTP requests and responses, the SSH exec commands, the SQL queries and the attributes of the external authentications are not available. An expression that cannot be evaluated (e.g. it uses a field that the log does not have) does not match. The logs that are no longer stored cannot be evaluated, and the DetectionRules that use the expression ignore their Events, even within a Not."
                 }
             },
             "additionalProperties": false,
@@ -789,16 +748,6 @@
                                     {
                                         "required": [
                                             "mode"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "action"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "target"
                                         ]
                                     },
                                     {
@@ -860,6 +809,16 @@
                                         "required": [
                                             "asn"
                                         ]
+                                    },
+                                    {
+                                        "required": [
+                                            "createdAt"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "match"
+                                        ]
                                     }
                                 ]
                             }
@@ -897,16 +856,6 @@
                         {
                             "required": [
                                 "mode"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "action"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "target"
                             ]
                         },
                         {
@@ -967,6 +916,16 @@
                         {
                             "required": [
                                 "asn"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "createdAt"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "match"
                             ]
                         }
                     ]
@@ -1098,6 +1057,24 @@
             ],
             "title": "String Match",
             "description": "StringMatch matches a string. It is case-sensitive."
+        },
+        "octelium.api.main.risk.v1.EventFilter.TimeRange": {
+            "properties": {
+                "from": {
+                    "type": "string",
+                    "description": "From is the earliest matched time. The range has no start if unset.",
+                    "format": "date-time"
+                },
+                "to": {
+                    "type": "string",
+                    "description": "To is the end of the range. It is not matched. It must be after From. The range has no end if unset.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Time Range",
+            "description": "TimeRange matches a range of times. At least one of From and To must be set."
         }
     }
 }

@@ -70,19 +70,20 @@ func TestThreshold(t *testing.T) {
 
 	{
 		spec := newFailureThresholdSpec(3)
-		spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{{Filter: userOf("alice")}}
+		filter := spec.Filter
+		spec.Filter = allOf(filter, notOf(userOf("alice")))
 		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 0)
 
-		spec.Exceptions[0].ExpiresAt = pbutils.Timestamp(testBase.Add(2 * time.Second))
+		spec.Filter = allOf(filter, notOf(allOf(userOf("alice"), &riskv1.EventFilter{
+			Type: &riskv1.EventFilter_CreatedAt{
+				CreatedAt: &riskv1.EventFilter_TimeRange{To: pbutils.Timestamp(testBase.Add(2 * time.Second))},
+			},
+		})))
 		detections := ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute))
 		require.Len(t, detections, 1)
 		assert.Equal(t, aliceIDs[2:], getEventIDs(detections[0]))
 
-		spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{
-			{
-				Filter: &riskv1.EventFilter{Type: &riskv1.EventFilter_Country{Country: "FR"}},
-			},
-		}
+		spec.Filter = allOf(filter, notOf(&riskv1.EventFilter{Type: &riskv1.EventFilter_Country{Country: "FR"}}))
 		assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 1)
 	}
 
@@ -150,9 +151,9 @@ func TestFilters(t *testing.T) {
 	require.Nil(t, err)
 
 	deleteUser := newTestEvent(riskv1.Event_AUDIT, testBase, "alice", riskv1.Event_SUCCESS)
-	deleteUser.ev.Action = "octelium.api.main.core.v1.MainService/DeleteUser"
-	createUser := newTestEvent(riskv1.Event_AUDIT, testBase, "bob", riskv1.Event_SUCCESS)
-	createUser.ev.Action = "octelium.api.main.core.v1.MainService/CreateUser"
+	deleteUser.ev.Reason = "octelium.api.main.core.v1.MainService/DeleteUser"
+	createUser := newTestEvent(riskv1.Event_AUDIT, testBase.Add(time.Minute), "bob", riskv1.Event_SUCCESS)
+	createUser.ev.Reason = "octelium.api.main.core.v1.MainService/CreateUser"
 
 	code := int32(503)
 	llm := newTestEvent(riskv1.Event_ACCESS, testBase, "bob", riskv1.Event_ALLOWED)
@@ -160,7 +161,7 @@ func TestFilters(t *testing.T) {
 	llm.ev.Flags = []riskv1.Event_Flag{riskv1.Event_GUARDRAIL_DENIED, riskv1.Event_CONTENT_FILTERED}
 	llm.ev.ServiceRef = testRef("llm.default")
 	llm.ev.NamespaceRef = testRef("default")
-	llm.ev.Target = "gpt-x"
+	llm.ev.Reason = "gpt-x"
 	llm.ev.Code = &code
 
 	ts.insert(t, deleteUser, createUser, llm)
@@ -182,15 +183,31 @@ func TestFilters(t *testing.T) {
 	assert.Equal(t, 3, count(nil))
 	assert.Equal(t, 2, count(kindOf(riskv1.Event_AUDIT)))
 	assert.Equal(t, 1, count(notOf(kindOf(riskv1.Event_AUDIT))))
-	assert.Equal(t, 1, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{
-		Action: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Suffix{Suffix: "/DeleteUser"}},
+	assert.Equal(t, 1, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Reason{
+		Reason: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Suffix{Suffix: "/DeleteUser"}},
 	}}))
-	assert.Equal(t, 2, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{
-		Action: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Contains{Contains: ".core.v1."}},
+	assert.Equal(t, 2, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Reason{
+		Reason: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Contains{Contains: ".core.v1."}},
 	}}))
-	assert.Equal(t, 0, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{
-		Action: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Contains{Contains: "%"}},
+	assert.Equal(t, 0, count(&riskv1.EventFilter{Type: &riskv1.EventFilter_Reason{
+		Reason: &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Contains{Contains: "%"}},
 	}}))
+	createdAt := func(from, to time.Time) *riskv1.EventFilter {
+		ret := &riskv1.EventFilter_TimeRange{}
+		if !from.IsZero() {
+			ret.From = pbutils.Timestamp(from)
+		}
+		if !to.IsZero() {
+			ret.To = pbutils.Timestamp(to)
+		}
+		return &riskv1.EventFilter{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: ret}}
+	}
+	assert.Equal(t, 3, count(createdAt(testBase, time.Time{})))
+	assert.Equal(t, 1, count(createdAt(testBase.Add(time.Second), time.Time{})))
+	assert.Equal(t, 2, count(createdAt(time.Time{}, testBase.Add(time.Minute))))
+	assert.Equal(t, 0, count(createdAt(time.Time{}, testBase)))
+	assert.Equal(t, 1, count(createdAt(testBase.Add(time.Minute), testBase.Add(2*time.Minute))))
+	assert.Equal(t, 2, count(notOf(createdAt(testBase.Add(time.Minute), time.Time{}))))
 	assert.Equal(t, 1, count(groupOf("admins")))
 	assert.Equal(t, 0, count(groupOf("ops")))
 	assert.Equal(t, 2, count(notOf(groupOf("admins"))))
@@ -200,7 +217,7 @@ func TestFilters(t *testing.T) {
 	assert.Equal(t, 0, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_TOOL_ERROR}}))
 	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_ServiceRef{ServiceRef: testRef("llm.default")}}))
 	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_NamespaceRef{NamespaceRef: testRef("default")}}))
-	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Target{Target: exact("gpt-x")}}))
+	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Reason{Reason: exact("gpt-x")}}))
 	assert.Equal(t, 1, access(&riskv1.EventFilter{Type: &riskv1.EventFilter_Code{
 		Code: &riskv1.EventFilter_CodeRange{Min: 500, Max: 599},
 	}}))

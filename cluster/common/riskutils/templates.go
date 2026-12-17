@@ -226,31 +226,24 @@ var templates = []*riskv1.DetectionRuleTemplate{
 	{
 		Name:        "bulk-deletions",
 		DisplayName: "Bulk resource deletions",
-		Description: "A User deletes many distinct Cluster resources in a short period of time. A planned cleanup also matches.",
+		Description: "A User deletes many Cluster resources in a short period of time. A planned cleanup also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1485"},
 			Filter: matchAll(
 				&riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: riskv1.Event_AUDIT}},
 				&riskv1.EventFilter{
-					Type: &riskv1.EventFilter_Action{
-						Action: &riskv1.EventFilter_StringMatch{
-							Type: &riskv1.EventFilter_StringMatch_Prefix{Prefix: "Delete"},
-						},
+					Type: &riskv1.EventFilter_Match{
+						Match: `ctx.auditLog.entry.method.startsWith("Delete")`,
 					},
 				},
 			),
 			Risk: userRisk(),
 			Type: &riskv1.DetectionRule_Spec_Threshold_{
 				Threshold: &riskv1.DetectionRule_Spec_Threshold{
-					GroupBy: []riskv1.Event_Field{riskv1.Event_USER},
-					Window:  minutes(15),
-					DistinctCounts: []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
-						{
-							Field: riskv1.Event_TARGET,
-							Min:   20,
-						},
-					},
+					GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
+					Window:   minutes(15),
+					MinCount: 20,
 				},
 			},
 		},

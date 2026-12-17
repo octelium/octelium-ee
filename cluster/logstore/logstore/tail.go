@@ -13,6 +13,8 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
@@ -32,6 +34,7 @@ const (
 	defaultTailLimit = 500
 	maxTailLimit     = 2000
 	maxTailBytes     = 3 << 20
+	maxGetLogsSeqs   = 1000
 )
 
 type srvLogTail struct {
@@ -41,6 +44,10 @@ type srvLogTail struct {
 
 func (s *srvLogTail) ReadLogs(ctx context.Context, req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error) {
 	return s.s.readLogs(ctx, req)
+}
+
+func (s *srvLogTail) GetLogs(ctx context.Context, req *criskv1.GetLogsRequest) (*criskv1.GetLogsResponse, error) {
+	return s.s.getLogs(ctx, req)
 }
 
 func (s *Server) initLogTail(ctx context.Context) error {
@@ -212,6 +219,81 @@ func (s *Server) readLogs(ctx context.Context, req *criskv1.ReadLogsRequest) (*c
 		}
 
 		ret.NextSeq = seq
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	return ret, nil
+}
+
+func (s *Server) getLogs(ctx context.Context, req *criskv1.GetLogsRequest) (*criskv1.GetLogsResponse, error) {
+	table, err := getTailLogTableName(req.Table)
+	if err != nil {
+		return nil, err
+	}
+
+	if len(req.Seqs) > maxGetLogsSeqs {
+		return nil, grpcutils.InvalidArg("The seqs must not exceed %d", maxGetLogsSeqs)
+	}
+
+	seqs := slices.Clone(req.Seqs)
+	slices.Sort(seqs)
+	seqs = slices.Compact(seqs)
+
+	ret := &criskv1.GetLogsResponse{
+		Epoch: s.tailEpoch,
+	}
+	if len(seqs) == 0 {
+		return ret, nil
+	}
+
+	ret.NextSeq = seqs[len(seqs)-1]
+	if req.Epoch != s.tailEpoch {
+		return ret, nil
+	}
+
+	args := make([]any, 0, len(seqs))
+	items := make([]string, 0, len(seqs))
+	for _, seq := range seqs {
+		args = append(args, seq)
+		items = append(items, fmt.Sprintf("$%d", len(args)))
+	}
+
+	rows, err := s.db.QueryContext(ctx, fmt.Sprintf(`SELECT %s, rsc FROM %s WHERE %s IN (%s) ORDER BY %s`,
+		colIngestSeq, table, colIngestSeq, strings.Join(items, ", "), colIngestSeq), args...)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	defer rows.Close()
+
+	size := 0
+	for rows.Next() {
+		var seq uint64
+		rsc := make(map[string]any)
+
+		if err := rows.Scan(&seq, &rsc); err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+
+		item, err := getTailLogItem(req.Table, seq, rsc)
+		if err != nil {
+			zap.L().Warn("Skipping an invalid log",
+				zap.String("table", table), zap.Uint64("seq", seq), zap.Error(err))
+			continue
+		}
+		if item == nil {
+			continue
+		}
+
+		itemSize := proto.Size(item)
+		if len(ret.Items) > 0 && size+itemSize > maxTailBytes {
+			ret.NextSeq = ret.Items[len(ret.Items)-1].Seq
+			break
+		}
+		size += itemSize
+		ret.Items = append(ret.Items, item)
 	}
 
 	if err := rows.Err(); err != nil {

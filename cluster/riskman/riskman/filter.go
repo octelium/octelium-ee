@@ -11,6 +11,7 @@ package riskman
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -21,6 +22,9 @@ import (
 type builder struct {
 	args      []any
 	userConds []string
+	mc        *matchCtx
+	tsLo      time.Time
+	tsHi      time.Time
 }
 
 func (b *builder) p(arg any) string {
@@ -86,10 +90,6 @@ func getEquality(f *riskv1.EventFilter) (string, any, bool) {
 		return "e.mode", int32(f.GetMode()), true
 	case *riskv1.EventFilter_Reason:
 		return exact("e.reason", f.GetReason())
-	case *riskv1.EventFilter_Action:
-		return exact("e.action", f.GetAction())
-	case *riskv1.EventFilter_Target:
-		return exact("e.target", f.GetTarget())
 	case *riskv1.EventFilter_UserRef:
 		return ref("e.user_uid", f.GetUserRef())
 	case *riskv1.EventFilter_SessionRef:
@@ -175,10 +175,6 @@ func (b *builder) filter(f *riskv1.EventFilter) (string, error) {
 		return fmt.Sprintf("NOT COALESCE(%s, false)", cond), nil
 	case *riskv1.EventFilter_Reason:
 		return b.stringMatch("e.reason", f.GetReason())
-	case *riskv1.EventFilter_Action:
-		return b.stringMatch("e.action", f.GetAction())
-	case *riskv1.EventFilter_Target:
-		return b.stringMatch("e.target", f.GetTarget())
 	case *riskv1.EventFilter_Code:
 		return fmt.Sprintf("(e.code BETWEEN %s AND %s)",
 			b.p(f.GetCode().GetMin()), b.p(f.GetCode().GetMax())), nil
@@ -202,9 +198,86 @@ func (b *builder) filter(f *riskv1.EventFilter) (string, error) {
 		}
 		lo, hi := getNetworkKeyRange(prefix)
 		return fmt.Sprintf("(e.ip_key BETWEEN %s AND %s)", b.p(lo), b.p(hi)), nil
+	case *riskv1.EventFilter_CreatedAt:
+		var conds []string
+		if from := f.GetCreatedAt().GetFrom(); from != nil {
+			conds = append(conds, fmt.Sprintf("e.ts >= %s", b.p(from.AsTime().UTC())))
+		}
+		if to := f.GetCreatedAt().GetTo(); to != nil {
+			conds = append(conds, fmt.Sprintf("e.ts < %s", b.p(to.AsTime().UTC())))
+		}
+		if len(conds) == 0 {
+			return "", errors.Errorf("Either the from or the to of the createdAt must be set")
+		}
+		return "(" + strings.Join(conds, " AND ") + ")", nil
+	case *riskv1.EventFilter_Match:
+		return b.match(f.GetMatch())
 	default:
 		return "", errors.Errorf("Unsupported filter type")
 	}
+}
+
+func (b *builder) match(exp string) (string, error) {
+	id, ok := b.mc.getID(exp)
+	if !ok {
+		return "", errors.Errorf("The match expression is not evaluated: %s", exp)
+	}
+
+	conds := []string{fmt.Sprintf("expr = %s", b.p(id))}
+	if !b.tsLo.IsZero() {
+		conds = append(conds, fmt.Sprintf("ts >= %s", b.p(b.tsLo.UTC())))
+	}
+	if !b.tsHi.IsZero() {
+		conds = append(conds, fmt.Sprintf("ts < %s", b.p(b.tsHi.UTC())))
+	}
+
+	return fmt.Sprintf("e.id IN (SELECT id FROM event_match WHERE %s)", strings.Join(conds, " AND ")), nil
+}
+
+func (b *builder) necessary(f *riskv1.EventFilter) (string, error) {
+	join := func(children []*riskv1.EventFilter, op string) (string, error) {
+		conds := make([]string, 0, len(children))
+		for _, child := range children {
+			cond, err := b.necessary(child)
+			if err != nil {
+				return "", err
+			}
+			conds = append(conds, cond)
+		}
+		return "(" + strings.Join(conds, op) + ")", nil
+	}
+
+	switch f.GetType().(type) {
+	case nil, *riskv1.EventFilter_Not, *riskv1.EventFilter_Match:
+		return "true", nil
+	case *riskv1.EventFilter_All_:
+		return join(f.GetAll().GetOf(), " AND ")
+	case *riskv1.EventFilter_Any_:
+		return join(f.GetAny().GetOf(), " OR ")
+	default:
+		return b.filter(f)
+	}
+}
+
+func (b *builder) ruleNecessary(spec *riskv1.DetectionRule_Spec) (string, error) {
+	cond, err := b.necessary(spec.Filter)
+	if err != nil {
+		return "", err
+	}
+
+	if seq := spec.GetSequence(); seq != nil {
+		first, err := b.necessary(seq.First)
+		if err != nil {
+			return "", err
+		}
+		last, err := b.necessary(seq.Last)
+		if err != nil {
+			return "", err
+		}
+		cond = fmt.Sprintf("%s AND (%s OR %s)", cond, first, last)
+	}
+
+	return cond, nil
 }
 
 func (b *builder) ruleFilter(spec *riskv1.DetectionRule_Spec) (string, error) {
@@ -218,15 +291,12 @@ func (b *builder) ruleFilter(spec *riskv1.DetectionRule_Spec) (string, error) {
 		conds = append(conds, cond)
 	}
 
-	for _, exception := range spec.Exceptions {
-		cond, err := b.filter(exception.Filter)
-		if err != nil {
-			return "", err
+	if b.mc.hasExprs() {
+		cond := fmt.Sprintf("COALESCE(e.expr_through, 0) >= %s", b.p(b.mc.maxID))
+		if !b.mc.from.IsZero() {
+			cond = fmt.Sprintf("(%s OR e.ts >= %s)", cond, b.p(b.mc.from.UTC()))
 		}
-		if exception.ExpiresAt != nil {
-			cond = fmt.Sprintf("%s AND e.ts < %s", cond, b.p(exception.ExpiresAt.AsTime()))
-		}
-		conds = append(conds, fmt.Sprintf("NOT COALESCE(%s, false)", cond))
+		conds = append(conds, cond)
 	}
 
 	if len(conds) == 0 {
@@ -237,16 +307,7 @@ func (b *builder) ruleFilter(spec *riskv1.DetectionRule_Spec) (string, error) {
 }
 
 func usesUsers(spec *riskv1.DetectionRule_Spec) bool {
-	if riskutils.HasUserCondition(spec.Filter) {
-		return true
-	}
-
-	for _, exception := range spec.Exceptions {
-		if riskutils.HasUserCondition(exception.Filter) {
-			return true
-		}
-	}
-
-	return riskutils.HasUserCondition(spec.GetSequence().GetFirst()) ||
+	return riskutils.HasUserCondition(spec.Filter) ||
+		riskutils.HasUserCondition(spec.GetSequence().GetFirst()) ||
 		riskutils.HasUserCondition(spec.GetSequence().GetLast())
 }

@@ -42,6 +42,8 @@ type ruleState struct {
 	lastRunAt         time.Time
 	lastRunDurationMs uint32
 	lastError         string
+	matchID           uint32
+	matchFrom         time.Time
 }
 
 type ruleAttempt struct {
@@ -83,6 +85,10 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 		return err
 	}
 
+	if err := s.syncExprs(ctx, rules, now); err != nil {
+		return err
+	}
+
 	for _, rule := range rules {
 		uid := rule.Metadata.Uid
 		revision := getRevision(rule.Spec)
@@ -91,7 +97,7 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 			continue
 		}
 
-		isBehind, err := s.runRule(ctx, rule, now)
+		isBehind, err := s.prepareAndRunRule(ctx, rule, now)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -169,12 +175,6 @@ func getRevision(spec *riskv1.DetectionRule_Spec) string {
 		Filter: spec.Filter,
 		Type:   spec.Type,
 	}
-	for _, exception := range spec.Exceptions {
-		item.Exceptions = append(item.Exceptions, &riskv1.DetectionRule_Spec_Exception{
-			Filter:    exception.Filter,
-			ExpiresAt: exception.ExpiresAt,
-		})
-	}
 
 	itemBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(item)
 
@@ -188,13 +188,15 @@ func getRuleState(ctx context.Context, q querier, uid string) (*ruleState, error
 	}
 
 	var revision, lastError sql.NullString
-	var activeFrom, evaluatedThrough, scannedThrough, lastRunAt sql.NullTime
-	var lastRunDurationMs sql.NullInt64
+	var activeFrom, evaluatedThrough, scannedThrough, lastRunAt, matchFrom sql.NullTime
+	var lastRunDurationMs, matchID sql.NullInt64
 
 	err := q.QueryRowContext(ctx, `
-SELECT revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error
+SELECT revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error,
+	match_id, match_from
 FROM rule_state WHERE uid = ?`, uid).Scan(
-		&revision, &activeFrom, &evaluatedThrough, &scannedThrough, &lastRunAt, &lastRunDurationMs, &lastError)
+		&revision, &activeFrom, &evaluatedThrough, &scannedThrough, &lastRunAt, &lastRunDurationMs, &lastError,
+		&matchID, &matchFrom)
 	switch {
 	case err == nil:
 		ret.revision = revision.String
@@ -204,6 +206,8 @@ FROM rule_state WHERE uid = ?`, uid).Scan(
 		ret.lastRunAt = lastRunAt.Time
 		ret.lastRunDurationMs = uint32(lastRunDurationMs.Int64)
 		ret.lastError = lastError.String
+		ret.matchID = uint32(matchID.Int64)
+		ret.matchFrom = matchFrom.Time
 		return ret, nil
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
@@ -215,14 +219,16 @@ FROM rule_state WHERE uid = ?`, uid).Scan(
 func saveRuleState(ctx context.Context, tx *sql.Tx, state *ruleState) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO rule_state
-	(uid, revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+	(uid, revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error,
+	match_id, match_from)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (uid) DO UPDATE SET revision = excluded.revision, active_from = excluded.active_from,
 	evaluated_through = excluded.evaluated_through, scanned_through = excluded.scanned_through,
 	last_run_at = excluded.last_run_at, last_run_duration_ms = excluded.last_run_duration_ms,
-	last_error = excluded.last_error`,
+	last_error = excluded.last_error, match_id = excluded.match_id, match_from = excluded.match_from`,
 		state.uid, state.revision, nullTime(state.activeFrom), nullTime(state.evaluatedThrough),
-		nullTime(state.scannedThrough), nullTime(state.lastRunAt), state.lastRunDurationMs, nullStr(state.lastError))
+		nullTime(state.scannedThrough), nullTime(state.lastRunAt), state.lastRunDurationMs, nullStr(state.lastError),
+		state.matchID, nullTime(state.matchFrom))
 
 	return err
 }
@@ -271,7 +277,20 @@ WHERE ingested_at > %s AND %s`, b.p(floor.UTC()), intervalLiteral(s.correctionHo
 	return rewindFrom.Time, maxIngestedAt.Time, nil
 }
 
-func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
+func (s *Server) prepareAndRunRule(ctx context.Context, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
+	if err := riskutils.ValidateDetectionRuleSpec(rule.Spec); err != nil {
+		return false, err
+	}
+
+	mc, err := s.prepareMatches(ctx, rule, now)
+	if err != nil {
+		return false, err
+	}
+
+	return s.runRule(ctx, rule, mc, now)
+}
+
+func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule, mc *matchCtx, now time.Time) (bool, error) {
 	if err := riskutils.ValidateDetectionRuleSpec(rule.Spec); err != nil {
 		return false, err
 	}
@@ -279,14 +298,15 @@ func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule, now ti
 	isBehind := false
 	err := s.withTx(ctx, func(tx *sql.Tx) error {
 		var err error
-		isBehind, err = s.doRunRule(ctx, tx, rule, now)
+		isBehind, err = s.doRunRule(ctx, tx, rule, mc, now)
 		return err
 	})
 
 	return isBehind, err
 }
 
-func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
+func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule,
+	mc *matchCtx, now time.Time) (bool, error) {
 	uid := rule.Metadata.Uid
 	kinds := riskutils.GetKinds(rule.Spec)
 	revision := getRevision(rule.Spec)
@@ -298,6 +318,13 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 
 	if state == nil || state.revision != revision || state.evaluatedThrough.IsZero() {
 		return true, s.activateRule(ctx, tx, uid, revision, state, now)
+	}
+
+	if mc.hasExprs() {
+		if state.matchID != mc.maxID {
+			return false, nil
+		}
+		mc.from = state.matchFrom
 	}
 
 	if usesUsers(rule.Spec) && !s.isUsersSynced() {
@@ -336,7 +363,7 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 
 	startedAt := time.Now()
 
-	warning, err := s.evaluateRule(ctx, tx, rule, state, lo, hi, now)
+	warning, err := s.evaluateRule(ctx, tx, rule, state, mc, lo, hi, now)
 	if err != nil {
 		return false, err
 	}
@@ -370,7 +397,7 @@ func getLimitWarning(m *merger) string {
 }
 
 func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, state *ruleState,
-	lo, hi, now time.Time) (string, error) {
+	mc *matchCtx, lo, hi, now time.Time) (string, error) {
 	uid := rule.Metadata.Uid
 
 	var recentCount int
@@ -393,16 +420,20 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 		return "", err
 	}
 
+	if gap := mc.getGap(); gap != nil {
+		gaps = append(gaps, gap)
+	}
+
 	m := newMerger(rule, state.revision, maxRuleDetections-recentCount, detections)
-	if err := s.evaluate(ctx, tx, rule.Spec, gaps, lo, hi, m); err != nil {
+	if err := s.evaluate(ctx, tx, rule.Spec, mc, gaps, lo, hi, m); err != nil {
 		return "", err
 	}
 
-	if err := retractDetections(ctx, tx, rule.Spec, m, state.scannedThrough, lo, hi); err != nil {
+	if err := retractDetections(ctx, tx, rule.Spec, mc, m, state.scannedThrough, lo, hi); err != nil {
 		return "", err
 	}
 
-	if err := s.setEvents(ctx, tx, rule.Spec, m.changed); err != nil {
+	if err := s.setEvents(ctx, tx, rule.Spec, mc, m.changed); err != nil {
 		return "", err
 	}
 
@@ -439,13 +470,13 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 }
 
 func retractDetections(ctx context.Context, q querier, spec *riskv1.DetectionRule_Spec,
-	m *merger, scannedThrough, lo, hi time.Time) error {
+	mc *matchCtx, m *merger, scannedThrough, lo, hi time.Time) error {
 	if spec.GetSequence() == nil {
 		return nil
 	}
 
 	for _, det := range m.getUnmatched(lo, hi) {
-		hasLate, err := hasLateLastEvent(ctx, q, spec, det, scannedThrough)
+		hasLate, err := hasLateLastEvent(ctx, q, spec, mc, det, scannedThrough)
 		if err != nil {
 			return err
 		}
@@ -458,10 +489,14 @@ func retractDetections(ctx context.Context, q querier, spec *riskv1.DetectionRul
 }
 
 func hasLateLastEvent(ctx context.Context, q querier, spec *riskv1.DetectionRule_Spec,
-	det *detection, scannedThrough time.Time) (bool, error) {
+	mc *matchCtx, det *detection, scannedThrough time.Time) (bool, error) {
 	seq := spec.GetSequence()
 
-	b := &builder{}
+	b := &builder{
+		mc:   mc,
+		tsLo: det.item.Status.FirstEventAt.AsTime(),
+		tsHi: det.lastMatchAt,
+	}
 	filter, err := b.ruleFilter(spec)
 	if err != nil {
 		return false, err
@@ -489,8 +524,8 @@ func hasLateLastEvent(ctx context.Context, q querier, spec *riskv1.DetectionRule
 }
 
 func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
-	gaps []*gapRange, lo, hi time.Time, m *merger) error {
-	c, err := compile(spec, lo, hi)
+	mc *matchCtx, gaps []*gapRange, lo, hi time.Time, m *merger) error {
+	c, err := compile(spec, mc, lo, hi)
 	if err != nil {
 		return err
 	}

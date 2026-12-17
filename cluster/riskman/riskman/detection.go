@@ -601,7 +601,8 @@ func (s *Server) saveDetections(ctx context.Context, tx *sql.Tx, detections []*d
 	return nil
 }
 
-func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec, detections []*detection) error {
+func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
+	mc *matchCtx, detections []*detection) error {
 	var items []*detection
 	for _, det := range detections {
 		if det.eventCount < maxDetectionEvents {
@@ -615,7 +616,7 @@ func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.Detectio
 	}
 
 	for batch := range slices.Chunk(items, detectionEventsBatch) {
-		if err := fn(ctx, q, spec, batch); err != nil {
+		if err := fn(ctx, q, spec, mc, batch); err != nil {
 			return err
 		}
 	}
@@ -624,7 +625,7 @@ func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.Detectio
 }
 
 func (s *Server) setEventsByRange(ctx context.Context, q queryer,
-	spec *riskv1.DetectionRule_Spec, detections []*detection) error {
+	spec *riskv1.DetectionRule_Spec, mc *matchCtx, detections []*detection) error {
 	from := detections[0].item.Status.FirstEventAt.AsTime()
 	to := detections[0].item.Status.LastEventAt.AsTime()
 	for _, det := range detections[1:] {
@@ -638,7 +639,7 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 
 	groupBy := riskutils.GetGroupBy(spec)
 
-	rq, err := newRuleQuery(spec, from, to.Add(time.Microsecond), 0, groupBy)
+	rq, err := newRuleQuery(spec, mc, from, to.Add(time.Microsecond), 0, groupBy)
 	if err != nil {
 		return err
 	}
@@ -705,7 +706,7 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 }
 
 func (s *Server) setEventsByID(ctx context.Context, q queryer,
-	_ *riskv1.DetectionRule_Spec, detections []*detection) error {
+	_ *riskv1.DetectionRule_Spec, _ *matchCtx, detections []*detection) error {
 	var ids, uids []any
 	byUID := make(map[string]*detection)
 	for _, det := range detections {

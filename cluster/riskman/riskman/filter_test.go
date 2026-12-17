@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -42,7 +43,7 @@ func matchString(arg *riskv1.EventFilter_StringMatch, val string) bool {
 	}
 }
 
-func matchFilter(f *riskv1.EventFilter, ev *riskv1.Event, users map[string]*corev1.User) bool {
+func matchFilter(f *riskv1.EventFilter, ev *riskv1.Event, users map[string]*corev1.User, hits map[string]bool) bool {
 	matchRef := func(arg, ref *metav1.ObjectReference) bool {
 		return ref != nil && ref.Uid == arg.Uid
 	}
@@ -51,20 +52,20 @@ func matchFilter(f *riskv1.EventFilter, ev *riskv1.Event, users map[string]*core
 	switch f.Type.(type) {
 	case *riskv1.EventFilter_All_:
 		for _, child := range f.GetAll().Of {
-			if !matchFilter(child, ev, users) {
+			if !matchFilter(child, ev, users, hits) {
 				return false
 			}
 		}
 		return true
 	case *riskv1.EventFilter_Any_:
 		for _, child := range f.GetAny().Of {
-			if matchFilter(child, ev, users) {
+			if matchFilter(child, ev, users, hits) {
 				return true
 			}
 		}
 		return false
 	case *riskv1.EventFilter_Not:
-		return !matchFilter(f.GetNot(), ev, users)
+		return !matchFilter(f.GetNot(), ev, users, hits)
 	case *riskv1.EventFilter_Kind:
 		return ev.Kind == f.GetKind()
 	case *riskv1.EventFilter_Outcome:
@@ -73,10 +74,12 @@ func matchFilter(f *riskv1.EventFilter, ev *riskv1.Event, users map[string]*core
 		return matchString(f.GetReason(), ev.Reason)
 	case *riskv1.EventFilter_Mode:
 		return ev.Mode == f.GetMode()
-	case *riskv1.EventFilter_Action:
-		return matchString(f.GetAction(), ev.Action)
-	case *riskv1.EventFilter_Target:
-		return matchString(f.GetTarget(), ev.Target)
+	case *riskv1.EventFilter_CreatedAt:
+		ts := ev.CreatedAt.AsTime()
+		from, to := f.GetCreatedAt().From, f.GetCreatedAt().To
+		return (from == nil || !ts.Before(from.AsTime())) && (to == nil || ts.Before(to.AsTime()))
+	case *riskv1.EventFilter_Match:
+		return hits[ev.Id+"/"+f.GetMatch()]
 	case *riskv1.EventFilter_Code:
 		return ev.Code != nil && *ev.Code >= f.GetCode().Min && *ev.Code <= f.GetCode().Max
 	case *riskv1.EventFilter_Flag:
@@ -140,9 +143,16 @@ func (r *randomFilter) leaf() *riskv1.EventFilter {
 	case 3:
 		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Mode{Mode: pick(r, corev1.Service_Spec_HTTP, corev1.Service_Spec_LLM)}}
 	case 4:
-		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Action{Action: r.stringMatch("DeleteUser", "CreateUser", "UpdateUser")}}
+		ret := &riskv1.EventFilter_TimeRange{}
+		if r.Intn(3) != 0 {
+			ret.From = pbutils.Timestamp(testBase.Add(time.Duration(r.Intn(400)) * time.Second))
+		}
+		if ret.From == nil || r.Intn(2) == 0 {
+			ret.To = pbutils.Timestamp(testBase.Add(time.Duration(400+r.Intn(400)) * time.Second))
+		}
+		return &riskv1.EventFilter{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: ret}}
 	case 5:
-		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Target{Target: r.stringMatch("gpt-x", "/admin/login")}}
+		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: pick(r, "m1", "m2")}}
 	case 6:
 		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Code{
 			Code: pick(r, &riskv1.EventFilter_CodeRange{Max: 299}, &riskv1.EventFilter_CodeRange{Min: 400, Max: 499}),
@@ -208,7 +218,6 @@ func (r *randomFilter) event(idx int) *eventRecord {
 
 	if ev.Kind == riskv1.Event_AUDIT {
 		ev.Outcome = riskv1.Event_SUCCESS
-		ev.Action = pick(r, "DeleteUser", "CreateUser", "UpdateUser")
 		return ret
 	}
 
@@ -226,7 +235,6 @@ func (r *randomFilter) event(idx int) *eventRecord {
 	ev.Outcome = pick(r, riskv1.Event_ALLOWED, riskv1.Event_DENIED)
 	ev.Reason = pick(r, "", "POLICY_MATCH", "SESSION_EXPIRED")
 	ev.Mode = pick(r, corev1.Service_Spec_HTTP, corev1.Service_Spec_LLM)
-	ev.Target = pick(r, "", "gpt-x", "/admin/login")
 	ev.ServiceRef = testRef(pick(r, "svc-0", "svc-1"))
 	ev.NamespaceRef = testRef(pick(r, "ns-0", "ns-1"))
 	if r.Intn(2) == 0 {
@@ -272,22 +280,47 @@ func TestRandomFilters(t *testing.T) {
 	}
 	ts.insert(t, records...)
 
+	exprIDs := map[string]uint32{"m1": 1, "m2": 2}
+	hits := make(map[string]bool)
+	uncovered := make(map[string]bool)
+	_, err := ts.srv.db.Exec(`UPDATE event SET expr_through = 2`)
+	require.Nil(t, err)
+	for _, record := range records {
+		for exp, id := range exprIDs {
+			if r.Intn(3) == 0 {
+				hits[record.ev.Id+"/"+exp] = true
+				_, err := ts.srv.db.Exec(`INSERT INTO event_match (id, ts, expr) VALUES (?, ?, ?)`,
+					record.ev.Id, record.ev.CreatedAt.AsTime(), id)
+				require.Nil(t, err)
+			}
+		}
+		if r.Intn(10) == 0 {
+			uncovered[record.ev.Id] = true
+			_, err := ts.srv.db.Exec(`UPDATE event SET expr_through = NULL WHERE id = ?`, record.ev.Id)
+			require.Nil(t, err)
+		}
+	}
+
 	valid := 0
 	for range 400 {
 		spec := newFailureThresholdSpec(1)
 		spec.Filter = r.tree(4)
-		for range r.Intn(3) {
-			spec.Exceptions = append(spec.Exceptions, &riskv1.DetectionRule_Spec_Exception{Filter: r.tree(2)})
+
+		var mc *matchCtx
+		if exprs := riskutils.GetMatches(spec); len(exprs) > 0 {
+			mc = &matchCtx{ids: make(map[string]uint32)}
+			for _, exp := range exprs {
+				mc.ids[exp] = exprIDs[exp]
+				mc.maxID = max(mc.maxID, exprIDs[exp])
+			}
 		}
 
 		expected := make(map[string]bool)
 		kinds := make(map[riskv1.Event_Kind]bool)
 		for _, record := range records {
-			if matchFilter(spec.Filter, record.ev, users) {
+			if matchFilter(spec.Filter, record.ev, users, hits) {
 				kinds[record.ev.Kind] = true
-				if !slices.ContainsFunc(spec.Exceptions, func(arg *riskv1.DetectionRule_Spec_Exception) bool {
-					return matchFilter(arg.Filter, record.ev, users)
-				}) {
+				if mc == nil || !uncovered[record.ev.Id] {
 					expected[record.ev.Id] = true
 				}
 			}
@@ -303,7 +336,7 @@ func TestRandomFilters(t *testing.T) {
 			assert.Contains(t, riskutils.GetKinds(spec), kind)
 		}
 
-		rq, err := newRuleQuery(spec, testBase, testBase.Add(time.Hour), 0, nil)
+		rq, err := newRuleQuery(spec, mc, testBase, testBase.Add(time.Hour), 0, nil)
 		require.Nil(t, err)
 
 		actual := make(map[string]bool)

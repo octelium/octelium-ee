@@ -218,6 +218,9 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 
 func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 	records []*eventRecord, gaps []*coverageGap, lateBefore time.Time) error {
+	s.exprMu.Lock()
+	defer s.exprMu.Unlock()
+
 	conn, err := s.db.Conn(ctx)
 	if err != nil {
 		return err
@@ -239,7 +242,11 @@ func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 		return err
 	}
 
-	if err := s.insertEvents(ctx, conn, records); err != nil {
+	if err := s.insertEvents(ctx, conn, records, s.lastExprID); err != nil {
+		return err
+	}
+
+	if err := s.insertMatchHits(ctx, conn, s.evalMatches(ctx, records, s.getActiveExprsLocked())); err != nil {
 		return err
 	}
 
@@ -394,7 +401,7 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 	return nil
 }
 
-func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*eventRecord) error {
+func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*eventRecord, exprThrough uint32) error {
 	if len(records) == 0 {
 		return nil
 	}
@@ -417,14 +424,14 @@ func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*ev
 
 			if err := appender.AppendRow(
 				ev.Id, uint8(ev.Kind), ev.CreatedAt.AsTime().UTC(), now, uint8(ev.Outcome),
-				nullStr(ev.Reason), uint8(ev.Mode), nullStr(ev.Action), nullStr(ev.Target), nullCode(ev.Code),
+				nullStr(ev.Reason), uint8(ev.Mode), nullCode(ev.Code),
 				nullStr(ev.GetUserRef().GetUid()), nullStr(ev.GetUserRef().GetName()),
 				nullStr(ev.GetSessionRef().GetUid()), nullStr(ev.GetSessionRef().GetName()),
 				nullStr(ev.GetDeviceRef().GetUid()), nullStr(ev.GetDeviceRef().GetName()),
 				nullStr(ev.GetServiceRef().GetUid()), nullStr(ev.GetServiceRef().GetName()),
 				nullStr(ev.GetNamespaceRef().GetUid()), nullStr(ev.GetNamespaceRef().GetName()),
 				nullStr(ev.SourceIP), nullStr(getIPKey(ev.SourceIP)), nullStr(ev.Country), nullInt(ev.Asn),
-				lat, lon, radius, getFlagsMask(ev.Flags)); err != nil {
+				lat, lon, radius, getFlagsMask(ev.Flags), nullSeq(record.seq), exprThrough); err != nil {
 				appender.Close()
 				return err
 			}
@@ -525,6 +532,14 @@ func nullCode(arg *int32) any {
 	}
 
 	return *arg
+}
+
+func nullSeq(arg uint64) any {
+	if arg == 0 {
+		return nil
+	}
+
+	return arg
 }
 
 func nullTime(arg time.Time) any {

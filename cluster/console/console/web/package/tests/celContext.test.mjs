@@ -20,6 +20,7 @@ const variables = {
   volumeStorageClass: ["volume"],
   notification: ["event"],
   responsePolicy: ["detection", "entityRisk", "session", "user"],
+  detectionRule: ["accessLog", "auditLog", "authenticationLog"],
 };
 
 describe("CEL contexts", () => {
@@ -89,6 +90,9 @@ describe("CEL contexts", () => {
       ["service", "ctx.request.llm.", "model"],
       ["responsePolicy", "ctx.detection.status.", "severity"],
       ["responsePolicy", "ctx.entityRisk.", "contributions"],
+      ["detectionRule", "ctx.accessLog.entry.info.kubernetes.", "verb"],
+      ["detectionRule", "ctx.authenticationLog.entry.authentication.info.", "identityProvider"],
+      ["detectionRule", "ctx.auditLog.entry.", "method"],
       ["authenticatorEnforcement", "ctx.identityProvider.spec.", "oidc"],
       ["authenticatorEnforcement", "ctx.authenticatorList.items[0].status.", "type"],
       ["authenticatorEnforcement", "ctx.session.status.", "isBrowser"],
@@ -125,6 +129,7 @@ describe("CEL contexts", () => {
       ["spaceOwnership", "ctx.workspace."],
       ["workspaceStorageClass", "ctx.user."],
       ["volumeStorageClass", "ctx.workspace."],
+      ["detectionRule", "ctx.request."],
     ]) {
       assert.equal(await complete(context, expression), null, `${context}: ${expression}`);
     }

@@ -178,15 +178,16 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 			spec.Filter = kindFilter(riskv1.Event_KIND_UNSET)
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{{}}
+			spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{}}
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{
-				{
-					Filter:      kindFilter(riskv1.Event_ACCESS),
-					Description: strings.Repeat("a", maxDescription+1),
-				},
+			var of []*riskv1.EventFilter
+			for i := range maxMatches + 1 {
+				of = append(of, &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{
+					Match: fmt.Sprintf(`ctx.auditLog.entry.method == "Delete%d"`, i),
+				}})
 			}
+			spec.Filter = matchAny(of...)
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
 			spec.GetThreshold().GroupBy = nil
@@ -252,19 +253,18 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 		spec.Filter = matchAll(
 			&riskv1.EventFilter{Type: &riskv1.EventFilter_Country{Country: "US"}},
 			&riskv1.EventFilter{Type: &riskv1.EventFilter_SourceNetwork{SourceNetwork: "10.0.0.0/8"}},
-			&riskv1.EventFilter{Type: &riskv1.EventFilter_Action{Action: &riskv1.EventFilter_StringMatch{
-				Type: &riskv1.EventFilter_StringMatch_Prefix{Prefix: "Delete"},
-			}}},
-		)
-		spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{
-			{
-				Filter: &riskv1.EventFilter{Type: &riskv1.EventFilter_UserRef{
+			&riskv1.EventFilter{Type: &riskv1.EventFilter_Match{
+				Match: `ctx.accessLog.entry.info.kubernetes.namespace == "kube-system"`,
+			}},
+			notFilter(matchAll(
+				&riskv1.EventFilter{Type: &riskv1.EventFilter_UserRef{
 					UserRef: &metav1.ObjectReference{Name: "root"},
 				}},
-				Description: "The root User",
-				ExpiresAt:   pbutils.Now(),
-			},
-		}
+				&riskv1.EventFilter{Type: &riskv1.EventFilter_CreatedAt{
+					CreatedAt: &riskv1.EventFilter_TimeRange{To: pbutils.Now()},
+				}},
+			)),
+		)
 		spec.GetThreshold().DistinctCounts = []*riskv1.DetectionRule_Spec_Threshold_DistinctCount{
 			{
 				Field: riskv1.Event_SERVICE,
@@ -299,6 +299,8 @@ func TestValidateFilter(t *testing.T) {
 	ref := func(kind, uid, name string) *metav1.ObjectReference {
 		return &metav1.ObjectReference{Kind: kind, Uid: uid, Name: name}
 	}
+	from := pbutils.Timestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	to := pbutils.Timestamp(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
 
 	for i, f := range []*riskv1.EventFilter{
 		nested(MaxFilterDepth),
@@ -308,7 +310,10 @@ func TestValidateFilter(t *testing.T) {
 		{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_TOOL_ERROR}},
 		{Type: &riskv1.EventFilter_UserType{UserType: corev1.User_Spec_WORKLOAD}},
 		{Type: &riskv1.EventFilter_Reason{Reason: match("POLICY_MATCH")}},
-		{Type: &riskv1.EventFilter_Target{Target: match("/admin")}},
+		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: from}}},
+		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{To: to}}},
+		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: from, To: to}}},
+		{Type: &riskv1.EventFilter_Match{Match: `ctx.accessLog.entry.common.status == "DENIED"`}},
 		{Type: &riskv1.EventFilter_Code{Code: &riskv1.EventFilter_CodeRange{Min: 400, Max: 499}}},
 		{Type: &riskv1.EventFilter_Code{Code: &riskv1.EventFilter_CodeRange{}}},
 		{Type: &riskv1.EventFilter_UserRef{UserRef: ref("User", "", "alice")}},
@@ -333,8 +338,14 @@ func TestValidateFilter(t *testing.T) {
 		{Type: &riskv1.EventFilter_Flag{Flag: 100}},
 		{Type: &riskv1.EventFilter_UserType{}},
 		{Type: &riskv1.EventFilter_Reason{Reason: match("")}},
-		{Type: &riskv1.EventFilter_Action{}},
-		{Type: &riskv1.EventFilter_Target{Target: match(strings.Repeat("a", maxFilterString+1))}},
+		{Type: &riskv1.EventFilter_Reason{Reason: match(strings.Repeat("a", maxFilterString+1))}},
+		{Type: &riskv1.EventFilter_CreatedAt{}},
+		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{}}},
+		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: to, To: from}}},
+		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: from, To: from}}},
+		{Type: &riskv1.EventFilter_Match{}},
+		{Type: &riskv1.EventFilter_Match{Match: " "}},
+		{Type: &riskv1.EventFilter_Match{Match: strings.Repeat("a", maxMatch+1)}},
 		{Type: &riskv1.EventFilter_Code{Code: &riskv1.EventFilter_CodeRange{Min: 500, Max: 400}}},
 		{Type: &riskv1.EventFilter_UserRef{}},
 		{Type: &riskv1.EventFilter_UserRef{UserRef: ref("Group", "uid", "")}},
@@ -344,6 +355,33 @@ func TestValidateFilter(t *testing.T) {
 	} {
 		assert.NotNil(t, (&filterValidator{}).validate(f, 1), "case %d", i)
 	}
+}
+
+func TestGetMatches(t *testing.T) {
+	matchOf := func(exp string) *riskv1.EventFilter {
+		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: exp}}
+	}
+
+	spec := newThresholdSpec()
+	assert.Nil(t, GetMatches(spec))
+
+	spec.Filter = matchAll(
+		kindFilter(riskv1.Event_ACCESS),
+		matchAny(matchOf("b"), notFilter(matchOf("a"))),
+		matchOf("b"),
+	)
+	assert.Equal(t, []string{"a", "b"}, GetMatches(spec))
+
+	spec = &riskv1.DetectionRule_Spec{
+		Filter: matchOf("c"),
+		Type: &riskv1.DetectionRule_Spec_Sequence_{
+			Sequence: &riskv1.DetectionRule_Spec_Sequence{
+				First: matchOf("b"),
+				Last:  matchAll(outcomeFilter(riskv1.Event_SUCCESS), matchOf("a")),
+			},
+		},
+	}
+	assert.Equal(t, []string{"a", "b", "c"}, GetMatches(spec))
 }
 
 func TestValidateNewValue(t *testing.T) {

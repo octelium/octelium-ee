@@ -1,7 +1,10 @@
 import * as CoreP from "@/apis/corev1/corev1";
+import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import { looksComplete } from "@/components/Condition/cel";
 import { printServiceMode } from "@/utils/pb";
+import dayjs from "dayjs";
 import { EVENT_KIND_META, FLAG_META, OUTCOME_META } from "../common";
 import {
   countNodes,
@@ -14,6 +17,7 @@ import {
   type ConditionNode as TreeConditionNode,
   type MatchOp,
 } from "../filterTree";
+import type { FieldMeta } from "../FilterTreeEdit";
 
 export { countNodes, MAX_FILTER_DEPTH, MAX_FILTER_NODES };
 
@@ -25,7 +29,7 @@ export type ConditionField = Exclude<
   "all" | "any" | "not"
 >;
 
-export type MatchField = "reason" | "action" | "target";
+export type MatchField = "reason";
 export type RefField =
   | "userRef"
   | "groupRef"
@@ -37,20 +41,13 @@ export type RefField =
 export type ConditionNode = TreeConditionNode<EventFilter, ConditionField>;
 
 export const MAX_FILTER_STRING = 256;
+export const MAX_MATCH = 8192;
+export const MAX_MATCHES = 8;
 
 export const FIELD_SECTIONS: { title: string; fields: ConditionField[] }[] = [
   {
     title: "Event",
-    fields: [
-      "kind",
-      "outcome",
-      "reason",
-      "action",
-      "target",
-      "mode",
-      "code",
-      "flag",
-    ],
+    fields: ["kind", "outcome", "reason", "mode", "code", "flag", "createdAt"],
   },
   {
     title: "Who",
@@ -58,22 +55,22 @@ export const FIELD_SECTIONS: { title: string; fields: ConditionField[] }[] = [
   },
   { title: "Where", fields: ["serviceRef", "namespaceRef"] },
   { title: "From", fields: ["sourceNetwork", "country", "asn"] },
+  { title: "Advanced", fields: ["match"] },
 ];
 
-export const FILTER_META: Record<
-  ConditionField,
-  { label: string; hint: string }
-> = {
+export const FILTER_META: Record<ConditionField, FieldMeta> = {
   kind: { label: "Log kind", hint: "Access, authentication or audit logs" },
   outcome: { label: "Outcome", hint: "Allowed, denied, succeeded or failed" },
   reason: { label: "Reason", hint: "The reason of the outcome" },
-  action: {
-    label: "Action",
-    hint: "HTTP methods, Kubernetes verbs, authentication types, API methods",
+  createdAt: {
+    label: "Time",
+    hint: "The Event happened in a period of time",
+    verbs: ["is within", "is not within"],
   },
-  target: {
-    label: "Target",
-    hint: "HTTP paths, MCP tools, LLM models, resources",
+  match: {
+    label: "Log expression",
+    hint: "Any condition on the content of the log, in CEL",
+    verbs: ["is true", "is false"],
   },
   mode: { label: "Service mode", hint: "The Service mode of access logs" },
   code: { label: "Status code", hint: "The HTTP or gRPC status code" },
@@ -118,7 +115,7 @@ export const USER_TYPE_LABEL: Record<number, string> = {
 };
 
 export const isMatchField = (field: ConditionField): field is MatchField =>
-  field === "reason" || field === "action" || field === "target";
+  field === "reason";
 
 export const isRefField = (field: ConditionField): field is RefField =>
   field in REF_KINDS;
@@ -150,10 +147,6 @@ export const getMatch = (filter: EventFilter) => {
   switch (type.oneofKind) {
     case "reason":
       return type.reason;
-    case "action":
-      return type.action;
-    case "target":
-      return type.target;
     default:
       return undefined;
   }
@@ -198,7 +191,7 @@ export const {
   create: newLeaf,
   clone: (filter) => RiskP.EventFilter.clone(filter),
   getOp: getMatchOp,
-  singleFields: ["code"],
+  singleFields: ["code", "createdAt", "match"],
 });
 
 const isIPv4 = (value: string) => {
@@ -231,6 +224,27 @@ export const isValidNetwork = (value: string) => {
 };
 
 export const isValidCountry = (value: string) => /^[A-Z]{2}$/.test(value);
+
+const lowerFirst = (value: string) =>
+  value.charAt(0).toLowerCase() + value.slice(1);
+
+export const getMatches = (filter?: EventFilter): string[] =>
+  filter
+    ? getLeaves(filter).flatMap((leaf) =>
+        leaf.type.oneofKind === "match" ? [leaf.type.match.trim()] : [],
+      )
+    : [];
+
+const formatTime = (value?: Timestamp) =>
+  value ? dayjs(Timestamp.toDate(value)).format("MMM D, YYYY · h:mm A") : "";
+
+export const timeRangeText = (range: RiskP.EventFilter_TimeRange) => {
+  if (range.from && range.to)
+    return `${formatTime(range.from)} – ${formatTime(range.to)}`;
+  return range.from
+    ? `after ${formatTime(range.from)}`
+    : `before ${formatTime(range.to)}`;
+};
 
 export const filterIssues = (filter?: EventFilter, label = "The filter") => {
   if (!filter) return [];
@@ -272,6 +286,25 @@ export const filterIssues = (filter?: EventFilter, label = "The filter") => {
     } else if (type.oneofKind === "asn") {
       if (!Number.isSafeInteger(type.asn) || type.asn <= 0) {
         issues.push(`${label} has an invalid ASN`);
+      }
+    } else if (type.oneofKind === "createdAt") {
+      const { from, to } = type.createdAt;
+      if (!from && !to) {
+        issues.push(`${label} needs the start or the end of a time`);
+      } else if (
+        from &&
+        to &&
+        Timestamp.toDate(to).getTime() <= Timestamp.toDate(from).getTime()
+      ) {
+        issues.push(`${label} needs a time that ends after it starts`);
+      }
+    } else if (type.oneofKind === "match") {
+      if (!looksComplete(type.match)) {
+        issues.push(`Complete the log expression of ${lowerFirst(label)}`);
+      } else if (new TextEncoder().encode(type.match).length > MAX_MATCH) {
+        issues.push(
+          `A log expression must not exceed ${MAX_MATCH.toLocaleString()} bytes`,
+        );
       }
     }
   }
@@ -389,6 +422,10 @@ export const valueText = (filter: EventFilter): string => {
       return type.sourceNetwork;
     case "asn":
       return `AS${type.asn}`;
+    case "createdAt":
+      return timeRangeText(type.createdAt);
+    case "match":
+      return type.match;
     default:
       return "";
   }
@@ -399,7 +436,9 @@ export const conditionVerb = (node: ConditionNode) => {
     const label = MATCH_OPS.find((item) => item.value === node.op)!.label;
     return node.negate ? `not: ${label}` : label;
   }
-  return node.negate ? "is not" : "is";
+  return (FILTER_META[node.field].verbs ?? ["is", "is not"])[
+    node.negate ? 1 : 0
+  ];
 };
 
 const core = (kind: string, ref?: ObjectReference) =>
@@ -441,10 +480,6 @@ const groupLeaf = (
       return newLeaf({ oneofKind: "country", country: value });
     case RiskP.Event_Field.ASN:
       return newLeaf({ oneofKind: "asn", asn: Number(value) });
-    case RiskP.Event_Field.ACTION:
-      return newMatch("action", "exact", value);
-    case RiskP.Event_Field.TARGET:
-      return newMatch("target", "exact", value);
     case RiskP.Event_Field.REASON:
       return newMatch("reason", "exact", value);
     default:
@@ -481,4 +516,19 @@ export const getExceptionFilter = (
   return leaves.length <= 1
     ? leaves[0]
     : newLeaf({ oneofKind: "all", all: { of: leaves } });
+};
+
+export const addException = (
+  filter: EventFilter | undefined,
+  exception: EventFilter,
+): EventFilter => {
+  const not = newLeaf({ oneofKind: "not", not: exception });
+  if (!filter) return not;
+  if (filter.type.oneofKind === "all") {
+    return newLeaf({
+      oneofKind: "all",
+      all: { of: [...filter.type.all.of, not] },
+    });
+  }
+  return newLeaf({ oneofKind: "all", all: { of: [filter, not] } });
 };

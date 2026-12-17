@@ -148,14 +148,15 @@ const templates = [
   {
     name: "bulk-deletions",
     displayName: "Bulk resource deletions",
-    description: "A User deletes many distinct Cluster resources in a short period of time.",
+    description:
+      "A User deletes many Cluster resources in a short period of time. A planned cleanup also matches.",
     spec: {
       severity: "HIGH",
       mitreTechniqueIDs: ["T1485"],
-      filter: all({ kind: "AUDIT" }, { action: { prefix: "Delete" } }),
+      filter: all({ kind: "AUDIT" }, { match: 'ctx.auditLog.entry.method.startsWith("Delete")' }),
       threshold: {
         groupBy: ["USER"],
-        distinctCounts: [{ field: "TARGET", min: 20 }],
+        minCount: 20,
         window: { minutes: 15 },
       },
       risk: { target: "USER" },
@@ -185,19 +186,22 @@ const rules: Record<string, RiskP.DetectionRule> = {
     "Brute force followed by a success",
     0,
     {
-      exceptions: [
-        {
-          filter: all({ sourceNetwork: "10.20.0.0/16" }, { userType: "WORKLOAD" }),
-          description: "The nightly login checks",
-          expiresAt: at(30 * DAY),
-        },
-      ],
+      filter: {
+        not: all(
+          { sourceNetwork: "10.20.0.0/16" },
+          { userType: "WORKLOAD" },
+          { createdAt: { to: at(30 * DAY) } },
+        ),
+      },
     },
   ),
   "bulk-deletions": rule("bulk-deletions", "Bulk resource deletions", 5, {
     filter: all(
       { kind: "AUDIT" },
-      any({ action: { prefix: "Delete" } }, { action: { prefix: "Remove" } }),
+      any(
+        { match: 'ctx.auditLog.entry.method.startsWith("Delete")' },
+        { match: 'ctx.auditLog.entry.method.startsWith("Remove")' },
+      ),
       { not: any({ userRef: userRef("terraform") }, { userType: "WORKLOAD" }) },
     ),
     mergePeriod: { hours: 2 },
@@ -219,6 +223,11 @@ const rules: Record<string, RiskP.DetectionRule> = {
     impossibleTravel: { maxSpeedKmh: 900, minDistanceKm: 300 },
   }),
 };
+
+const authenticationLog = (id: string, status: string, info: Record<string, unknown>) => ({
+  metadata: { id },
+  entry: { status, authentication: { info } },
+});
 
 const event = (
   id: string,
@@ -272,21 +281,25 @@ const detections: Record<string, RiskP.Detection> = {
           kind: "AUTHENTICATION",
           outcome: "FAILURE",
           reason: "INVALID_CREDENTIAL",
-          action: "CREDENTIAL",
-          target: "alice-password",
         }),
         event("01JF8W2S0FAIL2", 66 * MINUTE, {
           kind: "AUTHENTICATION",
           outcome: "FAILURE",
           reason: "INVALID_CREDENTIAL",
-          action: "CREDENTIAL",
-          target: "alice-password",
+          authenticationLog: authenticationLog("01JF8W2S0FAIL2", "FAILURE", {
+            type: "CREDENTIAL",
+            credential: { credentialRef: ref("core/v1", "Credential", "alice-password") },
+          }),
         }),
         event("01JF8W2S0SUCC1", 52 * MINUTE, {
           kind: "AUTHENTICATION",
           outcome: "SUCCESS",
-          action: "IDENTITY_PROVIDER",
-          target: "github",
+          authenticationLog: authenticationLog("01JF8W2S0SUCC1", "SUCCESS", {
+            type: "IDENTITY_PROVIDER",
+            identityProvider: {
+              identityProviderRef: ref("core/v1", "IdentityProvider", "github"),
+            },
+          }),
         }),
       ],
     },
@@ -317,8 +330,6 @@ const detections: Record<string, RiskP.Detection> = {
       event("01JF8X1TRAVEL1", 45 * MINUTE, {
         kind: "AUTHENTICATION",
         outcome: "SUCCESS",
-        action: "IDENTITY_PROVIDER",
-        target: "github",
         sourceIP: "198.51.100.23",
         country: "SG",
       }),
@@ -330,7 +341,7 @@ const detections: Record<string, RiskP.Detection> = {
     userRef: userRef("bob"),
     sessionRef: sessionRef("bob-cli"),
     risk: { entityRef: userRef("bob"), expiresAt: at(23 * HOUR) },
-    threshold: { count: 36, distinctCounts: [{ field: "TARGET", count: 34 }] },
+    threshold: { count: 36 },
     review: {
       state: "BENIGN_POSITIVE",
       reason: "Planned cleanup of the staging Namespace.",
@@ -341,9 +352,15 @@ const detections: Record<string, RiskP.Detection> = {
       event("01JF8Y5AUDIT01", 3 * HOUR, {
         kind: "AUDIT",
         outcome: "SUCCESS",
-        action: "DeleteService",
-        target: "core/v1/Service/payments.production",
         userRef: userRef("bob"),
+        auditLog: {
+          metadata: { id: "01JF8Y5AUDIT01", createdAt: at(-3 * HOUR) },
+          entry: {
+            userRef: userRef("bob"),
+            method: "DeleteService",
+            resourceRef: ref("core/v1", "Service", "payments.production"),
+          },
+        },
       }),
     ],
   }),
@@ -365,9 +382,16 @@ const detections: Record<string, RiskP.Detection> = {
           outcome: "DENIED",
           reason: "GUARDRAIL_DENIED",
           mode: "LLM",
-          action: "POST",
-          target: "gpt-4.1",
           code: 403,
+          accessLog: {
+            metadata: { id: "01JF8Z9LLM0001", createdAt: at(-20 * MINUTE) },
+            entry: {
+              common: { status: "DENIED", userRef: userRef("carol") },
+              info: {
+                llm: { operation: "GENERATE", model: { requested: "gpt-4.1" } },
+              },
+            },
+          },
           flags: ["GUARDRAIL_DENIED"],
           userRef: userRef("carol"),
           serviceRef: ref("core/v1", "Service", "openai.default"),

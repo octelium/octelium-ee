@@ -155,13 +155,15 @@ func TestGetRevision(t *testing.T) {
 	spec.MergePeriod = minutes(10)
 	assert.Equal(t, revision, getRevision(spec))
 
-	spec.Exceptions = []*riskv1.DetectionRule_Spec_Exception{{Filter: userOf("alice"), Description: "a"}}
-	withException := getRevision(spec)
-	assert.NotEqual(t, revision, withException)
-	spec.Exceptions[0].Description = "b"
-	assert.Equal(t, withException, getRevision(spec))
+	filter := spec.Filter
+	spec.Filter = allOf(filter, &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: "true"}})
+	withMatch := getRevision(spec)
+	assert.NotEqual(t, revision, withMatch)
+	spec.Filter.GetAll().Of[1] = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: "false"}}
+	assert.NotEqual(t, withMatch, getRevision(spec))
 
-	spec.Exceptions = nil
+	spec.Filter = filter
+	assert.Equal(t, revision, getRevision(spec))
 	spec.GetThreshold().MinCount = 4
 	assert.NotEqual(t, revision, getRevision(spec))
 
@@ -426,6 +428,10 @@ func TestCleanup(t *testing.T) {
 		newTestAuth(now.Add(-32*24*time.Hour), "alice", riskv1.Event_FAILURE, ""),
 		newTestAuth(now.Add(-time.Hour), "alice", riskv1.Event_FAILURE, ""),
 	)
+	for _, at := range []time.Time{now.Add(-32 * 24 * time.Hour), now.Add(-time.Hour)} {
+		_, err := ts.srv.db.Exec(`INSERT INTO event_match (id, ts, expr) VALUES (?, ?, 1)`, at.String(), at)
+		require.Nil(t, err)
+	}
 
 	rule := newTestRule("failures", newFailureThresholdSpec(1))
 	for _, at := range []time.Time{now.Add(-91 * 24 * time.Hour), now.Add(-89 * 24 * time.Hour)} {
@@ -449,6 +455,7 @@ func TestCleanup(t *testing.T) {
 	assert.Equal(t, 1, ts.countEvents(t))
 	assert.Len(t, ts.getDetections(t, rule.Metadata.Uid), 1)
 	assert.Equal(t, 1, countFeed())
+	assert.Equal(t, []string{now.Add(-time.Hour).String() + "/1"}, ts.getMatchHits(t))
 }
 
 func TestSyncUsers(t *testing.T) {

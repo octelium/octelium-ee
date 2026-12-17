@@ -164,10 +164,12 @@ func (s *Server) getDetection(ctx context.Context, req *metav1.GetOptions) (*ris
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
+	s.setEventLogs(ctx, ret.item.Status.Events)
+
 	return ret.item, nil
 }
 
-const eventCols = `id, kind, ts, outcome, reason, mode, action, target, code,
+const eventCols = `id, kind, ts, outcome, reason, mode, code,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name,
 	service_uid, service_name, namespace_uid, namespace_name, source_ip, country, asn, flags`
 
@@ -175,13 +177,13 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	var id string
 	var kind, outcome, mode int32
 	var ts time.Time
-	var reason, action, target, sourceIP, country sql.NullString
+	var reason, sourceIP, country sql.NullString
 	var code sql.NullInt32
 	var asn sql.NullInt64
 	var flags uint32
 	refs := make([]sql.NullString, 10)
 
-	dests := []any{&id, &kind, &ts, &outcome, &reason, &mode, &action, &target, &code}
+	dests := []any{&id, &kind, &ts, &outcome, &reason, &mode, &code}
 	for i := range refs {
 		dests = append(dests, &refs[i])
 	}
@@ -199,8 +201,6 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 		Outcome:      riskv1.Event_Outcome(outcome),
 		Reason:       reason.String,
 		Mode:         corev1.Service_Spec_Mode(mode),
-		Action:       action.String,
-		Target:       target.String,
 		UserRef:      getRef(ucorev1.KindUser, refs[0].String, refs[1].String),
 		SessionRef:   getRef(ucorev1.KindSession, refs[2].String, refs[3].String),
 		DeviceRef:    getRef(ucorev1.KindDevice, refs[4].String, refs[5].String),
@@ -562,13 +562,7 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 
 	kinds := riskutils.GetKinds(req.Spec)
 
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	defer tx.Rollback()
-
-	watermark, err := s.getWatermark(ctx, tx, kinds)
+	watermark, err := s.getWatermark(ctx, s.db, kinds)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
@@ -593,9 +587,34 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 		return nil, grpcutils.InvalidArg("The preview range must not exceed %s", maxPreviewRange)
 	}
 
+	var mc *matchCtx
+	isMatchPartial := false
+	if exprs := riskutils.GetMatches(req.Spec); len(exprs) > 0 {
+		mc, err = s.registerExprs(ctx, exprs, now, true)
+		if err != nil {
+			return nil, grpcutils.InvalidArgWithErr(err)
+		}
+
+		lo := from.Add(-getLookback(req.Spec))
+		mc.from, err = s.backfillMatches(ctx, req.Spec, mc, lo, to, maxPreviewBackfill)
+		if err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+		isMatchPartial = mc.from.After(lo)
+	}
+
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	defer tx.Rollback()
+
 	gaps, err := s.getGaps(ctx, tx, kinds, now)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
+	}
+	if gap := mc.getGap(); gap != nil {
+		gaps = append(gaps, gap)
 	}
 
 	m := newMerger(&riskv1.DetectionRule{
@@ -610,7 +629,7 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 		if hi.After(to) {
 			hi = to
 		}
-		if err := s.evaluate(ctx, tx, req.Spec, gaps, lo, hi, m); err != nil {
+		if err := s.evaluate(ctx, tx, req.Spec, mc, gaps, lo, hi, m); err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
 		if m.dropped > 0 {
@@ -629,14 +648,14 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 		TotalCount: uint32(len(items)),
 		From:       pbutils.Timestamp(from),
 		To:         pbutils.Timestamp(to),
-		IsPartial:  hasGap(gaps, from.Add(-getLookback(req.Spec)), to) || watermark.Before(to),
+		IsPartial:  hasGap(gaps, from.Add(-getLookback(req.Spec)), to) || watermark.Before(to) || isMatchPartial,
 	}
 
 	if len(items) > maxPreviewItems {
 		items = items[:maxPreviewItems]
 	}
 
-	if err := s.setEvents(ctx, tx, req.Spec, items); err != nil {
+	if err := s.setEvents(ctx, tx, req.Spec, mc, items); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 

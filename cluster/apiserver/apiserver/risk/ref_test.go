@@ -89,19 +89,27 @@ func TestDetectionRuleRefs(t *testing.T) {
 		return &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_HIGH,
 			Filter: &riskv1.EventFilter{
-				Type: &riskv1.EventFilter_Not{
-					Not: &riskv1.EventFilter{
-						Type: &riskv1.EventFilter_Any_{
-							Any: &riskv1.EventFilter_Any{
-								Of: []*riskv1.EventFilter{userOf(ref)},
+				Type: &riskv1.EventFilter_All_{
+					All: &riskv1.EventFilter_All{
+						Of: []*riskv1.EventFilter{
+							{
+								Type: &riskv1.EventFilter_Not{
+									Not: &riskv1.EventFilter{
+										Type: &riskv1.EventFilter_Any_{
+											Any: &riskv1.EventFilter_Any{
+												Of: []*riskv1.EventFilter{userOf(ref)},
+											},
+										},
+									},
+								},
+							},
+							{
+								Type: &riskv1.EventFilter_Not{
+									Not: userOf(pbutils.Clone(ref).(*metav1.ObjectReference)),
+								},
 							},
 						},
 					},
-				},
-			},
-			Exceptions: []*riskv1.DetectionRule_Spec_Exception{
-				{
-					Filter: userOf(pbutils.Clone(ref).(*metav1.ObjectReference)),
 				},
 			},
 			Type: &riskv1.DetectionRule_Spec_Threshold_{
@@ -121,8 +129,8 @@ func TestDetectionRuleRefs(t *testing.T) {
 	})
 	require.Nil(t, err, "%+v", err)
 	for _, ref := range []*metav1.ObjectReference{
-		rule.Spec.Filter.GetNot().GetAny().Of[0].GetUserRef(),
-		rule.Spec.Exceptions[0].Filter.GetUserRef(),
+		rule.Spec.Filter.GetAll().Of[0].GetNot().GetAny().Of[0].GetUserRef(),
+		rule.Spec.Filter.GetAll().Of[1].GetNot().GetUserRef(),
 	} {
 		assert.Equal(t, usr.Metadata.Uid, ref.Uid)
 		assert.Equal(t, usr.Metadata.Name, ref.Name)
@@ -146,5 +154,5 @@ func TestDetectionRuleRefs(t *testing.T) {
 	req := &riskv1.PreviewDetectionRuleRequest{Spec: newSpec(&metav1.ObjectReference{Name: usr.Metadata.Name})}
 	_, err = srv.PreviewDetectionRule(ctx, req)
 	require.Nil(t, err)
-	assert.Equal(t, usr.Metadata.Uid, req.Spec.Exceptions[0].Filter.GetUserRef().Uid)
+	assert.Equal(t, usr.Metadata.Uid, req.Spec.Filter.GetAll().Of[1].GetNot().GetUserRef().Uid)
 }

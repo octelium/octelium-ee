@@ -38,8 +38,11 @@ func listTriggerMatches(f *riskv1.ResponsePolicy_Spec_Trigger_Filter) []string {
 }
 
 func validateTriggerMatches(ctx context.Context, trigger *riskv1.ResponsePolicy_Spec_Trigger) error {
-	matches := append(listTriggerMatches(trigger.GetRiskLevel().GetFilter()),
-		listTriggerMatches(trigger.GetDetection().GetFilter())...)
+	return validateMatches(ctx, append(listTriggerMatches(trigger.GetRiskLevel().GetFilter()),
+		listTriggerMatches(trigger.GetDetection().GetFilter())...))
+}
+
+func validateMatches(ctx context.Context, matches []string) error {
 	if len(matches) == 0 {
 		return nil
 	}
