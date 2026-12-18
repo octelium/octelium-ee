@@ -21,8 +21,18 @@ import (
 )
 
 func (s *Server) insertResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
-	s.setAuditLog(ctx, rsc)
+	s.setAuditLog(ctx, rsc, nil)
 
+	return s.doInsertResource(ctx, rsc)
+}
+
+func (s *Server) updateResource(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) error {
+	s.setAuditLog(ctx, rsc, oldRsc)
+
+	return s.doInsertResource(ctx, rsc)
+}
+
+func (s *Server) doInsertResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
@@ -38,7 +48,7 @@ func (s *Server) insertResource(ctx context.Context, rsc umetav1.ResourceObjectI
 }
 
 func (s *Server) removeResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
-	s.setAuditLog(ctx, rsc)
+	s.setAuditLog(ctx, rsc, nil)
 
 	if rsc == nil || rsc.GetMetadata() == nil || rsc.GetMetadata().GetUid() == "" {
 		return nil
@@ -68,7 +78,7 @@ func (s *Server) isRemovedResource(rsc umetav1.ResourceObjectI) bool {
 	return ok
 }
 
-func (s *Server) setAuditLog(ctx context.Context, rsc umetav1.ResourceObjectI) {
+func (s *Server) setAuditLog(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) {
 	if rsc == nil {
 		return
 	}
@@ -82,7 +92,7 @@ func (s *Server) setAuditLog(ctx context.Context, rsc umetav1.ResourceObjectI) {
 	}
 
 	select {
-	case s.auditLogItem <- rsc:
+	case s.auditLogItem <- auditLogResource{rsc: rsc, oldRsc: oldRsc}:
 	case <-ctx.Done():
 		return
 	case <-time.After(3 * time.Second):

@@ -38,7 +38,6 @@ import (
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	watchercore "github.com/octelium/octelium/cluster/common/watchers"
-	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
 	"github.com/patrickmn/go-cache"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
@@ -58,7 +57,7 @@ type Server struct {
 	clusterDomain string
 	genCache      *cache.Cache
 	db            *sql.DB
-	auditLogItem  chan umetav1.ResourceObjectI
+	auditLogItem  chan auditLogResource
 	client        plogotlp.GRPCClient
 
 	writeMu     sync.Mutex
@@ -82,7 +81,7 @@ func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Serve
 	ret := &Server{
 		octeliumC:    octeliumC,
 		genCache:     cache.New(cache.NoExpiration, 1*time.Minute),
-		auditLogItem: make(chan umetav1.ResourceObjectI, 10000),
+		auditLogItem: make(chan auditLogResource, 10000),
 		removedUIDs:  cache.New(removedResourceTTL, 10*time.Minute),
 	}
 
@@ -346,7 +345,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.User) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.User) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.User) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -357,7 +356,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Session) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Session) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Session) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -368,7 +367,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Device) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Device) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Device) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -379,7 +378,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Group) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Group) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Group) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -390,7 +389,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Service) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Service) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Service) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -401,7 +400,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Namespace) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Namespace) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Namespace) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -412,7 +411,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Secret) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Secret) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Secret) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -423,7 +422,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Policy) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Policy) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Policy) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -434,7 +433,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.IdentityProvider) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.IdentityProvider) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.IdentityProvider) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -445,7 +444,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Authenticator) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Authenticator) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Authenticator) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -456,7 +455,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Region) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Region) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Region) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -467,7 +466,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Gateway) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Gateway) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Gateway) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -478,7 +477,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *corev1.Credential) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *corev1.Credential) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *corev1.Credential) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -491,7 +490,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.CollectorExporter) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.CollectorExporter) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.CollectorExporter) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -502,7 +501,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.Secret) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.Secret) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.Secret) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -513,7 +512,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.SecretStore) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.SecretStore) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.SecretStore) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -524,7 +523,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.Certificate) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.Certificate) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.Certificate) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -535,7 +534,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.CertificateIssuer) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.CertificateIssuer) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.CertificateIssuer) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -546,7 +545,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.DNSProvider) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.DNSProvider) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.DNSProvider) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -557,7 +556,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.DirectoryProvider) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.DirectoryProvider) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.DirectoryProvider) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -568,7 +567,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.DirectoryProviderUser) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.DirectoryProviderUser) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.DirectoryProviderUser) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -579,7 +578,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.DirectoryProviderGroup) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.DirectoryProviderGroup) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.DirectoryProviderGroup) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -590,7 +589,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *enterprisev1.DeviceManager) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *enterprisev1.DeviceManager) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *enterprisev1.DeviceManager) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -603,7 +602,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.Catalog) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.Catalog) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.Catalog) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -614,7 +613,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.Policy) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.Policy) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.Policy) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -625,7 +624,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.Request) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.Request) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.Request) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -636,7 +635,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.Review) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.Review) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.Review) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -647,7 +646,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.Secret) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.Secret) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.Secret) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -658,7 +657,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.Integration) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.Integration) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.Integration) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -669,7 +668,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.IntegrationIdentity) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.IntegrationIdentity) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.IntegrationIdentity) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -680,7 +679,7 @@ func (s *Server) setResources(ctx context.Context) error {
 		func(ctx context.Context, item *accessv1.IntegrationBinding) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *accessv1.IntegrationBinding) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.IntegrationBinding) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -730,7 +729,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.Workspace) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.Workspace) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.Workspace) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -741,7 +740,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.Template) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.Template) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.Template) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -752,7 +751,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.Space) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.Space) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.Space) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -763,7 +762,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.Membership) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.Membership) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.Membership) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -774,7 +773,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.GitProvider) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.GitProvider) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.GitProvider) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -785,7 +784,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.Secret) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.Secret) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.Secret) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
@@ -796,7 +795,7 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 		func(ctx context.Context, item *cordiumv1.UserSecret) error {
 			return s.insertResource(ctx, item)
 		}, func(ctx context.Context, new, old *cordiumv1.UserSecret) error {
-			return s.insertResource(ctx, new)
+			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *cordiumv1.UserSecret) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {

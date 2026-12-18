@@ -6605,6 +6605,18 @@ export interface AuditLog_Entry {
      * @generated from protobuf field: string method = 8
      */
     method: string;
+    /**
+     * ChangedPaths is the list of the JSON paths of the fields that an update
+     * changed (e.g. `spec.rules` or `spec.authorization.inlinePolicies`). It
+     * never contains the values. A list or a map is a single path, and the
+     * fields of a Secret's `spec` and `data` are reported as `spec` and
+     * `data`. When there are more than 100 paths, they are shortened to their
+     * parent paths (e.g. `spec.config`) until there are at most 100. It is
+     * empty for creations and deletions.
+     *
+     * @generated from protobuf field: repeated string changedPaths = 9
+     */
+    changedPaths: string[];
 }
 /**
  * ListSecretStoreOptions is the list options of the ListSecretStore method.
@@ -26350,7 +26362,8 @@ class AuditLog_Entry$Type extends MessageType<AuditLog_Entry> {
             { no: 5, name: "deviceRef", kind: "message", T: () => ObjectReference },
             { no: 6, name: "package", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 7, name: "service", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 8, name: "method", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 8, name: "method", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 9, name: "changedPaths", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<AuditLog_Entry>): AuditLog_Entry {
@@ -26359,6 +26372,7 @@ class AuditLog_Entry$Type extends MessageType<AuditLog_Entry> {
         message.package = "";
         message.service = "";
         message.method = "";
+        message.changedPaths = [];
         if (value !== undefined)
             reflectionMergePartial<AuditLog_Entry>(this, message, value);
         return message;
@@ -26391,6 +26405,9 @@ class AuditLog_Entry$Type extends MessageType<AuditLog_Entry> {
                     break;
                 case /* string method */ 8:
                     message.method = reader.string();
+                    break;
+                case /* repeated string changedPaths */ 9:
+                    message.changedPaths.push(reader.string());
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -26428,6 +26445,9 @@ class AuditLog_Entry$Type extends MessageType<AuditLog_Entry> {
         /* string method = 8; */
         if (message.method !== "")
             writer.tag(8, WireType.LengthDelimited).string(message.method);
+        /* repeated string changedPaths = 9; */
+        for (let i = 0; i < message.changedPaths.length; i++)
+            writer.tag(9, WireType.LengthDelimited).string(message.changedPaths[i]);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

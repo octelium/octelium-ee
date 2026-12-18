@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/octelium/octelium-ee/cluster/common/diffutils"
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -470,7 +471,7 @@ func TestFilterChangedPrecision(t *testing.T) {
 	assert.True(t, match(fChanged("spec.config"), ev))
 
 	var paths []string
-	for i := range maxChangedPaths + 1 {
+	for i := range diffutils.MaxChangedPaths + 1 {
 		paths = append(paths, fmt.Sprintf("spec.config.f%d", i))
 	}
 	paths = append(paths, "spec.port")
@@ -478,7 +479,7 @@ func TestFilterChangedPrecision(t *testing.T) {
 	ev, err = tst.srv.newResourceEvent(tst.ctx, svcKind, newUpdateEvent(withConfig, svc))
 	require.Nil(t, err)
 	ev.changedPaths = paths
-	ev.data.ChangedPaths = collapseChangedPaths(paths)
+	ev.data.ChangedPaths = diffutils.CollapseChangedPaths(paths)
 	assert.Equal(t, []string{"spec.config", "spec.port"}, ev.data.ChangedPaths)
 
 	assert.True(t, match(fChanged("spec.port"), ev))

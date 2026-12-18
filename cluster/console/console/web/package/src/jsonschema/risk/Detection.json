@@ -2767,6 +2767,13 @@
                 "method": {
                     "type": "string",
                     "description": "Method is the gRPC method name of the API method (e.g. `CreateService`)."
+                },
+                "changedPaths": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "ChangedPaths is the list of the JSON paths of the fields that an update changed (e.g. `spec.rules` or `spec.authorization.inlinePolicies`). It never contains the values. A list or a map is a single path, and the fields of a Secret's `spec` and `data` are reported as `spec` and `data`. When there are more than 100 paths, they are shortened to their parent paths (e.g. `spec.config`) until there are at most 100. It is empty for creations and deletions."
                 }
             },
             "additionalProperties": false,

@@ -156,6 +156,24 @@ const AuditLogDetails = ({ auditLog }: { auditLog: AuditLog }) => {
             </div>
           </div>
         )}
+
+        {entry.changedPaths?.length > 0 && (
+          <div className="col-span-full border-t border-slate-200 pt-3">
+            <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-slate-500">
+              Changed fields
+            </span>
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {entry.changedPaths.map((path) => (
+                <span
+                  key={path}
+                  className="rounded-md border border-slate-200 bg-white px-1.5 py-px font-mono text-[10px] font-semibold leading-4 text-slate-700"
+                >
+                  {path}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );

@@ -506,6 +506,28 @@ describe("Console runtime regressions", () => {
     });
   }
 
+  it("lists the changed fields of an audit log update", async () => {
+    await load("auditLogs");
+    const buttons = page.locator("button[aria-expanded]");
+    await buttons.nth(1).waitFor();
+
+    await buttons.nth(0).click();
+    const changed = page.getByText("Changed fields", { exact: true });
+    await changed.waitFor();
+    const section = changed.locator("..");
+    assert.deepEqual(await section.locator("span.font-mono").allTextContents(), [
+      "spec.groups",
+      "spec.authorization.policies",
+    ]);
+    await buttons.nth(0).click();
+    await changed.waitFor({ state: "detached" });
+
+    await buttons.nth(1).click();
+    await page.getByText("CreateUser", { exact: true }).last().waitFor();
+    assert.equal(await page.getByText("Changed fields", { exact: true }).count(), 0);
+    assert.deepEqual(errors, []);
+  });
+
   it("clears existing copy feedback timers on unmount", async () => {
     await page.addInitScript(() => {
       const timers = new Set();

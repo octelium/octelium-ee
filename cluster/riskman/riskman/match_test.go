@@ -18,6 +18,7 @@ import (
 
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -178,6 +179,25 @@ func TestIngestMatches(t *testing.T) {
 			return nil
 		}))
 	assert.Equal(t, []eventItem{{"auth-1", 11, 2}, {"auth-2", 12, 2}}, events)
+}
+
+func TestMatchAuditLogChangedPaths(t *testing.T) {
+	ts := newTestServer(t)
+
+	newItem := func(paths ...string) *criskv1.ReadLogsResponse_Item {
+		return &criskv1.ReadLogsResponse_Item{
+			Type: &criskv1.ReadLogsResponse_Item_AuditLog{AuditLog: &enterprisev1.AuditLog{
+				Metadata: &metav1.LogMetadata{Id: "audit-1", CreatedAt: pbutils.Timestamp(testBase)},
+				Entry:    &enterprisev1.AuditLog_Entry{Method: "UpdateUser", ChangedPaths: paths},
+			}},
+		}
+	}
+
+	exp := `ctx.auditLog.entry.changedPaths.exists(p, p == "spec.groups" || p.startsWith("spec.authorization"))`
+	assert.True(t, ts.srv.isMatched(ts.ctx, exp, getMatchInput(newItem("spec.groups"))))
+	assert.True(t, ts.srv.isMatched(ts.ctx, exp, getMatchInput(newItem("metadata.labels", "spec.authorization.policies"))))
+	assert.False(t, ts.srv.isMatched(ts.ctx, exp, getMatchInput(newItem("spec.info.firstName"))))
+	assert.False(t, ts.srv.isMatched(ts.ctx, exp, getMatchInput(newItem())))
 }
 
 func TestRunRuleMatchBackfill(t *testing.T) {

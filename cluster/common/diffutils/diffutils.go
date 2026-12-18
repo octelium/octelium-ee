@@ -6,18 +6,17 @@
 //
 // See the LICENSE file in the repository root for full license text.
 
-package notificationman
+package diffutils
 
 import (
 	"slices"
 	"strings"
 
-	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
-	"google.golang.org/protobuf/proto"
+	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"google.golang.org/protobuf/reflect/protoreflect"
 )
 
-const maxChangedPaths = 100
+const MaxChangedPaths = 100
 
 var excludedChangedPaths = []string{
 	"metadata.resourceVersion",
@@ -27,13 +26,20 @@ var excludedChangedPaths = []string{
 	"metadata.actorOperation",
 }
 
-func getChangedPaths(kind *notificationutils.Kind, oldMsg, newMsg proto.Message) []string {
-	if oldMsg == nil || newMsg == nil {
+func GetChangedPaths(oldObj, newObj umetav1.ResourceObjectI) []string {
+	if oldObj == nil || newObj == nil {
+		return nil
+	}
+
+	oldMsg := oldObj.ProtoReflect()
+	newMsg := newObj.ProtoReflect()
+	if !oldMsg.IsValid() || !newMsg.IsValid() ||
+		oldMsg.Descriptor().FullName() != newMsg.Descriptor().FullName() {
 		return nil
 	}
 
 	var ret []string
-	diffMessages("", oldMsg.ProtoReflect(), newMsg.ProtoReflect(), &ret)
+	diffMessages("", oldMsg, newMsg, &ret)
 
 	ret = slices.DeleteFunc(ret, func(pth string) bool {
 		return slices.ContainsFunc(excludedChangedPaths, func(excluded string) bool {
@@ -41,11 +47,15 @@ func getChangedPaths(kind *notificationutils.Kind, oldMsg, newMsg proto.Message)
 		})
 	})
 
-	if notificationutils.IsSecretKind(kind.Kind) {
+	if isSecret(newMsg.Descriptor()) {
 		ret = getSecretChangedPaths(ret)
 	}
 
 	return ret
+}
+
+func isSecret(md protoreflect.MessageDescriptor) bool {
+	return strings.HasSuffix(string(md.Name()), "Secret")
 }
 
 func getSecretChangedPaths(paths []string) []string {
@@ -70,8 +80,8 @@ func getSecretChangedPaths(paths []string) []string {
 	return ret
 }
 
-func collapseChangedPaths(paths []string) []string {
-	if len(paths) <= maxChangedPaths {
+func CollapseChangedPaths(paths []string) []string {
+	if len(paths) <= MaxChangedPaths {
 		return paths
 	}
 
@@ -91,7 +101,7 @@ func collapseChangedPaths(paths []string) []string {
 			}
 		}
 
-		if len(ret) <= maxChangedPaths {
+		if len(ret) <= MaxChangedPaths {
 			return ret
 		}
 	}

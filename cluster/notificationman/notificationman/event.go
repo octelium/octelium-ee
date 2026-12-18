@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/octelium/octelium-ee/cluster/common/diffutils"
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
@@ -218,8 +219,8 @@ func (s *Server) newResourceEvent(ctx context.Context,
 	}
 
 	if ret.action == notificationutils.ActionUpdated {
-		ret.changedPaths = getChangedPaths(kind, ret.oldObj, ret.obj)
-		ret.data.ChangedPaths = collapseChangedPaths(ret.changedPaths)
+		ret.changedPaths = diffutils.GetChangedPaths(ret.oldObj, ret.obj)
+		ret.data.ChangedPaths = diffutils.CollapseChangedPaths(ret.changedPaths)
 	}
 
 	if ret.data.Object, err = getEventObject(kind, ret.obj); err != nil {

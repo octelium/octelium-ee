@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/doug-martin/goqu/v9"
+	"github.com/octelium/octelium-ee/cluster/common/diffutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -29,6 +30,11 @@ import (
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
+type auditLogResource struct {
+	rsc    umetav1.ResourceObjectI
+	oldRsc umetav1.ResourceObjectI
+}
+
 func (s *Server) startProcessAuditLogLoop(ctx context.Context) {
 	defer zap.L().Debug("Exiting process loop")
 
@@ -37,12 +43,12 @@ func (s *Server) startProcessAuditLogLoop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case lr := <-s.auditLogItem:
-			s.processAuditLog(ctx, lr)
+			s.processAuditLog(ctx, lr.rsc, lr.oldRsc)
 		}
 	}
 }
 
-func (s *Server) processAuditLog(ctx context.Context, rsc umetav1.ResourceObjectI) error {
+func (s *Server) processAuditLog(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) error {
 
 	if rsc == nil || rsc.GetMetadata() == nil || rsc.GetMetadata().ActorRef == nil {
 		return nil
@@ -94,14 +100,15 @@ func (s *Server) processAuditLog(ctx context.Context, rsc umetav1.ResourceObject
 		},
 
 		Entry: &enterprisev1.AuditLog_Entry{
-			ResourceRef: umetav1.GetObjectReference(rsc),
-			SessionRef:  rsc.GetMetadata().ActorRef,
-			Operation:   operation,
-			UserRef:     sess.Status.UserRef,
-			DeviceRef:   sess.Status.DeviceRef,
-			Package:     pkg,
-			Service:     svc,
-			Method:      method,
+			ResourceRef:  umetav1.GetObjectReference(rsc),
+			SessionRef:   rsc.GetMetadata().ActorRef,
+			Operation:    operation,
+			UserRef:      sess.Status.UserRef,
+			DeviceRef:    sess.Status.DeviceRef,
+			Package:      pkg,
+			Service:      svc,
+			Method:       method,
+			ChangedPaths: diffutils.CollapseChangedPaths(diffutils.GetChangedPaths(oldRsc, rsc)),
 		},
 	}
 

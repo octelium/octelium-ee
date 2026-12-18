@@ -184,6 +184,26 @@ const Logs = () => (
   </>
 );
 
+const AuditLogs = () => (
+  <>
+    <AuditLogC
+      auditLog={AuditLog.create({
+        metadata: { id: "updated" },
+        entry: {
+          method: "UpdateUser",
+          changedPaths: ["spec.groups", "spec.authorization.policies"],
+        },
+      })}
+    />
+    <AuditLogC
+      auditLog={AuditLog.create({
+        metadata: { id: "created" },
+        entry: { method: "CreateUser" },
+      })}
+    />
+  </>
+);
+
 const Fixture = () => (
   <Provider store={store}>
     <MotionConfig reducedMotion="user">
@@ -215,6 +235,8 @@ const Fixture = () => (
               <Copy />
             ) : scenario === "logs" ? (
               <Logs />
+            ) : scenario === "auditLogs" ? (
+              <AuditLogs />
             ) : scenario === "motion" ? (
               <>
                 <ListLoading label="sessions" />

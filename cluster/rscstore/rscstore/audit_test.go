@@ -17,10 +17,12 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -28,8 +30,10 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/grpc/test/bufconn"
+	"google.golang.org/protobuf/proto"
 )
 
 type auditCaptureServer struct {
@@ -147,7 +151,7 @@ func TestProcessAuditLogExportsEnrichedAuditLog(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource)
+	err := env.srv.processAuditLog(env.ctx, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -193,7 +197,7 @@ func TestProcessAuditLogMalformedOperationDoesNotPanic(t *testing.T) {
 
 	var err error
 	if !assert.NotPanics(t, func() {
-		err = env.srv.processAuditLog(env.ctx, resource)
+		err = env.srv.processAuditLog(env.ctx, resource, nil)
 	}) {
 		return
 	}
@@ -232,7 +236,7 @@ func TestProcessAuditLogSkipsUserAPIResources(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource)
+	err := env.srv.processAuditLog(env.ctx, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -264,7 +268,7 @@ func TestProcessAuditLogMissingActorSessionStillExports(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource)
+	err := env.srv.processAuditLog(env.ctx, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -293,7 +297,7 @@ func TestProcessAuditLogWithoutActorDoesNothing(t *testing.T) {
 		Status:     &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource)
+	err := env.srv.processAuditLog(env.ctx, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -316,7 +320,7 @@ func TestSetAuditLogQueuesOnlyResourcesWithActor(t *testing.T) {
 		Spec:       &corev1.User_Spec{},
 		Status:     &corev1.User_Status{},
 	}
-	env.srv.setAuditLog(env.ctx, withoutActor)
+	env.srv.setAuditLog(env.ctx, withoutActor, nil)
 	assert.Zero(t, len(env.srv.auditLogItem))
 
 	withActor := &corev1.User{
@@ -327,7 +331,7 @@ func TestSetAuditLogQueuesOnlyResourcesWithActor(t *testing.T) {
 		Status:     &corev1.User_Status{},
 	}
 	withActor.Metadata.ActorRef = &metav1.ObjectReference{Uid: vutils.UUIDv4()}
-	env.srv.setAuditLog(env.ctx, withActor)
+	env.srv.setAuditLog(env.ctx, withActor, nil)
 	assert.Equal(t, 1, len(env.srv.auditLogItem))
 }
 
@@ -380,7 +384,7 @@ func TestAuditQueueProcessingLifecycle(t *testing.T) {
 		env.srv.startProcessAuditLogLoop(ctx)
 	}()
 
-	env.srv.auditLogItem <- nil
+	env.srv.auditLogItem <- auditLogResource{}
 	var want []string
 	for _, name := range []string{"first-queued-user", "second-queued-user"} {
 		usr := &corev1.User{
@@ -440,8 +444,8 @@ func TestAuditExportFailureAndRecovery(t *testing.T) {
 			return plogotlp.NewExportResponse(), nil
 		},
 	}
-	assert.ErrorIs(t, env.srv.processAuditLog(env.ctx, usr), wantErr)
-	assert.NoError(t, env.srv.processAuditLog(env.ctx, usr))
+	assert.ErrorIs(t, env.srv.processAuditLog(env.ctx, usr, nil), wantErr)
+	assert.NoError(t, env.srv.processAuditLog(env.ctx, usr, nil))
 	assert.Equal(t, 2, calls)
 }
 
@@ -451,14 +455,14 @@ func TestAuditQueueBackpressure(t *testing.T) {
 		Metadata: newRscStoreMetadata("queued-actor", time.Now()),
 	}
 	usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: vutils.UUIDv4()}
-	srv := &Server{auditLogItem: make(chan umetav1.ResourceObjectI, 1)}
+	srv := &Server{auditLogItem: make(chan auditLogResource, 1)}
 
 	for _, itm := range []umetav1.ResourceObjectI{nil, &corev1.User{},
 		&corev1.User{Metadata: &metav1.Metadata{}}} {
-		srv.setAuditLog(context.Background(), itm)
+		srv.setAuditLog(context.Background(), itm, nil)
 	}
 	assert.Empty(t, srv.auditLogItem)
-	srv.auditLogItem <- usr
+	srv.auditLogItem <- auditLogResource{rsc: usr}
 
 	t.Run("Canceled", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
@@ -466,7 +470,7 @@ func TestAuditQueueBackpressure(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			srv.setAuditLog(ctx, usr)
+			srv.setAuditLog(ctx, usr, nil)
 		}()
 		select {
 		case <-done:
@@ -480,14 +484,190 @@ func TestAuditQueueBackpressure(t *testing.T) {
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			srv.setAuditLog(context.Background(), usr)
+			srv.setAuditLog(context.Background(), usr, nil)
 		}()
 		select {
 		case <-done:
 		case <-time.After(5 * time.Second):
 			t.Fatal("Full audit queue blocked indefinitely")
 		}
-		assert.Same(t, usr, <-srv.auditLogItem)
+		assert.Same(t, usr, (<-srv.auditLogItem).rsc)
 		assert.Empty(t, srv.auditLogItem)
 	})
+}
+
+func TestProcessAuditLogChangedPaths(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+
+	capture := setAuditCaptureClient(t, env)
+	session, _, _ := insertAuditActorSession(t, env)
+
+	getAuditLog := func() *enterprisev1.AuditLog {
+		t.Helper()
+		select {
+		case itm := <-capture.itemCh:
+			return itm
+		case <-time.After(3 * time.Second):
+			t.Fatal("Audit log was not exported")
+			return nil
+		}
+	}
+
+	usr := &corev1.User{
+		ApiVersion: ucorev1.APIVersion,
+		Kind:       ucorev1.KindUser,
+		Metadata:   newRscStoreMetadata("changed-paths-user", time.Now()),
+		Spec:       &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Groups: []string{"dev"}},
+		Status:     &corev1.User_Status{},
+	}
+	usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: session.Metadata.Uid}
+	usr.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/CreateUser"
+
+	updated := proto.Clone(usr).(*corev1.User)
+	updated.Metadata.LastResourceVersion = usr.Metadata.ResourceVersion
+	updated.Metadata.ResourceVersion = vutils.UUIDv7()
+	updated.Metadata.UpdatedAt = pbutils.Now()
+	updated.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/UpdateUser"
+	updated.Spec.Groups = append(updated.Spec.Groups, "admins")
+	updated.Spec.Authorization = &corev1.User_Spec_Authorization{Policies: []string{"allow-all"}}
+
+	require.NoError(t, env.srv.processAuditLog(env.ctx, usr, nil))
+	assert.Empty(t, getAuditLog().Entry.ChangedPaths)
+
+	require.NoError(t, env.srv.processAuditLog(env.ctx, updated, usr))
+	auditLog := getAuditLog()
+	assert.Equal(t, "UpdateUser", auditLog.Entry.Method)
+	assert.Equal(t, []string{"spec.groups", "spec.authorization.policies"}, auditLog.Entry.ChangedPaths)
+
+	sec := &corev1.Secret{
+		ApiVersion: ucorev1.APIVersion,
+		Kind:       ucorev1.KindSecret,
+		Metadata:   newRscStoreMetadata("changed-paths-secret", time.Now()),
+		Spec:       &corev1.Secret_Spec{},
+		Data:       &corev1.Secret_Data{Type: &corev1.Secret_Data_Value{Value: "old-s3cr3t"}},
+	}
+	sec.Metadata.ActorRef = &metav1.ObjectReference{Uid: session.Metadata.Uid}
+	sec.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/UpdateSecret"
+
+	secUpdated := proto.Clone(sec).(*corev1.Secret)
+	secUpdated.Metadata.ResourceVersion = vutils.UUIDv7()
+	secUpdated.Data.Type = &corev1.Secret_Data_Value{Value: "new-s3cr3t"}
+
+	require.NoError(t, env.srv.processAuditLog(env.ctx, secUpdated, sec))
+	auditLog = getAuditLog()
+	assert.Equal(t, []string{"data"}, auditLog.Entry.ChangedPaths)
+	logJSON, err := pbutils.MarshalJSON(auditLog, false)
+	require.NoError(t, err)
+	assert.NotContains(t, string(logJSON), "s3cr3t")
+}
+
+func TestSetAuditLogQueuesOldResource(t *testing.T) {
+	srv := &Server{auditLogItem: make(chan auditLogResource, 2)}
+
+	usr := &corev1.User{
+		Kind:     ucorev1.KindUser,
+		Metadata: newRscStoreMetadata("queued-old", time.Now()),
+	}
+	usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: vutils.UUIDv4()}
+	old := proto.Clone(usr).(*corev1.User)
+
+	srv.setAuditLog(context.Background(), usr, old)
+	srv.setAuditLog(context.Background(), usr, nil)
+
+	itm := <-srv.auditLogItem
+	assert.Same(t, usr, itm.rsc)
+	assert.Same(t, old, itm.oldRsc)
+
+	itm = <-srv.auditLogItem
+	assert.Same(t, usr, itm.rsc)
+	assert.Nil(t, itm.oldRsc)
+}
+
+func TestAuditLogChangedPathsFromWatch(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+
+	capture := setAuditCaptureClient(t, env)
+	session, userRef, _ := insertAuditActorSession(t, env)
+
+	ctx, cancel := context.WithCancel(env.ctx)
+	t.Cleanup(cancel)
+	go env.srv.startProcessAuditLogLoop(ctx)
+	require.NoError(t, env.srv.setResources(ctx))
+
+	refJSON, err := pbutils.MarshalJSON(umetav1.GetObjectReference(session), false)
+	require.NoError(t, err)
+
+	actorCtx := func(method string) context.Context {
+		return metadata.AppendToOutgoingContext(ctx,
+			"x-octelium-session-ref", string(refJSON),
+			"x-octelium-req-path", "/octelium.api.main.core.v1.MainService/"+method)
+	}
+
+	getAuditLog := func(uid string) *enterprisev1.AuditLog {
+		t.Helper()
+		for {
+			select {
+			case itm := <-capture.itemCh:
+				if itm.Entry.ResourceRef.GetUid() == uid {
+					return itm
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatal("Audit log was not exported")
+				return nil
+			}
+		}
+	}
+
+	core := env.srv.octeliumC.CoreC()
+
+	plcy, err := core.CreatePolicy(actorCtx("CreatePolicy"), &corev1.Policy{
+		ApiVersion: ucorev1.APIVersion,
+		Kind:       ucorev1.KindPolicy,
+		Metadata:   &metav1.Metadata{Name: "audit-changed-paths-" + utilrand.GetRandomStringCanonical(6)},
+		Spec: &corev1.Policy_Spec{
+			Rules: []*corev1.Policy_Spec_Rule{
+				{
+					Effect: corev1.Policy_Spec_Rule_DENY,
+					Condition: &corev1.Condition{
+						Type: &corev1.Condition_Match{Match: `ctx.user.spec.type == "WORKLOAD"`},
+					},
+				},
+			},
+		},
+		Status: &corev1.Policy_Status{},
+	})
+	require.NoError(t, err)
+	uid := plcy.Metadata.Uid
+
+	auditLog := getAuditLog(uid)
+	assert.Equal(t, "CreatePolicy", auditLog.Entry.Method)
+	assert.Equal(t, userRef.Uid, auditLog.Entry.UserRef.GetUid())
+	assert.Empty(t, auditLog.Entry.ChangedPaths)
+
+	plcy.Spec.Rules[0].Effect = corev1.Policy_Spec_Rule_ALLOW
+	plcy, err = core.UpdatePolicy(actorCtx("UpdatePolicy"), plcy)
+	require.NoError(t, err)
+
+	auditLog = getAuditLog(uid)
+	assert.Equal(t, "UpdatePolicy", auditLog.Entry.Method)
+	assert.Equal(t, []string{"spec.rules"}, auditLog.Entry.ChangedPaths)
+
+	plcy.Metadata.Description = "new description"
+	plcy, err = core.UpdatePolicy(actorCtx("UpdatePolicy"), plcy)
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"metadata.description"}, getAuditLog(uid).Entry.ChangedPaths)
+
+	plcy.Metadata.Description = ""
+	_, err = core.UpdatePolicy(ctx, plcy)
+	require.NoError(t, err)
+
+	_, err = core.DeletePolicy(actorCtx("DeletePolicy"), &rmetav1.DeleteOptions{Uid: uid})
+	require.NoError(t, err)
+
+	auditLog = getAuditLog(uid)
+	assert.Equal(t, "DeletePolicy", auditLog.Entry.Method)
+	assert.Empty(t, auditLog.Entry.ChangedPaths)
 }
