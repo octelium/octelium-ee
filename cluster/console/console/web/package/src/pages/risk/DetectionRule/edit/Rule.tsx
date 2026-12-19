@@ -270,8 +270,8 @@ const NewValueEdit = (props: {
 const StepCard = (props: {
   index: number;
   title: string;
-  value?: RiskP.EventFilter;
-  onChange: (value?: RiskP.EventFilter) => void;
+  value?: RiskP.DetectionRule_Spec_Condition;
+  onChange: (value?: RiskP.DetectionRule_Spec_Condition) => void;
   children?: React.ReactNode;
 }) => (
   <li className="flex min-w-0 flex-col gap-3 rounded-lg border border-slate-200 bg-slate-50/40 px-3 py-3">

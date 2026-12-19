@@ -1,4 +1,5 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
+import TimeAgo from "@/components/TimeAgo";
 import RpcError from "@/components/RpcError";
 import { ResourceEdit } from "@/components/ResourceLayout/ResourceEdit";
 import { twMerge } from "@/lib/utils";
@@ -102,19 +103,21 @@ const Edit = (props: {
         title="Publish the risk to Policies"
         description={
           <>
-            Copies the risk level of every User and Session to their{" "}
-            <Code>status.risk</Code> field, where Policies can use it, for
-            instance <Code>ctx.session.status.risk.level in ["HIGH", "CRITICAL"]</Code>.
-            A published level ends by itself when the risk expires.
+            Publishes the score and level of each User and Session in{" "}
+            <Code>status.risk</Code>. Policies can check{" "}
+            <Code>ctx.user.status.risk.score &gt;= 70</Code> or{" "}
+            <Code>ctx.session.status.risk.level in ["HIGH", "CRITICAL"]</Code>.
+            The published score expires 10 minutes after the score changes or
+            when the risk ends, whichever comes first.
           </>
         }
       >
         <ToggleRow
-          label="Publish risk levels"
+          label="Publish risk scores and levels"
           checked={published}
           tone={published ? "success" : "warning"}
           on="Policies can deny or step up the access of risky Users and Sessions."
-          off="The risk is only visible in the console and to Response Policies."
+          off="The published risk is removed. Detections and Response Policies still work."
           onChange={(checked) =>
             update((value) => {
               value.publication = checked
@@ -135,13 +138,19 @@ const Edit = (props: {
           checked={!responsesOff}
           tone={responsesOff ? "warning" : "success"}
           on="Response Policies create Response Actions according to their mode."
-          off="No Response Policy creates any Response Action and none of the pending ones can be approved. Those in effect are kept until they end."
+          off="Pending policy actions are cancelled. Existing effects and manual actions are unaffected. Re-enabling policies only applies to newly active Detections."
           onChange={(checked) =>
             update((value) => {
               getResponse(value).isDisabled = !checked;
             })
           }
         />
+        {!responsesOff && req.status?.responseEnabledAt && (
+          <p className="text-xs text-slate-500">
+            Last enabled <TimeAgo rfc3339={req.status.responseEnabledAt} />.
+            Detections already active at that time are skipped.
+          </p>
+        )}
       </ConfigSection>
 
       <ConfigSection
@@ -223,7 +232,7 @@ export default () => {
       noPostUpdateToast
       noMetadata
       onUpdateDone={() => {
-        invalidateKey(["risk", "clusterconfig"]);
+        invalidateKey(["risk"]);
         notifications.show({
           color: "green",
           message: "Risk ClusterConfig successfully updated",

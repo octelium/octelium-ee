@@ -6,23 +6,29 @@ import {
 import StatusBadge from "@/components/StatusBadge";
 import { SEVERITY_META } from "../common";
 import { describeResult } from "./result";
-import { detectionRuleRef, detectionUserRef, reviewMeta } from "./shared";
+import {
+  detectionRuleRef,
+  detectionUserRef,
+  stateMeta,
+  triageMeta,
+} from "./shared";
 
 export const LabelComponent = (props: { item: RiskP.Detection }) => {
   const { item } = props;
   const status = item.status;
   const severity = status?.severity ? SEVERITY_META[status.severity] : undefined;
-  const review = reviewMeta(item);
+  const triage = triageMeta(item);
+  const state = stateMeta(item);
   const ruleRef = detectionRuleRef(item);
   const userRef = detectionUserRef(item);
 
   return (
     <ResourceListLabelWrap>
       {severity && <StatusBadge label={severity.label} tone={severity.tone} compact />}
-      <StatusBadge label={review.label} tone={review.tone} compact />
+      <StatusBadge label={state.label} tone={state.tone} compact />
+      <StatusBadge label={triage.label} tone={triage.tone} compact />
       {ruleRef && <ResourceListLabel itemRef={ruleRef} />}
       {userRef && <ResourceListLabel itemRef={userRef} />}
-      {!userRef && status?.sourceIP && <ResourceListLabel>{status.sourceIP}</ResourceListLabel>}
       <ResourceListLabel>{describeResult(status)}</ResourceListLabel>
       {status?.mitreTechniqueIDs.map((id) => (
         <ResourceListLabel key={id}>{id}</ResourceListLabel>

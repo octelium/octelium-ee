@@ -54,7 +54,8 @@ const completions = new Map<CELContext, Extension>();
 const completionOf = (context: CELContext) => {
   let completion = completions.get(context);
   if (!completion) {
-    completion = schemaAutocomplete(celContexts[context].schema);
+    const { schema, excludedFunctions } = celContexts[context];
+    completion = schemaAutocomplete(schema, excludedFunctions);
     completions.set(context, completion);
   }
   return completion;
@@ -212,7 +213,11 @@ const Reference = (props: {
             />
           ))
       : tab === "functions"
-        ? CEL_FUNCTIONS.filter((item) => hit(item.name, item.description)).map(
+        ? CEL_FUNCTIONS.filter(
+            (item) =>
+              !celContexts[props.context].excludedFunctions?.includes(item.name) &&
+              hit(item.name, item.description),
+          ).map(
             (item) => (
               <ReferenceItem
                 key={item.name}

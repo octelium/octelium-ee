@@ -2,14 +2,14 @@ import { Duration } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { twMerge } from "@/lib/utils";
 import { useFormIssues } from "@/utils/forms";
-import { Checkbox, NumberInput, SegmentedControl } from "@mantine/core";
+import { Checkbox, NumberInput } from "@mantine/core";
 import {
   Eye,
   FilePlus2,
   Gauge,
+  KeyRound,
   LogOut,
   ShieldBan,
-  Siren,
   UserRound,
   Workflow,
   Zap,
@@ -23,7 +23,6 @@ import {
   EffectKind,
   MODE_META,
   newEffect,
-  RiskLevel,
 } from "../common";
 import {
   EditSection,
@@ -31,22 +30,19 @@ import {
   InfoCallout,
   IssuesBox,
   RadioCards,
-  SeverityPicker,
 } from "../edit";
 import { RestrictEdit } from "../ResponseAction/EffectEdit";
-import { newLeaf } from "./filter";
+import { isConditionBound, newLeaf } from "./filter";
 import { FilterEdit } from "./FilterEdit";
 import {
   DEFAULT_MAX_ACTIONS_PER_HOUR,
   MAX_ACTIONS_PER_HOUR,
-  describeTrigger,
+  describeCondition,
   responsePolicyIssues,
 } from "./rules";
 
 const EntityKind = RiskP.EntityRisk_Kind;
 const Mode = RiskP.ResponsePolicy_Spec_Mode;
-
-type TriggerKind = NonNullable<RiskP.ResponsePolicy_Spec_Trigger["type"]["oneofKind"]>;
 
 const EXCLUSIVE: Partial<Record<EffectKind, EffectKind>> = {
   revokeSessions: "requireReauthentication",
@@ -64,18 +60,8 @@ const restrictEffect = (hours: number) =>
     },
   });
 
-const riskLevelTrigger = (kind: RiskP.EntityRisk_Kind, minLevel: number) =>
-  RiskP.ResponsePolicy_Spec_Trigger.create({
-    type: { oneofKind: "riskLevel", riskLevel: { kind, minLevel } },
-  });
-
-const detectionTrigger = (minSeverity: RiskP.Severity) =>
-  RiskP.ResponsePolicy_Spec_Trigger.create({
-    type: {
-      oneofKind: "detection",
-      detection: { filter: newLeaf({ oneofKind: "minSeverity", minSeverity }) },
-    },
-  });
+const severityCondition = (minSeverity: RiskP.Severity) =>
+  newLeaf({ oneofKind: "minSeverity", minSeverity });
 
 type Preset = {
   id: string;
@@ -88,12 +74,12 @@ type Preset = {
 const PRESETS: Preset[] = [
   {
     id: "observe",
-    label: "Observe risky Users",
-    description: "Record what would be restricted at high risk",
+    label: "Observe severe Detections",
+    description: "Record what high Detections would restrict",
     icon: Eye,
     build: () => ({
       mode: Mode.REPORT_ONLY,
-      trigger: riskLevelTrigger(EntityKind.USER, RiskLevel.HIGH),
+      condition: severityCondition(RiskP.Severity.HIGH),
       target: EntityKind.USER,
       effects: [restrictEffect(1)],
     }),
@@ -101,11 +87,11 @@ const PRESETS: Preset[] = [
   {
     id: "restrict",
     label: "Restrict on approval",
-    description: "High-risk Users lose access once approved",
+    description: "High Detections restrict the User once approved",
     icon: ShieldBan,
     build: () => ({
       mode: Mode.REQUIRE_APPROVAL,
-      trigger: riskLevelTrigger(EntityKind.USER, RiskLevel.HIGH),
+      condition: severityCondition(RiskP.Severity.HIGH),
       target: EntityKind.USER,
       effects: [restrictEffect(4)],
     }),
@@ -113,25 +99,33 @@ const PRESETS: Preset[] = [
   {
     id: "revoke",
     label: "Revoke critical Sessions",
-    description: "Sign out a Session at critical risk",
+    description: "Sign out the Session of a critical Detection",
     icon: LogOut,
     build: () => ({
       mode: Mode.AUTOMATIC,
-      trigger: riskLevelTrigger(EntityKind.SESSION, RiskLevel.CRITICAL),
+      condition: severityCondition(RiskP.Severity.CRITICAL),
       target: EntityKind.SESSION,
       effects: [newEffect("revokeSessions")],
     }),
   },
   {
-    id: "detection",
-    label: "React to Detections",
-    description: "Act on high and critical Detections",
-    icon: Siren,
+    id: "confident",
+    label: "Re-authenticate on confident Detections",
+    description: "Ask again for credentials once approved",
+    icon: KeyRound,
     build: () => ({
       mode: Mode.REQUIRE_APPROVAL,
-      trigger: detectionTrigger(RiskP.Severity.HIGH),
+      condition: newLeaf({
+        oneofKind: "all",
+        all: {
+          of: [
+            severityCondition(RiskP.Severity.MEDIUM),
+            newLeaf({ oneofKind: "minConfidence", minConfidence: 80 }),
+          ],
+        },
+      }),
       target: EntityKind.USER,
-      effects: [restrictEffect(1)],
+      effects: [newEffect("requireReauthentication")],
     }),
   },
   {
@@ -218,11 +212,10 @@ const Edit = (props: {
   const spec = req.spec;
   const issues = responsePolicyIssues(spec);
   useFormIssues(issues);
-  const trigger = spec.trigger?.type;
-  const isUserRisk =
-    trigger?.oneofKind === "riskLevel" && trigger.riskLevel.kind === EntityKind.USER;
+  const isUnbound =
+    spec.mode === Mode.AUTOMATIC && !isConditionBound(spec.condition);
 
-  if (!trigger?.oneofKind && !spec.mode && !item.metadata?.uid) {
+  if (!spec.condition && !spec.mode && !item.metadata?.uid) {
     return (
       <div className="@container flex w-full flex-col gap-3 rounded-xl border border-dashed border-slate-300 bg-slate-50/50 px-4 py-5">
         <span className="flex flex-col">
@@ -259,7 +252,7 @@ const Edit = (props: {
         label="Response Policy enabled"
         disabled={spec.isDisabled}
         enabledText="Matching Users and Sessions get its Response Actions."
-        disabledText="No Response Action is created. The existing ones are kept."
+        disabledText="No new Response Actions are created. Actions that have not started are cancelled."
         onChange={(disabled) => {
           spec.isDisabled = disabled;
           updateReq();
@@ -267,9 +260,10 @@ const Edit = (props: {
       />
 
       <InfoCallout>
-        {describeTrigger(spec)}, this Response Policy creates a Response Action
-        for each of its effects. The Users and Groups protected in the risk
-        ClusterConfig are never acted upon.
+        {describeCondition(spec)}, this Response Policy creates a Response
+        Action for each of its effects. It responds once to every Detection.
+        The Users and Groups protected in the risk ClusterConfig are never acted
+        upon.
       </InfoCallout>
 
       <EditSection
@@ -292,116 +286,44 @@ const Edit = (props: {
             updateReq();
           }}
         />
-        {spec.mode === Mode.AUTOMATIC && (
-          <NumberInput
-            className="max-w-xs"
-            label="Automatic Response Actions per hour"
-            description="Beyond it, they wait for an approval instead, which limits the damage of a false positive."
-            placeholder={`Default: ${DEFAULT_MAX_ACTIONS_PER_HOUR}`}
-            min={0}
-            max={MAX_ACTIONS_PER_HOUR}
-            allowDecimal={false}
-            allowNegative={false}
-            value={spec.maxActionsPerHour || ""}
-            onChange={(value) => {
-              spec.maxActionsPerHour = typeof value === "number" ? value : 0;
-              updateReq();
-            }}
-          />
-        )}
-      </EditSection>
-
-      <EditSection icon={Zap} title="Trigger" hint={describeTrigger(spec)}>
-        <SegmentedControl
-          className="w-fit"
-          size="xs"
-          aria-label="Trigger"
-          value={trigger?.oneofKind ?? ""}
-          data={[
-            { value: "riskLevel", label: "Risk level" },
-            { value: "detection", label: "Detections" },
-          ]}
+        <NumberInput
+          className="max-w-xs"
+          label="Response Actions per hour"
+          description="A hard limit in every mode, which limits the damage of a false positive. A Detection whose Response Actions do not all fit gets none."
+          placeholder={`Default: ${DEFAULT_MAX_ACTIONS_PER_HOUR}`}
+          min={0}
+          max={MAX_ACTIONS_PER_HOUR}
+          allowDecimal={false}
+          allowNegative={false}
+          value={spec.maxActionsPerHour || ""}
           onChange={(value) => {
-            spec.trigger =
-              (value as TriggerKind) === "riskLevel"
-                ? riskLevelTrigger(spec.target || EntityKind.USER, RiskLevel.HIGH)
-                : detectionTrigger(RiskP.Severity.HIGH);
+            spec.maxActionsPerHour = typeof value === "number" ? value : 0;
             updateReq();
           }}
         />
-        {trigger?.oneofKind === "riskLevel" && (
-          <>
-            <p className="text-xs leading-5 text-slate-600">
-              It matches once when a User or a Session reaches the level, and
-              again only after its risk drops and rises again.
-            </p>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-slate-800">Risk of</span>
-              <SegmentedControl
-                className="w-fit"
-                size="xs"
-                aria-label="Risk of"
-                value={`${trigger.riskLevel.kind}`}
-                data={[
-                  { value: `${EntityKind.USER}`, label: "Users" },
-                  { value: `${EntityKind.SESSION}`, label: "Sessions" },
-                ]}
-                onChange={(value) => {
-                  trigger.riskLevel.kind = Number(value);
-                  if (trigger.riskLevel.kind === EntityKind.USER) spec.target = EntityKind.USER;
-                  updateReq();
-                }}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <span className="text-xs font-semibold text-slate-800">Reaches at least</span>
-              <SeverityPicker
-                label="Minimum risk level"
-                hideDescriptions
-                value={trigger.riskLevel.minLevel || undefined}
-                onChange={(value) => {
-                  trigger.riskLevel.minLevel = value;
-                  updateReq();
-                }}
-              />
-            </div>
-            <FilterField
-              label={isUserRisk ? "Only the Users where" : "Only the Sessions where"}
-            >
-              <FilterEdit
-                isDetection={false}
-                value={trigger.riskLevel.filter}
-                emptyLabel={
-                  isUserRisk
-                    ? "Optional. Every User that reaches the level matches."
-                    : "Optional. Every Session that reaches the level matches."
-                }
-                onChange={(value) => {
-                  trigger.riskLevel.filter = value;
-                  updateReq();
-                }}
-              />
-            </FilterField>
-          </>
+      </EditSection>
+
+      <EditSection icon={Zap} title="Which Detections" hint={describeCondition(spec)}>
+        <p className="text-xs leading-5 text-slate-600">
+          It is evaluated once, when a Detection becomes active. The manual
+          Detections never match.
+        </p>
+        {isUnbound && (
+          <InfoCallout>
+            An automatic Response Policy must only respond to chosen Detection Rules. Add a Detection Rule
+            condition, or one of several within an Any group.
+          </InfoCallout>
         )}
-        {trigger?.oneofKind === "detection" && (
-          <>
-            <p className="text-xs leading-5 text-slate-600">
-              It matches once for every new Detection.
-            </p>
-            <FilterField label="Only the Detections where">
-              <FilterEdit
-                isDetection
-                value={trigger.detection.filter}
-                emptyLabel="Add at least one condition, such as a Detection Rule or the lowest severity."
-                onChange={(value) => {
-                  trigger.detection.filter = value;
-                  updateReq();
-                }}
-              />
-            </FilterField>
-          </>
-        )}
+        <FilterField label="Only the Detections where">
+          <FilterEdit
+            value={spec.condition}
+            emptyLabel="Optional. Every Detection matches."
+            onChange={(value) => {
+              spec.condition = value;
+              updateReq();
+            }}
+          />
+        </FilterField>
       </EditSection>
 
       <EditSection icon={UserRound} title="Acts on" hint="Who the effects are applied to.">
@@ -414,16 +336,12 @@ const Edit = (props: {
               label: "The User",
               description: "Every Session of the User is affected.",
             },
-            ...(isUserRisk
-              ? []
-              : [
-                  {
-                    value: EntityKind.SESSION,
-                    label: "Only the Session",
-                    description:
-                      "The other Sessions of the User are kept. Ignored when there is no Session.",
-                  },
-                ]),
+            {
+              value: EntityKind.SESSION,
+              label: "Only the Session",
+              description:
+                "Only Detection Rules that group by Session identify a Session. Other Detections are skipped.",
+            },
           ]}
           onChange={(value) => {
             spec.target = value;

@@ -7,10 +7,15 @@ import { TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import {
   Chip,
+  Chips,
+  DETECTION_STATE_META,
+  DetectionState,
   FIELD_META,
-  REVIEW_META,
-  ReviewState,
+  ScoreBadge,
   SeverityBadge,
+  TRIAGE_STATUS_META,
+  TriageStatus,
+  VERDICT_META,
   withKind,
 } from "../common";
 import { describeResult, fieldValueText, raisesRisk } from "./result";
@@ -21,14 +26,36 @@ export const detectionUserRef = (item: RiskP.Detection) =>
 export const detectionSessionRef = (item: RiskP.Detection) =>
   withKind(item.status?.sessionRef, "core/v1", "Session");
 
-export const detectionServiceRef = (item: RiskP.Detection) =>
-  withKind(item.status?.serviceRef, "core/v1", "Service");
+export const detectionGroupRef = (
+  item: RiskP.Detection,
+  field: RiskP.Event_Field,
+  kind: string,
+) =>
+  withKind(
+    item.status?.groupBy.find((value) => value.field === field)?.ref,
+    "core/v1",
+    kind,
+  );
+
+export const detectionEntityRef = (item: RiskP.Detection) =>
+  withKind(item.status?.entityRef, "core/v1", "User");
 
 export const detectionRuleRef = (item: RiskP.Detection) =>
   withKind(item.status?.detectionRuleRef, "risk/v1", "DetectionRule");
 
-export const reviewMeta = (item: RiskP.Detection) =>
-  REVIEW_META[item.status?.review?.state || ReviewState.OPEN];
+export const triageMeta = (item: RiskP.Detection) =>
+  TRIAGE_STATUS_META[item.status?.triage?.status || TriageStatus.OPEN];
+
+export const stateMeta = (item: RiskP.Detection) =>
+  DETECTION_STATE_META[item.status?.state ?? 0] ?? {
+    label: "Unknown",
+    tone: "neutral" as const,
+    description: "",
+  };
+
+export const detectionTitle = (item: RiskP.Detection) =>
+  detectionRuleRef(item)?.name ||
+  (item.status?.type.oneofKind === "manual" ? "Manual Detection" : "");
 
 export const FieldValue = (props: {
   item: RiskP.Detection_Status_FieldValue;
@@ -95,7 +122,7 @@ export const DetectionTable = (props: {
     : "";
   return (
     <div className="min-w-0 overflow-x-auto rounded-lg border border-slate-200 bg-white">
-      <table className="w-full min-w-[720px] text-left text-xs">
+      <table className="w-full min-w-[800px] text-left text-xs">
         <thead className="border-b border-slate-200 bg-slate-50/70 text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
           <tr>
             {selection && (
@@ -114,19 +141,23 @@ export const DetectionTable = (props: {
             <th className="px-3 py-2 font-semibold">Severity</th>
             <th className="px-3 py-2 font-semibold">What happened</th>
             <th className="px-3 py-2 font-semibold">Who</th>
-            <th className="px-3 py-2 font-semibold">Last Event</th>
+            <th className="px-3 py-2 font-semibold">Score</th>
+            <th className="px-3 py-2 font-semibold">Last match</th>
             {!props.isPreview && (
-              <th className="px-3 py-2 font-semibold">Review</th>
+              <th className="px-3 py-2 font-semibold">Triage</th>
             )}
           </tr>
         </thead>
         <tbody className="divide-y divide-slate-100">
           {props.items.map((item, index) => {
             const status = item.status;
-            const review = reviewMeta(item);
+            const triage = triageMeta(item);
+            const state = stateMeta(item);
+            const verdict = VERDICT_META[status?.triage?.verdict ?? 0];
+            const assignee = status?.triage?.assigneeRef?.name;
             const name = item.metadata?.name;
             const title =
-              (props.hideRule ? "" : detectionRuleRef(item)?.name) ||
+              (props.hideRule ? "" : detectionTitle(item)) ||
               describeResult(status);
             return (
               <tr
@@ -178,7 +209,6 @@ export const DetectionTable = (props: {
                             {id}
                           </span>
                         ))}
-                      {status?.isRetracted && <Chip>Retracted</Chip>}
                       {status?.isPartial && (
                         <Chip tone="warning">
                           <TriangleAlert size={10} /> Some logs are missing
@@ -190,16 +220,33 @@ export const DetectionTable = (props: {
                 <td className="max-w-56 px-3 py-2">
                   <DetectionSubject item={item} />
                 </td>
+                <td className="px-3 py-2">
+                  <span className="flex flex-col items-start gap-1">
+                    {status?.state === DetectionState.ACTIVE ? (
+                      <ScoreBadge score={status.score} />
+                    ) : (
+                      <Chip tone={state.tone}>{state.label}</Chip>
+                    )}
+                    {raisesRisk(status) && (
+                      <span className="text-micro text-slate-500">
+                        Raises the risk
+                      </span>
+                    )}
+                  </span>
+                </td>
                 <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                  <TimeAgo rfc3339={status?.lastEventAt} />
+                  <TimeAgo rfc3339={status?.lastMatchAt} />
                 </td>
                 {!props.isPreview && (
                   <td className="px-3 py-2">
                     <span className="flex flex-col items-start gap-1">
-                      <Chip tone={review.tone}>{review.label}</Chip>
-                      {raisesRisk(status) && (
+                      <Chips>
+                        <Chip tone={triage.tone}>{triage.label}</Chip>
+                        {verdict && <Chip>{verdict.label}</Chip>}
+                      </Chips>
+                      {assignee && (
                         <span className="text-micro text-slate-500">
-                          Raises the risk
+                          {assignee}
                         </span>
                       )}
                     </span>

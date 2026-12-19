@@ -9,7 +9,7 @@ const resourceComponentInfo: ResourceComponentInfo = {
   },
   Item: {
     hasMain: true,
-    MainAction: lazySpec(() => import("./Review")),
+    MainAction: lazySpec(() => import("./Triage")),
   },
 
   infoItemsGetter: lazyResourceInfo(() => import("./Main")),

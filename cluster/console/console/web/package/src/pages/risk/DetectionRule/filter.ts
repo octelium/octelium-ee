@@ -21,7 +21,7 @@ import type { FieldMeta } from "../FilterTreeEdit";
 
 export { countNodes, MAX_FILTER_DEPTH, MAX_FILTER_NODES };
 
-export type EventFilter = RiskP.EventFilter;
+export type EventFilter = RiskP.DetectionRule_Spec_Condition;
 type FilterType = EventFilter["type"];
 
 export type ConditionField = Exclude<
@@ -69,7 +69,7 @@ export const FILTER_META: Record<ConditionField, FieldMeta> = {
   },
   match: {
     label: "Log expression",
-    hint: "Any condition on the content of the log, in CEL",
+    hint: "Match the log with CEL without using the current time",
     verbs: ["is true", "is false"],
   },
   mode: { label: "Service mode", hint: "The Service mode of access logs" },
@@ -121,18 +121,18 @@ export const isRefField = (field: ConditionField): field is RefField =>
   field in REF_KINDS;
 
 export const newLeaf = (type: FilterType): EventFilter =>
-  RiskP.EventFilter.create({ type });
+  RiskP.DetectionRule_Spec_Condition.create({ type });
 
 export const newMatch = (
   field: MatchField,
   op: MatchOp,
   value: string,
 ): EventFilter => {
-  const match = RiskP.EventFilter_StringMatch.create({
+  const match = RiskP.DetectionRule_Spec_Condition_StringMatch.create({
     type: {
       oneofKind: op,
       [op]: value,
-    } as RiskP.EventFilter_StringMatch["type"],
+    } as RiskP.DetectionRule_Spec_Condition_StringMatch["type"],
   });
   return newLeaf({ oneofKind: field, [field]: match } as FilterType);
 };
@@ -152,7 +152,7 @@ export const getMatch = (filter: EventFilter) => {
   }
 };
 
-const matchValue = (match?: RiskP.EventFilter_StringMatch): string => {
+const matchValue = (match?: RiskP.DetectionRule_Spec_Condition_StringMatch): string => {
   const type = match?.type;
   switch (type?.oneofKind) {
     case "exact":
@@ -189,7 +189,7 @@ export const {
   compile: compileFilter,
 } = createFilterTree<EventFilter, ConditionField>({
   create: newLeaf,
-  clone: (filter) => RiskP.EventFilter.clone(filter),
+  clone: (filter) => RiskP.DetectionRule_Spec_Condition.clone(filter),
   getOp: getMatchOp,
   singleFields: ["code", "createdAt", "match"],
 });
@@ -238,7 +238,7 @@ export const getMatches = (filter?: EventFilter): string[] =>
 const formatTime = (value?: Timestamp) =>
   value ? dayjs(Timestamp.toDate(value)).format("MMM D, YYYY · h:mm A") : "";
 
-export const timeRangeText = (range: RiskP.EventFilter_TimeRange) => {
+export const timeRangeText = (range: RiskP.DetectionRule_Spec_Condition_TimeRange) => {
   if (range.from && range.to)
     return `${formatTime(range.from)} – ${formatTime(range.to)}`;
   return range.from
@@ -453,25 +453,24 @@ const core = (kind: string, ref?: ObjectReference) =>
 
 const groupLeaf = (
   item: RiskP.Detection_Status_FieldValue,
-  status: RiskP.Detection_Status,
 ): EventFilter | undefined => {
   const value = item.value;
-  const refLeaf = (field: RefField, ref?: ObjectReference) => {
+  const refLeaf = (field: RefField) => {
     const target =
-      core(REF_KINDS[field], ref) ??
+      core(REF_KINDS[field], item.ref) ??
       core(REF_KINDS[field], ObjectReference.create({ name: value }));
     return target ? newRefLeaf(field, target) : undefined;
   };
   if (!value) return undefined;
   switch (item.field) {
     case RiskP.Event_Field.USER:
-      return refLeaf("userRef", status.userRef);
+      return refLeaf("userRef");
     case RiskP.Event_Field.SESSION:
-      return refLeaf("sessionRef", status.sessionRef);
+      return refLeaf("sessionRef");
     case RiskP.Event_Field.DEVICE:
-      return refLeaf("deviceRef", status.deviceRef);
+      return refLeaf("deviceRef");
     case RiskP.Event_Field.SERVICE:
-      return refLeaf("serviceRef", status.serviceRef);
+      return refLeaf("serviceRef");
     case RiskP.Event_Field.NAMESPACE:
       return refLeaf("namespaceRef");
     case RiskP.Event_Field.SOURCE_IP:
@@ -492,12 +491,12 @@ export const getExceptionFilter = (
 ): EventFilter | undefined => {
   const status = item.status;
   if (!status) return undefined;
-  const of = status.groupBy.map((value) => groupLeaf(value, status));
+  const of = status.groupBy.map((value) => groupLeaf(value));
   const type = status.type;
   if (type.oneofKind === "newValue") {
     of.push(
       ...(type.newValue.values[0]?.fields ?? []).map((value) =>
-        groupLeaf(value, status),
+        groupLeaf(value),
       ),
     );
   }

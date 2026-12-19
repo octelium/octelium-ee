@@ -5,7 +5,7 @@ import {
 } from "@/components/ResourceList";
 import StatusBadge from "@/components/StatusBadge";
 import { EFFECT_META, MODE_META } from "../common";
-import { describeTrigger } from "./rules";
+import { describeCondition } from "./rules";
 
 export const LabelComponent = (props: { item: RiskP.ResponsePolicy }) => {
   const spec = props.item.spec;
@@ -16,7 +16,7 @@ export const LabelComponent = (props: { item: RiskP.ResponsePolicy }) => {
     <ResourceListLabelWrap>
       {spec?.isDisabled && <StatusBadge label="Disabled" tone="neutral" compact />}
       {mode && <StatusBadge label={mode.label} tone={mode.tone} compact />}
-      <ResourceListLabel>{describeTrigger(spec)}</ResourceListLabel>
+      <ResourceListLabel>{describeCondition(spec)}</ResourceListLabel>
       {kinds.map((kind) =>
         kind ? (
           <StatusBadge key={kind} label={EFFECT_META[kind].label} icon={EFFECT_META[kind].icon} compact />

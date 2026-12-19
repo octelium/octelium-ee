@@ -274,7 +274,7 @@ export const itemsRisk: NavItem[] = [
     title: "Risky Entities",
     url: "/risk/entities",
     icon: UserRoundX,
-    keywords: ["risky users", "risky sessions", "risk level", "override"],
+    keywords: ["risky users", "risky sessions", "risk level", "risk score", "manual detection"],
   },
   {
     title: "Response Policies",

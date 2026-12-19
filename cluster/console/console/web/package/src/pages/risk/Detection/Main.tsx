@@ -1,3 +1,4 @@
+import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import LogEditor from "@/components/AccessLogViewer/Editor";
 import CopyText from "@/components/CopyText";
@@ -10,44 +11,62 @@ import {
   OverviewNotice,
   TonePill,
 } from "@/components/ResourceLayout/overview";
+import RpcErrorView from "@/components/RpcError";
 import { CountryFlag } from "@/components/SelectCountry/CountryFlag";
 import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
-import { printServiceMode } from "@/utils/pb";
+import { getResourceRef, printServiceMode } from "@/utils/pb";
 import {
   AlertTriangle,
-  CheckCheck,
+  Archive,
+  ClipboardCheck,
   Clock3,
   Crosshair,
   FileSearch,
+  Hand,
   History,
+  RotateCcw,
   Siren,
   TrendingUp,
   User,
+  Workflow,
 } from "lucide-react";
 import {
   Chip,
   Chips,
+  DetectionState,
   EVENT_KIND_META,
   FIELD_META,
   FLAG_META,
   OUTCOME_META,
   refValue,
+  RETIREMENT_META,
+  ScoreBadge,
   SEVERITY_META,
   SeverityBadge,
+  SKIP_REASON_META,
+  VERDICT_META,
   withKind,
 } from "../common";
 import { MitreTechniques } from "../MitreTechniques";
-import { useEntityRisk } from "../queries";
+import { useDetectionEvents, useEntityRisk } from "../queries";
 import { describeEventLog, getEventLog } from "./eventLog";
-import { describeResult, isDismissed, isOpen, raisesRisk } from "./result";
 import {
+  describeResult,
+  getScoreSteps,
+  isTriageOpen,
+  raisesRisk,
+} from "./result";
+import {
+  detectionEntityRef,
+  detectionGroupRef,
   detectionRuleRef,
-  detectionServiceRef,
   detectionSessionRef,
+  detectionTitle,
   detectionUserRef,
   FieldValue,
-  reviewMeta,
+  stateMeta,
+  triageMeta,
 } from "./shared";
 
 const EventsTable = (props: { events: RiskP.Event[] }) => {
@@ -169,35 +188,151 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
   );
 };
 
+const DetectionEvents = (props: { item: RiskP.Detection }) => {
+  const query = useDetectionEvents(getResourceRef(props.item));
+  if (query.isError) {
+    return (
+      <div className="m-4">
+        <RpcErrorView error={query.error} />
+      </div>
+    );
+  }
+  if (!query.data) {
+    return <div className="m-4 h-24 animate-pulse rounded-lg bg-slate-100" />;
+  }
+  return <EventsTable events={query.data.items} />;
+};
+
+const ResponsesTable = (props: { item: RiskP.Detection }) => {
+  const responses = props.item.status?.responses ?? [];
+  if (responses.length === 0) {
+    return (
+      <p className="m-4 rounded-lg border border-dashed border-slate-300 px-3 py-3 text-center text-xs text-slate-500">
+        No Response Policy has responded to this Detection.
+      </p>
+    );
+  }
+  return (
+    <div className="m-4 min-w-0 overflow-x-auto rounded-lg border border-slate-200 bg-white">
+      <table className="w-full min-w-[640px] text-left text-xs">
+        <thead className="border-b border-slate-200 bg-slate-50/70 text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
+          <tr>
+            <th className="px-3 py-2 font-semibold">Response Policy</th>
+            <th className="px-3 py-2 font-semibold">Outcome</th>
+            <th className="px-3 py-2 font-semibold">When</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-slate-100">
+          {responses.map((response, index) => (
+            <tr key={index} className="align-top">
+              <td className="px-3 py-2">
+                <RefLabel
+                  itemRef={withKind(
+                    response.responsePolicyRef,
+                    "risk/v1",
+                    "ResponsePolicy",
+                  )}
+                />
+              </td>
+              <td className="px-3 py-2">
+                {response.skipReason ? (
+                  <Chip tone="warning">
+                    Skipped: {SKIP_REASON_META[response.skipReason] ?? "Unknown"}
+                  </Chip>
+                ) : (
+                  <Chips>
+                    {response.responseActionRefs.map((ref) => (
+                      <span key={ref.name}>
+                        {refValue(withKind(ref, "risk/v1", "ResponseAction"))}
+                      </span>
+                    ))}
+                  </Chips>
+                )}
+              </td>
+              <td className="whitespace-nowrap px-3 py-2 text-slate-600">
+                <TimeAgo rfc3339={response.createdAt} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+};
+
 const getRiskText = (status?: RiskP.Detection_Status) => {
-  if (status?.isRetracted) return "Retracted: it no longer raises any risk.";
-  if (status?.isPartial) return "Reported only: some logs are missing, so it raises no risk.";
-  if (!status?.risk) return "Reported only: its Detection Rule raises no risk.";
-  if (isDismissed(status.review?.state)) return "Dismissed: it no longer raises any risk.";
-  return raisesRisk(status)
-    ? "It raises the risk until it expires, unless it is dismissed."
-    : "Its risk has expired.";
+  switch (status?.state) {
+    case DetectionState.RETRACTED:
+      return "Retracted: it no longer raises any risk.";
+    case DetectionState.RETIRED:
+      return "Retired: it no longer raises any risk.";
+    case DetectionState.CLOSED:
+      return "Closed: it no longer raises any risk.";
+    case DetectionState.EXPIRED:
+      return "Expired: it no longer raises any risk.";
+    case DetectionState.PARTIAL:
+      return "Partial: some logs are missing, so it has no score until a complete match.";
+    case DetectionState.ACTIVE:
+      return raisesRisk(status)
+        ? "It raises the risk until it expires, unless it is closed."
+        : "Its Detection Rule raises no risk. It can still trigger the Response Policies.";
+    default:
+      return undefined;
+  }
+};
+
+const ScoreSteps = (props: { status?: RiskP.Detection_Status }) => {
+  const steps = getScoreSteps(props.status);
+  if (steps.length === 0) return null;
+  return (
+    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+      <ScoreBadge score={props.status?.score} />
+      {steps.map((step, index) => (
+        <span
+          key={index}
+          className="inline-flex items-center gap-1 text-xs text-slate-600"
+        >
+          <span aria-hidden="true" className="text-slate-400">
+            →
+          </span>
+          {step.score ? (
+            <Chip mono>{step.score}</Chip>
+          ) : (
+            <span className="font-semibold">Expires</span>
+          )}
+          <TimeAgo rfc3339={Timestamp.fromDate(step.at)} />
+        </span>
+      ))}
+    </span>
+  );
 };
 
 const DetectionHero = (props: { item: RiskP.Detection }) => {
   const { item } = props;
   const status = item.status;
-  const review = reviewMeta(item);
+  const triage = status?.triage;
+  const triageInfo = triageMeta(item);
+  const state = stateMeta(item);
+  const verdict = VERDICT_META[triage?.verdict ?? 0];
   const severity = status?.severity ? SEVERITY_META[status.severity] : undefined;
   const userRef = detectionUserRef(item);
-  const reviewerRef = withKind(status?.review?.userRef, "core/v1", "User");
+  const changedBy = withKind(triage?.userRef, "core/v1", "User");
+  const manual =
+    status?.type.oneofKind === "manual" ? status.type.manual : undefined;
+  const isActive = status?.state === DetectionState.ACTIVE;
+  const isReopened = !!status?.closedAt && isTriageOpen(status);
 
   return (
     <OverviewHero
       tone={
-        isOpen(status?.review?.state) && !status?.isRetracted
+        isActive && isTriageOpen(status)
           ? (severity?.tone ?? "warning")
           : "neutral"
       }
-      icon={<Siren size={18} />}
+      icon={manual ? <Hand size={18} /> : <Siren size={18} />}
       title={
         <span className="inline-flex flex-wrap items-center gap-x-1.5">
-          {detectionRuleRef(item)?.name ?? "Detection"}
+          {detectionTitle(item) || "Detection"}
           {hasRef(userRef) && (
             <span className="font-normal text-slate-500">for {userRef.name}</span>
           )}
@@ -207,38 +342,73 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
       meta={
         <>
           <SeverityBadge severity={status?.severity} />
-          <TonePill tone={review.tone}>{review.label}</TonePill>
+          <TonePill tone={state.tone}>{state.label}</TonePill>
+          <TonePill tone={triageInfo.tone}>{triageInfo.label}</TonePill>
+          {verdict && <TonePill>{verdict.label}</TonePill>}
         </>
       }
       aside={
         <>
-          <HeroStat label="Last Event" value={<TimeAgo rfc3339={status?.lastEventAt} />} />
+          {isActive ? (
+            <HeroStat label="Score" value={<ScoreBadge score={status?.score} />} />
+          ) : (
+            <HeroStat
+              label="Last match"
+              value={<TimeAgo rfc3339={status?.lastMatchAt} />}
+            />
+          )}
           {raisesRisk(status) && (
             <span className="text-xs text-slate-500">
-              Raises the risk until <TimeAgo rfc3339={status!.risk!.expiresAt} />
+              Raises the risk until <TimeAgo rfc3339={status!.expiresAt} />
             </span>
           )}
         </>
       }
     >
-      {hasRef(reviewerRef) && (
-        <OverviewNotice tone={review.tone} icon={CheckCheck} title={`${review.label}.`}>
-          {status?.review?.reason || "No reason was given."}{" "}
+      {manual && (
+        <OverviewNotice tone="neutral" icon={Hand} title="Created manually.">
+          {manual.reason || "No reason was given."}{" "}
+          {manual.userRef?.name && (
+            <span className="text-slate-500">{manual.userRef.name}</span>
+          )}
+        </OverviewNotice>
+      )}
+      {hasRef(changedBy) && (
+        <OverviewNotice
+          tone={triageInfo.tone}
+          icon={ClipboardCheck}
+          title={`${triageInfo.label}${verdict ? `: ${verdict.label.toLowerCase()}` : ""}.`}
+        >
+          {triage?.reason || "No reason was given."}{" "}
           <span className="text-slate-500">
-            {reviewerRef.name}, <TimeAgo rfc3339={status?.review?.updatedAt} />
+            {changedBy.name}, <TimeAgo rfc3339={triage?.updatedAt} />
           </span>
         </OverviewNotice>
       )}
-      {status?.isRetracted && (
+      {isReopened && (
+        <OverviewNotice tone="neutral" icon={RotateCcw} title="Reopened.">
+          It was closed before, so the Response Policies never respond to it
+          and the next matches of its group raise another Detection.
+        </OverviewNotice>
+      )}
+      {status?.state === DetectionState.RETRACTED && (
         <OverviewNotice tone="neutral" icon={History} title="Retracted.">
           Logs that arrived late show that its Detection Rule does not match
           anymore. It raises no risk and triggers no Response Policy.
         </OverviewNotice>
       )}
+      {status?.state === DetectionState.RETIRED && (
+        <OverviewNotice tone="neutral" icon={Archive} title="Retired.">
+          {RETIREMENT_META[status.retirement?.reason ?? 0] ??
+            "Its Detection Rule changed"}
+          , so it no longer raises any risk.
+        </OverviewNotice>
+      )}
       {status?.isPartial && (
         <OverviewNotice tone="warning" icon={AlertTriangle} title="Some logs are missing.">
           This Detection is less certain because some of the logs it depends on
-          could not be read. It raises no risk and triggers no Response Policy.
+          could not be read. It has no score and triggers no Response Policy
+          until a complete match.
         </OverviewNotice>
       )}
     </OverviewHero>
@@ -277,6 +447,11 @@ const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainI
   switch (type?.oneofKind) {
     case "threshold":
       return [
+        {
+          label: "Window started",
+          group,
+          value: type.threshold.windowStartAt ? <TimeAgo rfc3339={type.threshold.windowStartAt} /> : undefined,
+        },
         ...(type.threshold.count > 0
           ? [{ label: "Events", group, value: type.threshold.count.toLocaleString() }]
           : []),
@@ -304,6 +479,7 @@ const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainI
                       <FieldValue item={item} />
                     </span>
                   ))}
+                  {value.seenAt && <TimeAgo rfc3339={value.seenAt} />}
                 </Chip>
               ))}
             </Chips>
@@ -312,6 +488,11 @@ const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainI
       ];
     case "sequence":
       return [
+        {
+          label: "First Event",
+          group,
+          value: type.sequence.firstAt ? <TimeAgo rfc3339={type.sequence.firstAt} /> : undefined,
+        },
         {
           label: "Events of the first step",
           group,
@@ -327,10 +508,19 @@ const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainI
         {
           label: "Speed",
           group,
-          value: travel.speedKmh ? `${travel.speedKmh.toLocaleString()} km/h` : "At the same time",
+          value: travel.speedKmh !== undefined ? `${travel.speedKmh.toLocaleString()} km/h` : "At the same time",
         },
       ];
     }
+    case "manual":
+      return [
+        {
+          label: "Reason",
+          group,
+          span: "full",
+          value: type.manual.reason || undefined,
+        },
+      ];
     default:
       return [];
   }
@@ -339,26 +529,52 @@ const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainI
 export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => {
   const { item } = props;
   const status = item.status;
-  const review = reviewMeta(item);
+  const triage = triageMeta(item);
   const userRef = detectionUserRef(item);
-  const entityRef = withKind(status?.risk?.entityRef, "core/v1", "User") ?? userRef;
-  const entityRisk = useEntityRisk(entityRef);
-  const events = status?.events ?? [];
+  const entityRef = detectionEntityRef(item);
+  const riskOf = hasRef(entityRef) ? entityRef : userRef;
+  const entityRisk = useEntityRisk(riskOf);
+  const responses = status?.responses ?? [];
+  const isActive = status?.state === DetectionState.ACTIVE;
 
   return {
     header: <DetectionHero item={item} />,
-    status: { label: review.label, tone: review.tone },
+    status: {
+      label: `${stateMeta(item).label} · ${triage.label}`,
+      tone: isActive && isTriageOpen(status) ? triage.tone : "neutral",
+    },
     groupOrder: [
       { title: "What happened", icon: Crosshair },
       { title: "Who", icon: User },
       { title: "Risk", icon: TrendingUp },
+      { title: "Triage", icon: ClipboardCheck },
       { title: "Timeline", icon: Clock3 },
     ],
     items: [
       {
         label: "Detection Rule",
         primary: true,
-        value: refValue(detectionRuleRef(item)),
+        value: refValue(detectionRuleRef(item)) ?? (
+          <MutedValue>Created manually</MutedValue>
+        ),
+      },
+      {
+        label: "Score",
+        primary: true,
+        value: isActive ? (
+          <ScoreBadge score={status?.score} />
+        ) : (
+          <MutedValue>{stateMeta(item).label}</MutedValue>
+        ),
+      },
+      {
+        label: "Confidence",
+        primary: true,
+        value: status?.confidence ? (
+          `${status.confidence}`
+        ) : (
+          <MutedValue>Unknown</MutedValue>
+        ),
       },
       ...resultItems(status),
       ...(status?.groupBy ?? []).map((value) => ({
@@ -366,6 +582,11 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
         group: "What happened",
         value: <FieldValue item={value} />,
       })),
+      {
+        label: "Matches",
+        group: "What happened",
+        value: status?.matchCount ? status.matchCount.toLocaleString() : undefined,
+      },
       {
         label: "MITRE ATT&CK",
         group: "What happened",
@@ -378,49 +599,118 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
       {
         label: "Device",
         group: "Who",
-        value: refValue(withKind(status?.deviceRef, "core/v1", "Device")),
+        value: refValue(detectionGroupRef(item, RiskP.Event_Field.DEVICE, "Device")),
       },
-      { label: "Service", group: "Who", value: refValue(detectionServiceRef(item)) },
       {
-        label: "Source IP",
+        label: "Service",
         group: "Who",
-        value: status?.sourceIP ? <span className="font-mono">{status.sourceIP}</span> : undefined,
+        value: refValue(detectionGroupRef(item, RiskP.Event_Field.SERVICE, "Service")),
       },
       { label: "Effect", group: "Risk", span: "full", value: getRiskText(status) },
       {
         label: "Raises the risk of",
         group: "Risk",
-        value: refValue(withKind(status?.risk?.entityRef, "core/v1", "User")),
+        value: refValue(entityRef),
+      },
+      {
+        label: "Base score",
+        group: "Risk",
+        value: status?.baseScore ? `${status.baseScore}` : undefined,
+      },
+      {
+        label: "Score timeline",
+        group: "Risk",
+        span: "full",
+        value: isActive ? <ScoreSteps status={status} /> : undefined,
       },
       {
         label: "Current risk",
         group: "Risk",
-        hint: entityRef?.name ? `Of ${entityRef.name}` : undefined,
-        value: hasRef(entityRef) ? (
+        hint: riskOf?.name ? `Of ${riskOf.name}` : undefined,
+        value: hasRef(riskOf) ? (
           entityRisk.data ? (
-            <SeverityBadge severity={entityRisk.data.level} emptyLabel="No risk" />
+            entityRisk.data.score ? (
+              <ScoreBadge score={entityRisk.data.score} />
+            ) : (
+              <MutedValue>No risk</MutedValue>
+            )
           ) : (
             <MutedValue>{entityRisk.isLoading ? "Loading" : "Unknown"}</MutedValue>
           )
         ) : undefined,
       },
       {
-        label: "First Event",
-        group: "Timeline",
-        value: status?.firstEventAt ? <TimeAgo rfc3339={status.firstEventAt} /> : undefined,
+        label: "Status",
+        group: "Triage",
+        value: <Chip tone={triage.tone}>{triage.label}</Chip>,
       },
       {
-        label: "Last Event",
+        label: "Verdict",
+        group: "Triage",
+        value: VERDICT_META[status?.triage?.verdict ?? 0]?.label ?? (
+          <MutedValue>None</MutedValue>
+        ),
+      },
+      {
+        label: "Assignee",
+        group: "Triage",
+        value: refValue(withKind(status?.triage?.assigneeRef, "core/v1", "User")) ?? (
+          <MutedValue>Nobody</MutedValue>
+        ),
+      },
+      {
+        label: "First match",
         group: "Timeline",
-        value: status?.lastEventAt ? <TimeAgo rfc3339={status.lastEventAt} /> : undefined,
+        value: status?.firstMatchAt ? <TimeAgo rfc3339={status.firstMatchAt} /> : undefined,
+      },
+      {
+        label: "Last match",
+        group: "Timeline",
+        value: status?.lastMatchAt ? <TimeAgo rfc3339={status.lastMatchAt} /> : undefined,
+      },
+      {
+        label: "Active since",
+        group: "Timeline",
+        value: status?.activeAt ? <TimeAgo rfc3339={status.activeAt} /> : undefined,
+      },
+      {
+        label: "Expires",
+        group: "Timeline",
+        hint: "Unless it is matched again",
+        value: status?.expiresAt ? <TimeAgo rfc3339={status.expiresAt} /> : undefined,
+      },
+      {
+        label: "Merges matches until",
+        group: "Timeline",
+        value: status?.mergeExpiresAt ? (
+          <TimeAgo rfc3339={status.mergeExpiresAt} />
+        ) : undefined,
+      },
+      {
+        label: "Closed",
+        group: "Timeline",
+        value: status?.closedAt ? <TimeAgo rfc3339={status.closedAt} /> : undefined,
+      },
+      {
+        label: "Retired",
+        group: "Timeline",
+        value: status?.retirement?.createdAt ? (
+          <TimeAgo rfc3339={status.retirement.createdAt} />
+        ) : undefined,
       },
     ],
     sections: [
       {
         value: "events",
-        label: `Events (${events.length}${events.length >= 20 ? "+" : ""})`,
+        label: "Events",
         icon: FileSearch,
-        content: <EventsTable events={events} />,
+        content: <DetectionEvents item={item} />,
+      },
+      {
+        value: "responses",
+        label: responses.length ? `Responses (${responses.length})` : "Responses",
+        icon: Workflow,
+        content: <ResponsesTable item={item} />,
       },
     ],
   };

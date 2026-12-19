@@ -18,7 +18,7 @@ export const responseActionName = (target: string, now = Date.now()) => {
 export const responseActionYAML = (arg: {
   entityRef?: ObjectReference;
   reason?: string;
-  detectionRefs?: ObjectReference[];
+  detectionRef?: ObjectReference;
 }) =>
   resourceToYAML(
     RiskP.ResponseAction.create({
@@ -30,7 +30,7 @@ export const responseActionYAML = (arg: {
       spec: RiskP.ResponseAction_Spec.create({
         entityRef: arg.entityRef,
         reason: arg.reason ?? "",
-        detectionRefs: arg.detectionRefs ?? [],
+        detectionRef: arg.detectionRef,
         effect: {
           type: {
             oneofKind: "restrictAccess",

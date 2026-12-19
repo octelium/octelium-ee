@@ -12,7 +12,6 @@ import RequestContext from "@/jsonschema/core/RequestContext.json";
 import AuditLog from "@/jsonschema/enterprise/AuditLog.json";
 import AuthenticationLog from "@/jsonschema/enterprise/AuthenticationLog.json";
 import RiskDetection from "@/jsonschema/risk/Detection.json";
-import EntityRisk from "@/jsonschema/risk/EntityRisk.json";
 
 export type CELContext =
   | "policy"
@@ -35,6 +34,7 @@ export type CELExample = { title: string; expr: string };
 export type CELContextDef = {
   schema: JSONSchema7;
   blocks: boolean;
+  excludedFunctions?: string[];
   examples: CELExample[];
 };
 
@@ -47,8 +47,22 @@ const space = Space as JSONSchema7;
 const workspace = Workspace as JSONSchema7;
 const template = Template as JSONSchema7;
 const volume = Volume as JSONSchema7;
-const riskDetection = RiskDetection as JSONSchema7;
-const entityRisk = EntityRisk as JSONSchema7;
+const detectionStatus = "octelium.api.main.risk.v1.Detection.Status";
+const statusFields = Object.fromEntries(
+  Object.entries(RiskDetection.definitions[detectionStatus].properties).filter(
+    ([field]) => field !== "triage" && field !== "responses",
+  ),
+);
+const riskDetection = {
+  ...RiskDetection,
+  definitions: {
+    ...RiskDetection.definitions,
+    [detectionStatus]: {
+      ...RiskDetection.definitions[detectionStatus],
+      properties: statusFields,
+    },
+  },
+} as JSONSchema7;
 const accessLog = AccessLog as JSONSchema7;
 const authenticationLog = AuthenticationLog as JSONSchema7;
 const auditLog = AuditLog as JSONSchema7;
@@ -570,20 +584,16 @@ export const celContexts: Record<CELContext, CELContextDef> = {
   },
   responsePolicy: {
     schema: inputSchema(
-      "Ctx is the input of the expressions of the ResponsePolicy trigger.",
+      "Ctx is the input of the ResponsePolicy condition when a Detection becomes active.",
       {
-        user: core("User", "User is the User at risk."),
-        session: core("Session", "Session is the Session at risk, if any."),
-        entityRisk: resource(
-          entityRisk,
-          "EntityRisk is the risk of the User or the Session. It is only set for the risk level triggers.",
-        ),
+        user: core("User", "User is the User of the Detection, if any."),
+        session: core("Session", "Session is the Session of the Detection, if any."),
         detection: resource(
           riskDetection,
-          "Detection is the raised Detection. It is only set for the Detection triggers.",
+          "Detection is the active Detection without its triage and responses.",
         ),
       },
-      [entityRisk, riskDetection],
+      [riskDetection],
     ),
     blocks: false,
     examples: [
@@ -605,18 +615,15 @@ export const celContexts: Record<CELContext, CELContextDef> = {
         expr: 'ctx.detection.status.mitreTechniqueIDs.exists(id, id.startsWith("T1110"))',
       },
       {
-        title: "Detection outside a network",
-        expr: '!net.isIPInRange(ctx.detection.status.sourceIP, "10.0.0.0/8")',
-      },
-      {
-        title: "Risk raised by several Detections",
-        expr: "size(ctx.entityRisk.contributions) >= 2",
+        title: "High Detection score",
+        expr: "ctx.detection.status.score >= 70",
       },
     ],
   },
   detectionRule: {
+    excludedFunctions: ["now"],
     schema: inputSchema(
-      "Ctx is the log of the Event. Only one of its logs is set. The HTTP bodies and headers, the SSH commands, the SQL queries and the external authentication attributes are not available.",
+      "Ctx is the log of the Event. Only one of its logs is set. Expressions cannot use the current time. The HTTP bodies and headers, the SSH commands, the SQL queries and the external authentication attributes are not available.",
       {
         accessLog: resource(
           accessLog,

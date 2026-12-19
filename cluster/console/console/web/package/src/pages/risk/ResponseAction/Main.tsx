@@ -84,7 +84,7 @@ const ActionHero = (props: { item: RiskP.ResponseAction }) => {
   const state = actionStateMeta(item);
   const kind = item.spec?.effect?.type.oneofKind;
   const Icon = kind ? EFFECT_META[kind].icon : Zap;
-  const appliedAt = toDate(status?.appliedAt);
+  const startedAt = toDate(status?.startedAt ?? status?.appliedAt);
   const expiresAt = toDate(status?.expiresAt);
   const approvalExpiresAt = toDate(status?.approvalExpiresAt);
   const pending =
@@ -109,7 +109,9 @@ const ActionHero = (props: { item: RiskP.ResponseAction }) => {
           ? "Waiting for an administrator to approve or reject it."
           : status?.state === RiskP.ResponseAction_Status_State.SIMULATED
             ? "Recorded by a report-only Response Policy. It was never applied."
-            : undefined
+            : status?.state === RiskP.ResponseAction_Status_State.APPLYING
+              ? "The effect is being applied."
+              : undefined
       }
       meta={
         <>
@@ -120,11 +122,11 @@ const ActionHero = (props: { item: RiskP.ResponseAction }) => {
         </>
       }
       meter={
-        applied && appliedAt && expiresAt ? (
+        applied && startedAt && expiresAt ? (
           <Meter
             label="Restriction time left"
             tone="danger"
-            value={remainingPercent(appliedAt, expiresAt) ?? 0}
+            value={remainingPercent(startedAt, expiresAt) ?? 0}
             caption={
               <>
                 Ends <TimeAgo rfc3339={status!.expiresAt} />
@@ -207,9 +209,9 @@ export const MainInfo = (props: {
         value: refValue(withKind(status?.creatorRef, "core/v1", "User")),
       },
       {
-        label: "Triggered by",
+        label: "Detection",
         primary: true,
-        value: refValue(status?.triggerRef),
+        value: refValue(withKind(spec?.detectionRef, "risk/v1", "Detection")),
       },
       { label: "User", group: "Target", value: refValue(actionUserRef(item)) },
       {
@@ -248,18 +250,17 @@ export const MainInfo = (props: {
           : undefined,
       },
       {
-        label: "Detections",
-        group: "Effect",
-        span: "full",
-        value: spec?.detectionRefs.length
-          ? refList(spec.detectionRefs, "risk/v1", "Detection")
-          : undefined,
-      },
-      {
         label: "Reason",
         group: "Effect",
         span: "full",
         value: spec?.reason || undefined,
+      },
+      {
+        label: "Started",
+        group: "Timeline",
+        value: status?.startedAt ? (
+          <TimeAgo rfc3339={status.startedAt} />
+        ) : undefined,
       },
       {
         label: "Applied",

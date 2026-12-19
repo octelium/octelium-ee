@@ -9,16 +9,22 @@ import { createConsoleModules } from "./helpers/consoleModules.mjs";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
 
+let modules;
+before(async () => {
+  modules = await createConsoleModules();
+});
+after(async () => modules?.close());
+
 const authentication = (outcome) => ({
   all: { of: [{ kind: "AUTHENTICATION" }, { outcome }] },
 });
 
 describe("Risk event filters", () => {
-  let modules, risk, filters;
-  const parse = (json) => filters.parseFilter(risk.EventFilter.fromJson(json));
+  let risk, filters;
+  const parse = (json) => filters.parseFilter(risk.DetectionRule_Spec_Condition.fromJson(json));
   const compile = (node) => {
     const filter = filters.compileFilter(node);
-    return filter && risk.EventFilter.toJson(filter);
+    return filter && risk.DetectionRule_Spec_Condition.toJson(filter);
   };
   const shape = (node) =>
     node.kind === "group"
@@ -30,13 +36,11 @@ describe("Risk event filters", () => {
         };
 
   before(async () => {
-    modules = await createConsoleModules();
     [risk, filters] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/DetectionRule/filter.ts"),
     ]);
   });
-  after(async () => modules?.close());
 
   it("shows the values of the same field as one condition", () => {
     assert.deepEqual(
@@ -108,7 +112,7 @@ describe("Risk event filters", () => {
   });
 
   it("validates the values of the conditions", () => {
-    const filter = risk.EventFilter.fromJson({
+    const filter = risk.DetectionRule_Spec_Condition.fromJson({
       all: {
         of: [
           { country: "US" },
@@ -136,12 +140,12 @@ describe("Risk event filters", () => {
       "Use IP addresses or CIDRs (10.0.0.300, 2001:db8::/129)",
     ]);
     assert.deepEqual(
-      filters.filterIssues(risk.EventFilter.fromJson({ match: `ctx.a == "${"a".repeat(8192)}"` })),
+      filters.filterIssues(risk.DetectionRule_Spec_Condition.fromJson({ match: `ctx.a == "${"a".repeat(8192)}"` })),
       ["A log expression must not exceed 8,192 bytes"],
     );
     assert.deepEqual(
       filters.filterIssues(
-        risk.EventFilter.fromJson({
+        risk.DetectionRule_Spec_Condition.fromJson({
           all: {
             of: [
               { createdAt: { from: "2026-12-01T00:00:00Z" } },
@@ -183,13 +187,13 @@ describe("Risk event filters", () => {
 
   it("builds the exception of a Detection from what it was grouped by", () => {
     const exception = (status) =>
-      risk.EventFilter.toJson(
+      risk.DetectionRule_Spec_Condition.toJson(
         filters.getExceptionFilter(risk.Detection.fromJson({ status })),
       );
     assert.deepEqual(
       exception({
         groupBy: [
-          { field: "USER", value: "alice" },
+          { field: "USER", value: "alice", ref: { uid: "uid-alice", name: "alice" } },
           { field: "SOURCE_IP", value: "203.0.113.7" },
         ],
         userRef: { uid: "uid-alice", name: "alice" },
@@ -216,8 +220,8 @@ describe("Risk event filters", () => {
 
   it("adds an exception to a filter as a negated condition", () => {
     const add = (filter, exception) =>
-      risk.EventFilter.toJson(
-        filters.addException(filter && risk.EventFilter.fromJson(filter), risk.EventFilter.fromJson(exception)),
+      risk.DetectionRule_Spec_Condition.toJson(
+        filters.addException(filter && risk.DetectionRule_Spec_Condition.fromJson(filter), risk.DetectionRule_Spec_Condition.fromJson(exception)),
       );
     const workload = { userType: "WORKLOAD" };
     assert.deepEqual(add(undefined, workload), { not: workload });
@@ -231,7 +235,7 @@ describe("Risk event filters", () => {
   });
 
   it("describes the time and the log expression of a condition", () => {
-    const text = (json) => filters.valueText(risk.EventFilter.fromJson(json));
+    const text = (json) => filters.valueText(risk.DetectionRule_Spec_Condition.fromJson(json));
     assert.match(text({ createdAt: { from: "2026-12-01T12:00:00Z" } }), /^after Dec [12], 2026 · /);
     assert.match(text({ createdAt: { to: "2026-12-01T12:00:00Z" } }), /^before Dec [12], 2026 · /);
     assert.match(
@@ -239,7 +243,7 @@ describe("Risk event filters", () => {
       /^Dec [12], 2026 · .+ – Dec [56], 2026 · /,
     );
     assert.equal(text({ match: "ctx.a" }), "ctx.a");
-    const verb = (json) => filters.conditionVerb(filters.parseFilter(risk.EventFilter.fromJson(json)).children[0]);
+    const verb = (json) => filters.conditionVerb(filters.parseFilter(risk.DetectionRule_Spec_Condition.fromJson(json)).children[0]);
     assert.equal(verb({ match: "ctx.a" }), "is true");
     assert.equal(verb({ not: { match: "ctx.a" } }), "is false");
     assert.equal(verb({ not: { createdAt: { to: "2026-12-01T12:00:00Z" } } }), "is not within");
@@ -248,7 +252,7 @@ describe("Risk event filters", () => {
 });
 
 describe("Risk Detection Rules", () => {
-  let modules, risk, rules, mitre;
+  let risk, rules, mitre;
   const spec = (json) => risk.DetectionRule_Spec.fromJson(json);
   const valid = (json) => ({
     severity: "HIGH",
@@ -257,14 +261,12 @@ describe("Risk Detection Rules", () => {
   });
 
   before(async () => {
-    modules = await createConsoleModules();
     [risk, rules, mitre] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/DetectionRule/rules.ts"),
       modules.load("pages/risk/mitre.ts"),
     ]);
   });
-  after(async () => modules?.close());
 
   it("accepts the new rule of every kind", () => {
     for (const kind of ["threshold", "newValue", "sequence", "impossibleTravel"]) {
@@ -322,7 +324,7 @@ describe("Risk Detection Rules", () => {
     [
       "a sequence step that the filter excludes",
       {
-        filter: { kind: "AUDIT" },
+        condition: { kind: "AUDIT" },
         sequence: { groupBy: ["USER"], first: { kind: "ACCESS" }, last: { kind: "AUDIT" } },
       },
       "The first step cannot match any Event",
@@ -346,7 +348,7 @@ describe("Risk Detection Rules", () => {
     ],
     [
       "an impossible travel limited to access logs",
-      { filter: { kind: "ACCESS" }, impossibleTravel: {} },
+      { condition: { kind: "ACCESS" }, impossibleTravel: {} },
       "The Detection Rule can never match any Event",
     ],
     [
@@ -357,7 +359,7 @@ describe("Risk Detection Rules", () => {
     [
       "too many log expressions",
       {
-        filter: { any: { of: Array.from({ length: 9 }, (_, index) => ({ match: `ctx.a == ${index}` })) } },
+        condition: { any: { of: Array.from({ length: 9 }, (_, index) => ({ match: `ctx.a == ${index}` })) } },
         threshold: { groupBy: ["USER"], minCount: 3 },
       },
       "Use at most 8 different log expressions",
@@ -401,7 +403,7 @@ describe("Risk Detection Rules", () => {
     [
       "a risk that is raised for too long",
       { risk: { target: "USER", duration: { days: 31 } }, impossibleTravel: {} },
-      "The risk duration must be between 5m and 30d",
+      "The risk duration must be between 15m and 30d",
     ],
   ]) {
     it(`rejects ${name}`, () => {
@@ -422,11 +424,28 @@ describe("Risk Detection Rules", () => {
     );
   });
 
-  it("raises the risk of the Session of an impossible travel", () => {
+  it("requires a User target for scored impossible travel with an entity", () => {
     assert.deepEqual(
       rules.specIssues(spec(valid({ risk: { target: "SESSION" }, impossibleTravel: {} }))),
-      [],
+      ["Impossible travel can only raise the risk of Users"],
     );
+  });
+
+  it("validates the severity band, confidence and decay independently of the risk target", () => {
+    const issues = (risk, confidence = 100) =>
+      rules.specIssues(spec({ severity: "HIGH", confidence, impossibleTravel: {}, risk }));
+    assert.deepEqual(issues({ baseScore: 51, duration: { minutes: 15 }, decayInterval: { minutes: 5 } }), []);
+    assert.deepEqual(issues({ baseScore: 75 }), []);
+    for (const baseScore of [50, 76]) {
+      assert.deepEqual(issues({ baseScore }), ["The base score of a high Detection must be between 51 and 75"]);
+    }
+    assert.deepEqual(issues({}, 101), ["The confidence must be between 1 and 100"]);
+    assert.deepEqual(issues({ decayInterval: { hours: 24 } }), [
+      "The decay interval must be shorter than the risk duration",
+    ]);
+    assert.deepEqual(issues({ decayInterval: { minutes: 4 } }), [
+      "The decay interval must be between 5m and 30d",
+    ]);
   });
 
   it("derives the defaults from the window and the severity", () => {
@@ -449,11 +468,11 @@ describe("Risk Detection Rules", () => {
     assert.deepEqual(kinds({ threshold: { groupBy: ["SOURCE_IP"] } }), [ACCESS, AUTHENTICATION]);
     assert.deepEqual(kinds({ impossibleTravel: {} }), [AUTHENTICATION]);
     assert.deepEqual(
-      kinds({ filter: { not: { kind: "ACCESS" } }, threshold: { groupBy: ["USER"] } }),
+      kinds({ condition: { not: { kind: "ACCESS" } }, threshold: { groupBy: ["USER"] } }),
       [AUTHENTICATION, AUDIT],
     );
     assert.deepEqual(
-      kinds({ filter: { not: { mode: "SSH" } }, threshold: { groupBy: ["USER"] } }),
+      kinds({ condition: { not: { mode: "SSH" } }, threshold: { groupBy: ["USER"] } }),
       [ACCESS, AUTHENTICATION, AUDIT],
     );
     assert.deepEqual(
@@ -464,7 +483,7 @@ describe("Risk Detection Rules", () => {
     );
     assert.deepEqual(
       kinds({
-        filter: { kind: "AUDIT" },
+        condition: { kind: "AUDIT" },
         sequence: { groupBy: ["USER"], first: { kind: "ACCESS" }, last: { kind: "ACCESS" } },
       }),
       [],
@@ -535,18 +554,16 @@ describe("Risk Detection Rules", () => {
 });
 
 describe("Risk Detections", () => {
-  let modules, risk, results, filters;
+  let risk, results, filters;
   const status = (json) => risk.Detection_Status.fromJson(json);
 
   before(async () => {
-    modules = await createConsoleModules();
     [risk, results, filters] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/Detection/result.ts"),
       modules.load("pages/risk/Detection/filters.ts"),
     ]);
   });
-  after(async () => modules?.close());
 
   it("describes the result of every kind of rule", () => {
     for (const [json, text] of [
@@ -586,30 +603,55 @@ describe("Risk Detections", () => {
   });
 
   it("knows which Detections raise the risk", () => {
-    const raises = (json) => results.raisesRisk(status(json), Date.UTC(2026, 11, 16));
-    const value = { expiresAt: "2026-12-17T00:00:00Z" };
-    assert.equal(raises({ risk: value }), true);
-    assert.equal(raises({ risk: value, review: { state: "TRUE_POSITIVE" } }), true);
-    assert.equal(raises({ risk: value, review: { state: "FALSE_POSITIVE" } }), false);
-    assert.equal(raises({ risk: value, isPartial: true }), false);
-    assert.equal(raises({ risk: value, isRetracted: true }), false);
-    assert.equal(raises({ risk: { expiresAt: "2026-12-15T00:00:00Z" } }), false);
-    assert.equal(raises({}), false);
+    const entityRef = { kind: "User", name: "alice" };
+    assert.equal(results.raisesRisk(status({ state: "ACTIVE", entityRef })), true);
+    assert.equal(results.raisesRisk(status({ state: "ACTIVE" })), false);
+    for (const state of ["CLOSED", "RETIRED", "PARTIAL", "EXPIRED", "RETRACTED"]) {
+      assert.equal(results.raisesRisk(status({ state, entityRef })), false, state);
+    }
+    assert.equal(results.describeResult(status({ manual: { reason: "Incident" } })), "Incident");
   });
 
-  it("lists the open Detections unless another review is asked for", () => {
+  it("projects remaining score changes from the last match and stops at expiry", () => {
+    const steps = (score, scoreExpiresAt) =>
+      results.getScoreSteps(status({
+        score,
+        baseScore: 65,
+        lastMatchAt: "2026-12-16T10:00:00Z",
+        scoreExpiresAt,
+        expiresAt: "2026-12-16T18:00:00Z",
+      })).map((step) => [step.at.getUTCHours(), step.score]);
+    assert.deepEqual(steps(40, "2026-12-16T12:00:00Z"), [[12, 15], [13, 1], [18, 0]]);
+    assert.deepEqual(steps(65, "2026-12-16T14:00:00Z"), [[14, 40], [18, 0]]);
+    assert.deepEqual(steps(65, "2026-12-16T18:00:00Z"), [[18, 0]]);
+    assert.deepEqual(steps(0, "2026-12-16T18:00:00Z"), []);
+  });
+
+  it("filters by triage, verdict and lifecycle state independently", () => {
     const options = (search) =>
       risk.ListDetectionOptions.toJson(filters.getListOptions(new URLSearchParams(search)));
     assert.deepEqual(options(""), {
       common: { itemsPerPage: 25 },
-      reviewStates: ["OPEN", "ACKNOWLEDGED"],
+      triageStatuses: ["OPEN", "INVESTIGATING"],
     });
-    assert.deepEqual(options("review=all&severities[]=HIGH&userRef.name=alice&page=2"), {
+    assert.deepEqual(options("triage=all&severities[]=HIGH&userRef.name=alice&page=2"), {
       common: { page: 2, itemsPerPage: 25 },
       severities: ["HIGH"],
       userRef: { name: "alice" },
     });
-    assert.deepEqual(options("review=TRUE_POSITIVE").reviewStates, ["TRUE_POSITIVE"]);
+    assert.deepEqual(options("triage=INVESTIGATING").triageStatuses, ["INVESTIGATING"]);
+    assert.deepEqual(options("triage=all&states[]=ACTIVE&entityRef.kind=Session&entityRef.name=alice-cli"), {
+      common: { itemsPerPage: 25 },
+      entityRef: { apiVersion: "core/v1", kind: "Session", name: "alice-cli" },
+      states: ["ACTIVE"],
+    });
+    assert.deepEqual(options("triage=closed&verdicts[]=FALSE_POSITIVE&states[]=CLOSED&assigneeRef.name=alice"), {
+      common: { itemsPerPage: 25 },
+      triageStatuses: ["CLOSED"],
+      verdicts: ["FALSE_POSITIVE"],
+      states: ["CLOSED"],
+      assigneeRef: { name: "alice" },
+    });
     assert.deepEqual(
       options("mitreTechniqueIDs[]=t1110&mitreTechniqueIDs[]=x").mitreTechniqueIDs,
       ["T1110"],
@@ -617,26 +659,22 @@ describe("Risk Detections", () => {
   });
 
   it("keeps the filters of the list behind an open Detection", () => {
-    const search = (arg) => filters.getListSearch({ search: "?review=all", ...arg });
+    const search = (arg) => filters.getListSearch({ search: "?triage=all", ...arg });
     const drawer = "/risk/detections/a";
-    assert.equal(search({ pathname: "/risk/detections" }), "?review=all");
+    assert.equal(search({ pathname: "/risk/detections" }), "?triage=all");
     assert.equal(search({ pathname: drawer, returnTo: "/risk/detections?page=2" }), "?page=2");
-    assert.equal(search({ pathname: drawer, returnTo: "/risk/rules?x=1" }), "?review=all");
-    assert.equal(search({ pathname: drawer }), "?review=all");
+    assert.equal(search({ pathname: drawer, returnTo: "/risk/rules?x=1" }), "?triage=all");
+    assert.equal(search({ pathname: drawer }), "?triage=all");
   });
 });
 
 describe("Risk Response Policy rules", () => {
-  let modules, risk, rules, filters, seed;
+  let risk, rules, filters, seed;
   const policy = (json) => risk.ResponsePolicy_Spec.fromJson(json);
   const action = (json) => risk.ResponseAction_Spec.fromJson(json);
   const user = { kind: "User", name: "alice" };
   const session = { kind: "Session", name: "alice-laptop" };
-  const riskLevel = { riskLevel: { kind: "USER", minLevel: "HIGH" } };
-  const withRiskFilter = (filter) => ({ riskLevel: { ...riskLevel.riskLevel, filter } });
-
   before(async () => {
-    modules = await createConsoleModules();
     [risk, rules, filters, seed] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("pages/risk/ResponsePolicy/rules.ts"),
@@ -644,10 +682,10 @@ describe("Risk Response Policy rules", () => {
       modules.load("pages/risk/ResponseAction/seed.ts"),
     ]);
   });
-  after(async () => modules?.close());
 
   for (const json of [
     { minSeverity: "HIGH" },
+    { minConfidence: 75 },
     { not: { match: "ctx.user.spec.isDisabled" } },
     { any: { of: [{ match: "true" }, { match: "has(ctx.session)" }] } },
     { any: { of: [{ minSeverity: "LOW" }, { minSeverity: "HIGH" }] } },
@@ -661,14 +699,10 @@ describe("Risk Response Policy rules", () => {
       },
     },
   ]) {
-    it(`keeps the trigger filter ${JSON.stringify(json).slice(0, 60)} unchanged`, () => {
-      const { fromJson, toJson } = risk.ResponsePolicy_Spec_Trigger_Filter;
-      const filter = fromJson.call(risk.ResponsePolicy_Spec_Trigger_Filter, json);
+    it(`keeps the condition ${JSON.stringify(json).slice(0, 60)} unchanged`, () => {
+      const condition = risk.ResponsePolicy_Spec_Condition.fromJson(json);
       assert.deepEqual(
-        toJson.call(
-          risk.ResponsePolicy_Spec_Trigger_Filter,
-          filters.compileFilter(filters.parseFilter(filter)),
-        ),
+        risk.ResponsePolicy_Spec_Condition.toJson(filters.compileFilter(filters.parseFilter(condition))),
         json,
       );
     });
@@ -679,12 +713,7 @@ describe("Risk Response Policy rules", () => {
       rules.responsePolicyIssues(
         policy({
           mode: "REQUIRE_APPROVAL",
-          trigger: {
-            riskLevel: {
-              ...riskLevel.riskLevel,
-              filter: { not: { groupRef: { name: "sre-oncall" } } },
-            },
-          },
+          condition: { not: { groupRef: { name: "sre-oncall" } } },
           target: "USER",
           effects: [
             { restrictAccess: { duration: { hours: 4 }, allServices: true } },
@@ -698,7 +727,7 @@ describe("Risk Response Policy rules", () => {
       rules.responsePolicyIssues(
         policy({
           mode: "AUTOMATIC",
-          trigger: { detection: { filter: { minSeverity: "LOW" } } },
+          condition: { detectionRuleRef: { name: "a" } },
           target: "SESSION",
           effects: [{ revokeSessions: {} }],
           maxActionsPerHour: 10000,
@@ -708,10 +737,9 @@ describe("Risk Response Policy rules", () => {
     );
   });
 
-  it("asks for a mode, a trigger, a target and an effect", () => {
+  it("asks for a mode, a target and an effect", () => {
     assert.deepEqual(rules.responsePolicyIssues(risk.ResponsePolicy_Spec.create()), [
       "Choose a mode",
-      "Choose what triggers it",
       "Choose whether it acts on the User or only on the Session",
       "Choose at least one effect",
     ]);
@@ -719,72 +747,58 @@ describe("Risk Response Policy rules", () => {
 
   for (const [name, json, issue] of [
     [
-      "a Detection trigger without a filter",
-      { trigger: { detection: {} } },
-      "Choose the Detections that trigger it",
-    ],
-    [
-      "a risk trigger with a Detection condition",
-      { trigger: withRiskFilter({ not: { minSeverity: "HIGH" } }) },
-      "Only Detections can be filtered by Severity",
+      "an unbound automatic policy",
+      { mode: "AUTOMATIC", condition: { minSeverity: "HIGH" } },
+      "Limit an automatic Response Policy to chosen Detection Rules",
     ],
     [
       "an empty group",
-      { trigger: withRiskFilter({ all: { of: [{ userType: "HUMAN" }, { any: {} }] } }) },
-      "The filter has a condition without a value",
+      { condition: { all: { of: [{ userType: "HUMAN" }, { any: {} }] } } },
+      "The condition has an empty group",
     ],
     [
       "an unset severity",
-      { trigger: { detection: { filter: { minSeverity: "SEVERITY_UNSET" } } } },
-      "Choose the severity of the filter",
+      { condition: { minSeverity: "SEVERITY_UNSET" } },
+      "Choose the severity of the condition",
+    ],
+    [
+      "an invalid confidence",
+      { condition: { minConfidence: 101 } },
+      "The confidence must be between 1 and 100",
     ],
     [
       "a reference without a name",
-      { trigger: withRiskFilter({ userRef: {} }) },
-      "The filter has an empty User",
+      { condition: { userRef: {} } },
+      "The condition has an empty User",
     ],
     [
       "an empty expression",
-      { trigger: withRiskFilter({ match: " " }) },
-      "Complete the expression of the filter or remove it",
+      { condition: { match: " " } },
+      "Complete the expression of the condition or remove it",
     ],
     [
       "an incomplete expression",
-      { trigger: withRiskFilter({ match: 'ctx.user.spec.type == "HUMAN" &&' }) },
-      "Complete the expression of the filter or remove it",
+      { condition: { match: 'ctx.user.spec.type == "HUMAN" &&' } },
+      "Complete the expression of the condition or remove it",
     ],
     [
       "a too long expression",
-      { trigger: withRiskFilter({ match: `"${"x".repeat(8192)}" != ""` }) },
+      { condition: { match: `"${"x".repeat(8192)}" != ""` } },
       "An expression must not exceed 8,192 bytes",
     ],
     [
       "too many nested groups",
-      {
-        trigger: withRiskFilter(
-          Array.from({ length: 8 }).reduce((filter) => ({ not: filter }), { userType: "HUMAN" }),
-        ),
-      },
-      "The filter has too many nested groups",
+      { condition: Array.from({ length: 8 }).reduce((filter) => ({ not: filter }), { userType: "HUMAN" }) },
+      "The condition has too many nested groups",
     ],
     [
       "too many conditions",
       {
-        trigger: withRiskFilter({
+        condition: {
           any: { of: Array.from({ length: 256 }, (_, index) => ({ userRef: { name: `u-${index}` } })) },
-        }),
+        },
       },
-      "Use at most 256 conditions in the filter",
-    ],
-    [
-      "a risk trigger without a level",
-      { trigger: { riskLevel: { kind: "SESSION" } } },
-      "Choose the risk level that triggers it",
-    ],
-    [
-      "a User trigger that acts on the Session",
-      { trigger: riskLevel, target: "SESSION" },
-      "The risk of a User can only act on the User",
+      "Use at most 256 conditions",
     ],
     [
       "a repeated effect",
@@ -840,21 +854,25 @@ describe("Risk Response Policy rules", () => {
       rules.responseActionIssues(action({ entityRef: user, effect: { restrictAccess } }));
     assert.deepEqual(issues({}), [scope]);
     assert.deepEqual(issues({ allServices: true }), []);
+    assert.deepEqual(issues({ allServices: true, namespaceRefs: [{ name: "production" }] }), [
+      "Choose either every Service or specific Services and Namespaces",
+    ]);
     assert.deepEqual(issues({ serviceRefs: [{ name: "payments.production" }] }), []);
     assert.deepEqual(issues({ namespaceRefs: [{ name: "staging" }] }), []);
   });
 
-  it("describes the triggers and the Response Actions", () => {
-    const trigger = (json) => rules.describeTrigger(policy({ trigger: json }));
-    assert.equal(
-      trigger({ riskLevel: { kind: "SESSION", minLevel: "CRITICAL" } }),
-      "When the risk of a Session reaches critical",
-    );
-    assert.equal(
-      trigger(withRiskFilter({ userType: "HUMAN" })),
-      "When the risk of a User that matches its filter reaches high",
-    );
-    const detection = (filter) => trigger({ detection: { filter } });
+  it("requires every alternative of an automatic policy to select a Detection Rule", () => {
+    const bound = (condition) => filters.isConditionBound(policy({ condition }).condition);
+    const rule = { detectionRuleRef: { name: "a" } };
+    const severity = { minSeverity: "HIGH" };
+    assert.equal(filters.isConditionBound(undefined), false);
+    assert.equal(bound({ not: rule }), false);
+    assert.equal(bound({ any: { of: [rule, severity] } }), false);
+    assert.equal(bound({ any: { of: [rule, { all: { of: [rule, severity] } }] } }), true);
+  });
+
+  it("describes the conditions and the Response Actions", () => {
+    const detection = (condition) => rules.describeCondition(policy({ condition }));
     const ruleRefs = {
       any: { of: [{ detectionRuleRef: { name: "a" } }, { detectionRuleRef: { name: "b" } }] },
     };
@@ -869,18 +887,17 @@ describe("Risk Response Policy rules", () => {
     assert.equal(detection({ minSeverity: "LOW" }), "When any Detection Rule raises a Detection");
     assert.equal(
       detection({ all: { of: [{ minSeverity: "HIGH" }, { not: ruleRefs }] } }),
-      "When any Detection Rule raises a high or more severe Detection that matches its filter",
+      "When any Detection Rule raises a high or more severe Detection that matches its condition",
     );
     assert.equal(
       detection({ any: { of: [{ minSeverity: "HIGH" }, { userType: "HUMAN" }] } }),
-      "When any Detection Rule raises a Detection that matches its filter",
+      "When any Detection Rule raises a Detection that matches its condition",
     );
     assert.equal(
       detection({ not: { minSeverity: "HIGH" } }),
-      "When any Detection Rule raises a Detection that matches its filter",
+      "When any Detection Rule raises a Detection that matches its condition",
     );
-    assert.equal(trigger({ detection: {} }), "When a chosen Detection is raised");
-    assert.equal(rules.describeTrigger(policy({})), "No trigger");
+    assert.equal(rules.describeCondition(policy({})), "When any Detection becomes active");
 
     const describe = (entityRef, effect) => rules.describeAction(action({ entityRef, effect }));
     assert.equal(
@@ -1025,7 +1042,7 @@ describe("Risk pages", () => {
       for (const [path, ready] of [
         ["/risk", () => page.getByText("Raised in the last 24 hours, by severity").waitFor()],
         ["/risk/templates", () => page.getByText("Failed authentications of many Users from one IP address").first().waitFor()],
-        ["/risk/entities", () => page.getByText("Confirmed phishing victim", { exact: false }).waitFor()],
+        ["/risk/entities", () => page.getByText("manual-dave", { exact: true }).waitFor()],
         ["/risk/rules", () => page.getByText("llm-guardrail-violations").first().waitFor()],
         ["/risk/rules/bulk-deletions", overview],
         ["/risk/rules/bulk-deletions/edit", () => page.getByText("What it detects").waitFor()],
@@ -1035,9 +1052,9 @@ describe("Risk pages", () => {
         ["/risk/responses", () => page.getByText("To approve").waitFor()],
         ["/risk/responses/revoke-on-travel-alice-1", overview],
         ["/risk/responsepolicies/restrict-high-risk", overview],
-        ["/risk/responsepolicies/revoke-on-travel/edit", () => page.getByText("Automatic Response Actions per hour").waitFor()],
-        ["/risk/responsepolicies/restrict-high-risk/edit", () => page.getByText("Reaches at least").waitFor()],
-        ["/risk/clusterconfig", () => page.getByText("Publish risk levels").waitFor()],
+        ["/risk/responsepolicies/revoke-on-travel/edit", () => page.getByText("Response Actions per hour").waitFor()],
+        ["/risk/responsepolicies/restrict-high-risk/edit", () => page.getByText("Only the Detections where").waitFor()],
+        ["/risk/clusterconfig", () => page.getByText("Publish risk scores and levels").waitFor()],
       ]) {
         await open(path, { theme });
         await ready();
@@ -1062,32 +1079,42 @@ describe("Risk pages", () => {
     const stat = (label) =>
       page.getByRole("link", { name: new RegExp(`^${label}`, "i") }).first();
     await page.getByText("Restrict access to payments.production for 4h").waitFor();
-    assert.match(await stat("To review").textContent(), /3/);
+    assert.match(await stat("To triage").textContent(), /4/);
     assert.match(await stat("To approve").textContent(), /1/);
     assert.match(await stat("High-risk users").textContent(), /2/);
     await page.getByText("9 Events of the first step, followed by the last step").waitFor();
     await page.getByText("~1,820 logs").waitFor();
+    await page.getByText("12 matches raised no Detection", { exact: false }).waitFor();
+    await page.getByText("2 active Detections pending", { exact: false }).waitFor();
+    await page.getByText("Response evaluation timed out").waitFor();
+    assert.match(await stat("Active").textContent(), /14/);
     await page.locator('label:has-text("7 days")').click();
     await page.getByText("Raised in the last 7 days, by severity").waitFor();
     const summaries = await calls("getDetectionSummary");
     assert.equal(span(summaries.at(-1).request), 7 * 24);
+    await page.getByRole("link", { name: /Benign positive/ }).click();
+    await page.getByText("36 Events", { exact: true }).waitFor();
+    const filtered = (await calls("listDetection")).at(-1).request;
+    assert.deepEqual(filtered.verdicts, ["BENIGN_POSITIVE"]);
+    assert.equal(filtered.triageStatuses, undefined);
+    assert.equal(span(filtered), 7 * 24);
   });
 
-  it("lists the Detections to review and filters them", async () => {
+  it("lists the Detections to triage and filters them", async () => {
     await open("/risk/detections");
     await page.getByText("9 Events of the first step, followed by the last step").waitFor();
     const request = await waitForCall("listDetection");
-    assert.deepEqual(request.reviewStates, ["OPEN", "ACKNOWLEDGED"]);
+    assert.deepEqual(request.triageStatuses, ["OPEN", "INVESTIGATING"]);
     assert.equal(await page.getByText("36 Events", { exact: true }).count(), 0);
 
     await page.getByRole("button", { name: /^carol/ }).click();
     await page.getByText("9 Events of the first step", { exact: false }).waitFor({ state: "detached" });
     assert.equal(await location(), "/risk/detections?userRef.name=carol");
     await page.getByRole("button", { name: "Remove the User filter" }).click();
-    await page.locator('label:has-text("Reviewed")').click();
+    await page.locator('label:has-text("Closed")').click();
     await page.getByText("36 Events", { exact: true }).waitFor();
     await page.getByText("First seen: Country Brazil").waitFor();
-    assert.equal(await location(), "/risk/detections?review=reviewed");
+    assert.equal(await location(), "/risk/detections?triage=closed");
   });
 
   it("keeps both of two filter changes made at once", async () => {
@@ -1096,10 +1123,10 @@ describe("Risk pages", () => {
     await page.getByText("12 Events").waitFor();
     await page.evaluate(() => {
       document.querySelector('button[aria-label="Remove the User filter"]').click();
-      [...document.querySelectorAll("label")].find((item) => item.textContent === "Reviewed").click();
+      [...document.querySelectorAll("label")].find((item) => item.textContent === "Closed").click();
     });
     await page.getByText("36 Events", { exact: true }).waitFor();
-    assert.equal(await location(), "/risk/detections?review=reviewed");
+    assert.equal(await location(), "/risk/detections?triage=closed");
   });
 
   it("filters the Detections with the navigation view of high and critical ones", async () => {
@@ -1142,20 +1169,20 @@ describe("Risk pages", () => {
     );
   });
 
-  it("reviews several Detections at once", async () => {
+  it("triages several Detections at once", async () => {
     await open("/risk/detections");
     await page.getByRole("checkbox", { name: "Select brute-force-then-success-7k2qd" }).click();
     await page.getByRole("checkbox", { name: "Select impossible-travel-p9x3m" }).click();
     await page.getByText("2 Detections selected").waitFor();
-    await page.getByRole("button", { name: "Review", exact: true }).click();
-    const dialog = modal("Review 2 Detections");
-    const confirm = dialog.getByRole("button", { name: "Save review" });
+    await page.getByRole("button", { name: "Triage", exact: true }).click();
+    const dialog = modal("Triage 2 Detections");
+    const confirm = dialog.getByRole("button", { name: "Save triage" });
     assert.equal(await confirm.isDisabled(), true);
     await dialog.getByRole("radio", { name: /^Benign positive/ }).click();
-    await dialog.getByText("They no longer raise any risk.").waitFor();
+    await dialog.getByText("They no longer raise any risk.", { exact: false }).waitFor();
     await dialog.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
     await confirm.click();
-    const request = await waitForCall("reviewDetection");
+    const request = await waitForCall("triageDetection");
     assert.deepEqual(
       request.detectionRefs.map((item) => [item.uid, !!item.resourceVersion]),
       [
@@ -1163,20 +1190,21 @@ describe("Risk pages", () => {
         ["uid-impossible-travel-p9x3m", true],
       ],
     );
-    assert.equal(request.state, "BENIGN_POSITIVE");
+    assert.equal(request.status, "CLOSED");
+    assert.equal(request.verdict, "BENIGN_POSITIVE");
     assert.equal(request.reason, "Known pentest");
     await page.getByText("9 Events of the first step", { exact: false }).waitFor({ state: "detached" });
     assert.equal(await page.getByText("2 Detections selected").count(), 0);
   });
 
-  it("reviews the Detections as they were selected", async () => {
+  it("triages the Detections as they were selected", async () => {
     await open("/risk/detections");
     const travel = page.getByRole("checkbox", { name: "Select impossible-travel-p9x3m" });
     await page.getByRole("checkbox", { name: "Select brute-force-then-success-7k2qd" }).click();
     await travel.click();
-    const review = page.getByRole("button", { name: "Review", exact: true });
-    await review.click();
-    const dialog = modal("Review 2 Detections");
+    const triage = page.getByRole("button", { name: "Triage", exact: true });
+    await triage.click();
+    const dialog = modal("Triage 2 Detections");
     await dialog.getByRole("radio", { name: /^Benign positive/ }).click();
     await dialog.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
     await page.evaluate(() => {
@@ -1184,8 +1212,8 @@ describe("Risk pages", () => {
       window.riskPages.updateDetection("impossible-travel-p9x3m", 3);
     });
     await travel.waitFor({ state: "detached" });
-    await dialog.getByRole("button", { name: "Save review" }).click();
-    const request = await waitForCall("reviewDetection");
+    await dialog.getByRole("button", { name: "Save triage" }).click();
+    const request = await waitForCall("triageDetection");
     assert.deepEqual(
       request.detectionRefs.map((item) => [item.uid, item.resourceVersion]),
       [
@@ -1195,14 +1223,14 @@ describe("Risk pages", () => {
     );
     await dialog.waitFor({ state: "detached" });
     await page.getByText("1 Detection selected").waitFor();
-    await review.click();
-    const again = modal("Review the Detection");
+    await triage.click();
+    const again = modal("Triage the Detection");
     await again.getByRole("radio", { name: /^Benign positive/ }).click();
     await again.getByRole("textbox", { name: /Reason/ }).fill("Known pentest");
-    await again.getByRole("button", { name: "Save review" }).click();
+    await again.getByRole("button", { name: "Save triage" }).click();
     await again.waitFor({ state: "detached" });
     assert.deepEqual(
-      (await calls("reviewDetection")).map((call) => call.request.detectionRefs.length),
+      (await calls("triageDetection")).map((call) => call.request.detectionRefs.length),
       [2, 1],
     );
   });
@@ -1220,38 +1248,61 @@ describe("Risk pages", () => {
     assert.equal(await location(), "/risk/detections?userRef.name=alice");
   });
 
-  it("acknowledges, reviews and reopens a Detection", async () => {
+  it("investigates, closes and reopens a Detection", async () => {
     await open("/risk/detections/brute-force-then-success-7k2qd");
     await overview();
-    await page.getByRole("button", { name: "Acknowledge" }).click();
-    assert.equal((await waitForCall("reviewDetection")).state, "ACKNOWLEDGED");
-    await page.getByRole("button", { name: "Acknowledge" }).waitFor({ state: "detached" });
-    await page.locator("#resource-item-drawer").getByRole("button", { name: "Review", exact: true }).click();
-    const dialog = modal("Review the Detection");
-    assert.equal(await dialog.getByRole("radio", { name: /^Acknowledged/ }).count(), 0);
+    await page.getByRole("button", { name: "Investigate" }).click();
+    assert.equal((await waitForCall("triageDetection")).status, "INVESTIGATING");
+    await page.getByRole("button", { name: "Investigate" }).waitFor({ state: "detached" });
+    await page.locator("#resource-item-drawer").getByRole("button", { name: "Triage", exact: true }).click();
+    const dialog = modal("Triage the Detection");
+    assert.equal(await dialog.getByRole("radio", { name: /^Investigating/ }).count(), 0);
     await dialog.getByRole("radio", { name: /^True positive/ }).click();
-    await dialog.getByRole("button", { name: "Save review" }).click();
+    const save = dialog.getByRole("button", { name: "Save triage" });
+    assert.equal(await save.isEnabled(), true);
+    await dialog.getByRole("radio", { name: /^Closed/ }).click();
+    assert.equal(await save.isDisabled(), true);
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Contained");
+    await save.click();
     await page.getByRole("button", { name: "Reopen" }).click();
-    await page.getByRole("button", { name: "Acknowledge" }).waitFor();
+    await page.getByRole("button", { name: "Investigate" }).waitFor();
     assert.deepEqual(
-      (await calls("reviewDetection")).map((call) => call.request.state),
-      ["ACKNOWLEDGED", "TRUE_POSITIVE", "OPEN"],
+      (await calls("triageDetection")).map(({ request }) => [request.status, request.verdict]),
+      [["INVESTIGATING", undefined], ["CLOSED", "TRUE_POSITIVE"], ["OPEN", undefined]],
     );
   });
 
-  it("explains that a partial or dismissed Detection does not raise the risk", async () => {
+  it("requires a reason to change a closed verdict without reopening", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    await page.getByRole("button", { name: "Triage", exact: true }).click();
+    const dialog = modal("Triage the Detection");
+    await dialog.getByRole("radio", { name: /^True positive/ }).click();
+    const save = dialog.getByRole("button", { name: "Save triage" });
+    assert.equal(await save.isDisabled(), true);
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Incident confirmed");
+    await save.click();
+    const request = await waitForCall("triageDetection");
+    assert.equal(request.verdict, "TRUE_POSITIVE");
+    assert.equal(request.status, undefined);
+    assert.equal(request.reason, "Incident confirmed");
+    await dialog.waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Reopen" }).waitFor();
+  });
+
+  it("explains that a partial or closed Detection does not raise the risk", async () => {
     await open("/risk/detections/impossible-travel-p9x3m");
     await overview();
     await page
       .getByText("Netherlands to Singapore, 10,512 km apart within 45m")
       .first()
       .waitFor();
-    await page.getByText("Reported only: some logs are missing, so it raises no risk.").waitFor();
+    await page.getByText("Partial: some logs are missing, so it has no score until a complete match.").waitFor();
     await page.getByText("Asking alice about the trip.", { exact: false }).waitFor();
     await page.getByText("14,016 km/h").waitFor();
     await open("/risk/detections/bulk-deletions-q1w8e");
     await overview();
-    await page.getByText("Dismissed: it no longer raises any risk.").waitFor();
+    await page.getByText("Closed: it no longer raises any risk.").waitFor();
     assert.equal(await page.getByRole("button", { name: "Respond" }).count(), 0);
   });
 
@@ -1259,6 +1310,8 @@ describe("Risk pages", () => {
     await open("/risk/detections/brute-force-then-success-7k2qd");
     await overview();
     await events();
+    const request = await waitForCall("listDetectionEvent");
+    assert.equal(request.detectionRef.uid, "uid-brute-force-then-success-7k2qd");
     await page.getByText("CREDENTIAL alice-password", { exact: true }).waitFor();
     await page.getByText("IDENTITY_PROVIDER github", { exact: true }).waitFor();
     assert.equal(await page.getByText("The log is not available").count(), 1);
@@ -1276,7 +1329,7 @@ describe("Risk pages", () => {
     await page.getByText("GENERATE gpt-4.1", { exact: true }).waitFor();
   });
 
-  it("adds an exception to the rule of a dismissed Detection", async () => {
+  it("adds an exception to the rule of a closed Detection", async () => {
     await open("/risk/detections/bulk-deletions-q1w8e");
     await overview();
     await page.getByRole("button", { name: "Add exception" }).click();
@@ -1284,10 +1337,10 @@ describe("Risk pages", () => {
     assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateDetectionRule");
-    assert.deepEqual(request.spec.filter.all.of.at(-1), {
+    assert.deepEqual(request.spec.condition.all.of.at(-1), {
       not: { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-bob", name: "bob" } },
     });
-    assert.equal(request.spec.filter.all.of.length, 4);
+    assert.equal(request.spec.condition.all.of.length, 4);
     assert.equal(request.spec.exceptions, undefined);
   });
 
@@ -1342,7 +1395,7 @@ describe("Risk pages", () => {
     assert.equal(request.spec.entityRef.kind, "User");
     assert.equal(request.spec.entityRef.uid, "uid-alice");
     assert.deepEqual(request.spec.effect, { restrictAccess: { allServices: true } });
-    assert.equal(request.spec.detectionRefs[0].name, "brute-force-then-success-7k2qd");
+    assert.equal(request.spec.detectionRef.name, "brute-force-then-success-7k2qd");
   });
 
   it("searches the Detection Rules on the client side", async () => {
@@ -1370,7 +1423,7 @@ describe("Risk pages", () => {
       distinctCounts: [{ field: "USER", min: 10 }],
       window: { minutes: 10 },
     });
-    assert.deepEqual(request.spec.filter, authentication("FAILURE"));
+    assert.deepEqual(request.spec.condition, authentication("FAILURE"));
     assert.equal(request.spec.severity, "HIGH");
     assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1110"]);
   });
@@ -1452,7 +1505,7 @@ describe("Risk pages", () => {
       .click();
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateDetectionRule");
-    assert.deepEqual(request.spec.filter, {
+    assert.deepEqual(request.spec.condition, {
       all: {
         of: [
           { userType: "HUMAN" },
@@ -1483,11 +1536,26 @@ describe("Risk pages", () => {
     assert.deepEqual(request.spec.risk, { target: "SESSION" });
     assert.deepEqual(request.spec.sequence.groupBy, ["USER", "SESSION"]);
     assert.deepEqual(request.spec.sequence.first, authentication("FAILURE"));
-    assert.deepEqual(request.spec.filter.not.all.of.slice(0, 2), [
+    assert.deepEqual(request.spec.condition.not.all.of.slice(0, 2), [
       { sourceNetwork: "10.20.0.0/16" },
       { userType: "WORKLOAD" },
     ]);
-    assert.ok(request.spec.filter.not.all.of[2].createdAt.to);
+    assert.ok(request.spec.condition.not.all.of[2].createdAt.to);
+  });
+
+  it("resets the score when the severity changes and preserves the confidence", async () => {
+    await open("/risk/rules/brute-force-then-success/edit");
+    await page.getByPlaceholder("Default: 65").fill("72");
+    await page.getByPlaceholder("Unknown", { exact: true }).fill("85");
+    await radio("Severity", "Critical").click();
+    const score = page.getByPlaceholder("Default: 90");
+    assert.equal(await score.inputValue(), "");
+    await score.fill("95");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.equal(request.spec.confidence, 85);
+    assert.equal(request.spec.severity, "CRITICAL");
+    assert.deepEqual(request.spec.risk, { target: "USER", baseScore: 95 });
   });
 
   it("previews the current rule over the chosen time range", async () => {
@@ -1497,6 +1565,7 @@ describe("Risk pages", () => {
     await page.getByRole("button", { name: "Run preview" }).click();
     const request = await waitForCall("previewDetectionRule");
     assert.equal(Math.round((Date.now() - Date.parse(request.from)) / 3600_000), 7 * 24);
+    assert.equal(Date.parse(request.to) - Date.parse(request.from), 7 * 24 * 3600_000);
     assert.equal(request.spec.sequence.minFirstCount, 5);
     await page.getByText("3 Detections", { exact: true }).waitFor();
     await page.getByText("Partial result.").waitFor();
@@ -1513,7 +1582,7 @@ describe("Risk pages", () => {
     await page.getByText("None of", { exact: true }).waitFor();
     assert.equal(
       await page.getByRole("link", { name: /View Detections/ }).getAttribute("href"),
-      "/risk/detections?review=all&detectionRuleRef.name=bulk-deletions",
+      "/risk/detections?triage=all&detectionRuleRef.name=bulk-deletions",
     );
   });
 
@@ -1526,6 +1595,8 @@ describe("Risk pages", () => {
     await approval.getByRole("button", { name: "Approve and apply" }).click();
     const approved = await waitForCall("approveResponseAction");
     assert.equal(approved.responseActionRef.name, "restrict-high-risk-alice-1");
+    assert.equal(approved.responseActionRef.uid, "uid-restrict-high-risk-alice-1");
+    assert.equal(approved.responseActionRef.resourceVersion, "019a3b2c-7d4e-7f10-8a2b-3c4d5e6f7a8b");
     assert.equal(approved.reason, "Confirmed");
     await page.getByText("Response Action approved. It is being applied").waitFor();
     await open("/risk/responses/revoke-on-travel-alice-1");
@@ -1538,6 +1609,7 @@ describe("Risk pages", () => {
     await dialog.getByRole("button", { name: "Revert" }).click();
     const request = await waitForCall("revertResponseAction");
     assert.equal(request.responseActionRef.name, "revoke-on-travel-alice-1");
+    assert.equal(request.responseActionRef.resourceVersion, "019a3b2c-7d4e-7f10-8a2b-3c4d5e6f7a8b");
     assert.equal(request.reason, "False alarm");
     await page.getByText("Revert requested. The restriction is being lifted").waitFor();
   });
@@ -1553,55 +1625,95 @@ describe("Risk pages", () => {
     );
   });
 
-  it("filters the entities at risk and sets and clears manual levels", async () => {
+  it("creates a manual Detection for a selected Session from the inbox", async () => {
+    await open("/risk/detections");
+    await page.getByRole("button", { name: "Create Detection" }).click();
+    const dialog = modal("Create a Detection");
+    await dialog.locator('label:has-text("Session")').click();
+    await dialog.getByRole("button", { name: "Select a Session…" }).click();
+    await page.getByRole("option", { name: /alice-laptop/ }).click();
+    await dialog.getByRole("radio", { name: /^High/ }).click();
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Leaked credentials");
+    await dialog.getByRole("button", { name: "Create Detection" }).click();
+    const request = await waitForCall("createDetection");
+    assert.equal(request.entityRef.kind, "Session");
+    assert.equal(request.entityRef.uid, "uid-alice-laptop");
+    assert.equal(request.severity, "HIGH");
+    assert.equal(request.baseScore, undefined);
+    await page.getByText("Leaked credentials", { exact: true }).waitFor();
+  });
+
+  it("filters entities by level and creates a manual Detection with a score", async () => {
     await open("/risk/entities?kind=USER&minLevel=HIGH");
-    await page.getByText("Confirmed phishing victim", { exact: false }).waitFor();
+    await page.getByText("manual-dave", { exact: true }).waitFor();
     const list = await waitForCall("listEntityRisk");
     assert.equal(list.kind, "USER");
     assert.equal(list.minLevel, "HIGH");
     assert.equal(await page.getByRole("link", { name: /carol-cli/ }).count(), 0);
 
-    await page.getByRole("row", { name: /alice/ }).getByRole("button", { name: "Set level" }).click();
-    const dialog = modal("Set the risk level");
-    const confirm = dialog.getByRole("button", { name: "Set risk level" });
+    await page.getByRole("button", { name: "Create a Detection for alice" }).click();
+    const dialog = modal("Create a Detection");
+    const confirm = dialog.getByRole("button", { name: "Create Detection" });
     await dialog.getByRole("radio", { name: /^Critical/ }).click();
     assert.equal(await confirm.isDisabled(), true);
-    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Phishing");
+    await dialog.getByPlaceholder("Default: 90").fill("95");
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill(" Phishing ");
     await confirm.click();
-    const request = await waitForCall("setRiskOverride");
+    const request = await waitForCall("createDetection");
     assert.equal(request.entityRef.kind, "User");
-    assert.equal(request.entityRef.name, "alice");
-    assert.equal(request.level, "CRITICAL");
+    assert.equal(request.entityRef.uid, "uid-alice");
+    assert.equal(request.severity, "CRITICAL");
+    assert.equal(request.baseScore, 95);
     assert.equal(request.reason, "Phishing");
-
-    await page.getByRole("button", { name: "Clear the manual level of dave" }).click();
-    await modal("Clear the manual risk level").getByRole("button", { name: "Clear" }).click();
-    assert.equal((await waitForCall("clearRiskOverride")).entityRef.name, "dave");
+    await dialog.waitFor({ state: "detached" });
+    const row = page.getByRole("row", { name: /alice/ });
+    await row.getByRole("link", { name: /95 manual/ }).waitFor();
+    assert.equal(await row.count(), 1);
   });
 
-  it("replaces and clears the manual level that was shown", async () => {
+  it("closes only the active Detections contributing to a Session", async () => {
     await open("/risk/entities");
-    await page.getByRole("row", { name: /dave/ }).getByRole("button", { name: "Set level" }).click();
-    const dialog = modal("Set the risk level");
-    await dialog.getByText("It replaces the current manual level", { exact: false }).waitFor();
-    await dialog.getByText("set by root", { exact: false }).waitFor();
-    await dialog.getByRole("radio", { name: /^Low/ }).click();
-    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Password reset");
-    await dialog.getByRole("button", { name: "Set risk level" }).click();
-    const request = await waitForCall("setRiskOverride");
-    assert.equal(request.entityRef.name, "dave");
-    assert.equal(request.level, "LOW");
-    assert.equal(request.resourceVersion, "version-dave-1");
+    await page.getByRole("button", { name: "Close the Detections of carol-cli" }).click();
+    const dialog = modal("Close the contributing Detections");
+    const confirm = dialog.getByRole("button", { name: "Close 1 Detection" });
+    const list = await waitForCall("listDetection");
+    assert.equal(list.entityRef.kind, "Session");
+    assert.equal(list.entityRef.uid, "uid-carol-cli");
+    assert.deepEqual(list.states, ["ACTIVE"]);
+    assert.equal(list.common.itemsPerPage, 100);
+    await dialog.getByRole("radio", { name: /^False positive/ }).click();
+    assert.equal(await confirm.isDisabled(), true);
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Testing guardrails");
+    await confirm.click();
+    const request = await waitForCall("triageDetection");
+    assert.equal(request.status, "CLOSED");
+    assert.equal(request.verdict, "FALSE_POSITIVE");
+    assert.deepEqual(request.detectionRefs.map((ref) => ref.uid), ["uid-llm-guardrail-violations-z5v6b"]);
+    assert.ok(request.detectionRefs[0].resourceVersion);
     await dialog.waitFor({ state: "detached" });
+    await page.getByRole("row", { name: /carol-cli/ }).waitFor({ state: "detached" });
+  });
 
-    await page.getByRole("row", { name: /alice/ }).getByRole("button", { name: "Set level" }).click();
-    await dialog.getByRole("radio", { name: /^Low/ }).waitFor();
-    assert.equal(await dialog.getByText("It replaces the current manual level", { exact: false }).count(), 0);
-    await dialog.getByRole("button", { name: "Cancel" }).click();
+  it("shows Response Actions and reasons for skipped policies on the Detection", async () => {
+    await open("/risk/detections/brute-force-then-success-7k2qd");
+    await overview();
+    await page.getByRole("radiogroup", { name: "Overview content" }).locator('label:has-text("Responses")').click();
+    await page.getByText("Over the hourly limit of Response Actions").waitFor();
+    await page.getByRole("link", { name: /restrict-high-risk-alice-1/ }).first().waitFor();
+  });
 
-    await page.getByRole("button", { name: "Clear the manual level of dave" }).click();
-    await modal("Clear the manual risk level").getByRole("button", { name: "Clear" }).click();
-    assert.equal((await waitForCall("clearRiskOverride")).resourceVersion, "version-dave-1");
+  it("removes the assignee without changing the status or verdict", async () => {
+    await open("/risk/detections/impossible-travel-p9x3m");
+    await overview();
+    await page.getByRole("button", { name: "Triage", exact: true }).click();
+    const dialog = modal("Triage the Detection");
+    await dialog.getByRole("checkbox", { name: "Remove the assignee" }).check();
+    await dialog.getByRole("button", { name: "Save triage" }).click();
+    const request = await waitForCall("triageDetection");
+    assert.equal(request.unassign, true);
+    assert.equal(request.assigneeRef, undefined);
+    assert.equal(request.status, undefined);
+    assert.equal(request.verdict, undefined);
   });
 
   it("explains a retracted Detection and a cancelled Response Action", async () => {
@@ -1612,30 +1724,31 @@ describe("Risk pages", () => {
     await open("/risk/responses/restrict-high-risk-bob-1");
     await overview();
     await page.getByText("Cancelled").first().waitFor();
-    await page.getByText("has fallen below the level", { exact: false }).waitFor();
-    await page.getByRole("link", { name: /bob-cli/ }).first().waitFor();
+    await page.getByText("closed before the effect", { exact: false }).waitFor();
+    await page.getByRole("link", { name: /bulk-deletions-q1w8e/ }).first().waitFor();
   });
 
   it("chooses the Detections and the Services of a Response Policy", async () => {
     await open("/risk/responsepolicies/revoke-on-travel/edit");
-    await page.getByText("Automatic Response Actions per hour").waitFor();
+    await page.getByText("Response Actions per hour").waitFor();
     const save = page.getByRole("button", { name: "Save changes" });
     await page.getByRole("button", { name: "Remove severity" }).click();
     await page.getByRole("button", { name: "Remove detection rule" }).click();
-    await page.getByText("Choose the Detections that trigger it").first().waitFor();
+    await page.getByText("Limit an automatic Response Policy to chosen Detection Rules").first().waitFor();
     assert.equal(await save.isDisabled(), true);
     await page.getByRole("button", { name: "Add condition" }).click();
     await page.getByRole("menuitem", { name: /^Severity/ }).click();
     await radio("Severity", "Medium").click();
+    assert.equal(await save.isDisabled(), true);
+    await radio("Mode", "Require approval").click();
     await page.locator('label:has-text("Chosen Services")').click();
     await page.getByText("Choose the Services to restrict, or every Service").first().waitFor();
     assert.equal(await save.isDisabled(), true);
     await page.locator('label:has-text("Every Service")').click();
     await save.click();
     const request = await waitForCall("updateResponsePolicy");
-    assert.deepEqual(request.spec.trigger, {
-      detection: { filter: { minSeverity: "MEDIUM" } },
-    });
+    assert.equal(request.spec.mode, "REQUIRE_APPROVAL");
+    assert.deepEqual(request.spec.condition, { minSeverity: "MEDIUM" });
     assert.deepEqual(request.spec.effects.at(-1), {
       restrictAccess: { duration: { hours: 1 }, allServices: true },
     });
@@ -1643,23 +1756,24 @@ describe("Risk pages", () => {
 
   it("creates a Response Policy from a preset", async () => {
     await open("/risk/responsepolicies/create");
-    await page.getByRole("button", { name: /^Revoke critical Sessions/ }).click();
-    await page.getByText("Automatic Response Actions per hour").waitFor();
-    await page.getByRole("textbox", { name: /^Name/ }).fill("revoke-critical");
+    await page.getByRole("button", { name: /^Re-authenticate on confident Detections/ }).click();
+    await page.getByText("Response Actions per hour").waitFor();
+    await page.getByRole("textbox", { name: /^Name/ }).fill("reauthenticate");
+    await page.getByLabel("Minimum confidence").fill("90");
     await page.getByRole("button", { name: "Create ResponsePolicy" }).click();
     const request = await waitForCall("createResponsePolicy");
-    assert.equal(request.metadata.name, "revoke-critical");
-    assert.equal(request.spec.mode, "AUTOMATIC");
-    assert.deepEqual(request.spec.trigger, {
-      riskLevel: { kind: "SESSION", minLevel: "CRITICAL" },
+    assert.equal(request.metadata.name, "reauthenticate");
+    assert.equal(request.spec.mode, "REQUIRE_APPROVAL");
+    assert.deepEqual(request.spec.condition, {
+      all: { of: [{ minSeverity: "MEDIUM" }, { minConfidence: 90 }] },
     });
-    assert.equal(request.spec.target, "SESSION");
-    assert.deepEqual(request.spec.effects, [{ revokeSessions: {} }]);
+    assert.equal(request.spec.target, "USER");
+    assert.deepEqual(request.spec.effects, [{ requireReauthentication: {} }]);
   });
 
   it("replaces the effects that cannot be used together and asks for one", async () => {
     await open("/risk/responsepolicies/revoke-on-travel/edit");
-    await page.getByText("Automatic Response Actions per hour").waitFor();
+    await page.getByText("Response Actions per hour").waitFor();
     const effect = (name) => page.getByRole("checkbox", { name });
     await effect("Require re-authentication").click();
     assert.equal(await effect("Revoke Sessions").isChecked(), false);
@@ -1672,20 +1786,20 @@ describe("Risk pages", () => {
     const request = await waitForCall("updateResponsePolicy");
     assert.deepEqual(request.spec.effects, [{ revokeSessions: {} }]);
     assert.equal(
-      request.spec.trigger.detection.filter.all.of[0].detectionRuleRef.uid,
+      request.spec.condition.all.of[0].detectionRuleRef.uid,
       "uid-impossible-travel",
     );
   });
 
-  it("edits the nested filter of a risk trigger", async () => {
+  it("edits the nested condition of a Response Policy", async () => {
     await open("/risk/responsepolicies/restrict-high-risk/edit");
-    await page.getByText("Only the Users where").waitFor();
+    await page.getByText("Only the Detections where").waitFor();
     const group = page.getByRole("region", { name: "Group of conditions" });
     await group.getByRole("button", { name: "Remove expression" }).click();
     await group.getByRole("button", { name: "Add condition" }).click();
-    assert.equal(await page.getByRole("menuitem", { name: /^Detection Rule/ }).count(), 0);
+    await page.getByRole("menuitem", { name: /^Detection Rule/ }).waitFor();
     await page.getByRole("menuitem", { name: /^Expression/ }).click();
-    await page.getByText("Complete the expression of the filter or remove it").first().waitFor();
+    await page.getByText("Complete the expression of the condition or remove it").first().waitFor();
     assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
     await group.getByRole("textbox", { name: "CEL expression" }).fill("ctx.user.spec.isDisabled");
     await group
@@ -1694,7 +1808,7 @@ describe("Risk pages", () => {
       .click();
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateResponsePolicy");
-    const { all } = request.spec.trigger.riskLevel.filter;
+    const { all } = request.spec.condition;
     assert.deepEqual(
       all.of[0].not.any.of.map((item) => item.groupRef.uid),
       ["uid-sre-oncall", "uid-break-glass"],
@@ -1708,12 +1822,12 @@ describe("Risk pages", () => {
     await open("/risk/responsepolicies/restrict-high-risk");
     await overview();
     await page
-      .getByText("When the risk of a User that matches its filter reaches high", { exact: false })
+      .getByText("When any Detection Rule raises a high or more severe Detection that matches its condition", { exact: false })
       .first()
       .waitFor();
     await page.getByText("Group is not").waitFor();
     await page.getByText("Any of").waitFor();
-    await page.getByText("size(ctx.entityRisk.contributions) >= 2").waitFor();
+    await page.getByText("ctx.detection.status.score >= 70").waitFor();
   });
 
   it("tags a Detection Rule with MITRE ATT&CK techniques", async () => {
@@ -1726,10 +1840,23 @@ describe("Risk pages", () => {
     assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1078", "T1090"]);
   });
 
+  it("disables policy actions while preserving the protected Users", async () => {
+    await open("/risk/clusterconfig");
+    await page.getByRole("switch", { name: "Create Response Actions" }).click();
+    await page.getByText("Pending policy actions are cancelled.", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateClusterConfig");
+    assert.equal(request.spec.response.isDisabled, true);
+    assert.equal(request.spec.response.protectedUserRefs[0].name, "root");
+    assert.equal(request.spec.publication, undefined);
+  });
+
   it("stops publishing the risk from the ClusterConfig", async () => {
     await open("/risk/clusterconfig");
     await page.getByText("Policies can deny or step up the access", { exact: false }).waitFor();
-    await page.getByRole("switch", { name: "Publish risk levels" }).click();
+    await page.getByText("Detections already active at that time are skipped.", { exact: false }).waitFor();
+    await page.getByText("ctx.user.status.risk.score >= 70", { exact: true }).waitFor();
+    await page.getByRole("switch", { name: "Publish risk scores and levels" }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateClusterConfig");
     assert.deepEqual(request.spec.publication, { isDisabled: true });

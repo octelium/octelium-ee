@@ -32,9 +32,9 @@ export const LabelComponent = (props: { item: RiskP.DetectionRule }) => {
         />
       )}
       <ResourceListLabel>
-        {spec?.risk
+        {spec?.risk?.target
           ? `${RISK_TARGET_META[spec.risk.target]?.label} risk`
-          : "Report only"}
+          : "No risk"}
       </ResourceListLabel>
       {spec?.mitreTechniqueIDs.map((id) => (
         <ResourceListLabel key={id}>{id}</ResourceListLabel>

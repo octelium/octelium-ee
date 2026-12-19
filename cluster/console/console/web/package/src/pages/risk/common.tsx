@@ -42,23 +42,65 @@ export const SEVERITY_META: Record<
   [RiskP.Severity.LOW]: {
     label: "Low",
     tone: "info",
-    description: "Worth knowing. Raises the risk for 4 hours.",
+    description: "Worth knowing. Scores 1 to 25, for 4 hours by default.",
   },
   [RiskP.Severity.MEDIUM]: {
     label: "Medium",
     tone: "warning",
-    description: "Needs a look. Raises the risk for 24 hours.",
+    description: "Needs a look. Scores 26 to 50, for 24 hours by default.",
   },
   [RiskP.Severity.HIGH]: {
     label: "High",
     tone: "danger",
-    description: "Likely an attack. Raises the risk for 24 hours.",
+    description: "Likely an attack. Scores 51 to 75, for 24 hours by default.",
   },
   [RiskP.Severity.CRITICAL]: {
     label: "Critical",
     tone: "danger",
-    description: "Act now. Raises the risk for 72 hours.",
+    description: "Act now. Scores 76 to 100, for 72 hours by default.",
   },
+};
+
+export const SCORE_STEP = 25;
+
+export const getScoreBand = (severity?: number): [number, number] =>
+  severity && severity >= RiskP.Severity.LOW && severity <= RiskP.Severity.CRITICAL
+    ? [(severity - 1) * SCORE_STEP + 1, severity * SCORE_STEP]
+    : [0, 0];
+
+export const getDefaultBaseScore = (severity?: number) => {
+  const [low] = getScoreBand(severity);
+  return low ? low + 14 : 0;
+};
+
+export const getScoreLevel = (score?: number) =>
+  score ? Math.ceil(Math.min(score, 100) / SCORE_STEP) : RiskLevel.LEVEL_UNSET;
+
+export const LEVEL_META: Record<number, { label: string; tone: Tone }> = {
+  [RiskLevel.LOW]: { label: "Low", tone: "info" },
+  [RiskLevel.MEDIUM]: { label: "Medium", tone: "warning" },
+  [RiskLevel.HIGH]: { label: "High", tone: "danger" },
+  [RiskLevel.CRITICAL]: { label: "Critical", tone: "danger" },
+};
+
+export const ScoreBadge = (props: { score?: number; className?: string }) => {
+  const level = getScoreLevel(props.score);
+  const meta = LEVEL_META[level];
+  return (
+    <span
+      title={meta ? `${meta.label} risk` : "No risk"}
+      className={twMerge(
+        "inline-flex shrink-0 items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-micro font-semibold leading-4 tabular-nums",
+        level === RiskLevel.CRITICAL
+          ? "border-red-700 bg-red-600 text-white"
+          : TONE_SOFT[meta?.tone ?? "neutral"],
+        props.className,
+      )}
+    >
+      {props.score ? props.score : "0"}
+      <span className="font-sans font-medium opacity-80">/100</span>
+    </span>
+  );
 };
 
 export const severityLabel = (severity?: number) =>
@@ -152,6 +194,7 @@ export const FLAG_META: Record<number, string> = {
   [RiskP.Event_Flag.CONTENT_FILTERED]: "Content filtered",
   [RiskP.Event_Flag.PROTOCOL_ERROR]: "MCP protocol error",
   [RiskP.Event_Flag.TOOL_ERROR]: "MCP tool error",
+  [RiskP.Event_Flag.RESPONSE_DENIED]: "Response denied",
 };
 
 export const FLAGS = Object.keys(FLAG_META).map(
@@ -198,69 +241,154 @@ export const RISK_TARGET_META: Record<
   { label: string; description: string }
 > = {
   [RiskP.EntityRisk_Kind.KIND_UNSET]: {
-    label: "Report only",
-    description: "The Detections are reported. They do not change any risk.",
+    label: "Nobody",
+    description:
+      "The Detections are scored and can trigger the Response Policies. They raise no risk.",
   },
   [RiskP.EntityRisk_Kind.USER]: {
     label: "User",
-    description: "Raises the risk of the User to the severity.",
+    description: "Raises the risk score of the User.",
   },
   [RiskP.EntityRisk_Kind.SESSION]: {
     label: "Session",
-    description: "Raises the risk of the Session to the severity.",
+    description: "Raises the risk score of the Session.",
   },
 };
 
-export const ReviewState = RiskP.Detection_Status_Review_State;
+export const DetectionState = RiskP.Detection_Status_State;
 
-export const REVIEW_META: Record<
+export const DETECTION_STATE_META: Record<
   number,
-  { label: string; tone: Tone; description: string; dismisses: boolean; isFinal: boolean }
+  { label: string; tone: Tone; description: string }
 > = {
-  [ReviewState.OPEN]: {
+  [DetectionState.ACTIVE]: {
+    label: "Active",
+    tone: "danger",
+    description: "It has a risk score and it can trigger the Response Policies.",
+  },
+  [DetectionState.PARTIAL]: {
+    label: "Partial",
+    tone: "warning",
+    description: "Some logs are missing, so it has no risk score until a complete match.",
+  },
+  [DetectionState.EXPIRED]: {
+    label: "Expired",
+    tone: "neutral",
+    description: "It was not matched again within its duration.",
+  },
+  [DetectionState.CLOSED]: {
+    label: "Closed",
+    tone: "neutral",
+    description: "Its triage is closed.",
+  },
+  [DetectionState.RETRACTED]: {
+    label: "Retracted",
+    tone: "neutral",
+    description: "Logs that arrived late show that none of its matches is valid.",
+  },
+  [DetectionState.RETIRED]: {
+    label: "Retired",
+    tone: "neutral",
+    description: "Its Detection Rule was revised, disabled or deleted.",
+  },
+};
+
+export const DETECTION_STATES = [
+  DetectionState.ACTIVE,
+  DetectionState.PARTIAL,
+  DetectionState.EXPIRED,
+  DetectionState.CLOSED,
+  DetectionState.RETRACTED,
+  DetectionState.RETIRED,
+];
+
+export const TriageStatus = RiskP.Detection_Status_Triage_Status;
+
+export const TRIAGE_STATUS_META: Record<
+  number,
+  { label: string; tone: Tone; description: string }
+> = {
+  [TriageStatus.OPEN]: {
     label: "Open",
     tone: "danger",
     description: "Nobody has looked at it yet.",
-    dismisses: false,
-    isFinal: false,
   },
-  [ReviewState.ACKNOWLEDGED]: {
-    label: "Acknowledged",
+  [TriageStatus.INVESTIGATING]: {
+    label: "Investigating",
     tone: "warning",
     description: "Someone is investigating it.",
-    dismisses: false,
-    isFinal: false,
   },
-  [ReviewState.TRUE_POSITIVE]: {
-    label: "True positive",
-    tone: "info",
-    description: "A real threat. It keeps raising the risk until it expires.",
-    dismisses: false,
-    isFinal: true,
-  },
-  [ReviewState.BENIGN_POSITIVE]: {
-    label: "Benign positive",
+  [TriageStatus.CLOSED]: {
+    label: "Closed",
     tone: "neutral",
-    description: "Real but expected, such as a penetration test.",
-    dismisses: true,
-    isFinal: true,
-  },
-  [ReviewState.FALSE_POSITIVE]: {
-    label: "False positive",
-    tone: "neutral",
-    description: "The Detection Rule was wrong.",
-    dismisses: true,
-    isFinal: true,
+    description: "The investigation is over. It no longer raises any risk.",
   },
 };
 
-export const REVIEW_STATES = [
-  ReviewState.OPEN,
-  ReviewState.ACKNOWLEDGED,
-  ReviewState.TRUE_POSITIVE,
-  ReviewState.BENIGN_POSITIVE,
-  ReviewState.FALSE_POSITIVE,
+export const TRIAGE_STATUSES = [
+  TriageStatus.OPEN,
+  TriageStatus.INVESTIGATING,
+  TriageStatus.CLOSED,
 ];
+
+export const Verdict = RiskP.Detection_Status_Triage_Verdict;
+
+export const VERDICT_META: Record<
+  number,
+  { label: string; tone: Tone; description: string; isClosing: boolean }
+> = {
+  [Verdict.TRUE_POSITIVE]: {
+    label: "True positive",
+    tone: "danger",
+    description: "A real threat.",
+    isClosing: false,
+  },
+  [Verdict.BENIGN_POSITIVE]: {
+    label: "Benign positive",
+    tone: "neutral",
+    description: "Real but expected, such as a penetration test.",
+    isClosing: true,
+  },
+  [Verdict.FALSE_POSITIVE]: {
+    label: "False positive",
+    tone: "neutral",
+    description: "The Detection Rule was wrong.",
+    isClosing: true,
+  },
+  [Verdict.UNDETERMINED]: {
+    label: "Undetermined",
+    tone: "neutral",
+    description: "The investigation could not conclude.",
+    isClosing: true,
+  },
+};
+
+export const VERDICTS = [
+  Verdict.TRUE_POSITIVE,
+  Verdict.BENIGN_POSITIVE,
+  Verdict.FALSE_POSITIVE,
+  Verdict.UNDETERMINED,
+];
+
+export const RETIREMENT_META: Record<number, string> = {
+  [RiskP.Detection_Status_Retirement_Reason.REVISED]:
+    "Its Detection Rule got a new revision",
+  [RiskP.Detection_Status_Retirement_Reason.DISABLED]:
+    "Its Detection Rule was disabled",
+  [RiskP.Detection_Status_Retirement_Reason.DELETED]:
+    "Its Detection Rule was deleted",
+};
+
+export const SKIP_REASON_META: Record<number, string> = {
+  [RiskP.Detection_Status_Response_SkipReason.PROTECTED]:
+    "The User is protected by the ClusterConfig",
+  [RiskP.Detection_Status_Response_SkipReason.NO_TARGET]:
+    "No User or Session to act on",
+  [RiskP.Detection_Status_Response_SkipReason.DISABLED]:
+    "The Response Policies were disabled",
+  [RiskP.Detection_Status_Response_SkipReason.RATE_LIMITED]:
+    "Over the hourly limit of Response Actions",
+};
 
 export const MODE_META: Record<
   number,
@@ -279,7 +407,7 @@ export const MODE_META: Record<
   [RiskP.ResponsePolicy_Spec_Mode.AUTOMATIC]: {
     label: "Automatic",
     tone: "danger",
-    description: "The Response Actions are applied at once, up to the hourly limit.",
+    description: "Applies at once unless the Detection Rule changed after this policy. In that case, approval is required.",
   },
 };
 
@@ -289,7 +417,8 @@ export const ACTION_STATE_META: Record<number, { label: string; tone: Tone }> = 
     label: "Pending approval",
     tone: "warning",
   },
-  [RiskP.ResponseAction_Status_State.APPROVED]: { label: "Applying", tone: "info" },
+  [RiskP.ResponseAction_Status_State.APPROVED]: { label: "Approved", tone: "info" },
+  [RiskP.ResponseAction_Status_State.APPLYING]: { label: "Applying", tone: "info" },
   [RiskP.ResponseAction_Status_State.APPLIED]: { label: "In effect", tone: "danger" },
   [RiskP.ResponseAction_Status_State.COMPLETED]: { label: "Completed", tone: "success" },
   [RiskP.ResponseAction_Status_State.REJECTED]: { label: "Rejected", tone: "neutral" },
@@ -303,6 +432,7 @@ export const ACTION_STATE_META: Record<number, { label: string; tone: Tone }> = 
 export const ACTION_STATES = [
   RiskP.ResponseAction_Status_State.PENDING_APPROVAL,
   RiskP.ResponseAction_Status_State.APPROVED,
+  RiskP.ResponseAction_Status_State.APPLYING,
   RiskP.ResponseAction_Status_State.APPLIED,
   RiskP.ResponseAction_Status_State.COMPLETED,
   RiskP.ResponseAction_Status_State.REVERTED,
@@ -336,7 +466,7 @@ export const EFFECT_META: Record<
     label: "Require re-authentication",
     icon: KeyRound,
     description:
-      "Block the Session, or every Session of the User, until it authenticates again.",
+      "Only for human Users with an Authenticator. Block the selected Sessions until they authenticate again.",
   },
 };
 

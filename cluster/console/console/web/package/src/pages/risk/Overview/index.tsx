@@ -36,9 +36,14 @@ import {
   refValue,
   RiskLevel,
   SeverityBadge,
+  TRIAGE_STATUS_META,
+  TriageStatus,
+  VERDICT_META,
+  Verdict,
   withKind,
 } from "../common";
-import { OPEN_STATES } from "../Detection/filters";
+import { DETECTION_RANGES, OPEN_STATUSES } from "../Detection/filters";
+import { DetectionSubject, detectionTitle } from "../Detection/shared";
 import { describeResult } from "../Detection/result";
 import {
   useClusterConfig,
@@ -49,12 +54,6 @@ import {
   useRiskStatus,
 } from "../queries";
 import { describeAction } from "../ResponsePolicy/rules";
-
-const RANGES = [
-  { value: "24h", label: "24 hours", seconds: 24 * 3600 },
-  { value: "7d", label: "7 days", seconds: 7 * 24 * 3600 },
-  { value: "30d", label: "30 days", seconds: 30 * 24 * 3600 },
-];
 
 const SEVERITY_SERIES: { key: keyof RiskP.GetDetectionSummaryResponse_DataPoint; name: string; color: () => string }[] = [
   { key: "critical", name: "Critical", color: () => STATUS_COLORS.critical },
@@ -81,6 +80,9 @@ const RefCounts = (props: {
             <span className="min-w-0 truncate">
               {refValue(withKind(item.ref, props.apiVersion, props.kind)) ?? item.ref?.name}
             </span>
+            {item.maxSeverity !== RiskP.Severity.SEVERITY_UNSET && (
+              <SeverityBadge severity={item.maxSeverity} className="ml-auto" />
+            )}
             <span className="shrink-0 font-semibold tabular-nums text-slate-700">
               {item.count.toLocaleString()}
             </span>
@@ -97,7 +99,7 @@ const RefCounts = (props: {
   );
 };
 
-const DetectionsPanel = (props: { seconds: number; rangeLabel: string }) => {
+const DetectionsPanel = (props: { seconds: number; rangeLabel: string; range: string }) => {
   const summary = useDetectionSummary(props.seconds);
   const data = summary.data;
 
@@ -106,8 +108,20 @@ const DetectionsPanel = (props: { seconds: number; rangeLabel: string }) => {
       icon={Siren}
       title="Detections"
       description={`Raised in the last ${props.rangeLabel}, by severity`}
-      to="/risk/detections?review=all"
+      to={`/risk/detections?triage=all&range=${props.range}`}
       toLabel="All Detections"
+      actions={
+        data && (
+          <Button
+            component={Link}
+            to={`/risk/detections?triage=all&states[]=ACTIVE&range=${props.range}`}
+            size="compact-xs"
+            variant="default"
+          >
+            Active · {data.activeCount.toLocaleString()}
+          </Button>
+        )
+      }
     >
       {summary.isLoading ? (
         <div className="h-64 animate-pulse rounded-lg bg-slate-100" />
@@ -127,6 +141,46 @@ const DetectionsPanel = (props: { seconds: number; rangeLabel: string }) => {
             emptyLabel={`No Detection was raised in the last ${props.rangeLabel}`}
           />
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
+            {!!data?.triageStatuses.length && (
+              <Breakdown title="Triage">
+                <div className="flex flex-wrap gap-2">
+                  {data?.triageStatuses.map(({ status, count }) => (
+                    <Button
+                      key={status}
+                      component={Link}
+                      to={`/risk/detections?triage=${TriageStatus[status]}&range=${props.range}`}
+                      size="compact-xs"
+                      variant="default"
+                    >
+                      {TRIAGE_STATUS_META[status]?.label} · {count.toLocaleString()}
+                    </Button>
+                  ))}
+                </div>
+              </Breakdown>
+            )}
+            {!!data?.verdicts.length && (
+              <Breakdown title="Verdicts">
+                <div className="flex flex-wrap gap-2">
+                  {data?.verdicts.map(({ verdict, count }) =>
+                    verdict ? (
+                      <Button
+                        key={verdict}
+                        component={Link}
+                        to={`/risk/detections?triage=all&verdicts[]=${Verdict[verdict]}&range=${props.range}`}
+                        size="compact-xs"
+                        variant="default"
+                      >
+                        {VERDICT_META[verdict]?.label} · {count.toLocaleString()}
+                      </Button>
+                    ) : (
+                      <span key={verdict} className="self-center text-xs text-slate-500">
+                        No verdict · {count.toLocaleString()}
+                      </span>
+                    ),
+                  )}
+                </div>
+              </Breakdown>
+            )}
             <Breakdown title="Top Detection Rules">
               <RefCounts
                 items={data?.topDetectionRules ?? []}
@@ -233,12 +287,12 @@ const DecisionsPanel = (props: {
   <Panel
     icon={Hourglass}
     title="Waiting for a decision"
-    description="Detections to review and Response Actions to approve"
+    description="Detections to triage and Response Actions to approve"
   >
     <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
-      <Breakdown title="Detections to review" note={props.detectionCount.toLocaleString()}>
+      <Breakdown title="Detections to triage" note={props.detectionCount.toLocaleString()}>
         {props.detections.length === 0 ? (
-          <span className="text-xs text-slate-500">Nothing to review.</span>
+          <span className="text-xs text-slate-500">Nothing to triage.</span>
         ) : (
           <ul className="flex flex-col divide-y divide-slate-200">
             {props.detections.map((item) => (
@@ -249,14 +303,14 @@ const DecisionsPanel = (props: {
                     to={`/risk/detections/${item.metadata?.name}`}
                     className="truncate text-xs font-semibold text-slate-800 hover:underline"
                   >
-                    {item.status?.detectionRuleRef?.name || item.metadata?.name}
+                    {detectionTitle(item) || item.metadata?.name}
                   </Link>
                   <span className="truncate text-micro text-slate-500">
                     {describeResult(item.status)}
                   </span>
                 </span>
                 <span className="max-w-40 shrink-0 truncate text-micro text-slate-500">
-                  {item.status?.userRef?.name || item.status?.sourceIP}
+                  <DetectionSubject item={item} />
                 </span>
               </li>
             ))}
@@ -295,7 +349,7 @@ const DecisionsPanel = (props: {
 
 const Overview = () => {
   const [range, setRange] = React.useState("24h");
-  const current = RANGES.find((item) => item.value === range)!;
+  const current = DETECTION_RANGES.find((item) => item.value === range)!;
   const summary = useDetectionSummary(current.seconds);
   const status = useRiskStatus();
   const users = useEntityRisks(
@@ -307,7 +361,7 @@ const Overview = () => {
   );
   const open = useDetections(
     RiskP.ListDetectionOptions.create({
-      reviewStates: OPEN_STATES,
+      triageStatuses: OPEN_STATUSES,
       common: { itemsPerPage: 6 },
     }),
   );
@@ -345,6 +399,11 @@ const Overview = () => {
   const failingPolicies = (status.data?.responsePolicies ?? []).filter((item) => item.lastError);
   const brokenSources = (status.data?.sources ?? []).filter((item) => item.lastError);
   const spec = config.data?.response.spec;
+  const response = status.data?.responseState;
+  const dropped = (status.data?.detectionRules ?? []).reduce(
+    (total, rule) => total + rule.droppedCount,
+    0,
+  );
 
   return (
     <div className="mx-auto flex w-full max-w-7xl flex-col gap-4 pb-8">
@@ -360,7 +419,7 @@ const Overview = () => {
             </h2>
             <p className="mt-1 max-w-2xl text-xs font-normal leading-relaxed text-slate-500">
               Detection Rules read the access, authentication and audit logs and
-              raise Detections. Detections raise the risk of Users and Sessions
+              raise Detections. Active Detections can raise the risk of Users and Sessions
               and trigger Response Policies.
             </p>
           </div>
@@ -391,7 +450,7 @@ const Overview = () => {
             size="xs"
             aria-label="Time range"
             value={range}
-            data={RANGES.map((item) => ({ value: item.value, label: item.label }))}
+            data={DETECTION_RANGES.map((item) => ({ value: item.value, label: item.label }))}
             onChange={setRange}
           />
           {rules.data && (rules.data.listResponseMeta?.totalCount ?? 0) === 0 && (
@@ -417,6 +476,23 @@ const Overview = () => {
               {failingRules.map((item) => item.detectionRuleRef?.name).join(", ")}
             </OverviewNotice>
           )}
+          {dropped > 0 && (
+            <OverviewNotice tone="warning" icon={AlertTriangle} title="Detection Rules reached their hourly limit.">
+              {plural(dropped, "match", "matches")} raised no Detection across the current rule revisions.
+            </OverviewNotice>
+          )}
+          {response?.lastError && (
+            <OverviewNotice tone="danger" icon={AlertTriangle} title="Response evaluation failed.">
+              {response.lastError}
+            </OverviewNotice>
+          )}
+          {!!response?.pendingCount && (
+            <OverviewNotice tone="warning" icon={Hourglass} title="Waiting for Response Policies">
+              {plural(response.pendingCount, "active Detection")} pending
+              {response.oldestPendingAt && <> · oldest <TimeAgo rfc3339={response.oldestPendingAt} /></>}
+              {response.lastRunAt && <> · last run <TimeAgo rfc3339={response.lastRunAt} /></>}
+            </OverviewNotice>
+          )}
           {failingPolicies.length > 0 && (
             <OverviewNotice
               tone="danger"
@@ -428,7 +504,7 @@ const Overview = () => {
           )}
           {spec?.response?.isDisabled && (
             <OverviewNotice tone="warning" icon={Workflow} title="Response Policies are turned off.">
-              No Response Action is created until they are turned on again in the{" "}
+              Only manual Response Actions can be created. Turn policies on for new Detections in the{" "}
               <Link to="/risk/clusterconfig" className="font-semibold underline-offset-2 hover:underline">
                 ClusterConfig
               </Link>
@@ -449,11 +525,11 @@ const Overview = () => {
       </section>
 
       <MiniStatGrid>
-        <MiniStat label="Detections" value={summary.data?.totalCount ?? 0} to="/risk/detections?review=all" icon={Radar} />
+        <MiniStat label="Detections" value={summary.data?.totalCount ?? 0} to={`/risk/detections?triage=all&range=${range}`} icon={Radar} />
         <MiniStat
           label="High & critical"
           value={severityCount(RiskP.Severity.HIGH) + severityCount(RiskP.Severity.CRITICAL)}
-          to="/risk/detections?review=all&severities[]=HIGH&severities[]=CRITICAL"
+          to={`/risk/detections?triage=all&severities[]=HIGH&severities[]=CRITICAL&range=${range}`}
           icon={AlertTriangle}
           tone={severityCount(RiskP.Severity.CRITICAL) > 0 ? "critical" : "default"}
         />
@@ -465,7 +541,7 @@ const Overview = () => {
           tone={(users.data?.listResponseMeta?.totalCount ?? 0) > 0 ? "critical" : "default"}
         />
         <MiniStat
-          label="To review"
+          label="To triage"
           value={openCount}
           to="/risk/detections"
           icon={Siren}
@@ -486,7 +562,7 @@ const Overview = () => {
         />
       </MiniStatGrid>
 
-      <DetectionsPanel seconds={current.seconds} rangeLabel={current.label} />
+      <DetectionsPanel range={range} seconds={current.seconds} rangeLabel={current.label} />
       <DecisionsPanel
         detections={open.data?.items ?? []}
         detectionCount={openCount}

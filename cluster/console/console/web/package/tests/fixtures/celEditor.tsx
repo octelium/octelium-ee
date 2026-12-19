@@ -24,7 +24,8 @@ Object.assign(window, {
         typeof customSchema === "string"
           ? celContexts[customSchema].schema
           : (customSchema ?? celContexts[context].schema);
-      const result = await schemaCompletionSource(schema)(
+      const excludedFunctions = celContexts[typeof customSchema === "string" ? customSchema : context].excludedFunctions;
+      const result = await schemaCompletionSource(schema, excludedFunctions)(
         new CompletionContext(state, doc.length, true),
       );
       return result

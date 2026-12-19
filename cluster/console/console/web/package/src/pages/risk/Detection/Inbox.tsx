@@ -8,28 +8,37 @@ import {
   MultiSelect,
   Pagination,
   SegmentedControl,
+  Select,
 } from "@mantine/core";
-import { CheckCheck, RefreshCw, X } from "lucide-react";
+import { ClipboardCheck, Plus, RefreshCw, X } from "lucide-react";
 import * as React from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import {
+  DETECTION_STATE_META,
+  DETECTION_STATES,
+  DetectionState,
   plural,
-  REVIEW_META,
   SEVERITIES,
   SEVERITY_META,
+  TRIAGE_STATUS_META,
+  VERDICT_META,
+  VERDICTS,
+  Verdict,
 } from "../common";
 import { MitreTechniquesInput } from "../MitreTechniques";
 import { useDetections, useDetectionSummary } from "../queries";
 import {
+  DETECTION_RANGES,
   DETECTIONS_PATH,
   getListOptions,
   getListSearch,
   getPage,
-  getReviewStates,
+  getTriageStatuses,
   INBOX_PAGE_SIZE,
   REF_FILTERS,
 } from "./filters";
-import { ReviewModal } from "./ReviewModal";
+import { CreateDetectionModal } from "./CreateModal";
+import { MAX_TRIAGE, TriageModal } from "./TriageModal";
 import { DetectionTable } from "./shared";
 
 const FACET_SECONDS = 7 * 24 * 3600;
@@ -92,12 +101,15 @@ const Inbox = () => {
   });
   const params = React.useMemo(() => new URLSearchParams(search), [search]);
   const options = React.useMemo(() => getListOptions(params), [params]);
-  const review = params.get("review") ?? "";
-  const reviewStates = getReviewStates(review);
-  const query = useDetections(options, { live: true });
-  const summary = useDetectionSummary(FACET_SECONDS, reviewStates);
+  const status = params.get("triage");
+  const triage = status === "CLOSED" ? "closed" : status ?? "";
+  const triageStatuses = getTriageStatuses(triage);
+  const range = DETECTION_RANGES.find((item) => item.value === params.get("range"));
+  const query = useDetections(options, { live: true, seconds: range?.seconds });
+  const summary = useDetectionSummary(FACET_SECONDS, triageStatuses);
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
-  const [reviewing, setReviewing] = React.useState(false);
+  const [creating, setCreating] = React.useState(false);
+  const [triaging, setTriaging] = React.useState(false);
   const latestParams = React.useRef(params);
 
   React.useEffect(() => {
@@ -137,18 +149,21 @@ const Inbox = () => {
   const totalPages = Math.max(1, Math.ceil(totalCount / INBOX_PAGE_SIZE));
   const refs = REF_FILTERS.filter((filter) => !!params.get(filter.key));
   const isFiltered =
+    !!range ||
     refs.length > 0 ||
     params.has("severities[]") ||
+    params.has("states[]") ||
+    params.has("verdicts[]") ||
     params.has("mitreTechniqueIDs[]");
   const tabs = [
-    { value: "", label: "To review" },
-    { value: "reviewed", label: "Reviewed" },
+    { value: "", label: "To triage" },
+    { value: "closed", label: "Closed" },
     { value: "all", label: "All" },
-    ...(review &&
-    review !== "reviewed" &&
-    review !== "all" &&
-    reviewStates.length === 1
-      ? [{ value: review, label: REVIEW_META[reviewStates[0]].label }]
+    ...(triage &&
+    triage !== "closed" &&
+    triage !== "all" &&
+    triageStatuses.length === 1
+      ? [{ value: triage, label: TRIAGE_STATUS_META[triageStatuses[0]].label }]
       : []),
   ];
 
@@ -160,10 +175,23 @@ const Inbox = () => {
           <div className="flex flex-wrap items-center gap-2">
             <SegmentedControl
               size="xs"
-              aria-label="Review"
-              value={tabs.some((tab) => tab.value === review) ? review : ""}
+              aria-label="Triage"
+              value={tabs.some((tab) => tab.value === triage) ? triage : ""}
               data={tabs}
-              onChange={(value) => setParam("review", value || undefined)}
+              onChange={(value) => setParam("triage", value || undefined)}
+            />
+            <MultiSelect
+              size="xs"
+              className="w-44"
+              aria-label="States"
+              placeholder={options.states.length ? "" : "Any state"}
+              clearable
+              data={DETECTION_STATES.map((item) => ({
+                value: DetectionState[item],
+                label: DETECTION_STATE_META[item].label,
+              }))}
+              value={options.states.map((item) => DetectionState[item])}
+              onChange={(value) => setList("states[]", value)}
             />
             <MultiSelect
               size="xs"
@@ -178,6 +206,32 @@ const Inbox = () => {
               value={options.severities.map((item) => RiskP.Severity[item])}
               onChange={(value) => setList("severities[]", value)}
             />
+            <MultiSelect
+              size="xs"
+              className="w-48"
+              aria-label="Verdicts"
+              placeholder={options.verdicts.length ? "" : "Any verdict"}
+              clearable
+              data={VERDICTS.map((item) => ({
+                value: Verdict[item],
+                label: VERDICT_META[item].label,
+              }))}
+              value={options.verdicts.map((item) => Verdict[item])}
+              onChange={(value) => setList("verdicts[]", value)}
+            />
+            <Select
+              size="xs"
+              className="w-36"
+              aria-label="First match"
+              placeholder="Any time"
+              clearable
+              data={DETECTION_RANGES.map((item) => ({
+                value: item.value,
+                label: `Last ${item.label}`,
+              }))}
+              value={range?.value ?? null}
+              onChange={(value) => setParam("range", value ?? undefined)}
+            />
             <MitreTechniquesInput
               size="xs"
               className="w-56"
@@ -188,6 +242,14 @@ const Inbox = () => {
             />
             <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">
               {query.data && plural(totalCount, "Detection")}
+              <Button
+                size="compact-xs"
+                color="ink"
+                leftSection={<Plus size={12} />}
+                onClick={() => setCreating(true)}
+              >
+                Create Detection
+              </Button>
               <Button
                 variant="subtle"
                 color="gray"
@@ -218,7 +280,12 @@ const Inbox = () => {
                     type="button"
                     aria-label={`Remove the ${filter.label} filter`}
                     className="cursor-pointer rounded p-0.5 text-slate-500 outline-none hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-slate-400"
-                    onClick={() => setParam(filter.key)}
+                    onClick={() =>
+                      update((next) => {
+                        next.delete(filter.key);
+                        if (filter.key === "entityRef.name") next.delete("entityRef.kind");
+                      })
+                    }
                   >
                     <X size={11} />
                   </button>
@@ -259,10 +326,11 @@ const Inbox = () => {
               <Button
                 size="compact-xs"
                 variant="default"
-                leftSection={<CheckCheck size={12} />}
-                onClick={() => setReviewing(true)}
+                leftSection={<ClipboardCheck size={12} />}
+                disabled={selectedItems.length > MAX_TRIAGE}
+                onClick={() => setTriaging(true)}
               >
-                Review
+                Triage
               </Button>
             </span>
           </div>
@@ -275,8 +343,8 @@ const Inbox = () => {
         {query.data && items.length === 0 && (
           <EmptyState
             title={
-              review === "" && !isFiltered
-                ? "Nothing to review"
+              triage === "" && !isFiltered
+                ? "Nothing to triage"
                 : "No Detection matches the filters"
             }
           />
@@ -315,10 +383,11 @@ const Inbox = () => {
             }
           />
         )}
-        {reviewing && (
-          <ReviewModal
+        {creating && <CreateDetectionModal onClose={() => setCreating(false)} />}
+        {triaging && (
+          <TriageModal
             items={selectedItems}
-            onClose={() => setReviewing(false)}
+            onClose={() => setTriaging(false)}
             onDone={() => setSelected(new Set())}
           />
         )}

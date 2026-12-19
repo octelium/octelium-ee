@@ -7,18 +7,16 @@ import {
   ConditionField,
   filterIssues,
   getFilterRef,
+  isConditionBound,
   parseFilter,
-  TriggerFilter,
+  PolicyCondition,
 } from "./filter";
 
 export const MAX_ACTIONS_PER_HOUR = 10000;
 export const DEFAULT_MAX_ACTIONS_PER_HOUR = 20;
 export const MAX_REFS = 64;
-export const MAX_ACTION_DETECTIONS = 20;
 export const DEFAULT_RESTRICT_DURATION = 3600;
 export const MAX_RESTRICT_DURATION = 7 * 24 * 3600;
-export const DEFAULT_OVERRIDE_DURATION = 24 * 3600;
-export const MAX_OVERRIDE_DURATION = 7 * 24 * 3600;
 
 const EntityKind = RiskP.EntityRisk_Kind;
 
@@ -59,6 +57,12 @@ export const effectIssues = (effect?: Effect): string[] => {
       ) {
         issues.push("Choose the Services to restrict, or every Service");
       }
+      if (
+        type.restrictAccess.allServices &&
+        (type.restrictAccess.serviceRefs.length || type.restrictAccess.namespaceRefs.length)
+      ) {
+        issues.push("Choose either every Service or specific Services and Namespaces");
+      }
       if (type.restrictAccess.serviceRefs.length > MAX_REFS) {
         issues.push(`Restrict at most ${MAX_REFS} Services`);
       }
@@ -83,9 +87,6 @@ export const responseActionIssues = (spec?: RiskP.ResponseAction_Spec): string[]
   const issues: string[] = [];
   if (!hasTarget(spec.entityRef)) issues.push("Choose a User or a Session");
   issues.push(...effectIssues(spec.effect));
-  if (spec.detectionRefs.length > MAX_ACTION_DETECTIONS) {
-    issues.push(`Refer to at most ${MAX_ACTION_DETECTIONS} Detections`);
-  }
   if (reasonTooLong(spec.reason)) {
     issues.push(`The reason must not exceed ${MAX_REASON} characters`);
   }
@@ -97,24 +98,9 @@ export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[]
   const issues: string[] = [];
   if (!spec.mode) issues.push("Choose a mode");
 
-  const trigger = spec.trigger?.type;
-  switch (trigger?.oneofKind) {
-    case "riskLevel":
-      if (!trigger.riskLevel.kind) issues.push("Choose whether Users or Sessions trigger it");
-      if (!trigger.riskLevel.minLevel) issues.push("Choose the risk level that triggers it");
-      if (
-        trigger.riskLevel.kind === EntityKind.USER &&
-        spec.target === EntityKind.SESSION
-      ) {
-        issues.push("The risk of a User can only act on the User");
-      }
-      issues.push(...filterIssues(trigger.riskLevel.filter, false));
-      break;
-    case "detection":
-      issues.push(...filterIssues(trigger.detection.filter, true));
-      break;
-    default:
-      issues.push("Choose what triggers it");
+  issues.push(...filterIssues(spec.condition));
+  if (spec.mode === RiskP.ResponsePolicy_Spec_Mode.AUTOMATIC && !isConditionBound(spec.condition)) {
+    issues.push("Limit an automatic Response Policy to chosen Detection Rules");
   }
 
   if (!spec.target) issues.push("Choose whether it acts on the User or only on the Session");
@@ -132,7 +118,7 @@ export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[]
       `Use at most ${MAX_ACTIONS_PER_HOUR.toLocaleString()} Response Actions per hour`,
     );
   }
-  if (spec.maxActionsPerHour > 0 && spec.maxActionsPerHour < spec.effects.length) {
+  if ((spec.maxActionsPerHour || DEFAULT_MAX_ACTIONS_PER_HOUR) < spec.effects.length) {
     issues.push("The hourly limit cannot be lower than the number of effects");
   }
 
@@ -189,9 +175,10 @@ export const getEntityKind = (ref?: ObjectReference) =>
 export const describeAction = (spec?: RiskP.ResponseAction_Spec) =>
   describeEffect(spec?.effect, getEntityKind(spec?.entityRef));
 
-const describeDetections = (filter?: TriggerFilter) => {
-  if (!filter) return "When a chosen Detection is raised";
-  const root = parseFilter(filter);
+export const describeCondition = (spec?: RiskP.ResponsePolicy_Spec) => {
+  const condition: PolicyCondition | undefined = spec?.condition;
+  if (!condition) return "When any Detection becomes active";
+  const root = parseFilter(condition);
   const conditions = root.op === "all" ? [...root.children] : [];
   const take = (field: ConditionField) => {
     const index = conditions.findIndex(
@@ -214,22 +201,6 @@ const describeDetections = (filter?: TriggerFilter) => {
     severity?.oneofKind === "minSeverity" && severity.minSeverity > RiskP.Severity.LOW
       ? `${SEVERITY_META[severity.minSeverity]?.label.toLowerCase()} or more severe `
       : "";
-  const rest = root.op !== "all" || conditions.length > 0 ? " that matches its filter" : "";
+  const rest = root.op !== "all" || conditions.length > 0 ? " that matches its condition" : "";
   return `When ${who} raises a ${level}Detection${rest}`;
-};
-
-export const describeTrigger = (spec?: RiskP.ResponsePolicy_Spec) => {
-  const trigger = spec?.trigger?.type;
-  switch (trigger?.oneofKind) {
-    case "riskLevel": {
-      const who = trigger.riskLevel.kind === EntityKind.SESSION ? "a Session" : "a User";
-      const level = SEVERITY_META[trigger.riskLevel.minLevel]?.label.toLowerCase() ?? "…";
-      const filter = trigger.riskLevel.filter ? " that matches its filter" : "";
-      return `When the risk of ${who}${filter} reaches ${level}`;
-    }
-    case "detection":
-      return describeDetections(trigger.detection.filter);
-    default:
-      return "No trigger";
-  }
 };

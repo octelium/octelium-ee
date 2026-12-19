@@ -1,39 +1,51 @@
 import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
-import { REVIEW_STATES, ReviewState, SEVERITIES } from "../common";
+import {
+  DETECTION_STATES,
+  DetectionState,
+  SEVERITIES,
+  TRIAGE_STATUSES,
+  TriageStatus,
+  VERDICTS,
+  Verdict,
+} from "../common";
 import { parseMitreTechniques } from "../mitre";
 
 export const DETECTIONS_PATH = "/risk/detections";
 export const INBOX_PAGE_SIZE = 25;
 
-export const OPEN_STATES = [ReviewState.OPEN, ReviewState.ACKNOWLEDGED];
-
-export const REVIEWED_STATES = [
-  ReviewState.TRUE_POSITIVE,
-  ReviewState.BENIGN_POSITIVE,
-  ReviewState.FALSE_POSITIVE,
+export const DETECTION_RANGES = [
+  { value: "24h", label: "24 hours", seconds: 24 * 3600 },
+  { value: "7d", label: "7 days", seconds: 7 * 24 * 3600 },
+  { value: "30d", label: "30 days", seconds: 30 * 24 * 3600 },
 ];
+
+export const OPEN_STATUSES = [TriageStatus.OPEN, TriageStatus.INVESTIGATING];
 
 export const REF_FILTERS = [
   { key: "userRef.name", label: "User" },
   { key: "detectionRuleRef.name", label: "Detection Rule" },
   { key: "sessionRef.name", label: "Session" },
+  { key: "entityRef.name", label: "Risk target" },
+  { key: "assigneeRef.name", label: "Assignee" },
   { key: "serviceRef.name", label: "Service" },
   { key: "sourceIP", label: "Source IP" },
 ] as const;
 
-export const getReviewStates = (value: string | null) => {
+export const getTriageStatuses = (value: string | null) => {
   switch (value) {
     case null:
     case "":
-      return OPEN_STATES;
+      return OPEN_STATUSES;
     case "all":
       return [];
-    case "reviewed":
-      return REVIEWED_STATES;
+    case "closed":
+      return [TriageStatus.CLOSED];
     default: {
-      const state = REVIEW_STATES.find((item) => ReviewState[item] === value);
-      return state ? [state] : OPEN_STATES;
+      const status = TRIAGE_STATUSES.find(
+        (item) => TriageStatus[item] === value,
+      );
+      return status ? [status] : OPEN_STATUSES;
     }
   }
 };
@@ -48,11 +60,20 @@ export const getListOptions = (
   params: URLSearchParams,
 ): RiskP.ListDetectionOptions => {
   const severities = params.getAll("severities[]");
+  const states = params.getAll("states[]");
+  const verdicts = params.getAll("verdicts[]");
+  const kind = params.get("entityRef.kind");
+  const name = params.get("entityRef.name");
   return RiskP.ListDetectionOptions.create({
     common: { page: getPage(params), itemsPerPage: INBOX_PAGE_SIZE },
     userRef: named(params.get("userRef.name")),
     detectionRuleRef: named(params.get("detectionRuleRef.name")),
     sessionRef: named(params.get("sessionRef.name")),
+    entityRef:
+      name && (kind === "User" || kind === "Session")
+        ? ObjectReference.create({ apiVersion: "core/v1", kind, name })
+        : undefined,
+    assigneeRef: named(params.get("assigneeRef.name")),
     serviceRef: named(params.get("serviceRef.name")),
     sourceIP: params.get("sourceIP") ?? "",
     severities: SEVERITIES.filter((item) =>
@@ -61,7 +82,11 @@ export const getListOptions = (
     mitreTechniqueIDs: parseMitreTechniques(
       params.getAll("mitreTechniqueIDs[]"),
     ),
-    reviewStates: getReviewStates(params.get("review")),
+    states: DETECTION_STATES.filter((item) =>
+      states.includes(DetectionState[item]),
+    ),
+    verdicts: VERDICTS.filter((item) => verdicts.includes(Verdict[item])),
+    triageStatuses: getTriageStatuses(params.get("triage")),
   });
 };
 

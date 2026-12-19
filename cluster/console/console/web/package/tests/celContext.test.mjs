@@ -19,7 +19,7 @@ const variables = {
   volumeSnapshotClass: ["template", "workspace"],
   volumeStorageClass: ["volume"],
   notification: ["event"],
-  responsePolicy: ["detection", "entityRisk", "session", "user"],
+  responsePolicy: ["detection", "session", "user"],
   detectionRule: ["accessLog", "auditLog", "authenticationLog"],
 };
 
@@ -38,7 +38,10 @@ describe("CEL contexts", () => {
   after(async () => modules?.close());
 
   const complete = (context, doc) =>
-    completion.schemaCompletionSource(contexts.celContexts[context].schema)(
+    completion.schemaCompletionSource(
+      contexts.celContexts[context].schema,
+      contexts.celContexts[context].excludedFunctions,
+    )(
       new CompletionContext(EditorState.create({ doc }), doc.length, true),
     );
   const labels = async (context, doc) =>
@@ -89,7 +92,7 @@ describe("CEL contexts", () => {
       ["policy", "ctx.request.", "http"],
       ["service", "ctx.request.llm.", "model"],
       ["responsePolicy", "ctx.detection.status.", "severity"],
-      ["responsePolicy", "ctx.entityRisk.", "contributions"],
+      ["responsePolicy", "ctx.detection.status.", "score"],
       ["detectionRule", "ctx.accessLog.entry.info.kubernetes.", "verb"],
       ["detectionRule", "ctx.authenticationLog.entry.authentication.info.", "identityProvider"],
       ["detectionRule", "ctx.auditLog.entry.", "method"],
@@ -117,6 +120,13 @@ describe("CEL contexts", () => {
     }
   });
 
+  it("only offers Detection fields available to Response Policies", async () => {
+    const fields = await labels("responsePolicy", "ctx.detection.status.");
+    for (const field of ["triage", "responses", "sourceIP"]) {
+      assert.equal(fields.includes(field), false, field);
+    }
+  });
+
   it("does not offer the fields of other contexts", async () => {
     for (const [context, expression] of [
       ["service", "attrs."],
@@ -135,10 +145,11 @@ describe("CEL contexts", () => {
     }
   });
 
-  it("keeps the global CEL functions in every context", async () => {
+  it("offers only the global CEL functions allowed in each context", async () => {
     for (const context of Object.keys(variables)) {
       const root = await labels(context, "");
-      for (const label of ["base64", "cel", "duration", "has", "json", "math", "net", "now", "size", "strings", "time", "timestamp"]) {
+      assert.equal(root.includes("now"), context !== "detectionRule", context);
+      for (const label of ["base64", "cel", "duration", "has", "json", "math", "net", "size", "strings", "time", "timestamp"]) {
         assert.ok(root.includes(label), `${context}: ${label}`);
       }
       assert.deepEqual(await labels(context, "json."), ["encode", "marshal", "parse"]);

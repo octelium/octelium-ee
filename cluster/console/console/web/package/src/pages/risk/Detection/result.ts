@@ -1,7 +1,13 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { getCountryName } from "@/components/GeoMap/geo";
 import { formatSeconds, toDate } from "@/components/ResourceLayout/overview";
-import { FIELD_META } from "../common";
+import { hasRef } from "@/components/ResourceLayout/overviewItems";
+import {
+  DetectionState,
+  FIELD_META,
+  SCORE_STEP,
+  TriageStatus,
+} from "../common";
 
 type Status = RiskP.Detection_Status;
 
@@ -72,27 +78,40 @@ export const describeResult = (status?: Status): string => {
       const travel = type.impossibleTravel;
       return `${locationText(travel.from)} to ${locationText(travel.to)}, ${travel.distanceKm.toLocaleString()} km apart${elapsedText(travel)}`;
     }
+    case "manual":
+      return type.manual.reason || "Created manually";
     default:
       return "";
   }
 };
 
-export const isOpen = (state?: RiskP.Detection_Status_Review_State) =>
-  !state ||
-  state === RiskP.Detection_Status_Review_State.OPEN ||
-  state === RiskP.Detection_Status_Review_State.ACKNOWLEDGED;
+export const isTriageOpen = (status?: Status) =>
+  (status?.triage?.status ?? TriageStatus.OPEN) !== TriageStatus.CLOSED;
 
-export const isDismissed = (state?: RiskP.Detection_Status_Review_State) =>
-  state === RiskP.Detection_Status_Review_State.BENIGN_POSITIVE ||
-  state === RiskP.Detection_Status_Review_State.FALSE_POSITIVE;
+export const raisesRisk = (status?: Status) =>
+  status?.state === DetectionState.ACTIVE && hasRef(status.entityRef);
 
-export const raisesRisk = (status?: Status, now = Date.now()) => {
-  const expiresAt = toDate(status?.risk?.expiresAt);
-  return (
-    !!expiresAt &&
-    expiresAt.getTime() > now &&
-    !status?.isPartial &&
-    !status?.isRetracted &&
-    !isDismissed(status?.review?.state)
-  );
+export type ScoreStep = { at: Date; score: number };
+
+export const getScoreSteps = (status?: Status): ScoreStep[] => {
+  const score = status?.score ?? 0;
+  const lastMatchAt = toDate(status?.lastMatchAt)?.getTime();
+  const scoreExpiresAt = toDate(status?.scoreExpiresAt)?.getTime();
+  const expiresAt = toDate(status?.expiresAt);
+  if (!score || !lastMatchAt || !scoreExpiresAt || !expiresAt) return [];
+  const end = { at: expiresAt, score: 0 };
+  const steps = Math.round(((status?.baseScore ?? 0) - score) / SCORE_STEP);
+  const interval = (scoreExpiresAt - lastMatchAt) / (steps + 1);
+  if (score <= 1 || scoreExpiresAt >= expiresAt.getTime() || !(interval > 0)) {
+    return [end];
+  }
+  const ret: ScoreStep[] = [];
+  for (let step = steps + 1; ; step++) {
+    const at = lastMatchAt + step * interval;
+    if (at >= expiresAt.getTime()) break;
+    const next = Math.max(1, (status?.baseScore ?? 0) - SCORE_STEP * step);
+    ret.push({ at: new Date(at), score: next });
+    if (next <= 1) break;
+  }
+  return [...ret, end];
 };

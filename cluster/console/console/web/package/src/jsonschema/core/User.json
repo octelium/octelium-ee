@@ -364,12 +364,16 @@
                     "type": "string",
                     "description": "ExpiresAt is the time after which the RiskState is ignored as if it were not set.",
                     "format": "date-time"
+                },
+                "score": {
+                    "type": "integer",
+                    "description": "Score is the risk score, from 1 to 100. Its level is LOW from 1 to 25, MEDIUM from 26 to 50, HIGH from 51 to 75 and CRITICAL from 76 to 100."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Risk State",
-            "description": "RiskState is the risk level of a User or a Session as assessed by the Cluster. It is only used, for example by the Policies, until it expires."
+            "description": "RiskState is the risk score and level of a User or a Session as assessed by the Cluster. It is only used, for example by the Policies, until it expires."
         },
         "octelium.api.main.core.v1.User.Spec": {
             "properties": {

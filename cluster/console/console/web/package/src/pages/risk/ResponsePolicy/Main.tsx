@@ -13,13 +13,13 @@ import {
   Workflow,
   Zap,
 } from "lucide-react";
-import { Chip, EFFECT_META, MODE_META } from "../common";
+import { EFFECT_META, MODE_META } from "../common";
 import { useRiskStatus } from "../queries";
 import { FilterView } from "./FilterView";
 import {
   DEFAULT_MAX_ACTIONS_PER_HOUR,
+  describeCondition,
   describeEffect,
-  describeTrigger,
 } from "./rules";
 
 export const findPolicyState = (
@@ -35,13 +35,6 @@ export const findPolicyState = (
 export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInfo => {
   const spec = props.item.spec;
   const mode = spec?.mode ? MODE_META[spec.mode] : undefined;
-  const trigger = spec?.trigger?.type;
-  const filter =
-    trigger?.oneofKind === "riskLevel"
-      ? trigger.riskLevel.filter
-      : trigger?.oneofKind === "detection"
-        ? trigger.detection.filter
-        : undefined;
   const effects = spec?.effects ?? [];
   const status = useRiskStatus();
   const lastError = findPolicyState(status.data, props.item)?.lastError;
@@ -52,7 +45,7 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
         tone={spec?.isDisabled ? "neutral" : lastError ? "danger" : (mode?.tone ?? "neutral")}
         icon={spec?.isDisabled ? <CirclePause size={18} /> : <Workflow size={18} />}
         title={spec?.isDisabled ? "Disabled" : (mode?.label ?? "No mode")}
-        detail={`${describeTrigger(spec)}: ${effects.map((effect) => describeEffect(effect, spec?.target).toLowerCase()).join(", ") || "no effect"}.`}
+        detail={`${describeCondition(spec)}: ${effects.map((effect) => describeEffect(effect, spec?.target).toLowerCase()).join(", ") || "no effect"}.`}
         meta={effects.map((effect, index) =>
           effect.type.oneofKind ? (
             <TonePill key={index} icon={EFFECT_META[effect.type.oneofKind].icon}>
@@ -76,18 +69,18 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
           ? { label: mode.label, tone: mode.tone }
           : undefined,
     groupOrder: [
-      { title: "Trigger", icon: Zap },
+      { title: "Detections", icon: Zap },
       { title: "Response", icon: UserRound },
       { title: "Limits", icon: Gauge },
     ],
     items: [
-      { label: "When", group: "Trigger", span: "full", value: describeTrigger(spec) },
+      { label: "When", group: "Detections", span: "full", value: describeCondition(spec) },
       {
         label: "Only if",
-        group: "Trigger",
+        group: "Detections",
         layout: "stacked",
         span: "full",
-        value: <FilterView filter={filter} empty="Always" />,
+        value: <FilterView filter={spec?.condition} empty="Always" />,
       },
       {
         label: "Acts on",
@@ -101,17 +94,15 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
         value: describeEffect(effect, spec?.target),
       })),
       {
-        label: "Automatic Response Actions per hour",
+        label: "Response Actions per hour",
         group: "Limits",
-        value:
-          spec?.mode === RiskP.ResponsePolicy_Spec_Mode.AUTOMATIC ? (
-            <span>
-              {(spec.maxActionsPerHour || DEFAULT_MAX_ACTIONS_PER_HOUR).toLocaleString()}
-              {!spec.maxActionsPerHour && <span className="text-slate-500"> (default)</span>}
-            </span>
-          ) : (
-            <Chip>Not automatic</Chip>
-          ),
+        hint: "A Detection whose Response Actions do not all fit gets none.",
+        value: (
+          <span>
+            {(spec?.maxActionsPerHour || DEFAULT_MAX_ACTIONS_PER_HOUR).toLocaleString()}
+            {!spec?.maxActionsPerHour && <span className="text-slate-500"> (default)</span>}
+          </span>
+        ),
       },
     ],
   };

@@ -2,65 +2,78 @@ import * as RiskP from "@/apis/riskv1/riskv1";
 import { ResourceActionButton } from "@/components/ResourceLayout/overview";
 import { hasRef } from "@/components/ResourceLayout/overviewItems";
 import { getResourceRef } from "@/utils/pb";
-import { Ban, CheckCheck, Eye, RotateCcw, ShieldBan } from "lucide-react";
+import { Ban, ClipboardCheck, Eye, RotateCcw, ShieldBan } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router";
-import { REVIEW_META, ReviewState } from "../common";
+import { TriageStatus, Verdict } from "../common";
 import { getExceptionFilter } from "../DetectionRule/filter";
 import { responseActionYAML } from "../ResponseAction/seed";
-import { ReviewModal, useReviewDetections } from "./ReviewModal";
+import { isTriageOpen } from "./result";
 import {
   detectionRuleRef,
   detectionSessionRef,
   detectionUserRef,
 } from "./shared";
+import { TriageModal, useTriageDetections } from "./TriageModal";
 
-const Review = (props: { item: RiskP.Detection }) => {
+const Triage = (props: { item: RiskP.Detection }) => {
   const { item } = props;
   const navigate = useNavigate();
-  const [reviewing, setReviewing] = React.useState(false);
-  const mutation = useReviewDetections();
-  const state = item.status?.review?.state || ReviewState.OPEN;
-  const meta = REVIEW_META[state];
+  const [triaging, setTriaging] = React.useState(false);
+  const mutation = useTriageDetections();
+  const triage = item.status?.triage;
+  const status = triage?.status || TriageStatus.OPEN;
+  const isOpen = isTriageOpen(item.status);
   const ruleRef = detectionRuleRef(item);
   const userRef = detectionUserRef(item);
-  const entityRef = hasRef(userRef) ? userRef : detectionSessionRef(item);
+  const entityRef = hasRef(item.status?.entityRef)
+    ? item.status.entityRef
+    : hasRef(userRef)
+      ? userRef
+      : detectionSessionRef(item);
+  const isWrong =
+    triage?.verdict === Verdict.BENIGN_POSITIVE ||
+    triage?.verdict === Verdict.FALSE_POSITIVE;
   const exception = getExceptionFilter(item);
 
   return (
     <>
-      {state === ReviewState.OPEN && (
+      {status === TriageStatus.OPEN && (
         <ResourceActionButton
           icon={Eye}
           loading={mutation.isPending}
           onClick={() =>
-            mutation.mutate({ items: [item], state: ReviewState.ACKNOWLEDGED })
+            mutation.mutate({
+              items: [item],
+              change: { status: TriageStatus.INVESTIGATING },
+            })
           }
         >
-          Acknowledge
+          Investigate
         </ResourceActionButton>
       )}
-      {!meta.isFinal && (
-        <ResourceActionButton
-          tone="primary"
-          icon={CheckCheck}
-          onClick={() => setReviewing(true)}
-        >
-          Review
-        </ResourceActionButton>
-      )}
-      {meta.isFinal && (
+      <ResourceActionButton
+        tone={isOpen ? "primary" : undefined}
+        icon={ClipboardCheck}
+        onClick={() => setTriaging(true)}
+      >
+        Triage
+      </ResourceActionButton>
+      {!isOpen && (
         <ResourceActionButton
           icon={RotateCcw}
           loading={mutation.isPending}
           onClick={() =>
-            mutation.mutate({ items: [item], state: ReviewState.OPEN })
+            mutation.mutate({
+              items: [item],
+              change: { status: TriageStatus.OPEN },
+            })
           }
         >
           Reopen
         </ResourceActionButton>
       )}
-      {meta.dismisses && ruleRef?.name && exception && (
+      {isWrong && ruleRef?.name && exception && (
         <ResourceActionButton
           icon={Ban}
           title="Stop raising such Detections"
@@ -68,7 +81,8 @@ const Review = (props: { item: RiskP.Detection }) => {
             navigate(`/risk/rules/${ruleRef.name}/edit`, {
               state: {
                 detectionRuleUID: ruleRef.uid,
-                exceptionJSON: RiskP.EventFilter.toJsonString(exception),
+                exceptionJSON:
+                  RiskP.DetectionRule_Spec_Condition.toJsonString(exception),
               },
             })
           }
@@ -76,7 +90,7 @@ const Review = (props: { item: RiskP.Detection }) => {
           Add exception
         </ResourceActionButton>
       )}
-      {hasRef(entityRef) && !meta.dismisses && (
+      {hasRef(entityRef) && isOpen && (
         <ResourceActionButton
           tone="danger"
           icon={ShieldBan}
@@ -86,7 +100,7 @@ const Review = (props: { item: RiskP.Detection }) => {
                 seedYAML: responseActionYAML({
                   entityRef,
                   reason: `Detection ${item.metadata?.name}`,
-                  detectionRefs: [getResourceRef(item)],
+                  detectionRef: getResourceRef(item),
                 }),
                 returnTo: `/risk/detections/${item.metadata?.name}`,
               },
@@ -96,11 +110,11 @@ const Review = (props: { item: RiskP.Detection }) => {
           Respond
         </ResourceActionButton>
       )}
-      {reviewing && (
-        <ReviewModal items={[item]} onClose={() => setReviewing(false)} />
+      {triaging && (
+        <TriageModal items={[item]} onClose={() => setTriaging(false)} />
       )}
     </>
   );
 };
 
-export default Review;
+export default Triage;

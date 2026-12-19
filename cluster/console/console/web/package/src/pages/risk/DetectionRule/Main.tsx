@@ -24,6 +24,8 @@ import {
 } from "lucide-react";
 import { Link } from "react-router";
 import {
+  getDefaultBaseScore,
+  plural,
   RISK_TARGET_META,
   RULE_META,
   SeverityBadge,
@@ -53,7 +55,7 @@ export const findRuleState = (
   );
 
 const detectionsPath = (item: RiskP.DetectionRule) =>
-  `/risk/detections?review=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
+  `/risk/detections?triage=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
 
 const runText = (duration?: Duration) => {
   if (duration?.type.oneofKind === "milliseconds") {
@@ -91,10 +93,10 @@ const RuleHero = (props: {
       meta={
         <>
           <SeverityBadge severity={spec?.severity} />
-          <TonePill tone={spec?.risk ? "warning" : "neutral"}>
-            {spec?.risk
+          <TonePill tone={spec?.risk?.target ? "warning" : "neutral"}>
+            {spec?.risk?.target
               ? `Raises ${RISK_TARGET_META[spec.risk.target]?.label} risk`
-              : "Report only"}
+              : "Raises no risk"}
           </TonePill>
         </>
       }
@@ -126,6 +128,16 @@ const RuleHero = (props: {
           title="Last evaluation failed."
         >
           {state!.lastError}
+        </OverviewNotice>
+      )}
+      {!!state?.droppedCount && (
+        <OverviewNotice
+          tone="warning"
+          icon={AlertTriangle}
+          title={`${plural(state.droppedCount, "match", "matches")} raised no Detection.`}
+        >
+          The Detection Rule raised 500 Detections within an hour, so its next
+          matches were dropped. Narrow down its Events or its grouping.
         </OverviewNotice>
       )}
     </OverviewHero>
@@ -204,7 +216,7 @@ export const MainInfo = (props: {
         group: "Events",
         layout: "stacked",
         span: "full",
-        value: <FilterView filter={spec?.filter} empty="Every Event" />,
+        value: <FilterView filter={spec?.condition} empty="Every Event" />,
       },
       ...(spec?.type.oneofKind === "sequence"
         ? [spec.type.sequence.first, spec.type.sequence.last].map(
@@ -232,15 +244,45 @@ export const MainInfo = (props: {
         value: <SeverityBadge severity={spec?.severity} />,
       },
       {
+        label: "Base score",
+        group: "Detections",
+        value: spec?.risk?.baseScore
+          ? `${spec.risk.baseScore}`
+          : `${getDefaultBaseScore(spec?.severity)} (default)`,
+      },
+      {
+        label: "Confidence",
+        group: "Detections",
+        value: spec?.confidence ? (
+          `${spec.confidence}`
+        ) : (
+          <MutedValue>Unknown</MutedValue>
+        ),
+      },
+      {
         label: "Raises the risk of",
         group: "Detections",
-        value: spec?.risk ? (
-          `${RISK_TARGET_META[spec.risk.target]?.label}, for ${formatDuration(
-            spec.risk.duration,
-            `${formatSeconds(getDefaultRiskDuration(spec.severity))} (default)`,
-          )}`
+        value: spec?.risk?.target ? (
+          RISK_TARGET_META[spec.risk.target]?.label
         ) : (
-          <MutedValue>Report only</MutedValue>
+          <MutedValue>Nobody</MutedValue>
+        ),
+      },
+      {
+        label: "Active for",
+        group: "Detections",
+        value: formatDuration(
+          spec?.risk?.duration,
+          `${formatSeconds(getDefaultRiskDuration(spec?.severity))} (default)`,
+        ),
+      },
+      {
+        label: "Decay interval",
+        group: "Detections",
+        value: spec?.risk?.decayInterval ? (
+          `-25 every ${formatDuration(spec.risk.decayInterval)}`
+        ) : (
+          <MutedValue>No decay</MutedValue>
         ),
       },
       {
@@ -266,6 +308,29 @@ export const MainInfo = (props: {
         ) : (
           <MutedValue>Not evaluated yet</MutedValue>
         ),
+      },
+      {
+        label: "Revised",
+        group: "Evaluation",
+        hint: "A change of the Events or of the rule retires the Detections that have not expired yet.",
+        value: item.status?.revisedAt ? (
+          <TimeAgo rfc3339={item.status.revisedAt} />
+        ) : undefined,
+      },
+      {
+        label: "Dropped matches",
+        group: "Evaluation",
+        value: state?.droppedCount ? (
+          <span>
+            {state.droppedCount.toLocaleString()}
+            {state.lastDroppedAt && (
+              <span className="text-slate-500">
+                {" "}
+                · last <TimeAgo rfc3339={state.lastDroppedAt} />
+              </span>
+            )}
+          </span>
+        ) : undefined,
       },
       {
         label: "Last run",

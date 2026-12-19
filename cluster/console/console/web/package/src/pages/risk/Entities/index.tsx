@@ -1,38 +1,39 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { ListResponseMeta } from "@/apis/metav1/metav1";
-import DurationPicker from "@/components/DurationPicker";
 import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import { ActionConfirmModal } from "@/components/ResourceLayout/overview";
 import { hasRef } from "@/components/ResourceLayout/overviewItems";
-import SelectResource from "@/components/ResourceLayout/SelectResource";
 import RpcError from "@/components/RpcError";
 import TimeAgo from "@/components/TimeAgo";
-import { onError } from "@/utils";
-import { getClientRisk } from "@/utils/client";
-import { Button, Pagination, SegmentedControl, Select, Tooltip } from "@mantine/core";
-import { RpcError as RpcErrorType } from "@protobuf-ts/runtime-rpc";
-import { useMutation } from "@tanstack/react-query";
-import { Eraser, Gauge, SlidersHorizontal, UserRoundX } from "lucide-react";
+import {
+  Button,
+  Pagination,
+  SegmentedControl,
+  Select,
+  Tooltip,
+} from "@mantine/core";
+import { CircleX, Gauge, Siren, UserRoundX } from "lucide-react";
 import * as React from "react";
 import { Link, useSearchParams } from "react-router";
-import { notifyDone, ReasonField, reasonBlocked } from "../actions";
+import { ReasonField, reasonBlocked } from "../actions";
 import {
-  coreRef,
+  DetectionState,
+  LEVEL_META,
+  plural,
   refValue,
   RISK_LEVELS,
   RiskLevel,
-  SEVERITY_META,
-  SeverityBadge,
+  ScoreBadge,
+  TriageStatus,
+  VERDICT_META,
+  VERDICTS,
   withKind,
 } from "../common";
-import { IssuesBox, SeverityPicker } from "../edit";
-import { invalidateRisk, useEntityRisk, useEntityRisks } from "../queries";
-import {
-  DEFAULT_OVERRIDE_DURATION,
-  durationRangeIssue,
-  MAX_OVERRIDE_DURATION,
-} from "../ResponsePolicy/rules";
+import { CreateDetectionModal } from "../Detection/CreateModal";
+import { MAX_TRIAGE, useTriageDetections } from "../Detection/TriageModal";
+import { RadioCards } from "../edit";
+import { useDetections, useEntityRisks } from "../queries";
 
 const PAGE_SIZE = 25;
 const EntityKind = RiskP.EntityRisk_Kind;
@@ -40,186 +41,97 @@ const EntityKind = RiskP.EntityRisk_Kind;
 export const entityRef = (entity: RiskP.EntityRisk) =>
   withKind(entity.entityRef, "core/v1", entity.entityRef?.kind || "User");
 
-type OverrideTarget = { ref: RiskP.EntityRisk["entityRef"]; current?: RiskP.EntityRisk };
+type Target = NonNullable<RiskP.EntityRisk["entityRef"]>;
 
-export const SetRiskModal = (props: {
-  target?: OverrideTarget;
-  pickTarget?: boolean;
+const CloseContributionsModal = (props: {
+  entity: RiskP.EntityRisk;
   onClose: () => void;
 }) => {
-  const [kind, setKind] = React.useState<"User" | "Session">("User");
-  const [name, setName] = React.useState<string>();
-  const [level, setLevel] = React.useState<number | undefined>(
-    props.target?.current?.override?.level,
+  const ref = entityRef(props.entity);
+  const query = useDetections(
+    RiskP.ListDetectionOptions.create({
+      entityRef: ref,
+      states: [DetectionState.ACTIVE],
+      common: { itemsPerPage: MAX_TRIAGE },
+    }),
   );
-  const [duration, setDuration] = React.useState<RiskP.SetRiskOverrideRequest["duration"]>();
+  const [verdict, setVerdict] =
+    React.useState<RiskP.Detection_Status_Triage_Verdict>();
   const [reason, setReason] = React.useState("");
-  const ref = props.pickTarget ? coreRef(kind, name) : props.target?.ref;
-  const entity = useEntityRisk(ref);
-  const override = entity.data?.override;
-  const durationIssue = durationRangeIssue("duration", duration, 60, MAX_OVERRIDE_DURATION);
-
-  const mutation = useMutation({
-    mutationFn: async () =>
-      (
-        await getClientRisk().setRiskOverride(
-          RiskP.SetRiskOverrideRequest.create({
-            entityRef: ref,
-            level,
-            duration,
-            reason: reason.trim(),
-            resourceVersion: override?.resourceVersion,
-          }),
-        )
-      ).response,
-    onSuccess: () => {
-      invalidateRisk();
-      notifyDone("Risk level set");
-      props.onClose();
-    },
-    onError: (err) => {
-      onError(err as RpcErrorType);
-      invalidateRisk();
-    },
-  });
+  const mutation = useTriageDetections(props.onClose);
+  const items = query.data?.items ?? [];
+  const totalCount = query.data?.listResponseMeta?.totalCount ?? items.length;
 
   return (
     <ActionConfirmModal
       opened
       onClose={props.onClose}
-      icon={SlidersHorizontal}
-      title="Set the risk level"
-      subtitle={props.pickTarget ? undefined : ref?.name}
-      confirmLabel="Set risk level"
+      icon={CircleX}
+      title="Close the contributing Detections"
+      subtitle={ref?.name}
+      confirmLabel={
+        items.length ? `Close ${plural(items.length, "Detection")}` : "Close"
+      }
       loading={mutation.isPending}
       disabled={
-        !hasRef(ref) ||
-        !entity.data ||
-        entity.isFetching ||
-        !level ||
-        !!durationIssue ||
+        mutation.isPending ||
+        items.length === 0 ||
+        !verdict ||
         reasonBlocked(reason, true)
       }
-      onConfirm={() => mutation.mutate()}
+      onConfirm={() =>
+        mutation.mutate({
+          items,
+          change: { status: TriageStatus.CLOSED, verdict, reason },
+        })
+      }
     >
+      {query.isError && <RpcError error={query.error} />}
       <p className="text-xs leading-5 text-slate-600">
-        A manual level replaces the level computed from the Detections until it
-        expires or is cleared. It can lower the risk as well as raise it.
+        {query.isLoading
+          ? "Loading the active Detections."
+          : `Closes the ${plural(items.length, "active Detection")} that raise the risk of ${ref?.name}. They no longer raise any risk and their pending Response Actions are cancelled.`}
+        {totalCount > items.length &&
+          ` Only the first ${items.length} of ${totalCount.toLocaleString()} are closed at once.`}
       </p>
-      {props.pickTarget && (
-        <div className="flex flex-col gap-2">
-          <SegmentedControl
-            className="w-fit"
-            size="xs"
-            aria-label="Entity kind"
-            value={kind}
-            data={[
-              { value: "User", label: "User" },
-              { value: "Session", label: "Session" },
-            ]}
-            onChange={(value) => {
-              setKind(value as "User" | "Session");
-              setName(undefined);
-            }}
-          />
-          <SelectResource
-            key={kind}
-            api="core"
-            kind={kind}
-            label={kind}
-            required
-            defaultValue={name}
-            onChange={(resource) => setName(resource?.metadata?.name)}
-          />
-        </div>
-      )}
-      {entity.isError && <RpcError error={entity.error} />}
-      {override && (
-        <p className="text-xs leading-5 text-slate-600">
-          It replaces the current manual level{" "}
-          <SeverityBadge severity={override.level} />
-          {override.userRef?.name && `, set by ${override.userRef.name}`}
-          {override.reason && `: ${override.reason}`}
-        </p>
-      )}
-      <div className="@container flex flex-col gap-1.5">
-        <span className="text-xs font-semibold text-slate-800">Level</span>
-        <SeverityPicker label="Level" hideDescriptions value={level} onChange={setLevel} />
+      <div className="@container">
+        <RadioCards
+          label="Verdict"
+          className="@lg:grid-cols-2"
+          value={verdict}
+          options={VERDICTS.map((value) => ({
+            value,
+            label: VERDICT_META[value].label,
+            tone: VERDICT_META[value].tone,
+            description: VERDICT_META[value].description,
+          }))}
+          onChange={setVerdict}
+        />
       </div>
-      <DurationPicker
-        title="For"
-        description="Between 1 minute and 7 days."
-        placeholder={`Default: ${DEFAULT_OVERRIDE_DURATION / 3600} hours`}
-        value={duration}
-        onChange={setDuration}
-      />
-      {durationIssue && <IssuesBox title="Fix the duration" issues={[durationIssue]} />}
       <ReasonField
         required
         value={reason}
-        placeholder="Confirmed phishing victim: keep restricted until the password reset."
+        placeholder="Password reset and Sessions revoked."
         onChange={setReason}
       />
     </ActionConfirmModal>
   );
 };
 
-const ClearRiskModal = (props: { entity: RiskP.EntityRisk; onClose: () => void }) => {
-  const mutation = useMutation({
-    mutationFn: async () =>
-      (
-        await getClientRisk().clearRiskOverride(
-          RiskP.ClearRiskOverrideRequest.create({
-            entityRef: props.entity.entityRef,
-            resourceVersion: props.entity.override?.resourceVersion,
-          }),
-        )
-      ).response,
-    onSuccess: () => {
-      invalidateRisk();
-      notifyDone("Manual risk level cleared");
-      props.onClose();
-    },
-    onError: (err) => {
-      onError(err as RpcErrorType);
-      invalidateRisk();
-      if ((err as RpcErrorType).code === "FAILED_PRECONDITION") props.onClose();
-    },
-  });
-
-  return (
-    <ActionConfirmModal
-      opened
-      onClose={props.onClose}
-      icon={Eraser}
-      title="Clear the manual risk level"
-      subtitle={props.entity.entityRef?.name}
-      confirmLabel="Clear"
-      loading={mutation.isPending}
-      onConfirm={() => mutation.mutate()}
-    >
-      <p className="text-xs leading-5 text-slate-600">
-        The level goes back to the one computed from the Detections:{" "}
-        <SeverityBadge severity={props.entity.computedLevel} emptyLabel="None" />.
-      </p>
-    </ActionConfirmModal>
-  );
-};
-
 const EntityTable = (props: {
   items: RiskP.EntityRisk[];
-  onSet: (entity: RiskP.EntityRisk) => void;
-  onClear: (entity: RiskP.EntityRisk) => void;
+  onCreate: (entity: RiskP.EntityRisk) => void;
+  onClose: (entity: RiskP.EntityRisk) => void;
 }) => (
   <div className="relative min-w-0 overflow-x-auto rounded-xl border border-slate-200 bg-white shadow-card">
     <table className="w-full min-w-[760px] text-left text-xs">
       <thead className="border-b border-slate-200 bg-slate-50/70 text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
         <tr>
           <th className="px-3 py-2 font-semibold">Entity</th>
-          <th className="px-3 py-2 font-semibold">Risk</th>
+          <th className="px-3 py-2 font-semibold">Score</th>
           <th className="px-3 py-2 font-semibold">From Detections</th>
-          <th className="px-3 py-2 font-semibold">Manual level</th>
-          <th className="px-3 py-2 font-semibold">Until</th>
+          <th className="px-3 py-2 font-semibold">Score until</th>
+          <th className="px-3 py-2 font-semibold">Expires</th>
           <th className="px-3 py-2 font-semibold">
             <span className="sr-only">Actions</span>
           </th>
@@ -229,6 +141,7 @@ const EntityTable = (props: {
         {props.items.map((entity) => {
           const ref = entityRef(entity);
           const isSession = ref?.kind === "Session";
+          const more = entity.contributionCount - Math.min(3, entity.contributions.length);
           return (
             <tr key={`${ref?.kind}/${ref?.uid || ref?.name}`} className="align-top">
               <td className="max-w-64 px-3 py-2">
@@ -242,66 +155,60 @@ const EntityTable = (props: {
                 </span>
               </td>
               <td className="px-3 py-2">
-                <SeverityBadge severity={entity.level} />
+                <ScoreBadge score={entity.score} />
               </td>
               <td className="px-3 py-2">
-                <span className="flex flex-col items-start gap-1">
-                  <SeverityBadge severity={entity.computedLevel} emptyLabel="None" />
-                  {entity.contributions.length > 0 && (
-                    <span className="text-micro text-slate-500">
-                      {entity.contributions.slice(0, 3).map((item) => (
-                        <Link
-                          key={item.detectionRef?.uid}
-                          to={`/risk/detections/${item.detectionRef?.name}`}
-                          className="block max-w-48 truncate underline-offset-2 hover:underline"
-                        >
-                          {item.detectionRuleRef?.name || item.detectionRef?.name}
-                        </Link>
-                      ))}
-                      {entity.contributions.length > 3 &&
-                        `and ${entity.contributions.length - 3} more`}
-                    </span>
+                <span className="flex flex-col items-start gap-0.5 text-micro text-slate-600">
+                  {entity.contributions.slice(0, 3).map((item) => (
+                    <Link
+                      key={item.detectionRef?.uid}
+                      to={`/risk/detections/${item.detectionRef?.name}`}
+                      className="flex max-w-56 items-center gap-1.5 underline-offset-2 hover:underline"
+                    >
+                      <span className="font-mono tabular-nums text-slate-500">
+                        {item.score}
+                      </span>
+                      <span className="truncate">
+                        {item.detectionRuleRef?.name || item.detectionRef?.name}
+                      </span>
+                    </Link>
+                  ))}
+                  {more > 0 && ref?.name && (
+                    <Link
+                      to={`/risk/detections?triage=all&states[]=ACTIVE&entityRef.kind=${ref.kind}&entityRef.name=${encodeURIComponent(ref.name)}`}
+                      className="font-semibold text-slate-700 underline-offset-2 hover:underline"
+                    >
+                      View all {plural(entity.contributionCount, "Detection")}
+                    </Link>
                   )}
                 </span>
               </td>
-              <td className="max-w-64 px-3 py-2">
-                {entity.override ? (
-                  <span className="flex flex-col items-start gap-1">
-                    <SeverityBadge severity={entity.override.level} />
-                    {entity.override.reason && (
-                      <span className="line-clamp-2 text-micro text-slate-500" title={entity.override.reason}>
-                        {entity.override.reason}
-                      </span>
-                    )}
-                  </span>
-                ) : (
-                  <span className="text-slate-400">—</span>
-                )}
+              <td className="whitespace-nowrap px-3 py-2 text-slate-600">
+                {entity.scoreExpiresAt ? <TimeAgo rfc3339={entity.scoreExpiresAt} /> : "—"}
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                {entity.override?.expiresAt ? (
-                  <TimeAgo rfc3339={entity.override.expiresAt} />
-                ) : entity.expiresAt ? (
-                  <TimeAgo rfc3339={entity.expiresAt} />
-                ) : (
-                  "—"
-                )}
+                {entity.expiresAt ? <TimeAgo rfc3339={entity.expiresAt} /> : "—"}
               </td>
               <td className="px-3 py-2">
                 <span className="flex justify-end gap-1">
-                  <Button size="compact-xs" variant="default" onClick={() => props.onSet(entity)}>
-                    Set level
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    aria-label={`Create a Detection for ${ref?.name}`}
+                    onClick={() => props.onCreate(entity)}
+                  >
+                    Create Detection
                   </Button>
-                  {entity.override && (
-                    <Tooltip label="Clear the manual level" withArrow>
+                  {entity.contributionCount > 0 && (
+                    <Tooltip label="Close all the contributing Detections" withArrow>
                       <Button
                         size="compact-xs"
                         variant="subtle"
                         color="gray"
-                        aria-label={`Clear the manual level of ${ref?.name}`}
-                        onClick={() => props.onClear(entity)}
+                        aria-label={`Close the Detections of ${ref?.name}`}
+                        onClick={() => props.onClose(entity)}
                       >
-                        <Eraser size={12} />
+                        <CircleX size={12} />
                       </Button>
                     </Tooltip>
                   )}
@@ -326,9 +233,9 @@ export default () => {
   const entityKind = parseKind(searchParams.get("kind"));
   const minLevel = parseLevel(searchParams.get("minLevel"));
   const page = Math.max(0, Number(searchParams.get("page") ?? 0) || 0);
-  const [setTarget, setSetTarget] = React.useState<OverrideTarget>();
+  const [createTarget, setCreateTarget] = React.useState<Target>();
   const [picking, setPicking] = React.useState(false);
-  const [clearing, setClearing] = React.useState<RiskP.EntityRisk>();
+  const [closing, setClosing] = React.useState<RiskP.EntityRisk>();
 
   const query = useEntityRisks(
     RiskP.ListEntityRiskOptions.create({
@@ -367,18 +274,18 @@ export default () => {
               Users and Sessions at risk
             </h2>
             <p className="mt-1 max-w-2xl text-xs font-normal leading-relaxed text-slate-500">
-              The risk is the highest level of the active Detections that
-              contribute to it, unless a manual level is set. It decreases on
-              its own as the Detections expire.
+              The risk score is the highest score of the active Detections
+              that raise it. It decreases on its own as their scores decay and
+              they expire, and at once when they are closed.
             </p>
           </div>
           <Button
             size="compact-sm"
             color="ink"
-            leftSection={<SlidersHorizontal size={13} />}
+            leftSection={<Siren size={13} />}
             onClick={() => setPicking(true)}
           >
-            Set a risk level
+            Create a Detection
           </Button>
         </div>
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
@@ -402,7 +309,7 @@ export default () => {
             clearable
             data={RISK_LEVELS.map((level) => ({
               value: RiskLevel[level],
-              label: `${SEVERITY_META[level].label} or higher`,
+              label: `${LEVEL_META[level].label} or higher`,
             }))}
             value={minLevel ? RiskLevel[minLevel] : null}
             onChange={(value) => setParam("minLevel", value ?? undefined)}
@@ -423,8 +330,8 @@ export default () => {
       {query.data && query.data.items.length > 0 && (
         <EntityTable
           items={query.data.items}
-          onSet={(entity) => setSetTarget({ ref: entity.entityRef, current: entity })}
-          onClear={setClearing}
+          onCreate={(entity) => setCreateTarget(entityRef(entity))}
+          onClose={setClosing}
         />
       )}
       {totalPages > 1 && (
@@ -437,9 +344,16 @@ export default () => {
         />
       )}
 
-      {setTarget && <SetRiskModal target={setTarget} onClose={() => setSetTarget(undefined)} />}
-      {picking && <SetRiskModal pickTarget onClose={() => setPicking(false)} />}
-      {clearing && <ClearRiskModal entity={clearing} onClose={() => setClearing(undefined)} />}
+      {createTarget && (
+        <CreateDetectionModal
+          target={createTarget}
+          onClose={() => setCreateTarget(undefined)}
+        />
+      )}
+      {picking && <CreateDetectionModal onClose={() => setPicking(false)} />}
+      {closing && (
+        <CloseContributionsModal entity={closing} onClose={() => setClosing(undefined)} />
+      )}
     </div>
   );
 };

@@ -15,8 +15,8 @@ import {
 } from "../filterTree";
 import type { FieldMeta } from "../FilterTreeEdit";
 
-export type TriggerFilter = RiskP.ResponsePolicy_Spec_Trigger_Filter;
-type FilterType = TriggerFilter["type"];
+export type PolicyCondition = RiskP.ResponsePolicy_Spec_Condition;
+type FilterType = PolicyCondition["type"];
 
 export type ConditionField = Exclude<
   NonNullable<FilterType["oneofKind"]>,
@@ -25,14 +25,10 @@ export type ConditionField = Exclude<
 
 export type RefField = "detectionRuleRef" | "userRef" | "groupRef";
 
-export type ConditionNode = TreeConditionNode<TriggerFilter, ConditionField>;
+export type ConditionNode = TreeConditionNode<PolicyCondition, ConditionField>;
 
 export const MAX_MATCH = 8192;
-
-export const DETECTION_FIELDS: ConditionField[] = [
-  "detectionRuleRef",
-  "minSeverity",
-];
+export const MAX_CONFIDENCE = 100;
 
 export const FILTER_META: Record<ConditionField, FieldMeta> = {
   detectionRuleRef: {
@@ -42,6 +38,11 @@ export const FILTER_META: Record<ConditionField, FieldMeta> = {
   minSeverity: {
     label: "Severity",
     hint: "The severity of the Detection",
+    verbs: ["at least", "below"],
+  },
+  minConfidence: {
+    label: "Confidence",
+    hint: "The confidence of the Detection, from 1 to 100",
     verbs: ["at least", "below"],
   },
   userRef: { label: "User", hint: "Specific Users" },
@@ -66,17 +67,17 @@ export const REF_KINDS: Record<
 export const isRefField = (field: ConditionField): field is RefField =>
   field in REF_KINDS;
 
-export const newLeaf = (type: FilterType): TriggerFilter =>
-  RiskP.ResponsePolicy_Spec_Trigger_Filter.create({ type });
+export const newLeaf = (type: FilterType): PolicyCondition =>
+  RiskP.ResponsePolicy_Spec_Condition.create({ type });
 
 export const newRefLeaf = (
   field: RefField,
   ref: ObjectReference,
-): TriggerFilter =>
+): PolicyCondition =>
   newLeaf({ oneofKind: field, [field]: ref } as unknown as FilterType);
 
 export const getFilterRef = (
-  filter: TriggerFilter,
+  filter: PolicyCondition,
 ): ObjectReference | undefined => {
   const type = filter.type;
   switch (type.oneofKind) {
@@ -95,17 +96,19 @@ export const {
   condition: conditionNode,
   parse: parseFilter,
   compile: compileFilter,
-} = createFilterTree<TriggerFilter, ConditionField>({
+} = createFilterTree<PolicyCondition, ConditionField>({
   create: newLeaf,
-  clone: (filter) => RiskP.ResponsePolicy_Spec_Trigger_Filter.clone(filter),
-  singleFields: ["minSeverity", "match"],
+  clone: (filter) => RiskP.ResponsePolicy_Spec_Condition.clone(filter),
+  singleFields: ["minSeverity", "minConfidence", "match"],
 });
 
-export const valueText = (filter: TriggerFilter) => {
+export const valueText = (filter: PolicyCondition) => {
   const type = filter.type;
   switch (type.oneofKind) {
     case "minSeverity":
       return severityLabel(type.minSeverity);
+    case "minConfidence":
+      return `${type.minConfidence}`;
     case "userType":
       return USER_TYPE_LABEL[type.userType] ?? "Unknown";
     case "match":
@@ -117,37 +120,48 @@ export const valueText = (filter: TriggerFilter) => {
   }
 };
 
-export const filterIssues = (
-  filter: TriggerFilter | undefined,
-  isDetection: boolean,
-) => {
-  if (!filter) {
-    return isDetection ? ["Choose the Detections that trigger it"] : [];
+export const isConditionBound = (condition?: PolicyCondition): boolean => {
+  const type = condition?.type;
+  switch (type?.oneofKind) {
+    case "detectionRuleRef":
+      return true;
+    case "all":
+      return type.all.of.some(isConditionBound);
+    case "any":
+      return type.any.of.length > 0 && type.any.of.every(isConditionBound);
+    default:
+      return false;
   }
+};
+
+export const filterIssues = (filter?: PolicyCondition) => {
+  if (!filter) return [];
   const issues: string[] = [];
   if (hasEmptyGroup(filter)) {
-    issues.push("The filter has a condition without a value");
+    issues.push("The condition has an empty group");
   }
   if (getDepth(filter) > MAX_FILTER_DEPTH) {
-    issues.push("The filter has too many nested groups");
+    issues.push("The condition has too many nested groups");
   }
   if (countNodes(filter) > MAX_FILTER_NODES) {
-    issues.push(`Use at most ${MAX_FILTER_NODES} conditions in the filter`);
+    issues.push(`Use at most ${MAX_FILTER_NODES} conditions`);
   }
   for (const leaf of getLeaves(filter)) {
     const type = leaf.type;
     const field = type.oneofKind as ConditionField;
     const name = FILTER_META[field].label;
     const ref = getFilterRef(leaf);
-    if (!isDetection && DETECTION_FIELDS.includes(field)) {
-      issues.push(`Only Detections can be filtered by ${name}`);
-    } else if (ref) {
-      if (!ref.name && !ref.uid) issues.push(`The filter has an empty ${name}`);
+    if (ref) {
+      if (!ref.name && !ref.uid) issues.push(`The condition has an empty ${name}`);
     } else if (type.oneofKind === "minSeverity") {
-      if (!type.minSeverity) issues.push("Choose the severity of the filter");
+      if (!type.minSeverity) issues.push("Choose the severity of the condition");
+    } else if (type.oneofKind === "minConfidence") {
+      if (type.minConfidence < 1 || type.minConfidence > MAX_CONFIDENCE) {
+        issues.push(`The confidence must be between 1 and ${MAX_CONFIDENCE}`);
+      }
     } else if (type.oneofKind === "match") {
       if (!looksComplete(type.match)) {
-        issues.push("Complete the expression of the filter or remove it");
+        issues.push("Complete the expression of the condition or remove it");
       } else if (new TextEncoder().encode(type.match).length > MAX_MATCH) {
         issues.push(
           `An expression must not exceed ${MAX_MATCH.toLocaleString()} bytes`,

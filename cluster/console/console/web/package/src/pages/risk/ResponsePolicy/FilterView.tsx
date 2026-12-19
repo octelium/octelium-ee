@@ -8,7 +8,7 @@ import {
   REF_KINDS,
   valueText,
   type ConditionNode,
-  type TriggerFilter,
+  type PolicyCondition,
 } from "./filter";
 
 const getVerb = (node: ConditionNode) =>
@@ -16,7 +16,7 @@ const getVerb = (node: ConditionNode) =>
 
 const ConditionValue = (props: {
   node: ConditionNode;
-  value: TriggerFilter;
+  value: PolicyCondition;
 }) => {
   const { field } = props.node;
   if (field === "match") {
@@ -34,7 +34,7 @@ const ConditionValue = (props: {
 };
 
 export const FilterView = (props: {
-  filter?: TriggerFilter;
+  filter?: PolicyCondition;
   empty: string;
 }) => (
   <FilterTreeView

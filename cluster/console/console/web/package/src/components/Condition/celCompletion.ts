@@ -400,7 +400,11 @@ function enumCompletion(
     : null;
 }
 
-export function schemaCompletionSource(schema: JSONSchema7): CompletionSource {
+export function schemaCompletionSource(
+  schema: JSONSchema7,
+  excludedFunctions: string[] = [],
+): CompletionSource {
+  const availableFunctions = functions.filter((item) => !excludedFunctions.includes(item.label));
   return (context) => {
     const before = context.state.sliceDoc(0, context.pos);
     const scanned = expressionContext(before);
@@ -437,7 +441,7 @@ export function schemaCompletionSource(schema: JSONSchema7): CompletionSource {
           description: node.description,
         };
       });
-    options.push(...(parentText ? methods(parent) : functions));
+    options.push(...(parentText ? methods(parent) : availableFunctions));
     if (!parentText) {
       options.push(
         ...["true", "false", "null"].map((label) => ({
@@ -483,9 +487,9 @@ export function schemaFields(root: JSONSchema7, maxDepth = 6, limit = 4000) {
   return ret;
 }
 
-export function schemaAutocomplete(schema: JSONSchema7) {
+export function schemaAutocomplete(schema: JSONSchema7, excludedFunctions?: string[]) {
   return autocompletion({
-    override: [schemaCompletionSource(schema)],
+    override: [schemaCompletionSource(schema, excludedFunctions)],
     activateOnTyping: true,
     activateOnTypingDelay: 75,
     interactionDelay: 0,

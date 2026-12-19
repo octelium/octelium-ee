@@ -3,7 +3,7 @@ import DurationPicker from "@/components/DurationPicker";
 import EmptyState from "@/components/EmptyState";
 import { formatSeconds } from "@/components/ResourceLayout/overview";
 import { useFormIssues } from "@/utils/forms";
-import { Button } from "@mantine/core";
+import { Button, NumberInput } from "@mantine/core";
 import {
   BellRing,
   Crosshair,
@@ -16,6 +16,8 @@ import { useLocation } from "react-router";
 import {
   EVENT_KINDS,
   EVENT_KIND_META,
+  getDefaultBaseScore,
+  getScoreBand,
   RISK_TARGET_META,
   RULE_META,
   RuleKind,
@@ -41,6 +43,7 @@ import {
   getRuleKind,
   hasSessionSubject,
   hasUserSubject,
+  MAX_CONFIDENCE,
   newRule,
   specIssues,
 } from "./rules";
@@ -147,7 +150,9 @@ const useExceptionSeed = (item: RiskP.DetectionRule) => {
       return { isReplaced: true };
     try {
       return {
-        exception: RiskP.EventFilter.fromJsonString(state.exceptionJSON),
+        exception: RiskP.DetectionRule_Spec_Condition.fromJsonString(
+          state.exceptionJSON,
+        ),
       };
     } catch {
       return {};
@@ -165,7 +170,7 @@ const Edit = (props: {
   const [req, setReq] = React.useState(() => {
     const ret = RiskP.DetectionRule.clone(item);
     if (exception && ret.spec)
-      ret.spec.filter = addException(ret.spec.filter, exception);
+      ret.spec.condition = addException(ret.spec.condition, exception);
     return ret;
   });
   const stash = React.useRef<Stash>({});
@@ -187,10 +192,12 @@ const Edit = (props: {
   const kinds = getKinds(spec);
   useFormIssues(issues);
 
-  const setRisk = (target: RiskP.EntityRisk_Kind) => {
-    spec.risk = target
-      ? RiskP.DetectionRule_Spec_Risk.create({ ...spec.risk, target })
-      : undefined;
+  const setRisk = (patch: Partial<RiskP.DetectionRule_Spec_Risk>) => {
+    const risk = RiskP.DetectionRule_Spec_Risk.create({ ...spec.risk, ...patch });
+    spec.risk =
+      risk.target || risk.baseScore || risk.duration || risk.decayInterval
+        ? risk
+        : undefined;
   };
 
   const setRuleKind = (kind: RuleKind) => {
@@ -201,11 +208,11 @@ const Edit = (props: {
       spec.risk?.target === RiskP.EntityRisk_Kind.SESSION &&
       !hasSessionSubject(spec)
     ) {
-      setRisk(
-        hasUserSubject(spec)
+      setRisk({
+        target: hasUserSubject(spec)
           ? RiskP.EntityRisk_Kind.USER
           : RiskP.EntityRisk_Kind.KIND_UNSET,
-      );
+      });
     }
     updateReq();
   };
@@ -223,7 +230,7 @@ const Edit = (props: {
           onBlank={(kind) => {
             spec.type = newRule(kind);
             spec.severity = RiskP.Severity.MEDIUM;
-            setRisk(RiskP.EntityRisk_Kind.USER);
+            setRisk({ target: RiskP.EntityRisk_Kind.USER });
             updateReq();
           }}
         />
@@ -233,6 +240,7 @@ const Edit = (props: {
 
   const userTarget = hasUserSubject(spec);
   const sessionTarget = hasSessionSubject(spec);
+  const [lowScore, highScore] = getScoreBand(spec.severity);
 
   return (
     <div className="@container flex w-full min-w-0 flex-col gap-4">
@@ -246,7 +254,7 @@ const Edit = (props: {
         label="Detection Rule enabled"
         disabled={spec.isDisabled}
         enabledText="The Events are evaluated continuously and matching groups raise Detections."
-        disabledText="Nothing is evaluated and no Detection is raised. The existing Detections are kept."
+        disabledText="Evaluation stops. Detections that have not expired are retired and stop raising risk."
         onChange={(disabled) => {
           spec.isDisabled = disabled;
           updateReq();
@@ -255,9 +263,13 @@ const Edit = (props: {
 
       <InfoCallout>
         A Detection Rule reads the access, authentication and audit logs of the
-        Cluster as Events. When it matches, it raises a <b>Detection</b> to
-        review, which can also raise the risk of a User or a Session and trigger
-        Response Policies.
+        Cluster as Events. When it matches, it raises a scored{" "}
+        <b>Detection</b> to triage, which can also raise the risk of a User or a
+        Session and trigger Response Policies.
+        {item.metadata?.uid && (
+          <> Changing the Events or the rule retires its unexpired Detections.
+            Scoring changes apply only to new Detections.</>
+        )}
       </InfoCallout>
 
       <EditSection
@@ -281,10 +293,10 @@ const Edit = (props: {
         }
       >
         <FilterEdit
-          value={spec.filter}
+          value={spec.condition}
           emptyLabel="Every Event of the Cluster is read."
           onChange={(value) => {
-            spec.filter = value;
+            spec.condition = value;
             updateReq();
           }}
         />
@@ -293,7 +305,7 @@ const Edit = (props: {
       <EditSection
         icon={BellRing}
         title="Detections"
-        hint="How the Detections are rated, which risk they raise and how they are merged."
+        hint="How the Detections are rated and scored, which risk they raise and how they are merged."
       >
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="text-xs font-semibold text-slate-800">Severity</span>
@@ -301,6 +313,50 @@ const Edit = (props: {
             value={spec.severity || undefined}
             onChange={(value) => {
               spec.severity = value;
+              const [low, high] = getScoreBand(value);
+              const baseScore = spec.risk?.baseScore ?? 0;
+              if (baseScore && (baseScore < low || baseScore > high)) {
+                setRisk({ baseScore: 0 });
+              }
+              updateReq();
+            }}
+          />
+        </div>
+        <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
+          <NumberInput
+            label="Base score"
+            description={
+              lowScore
+                ? `The risk score of a new match, between ${lowScore} and ${highScore} for this severity.`
+                : "The risk score of a new match. Choose a severity first."
+            }
+            placeholder={
+              lowScore
+                ? `Default: ${getDefaultBaseScore(spec.severity)}`
+                : undefined
+            }
+            disabled={!lowScore}
+            min={lowScore || undefined}
+            max={highScore || undefined}
+            allowDecimal={false}
+            allowNegative={false}
+            value={spec.risk?.baseScore || ""}
+            onChange={(value) => {
+              setRisk({ baseScore: Number(value) || 0 });
+              updateReq();
+            }}
+          />
+          <NumberInput
+            label="Confidence"
+            description="Optional. How likely, from 1 to 100, a Detection is a real threat. Response Policies can require a minimum."
+            placeholder="Unknown"
+            min={1}
+            max={MAX_CONFIDENCE}
+            allowDecimal={false}
+            allowNegative={false}
+            value={spec.confidence || ""}
+            onChange={(value) => {
+              spec.confidence = Number(value) || 0;
               updateReq();
             }}
           />
@@ -324,31 +380,41 @@ const Edit = (props: {
                 target === RiskP.EntityRisk_Kind.USER && !userTarget
                   ? "Group by User or Session first."
                   : target === RiskP.EntityRisk_Kind.SESSION && !sessionTarget
-                    ? "Group by Session first."
+                    ? ruleKind === "impossibleTravel"
+                      ? "Impossible travel only raises the risk of Users."
+                      : "Group by Session first."
                     : RISK_TARGET_META[target].description,
             }))}
             onChange={(value) => {
-              setRisk(value);
+              setRisk({ target: value });
               updateReq();
             }}
           />
         </div>
         <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
-          {spec.risk && (
-            <DurationPicker
-              title="Raises the risk for"
-              description="Counted from the last Event. Between 5 minutes and 30 days."
-              placeholder={`Default: ${formatSeconds(getDefaultRiskDuration(spec.severity))}`}
-              value={spec.risk.duration}
-              onChange={(value) => {
-                spec.risk!.duration = value;
-                updateReq();
-              }}
-            />
-          )}
+          <DurationPicker
+            title="Active for"
+            description="Counted from the last match. Between 15 minutes and 30 days."
+            placeholder={`Default: ${formatSeconds(getDefaultRiskDuration(spec.severity))}`}
+            value={spec.risk?.duration}
+            onChange={(value) => {
+              setRisk({ duration: value });
+              updateReq();
+            }}
+          />
+          <DurationPicker
+            title="Decay interval"
+            description="Optional. The score drops by 25 after every interval since the last match, down to 1. At least 5 minutes, shorter than the duration."
+            placeholder="No decay"
+            value={spec.risk?.decayInterval}
+            onChange={(value) => {
+              setRisk({ decayInterval: value });
+              updateReq();
+            }}
+          />
           <DurationPicker
             title="Merge period"
-            description="Matches of the same group within this time update the open Detection instead of raising another one. Up to 24 hours."
+            description="Matches of the same group within this time since the first match update the same Detection instead of raising another one. Up to 24 hours."
             placeholder={`Default: ${formatSeconds(getDefaultMergePeriod(spec))}`}
             value={spec.mergePeriod}
             onChange={(value) => {

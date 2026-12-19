@@ -44,6 +44,7 @@ export const Preview = (props: {
           RiskP.PreviewDetectionRuleRequest.create({
             spec: arg.spec,
             from: Timestamp.fromDate(new Date(now - arg.seconds * 1000)),
+            to: Timestamp.fromDate(new Date(now)),
           }),
         )
       ).response;
@@ -117,8 +118,8 @@ export const Preview = (props: {
               icon={AlertTriangle}
               title="Partial result."
             >
-              Some logs of this time range are missing or have not been read
-              yet.
+              Some logs in this range or its required history are missing,
+              unread or could not be evaluated.
             </OverviewNotice>
           )}
           <p className="text-xs text-slate-600">

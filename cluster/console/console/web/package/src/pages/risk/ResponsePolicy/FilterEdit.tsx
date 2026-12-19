@@ -1,5 +1,6 @@
 import * as CoreP from "@/apis/corev1/corev1";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import { NumberInput } from "@mantine/core";
 import { CELEditor } from "@/components/Condition/CELEditor";
 import { looksComplete } from "@/components/Condition/cel";
 import { USER_TYPE_LABEL } from "../DetectionRule/filter";
@@ -8,22 +9,22 @@ import { FilterTreeEdit, type FilterFields } from "../FilterTreeEdit";
 import {
   compileFilter,
   conditionNode,
-  DETECTION_FIELDS,
   FILTER_META,
   getFilterRef,
   isRefField,
+  MAX_CONFIDENCE,
   newLeaf,
   newRefLeaf,
   parseFilter,
   REF_KINDS,
   type ConditionField,
   type ConditionNode,
-  type TriggerFilter,
+  type PolicyCondition,
 } from "./filter";
 
 const ConditionInput = (props: {
   node: ConditionNode;
-  onChange: (values: TriggerFilter[]) => void;
+  onChange: (values: PolicyCondition[]) => void;
 }) => {
   const { field, values } = props.node;
   const { onChange } = props;
@@ -79,6 +80,27 @@ const ConditionInput = (props: {
     );
   }
 
+  if (field === "minConfidence") {
+    return (
+      <NumberInput
+        className="max-w-40"
+        aria-label="Minimum confidence"
+        min={1}
+        max={MAX_CONFIDENCE}
+        allowDecimal={false}
+        allowNegative={false}
+        value={
+          type?.oneofKind === "minConfidence" ? type.minConfidence || "" : ""
+        }
+        onChange={(value) =>
+          onChange([
+            newLeaf({ oneofKind: "minConfidence", minConfidence: Number(value) || 0 }),
+          ])
+        }
+      />
+    );
+  }
+
   const match = type?.oneofKind === "match" ? type.match : "";
   return (
     <CELEditor
@@ -96,6 +118,8 @@ const newValues = (field: ConditionField) => {
   switch (field) {
     case "minSeverity":
       return [newLeaf({ oneofKind: field, minSeverity: RiskP.Severity.HIGH })];
+    case "minConfidence":
+      return [newLeaf({ oneofKind: field, minConfidence: 80 })];
     case "match":
       return [newLeaf({ oneofKind: field, match: "" })];
     default:
@@ -103,12 +127,13 @@ const newValues = (field: ConditionField) => {
   }
 };
 
-const getFields = (
-  isDetection: boolean,
-): FilterFields<TriggerFilter, ConditionField> => ({
+const FIELDS: FilterFields<PolicyCondition, ConditionField> = {
   meta: FILTER_META,
   sections: [
-    ...(isDetection ? [{ title: "Detection", fields: DETECTION_FIELDS }] : []),
+    {
+      title: "Detection",
+      fields: ["detectionRuleRef", "minSeverity", "minConfidence"],
+    },
     { title: "Who", fields: ["userRef", "groupRef", "userType"] },
     { title: "Advanced", fields: ["match"] },
   ],
@@ -116,24 +141,20 @@ const getFields = (
   renderInput: (node, onChange) => (
     <ConditionInput node={node} onChange={onChange} />
   ),
-});
-
-const DETECTION_TRIGGER_FIELDS = getFields(true);
-const RISK_TRIGGER_FIELDS = getFields(false);
+};
 
 const TREE = { parse: parseFilter, compile: compileFilter };
 
 export const FilterEdit = (props: {
-  value?: TriggerFilter;
-  isDetection: boolean;
+  value?: PolicyCondition;
   emptyLabel: string;
-  onChange: (value?: TriggerFilter) => void;
+  onChange: (value?: PolicyCondition) => void;
 }) => (
   <FilterTreeEdit
     value={props.value}
-    type={RiskP.ResponsePolicy_Spec_Trigger_Filter}
+    type={RiskP.ResponsePolicy_Spec_Condition}
     tree={TREE}
-    fields={props.isDetection ? DETECTION_TRIGGER_FIELDS : RISK_TRIGGER_FIELDS}
+    fields={FIELDS}
     emptyLabel={props.emptyLabel}
     onChange={props.onChange}
   />

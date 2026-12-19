@@ -10,6 +10,7 @@ import cssVariablesResolver from "@/utils/theme/cssVariables";
 import themeMantine from "@/utils/theme/mantine";
 import { MantineProvider } from "@mantine/core";
 import { Notifications } from "@mantine/notifications";
+import type { JsonObject } from "@protobuf-ts/runtime";
 import { RpcError } from "@protobuf-ts/runtime-rpc";
 import { QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
@@ -22,7 +23,7 @@ declare global {
   interface Window {
     riskPages: {
       calls: { method: string; request: any }[];
-      updateDetection: (name: string, state?: RiskP.Detection_Status_Review_State) => void;
+      updateDetection: (name: string, state?: RiskP.Detection_Status_Triage_Status) => void;
       replaceRule: (name: string) => void;
     };
   }
@@ -35,7 +36,7 @@ window.riskPages = {
   updateDetection: (name, state) => {
     const item = detections[name];
     item.metadata!.resourceVersion = "019a3b2c-7d4e-7f10-8a2b-000000000000";
-    if (state) item.status!.review!.state = state;
+    if (state) item.status!.triage!.status = state;
     queryClient.invalidateQueries();
   },
   replaceRule: (name) => {
@@ -69,11 +70,11 @@ const userRef = (name: string) => ref("core/v1", "User", name);
 const sessionRef = (name: string) => ref("core/v1", "Session", name);
 const groupRef = (name: string) => ref("core/v1", "Group", name);
 
-const all = (...of: object[]) => ({ all: { of } });
-const any = (...of: object[]) => ({ any: { of } });
+const all = (...of: JsonObject[]) => ({ all: { of } });
+const any = (...of: JsonObject[]) => ({ any: { of } });
 const authentication = (outcome: string) => all({ kind: "AUTHENTICATION" }, { outcome });
 
-const templates = [
+const templateSpecs: JsonObject[] = [
   {
     name: "mfa-failures-then-success",
     displayName: "Repeated MFA failures followed by a success",
@@ -101,7 +102,7 @@ const templates = [
     spec: {
       severity: "HIGH",
       mitreTechniqueIDs: ["T1110"],
-      filter: authentication("FAILURE"),
+      condition: authentication("FAILURE"),
       threshold: {
         groupBy: ["SOURCE_IP"],
         distinctCounts: [{ field: "USER", min: 10 }],
@@ -131,7 +132,7 @@ const templates = [
     spec: {
       severity: "MEDIUM",
       mitreTechniqueIDs: ["T1078"],
-      filter: authentication("SUCCESS"),
+      condition: authentication("SUCCESS"),
       newValue: { groupBy: ["USER"], fields: ["COUNTRY"] },
       risk: { target: "USER" },
     },
@@ -145,7 +146,7 @@ const templates = [
     spec: {
       severity: "MEDIUM",
       mitreTechniqueIDs: ["T1699"],
-      filter: all({ mode: "LLM" }, { flag: "GUARDRAIL_DENIED" }),
+      condition: all({ mode: "LLM" }, { flag: "GUARDRAIL_DENIED" }),
       threshold: { groupBy: ["USER"], minCount: 5, window: { minutes: 60 } },
       risk: { target: "USER" },
     },
@@ -159,7 +160,7 @@ const templates = [
     spec: {
       severity: "HIGH",
       mitreTechniqueIDs: ["T1485"],
-      filter: all({ kind: "AUDIT" }, { match: 'ctx.auditLog.entry.method.startsWith("Delete")' }),
+      condition: all({ kind: "AUDIT" }, { match: 'ctx.auditLog.entry.method.startsWith("Delete")' }),
       threshold: {
         groupBy: ["USER"],
         minCount: 20,
@@ -168,7 +169,9 @@ const templates = [
       risk: { target: "USER" },
     },
   },
-].map((item) => RiskP.DetectionRuleTemplate.fromJson(item));
+];
+
+const templates = templateSpecs.map((item) => RiskP.DetectionRuleTemplate.fromJson(item));
 
 const rule = (
   name: string,
@@ -192,7 +195,7 @@ const rules: Record<string, RiskP.DetectionRule> = {
     "Brute force followed by a success",
     0,
     {
-      filter: {
+      condition: {
         not: all(
           { sourceNetwork: "10.20.0.0/16" },
           { userType: "WORKLOAD" },
@@ -202,7 +205,7 @@ const rules: Record<string, RiskP.DetectionRule> = {
     },
   ),
   "bulk-deletions": rule("bulk-deletions", "Bulk resource deletions", 5, {
-    filter: all(
+    condition: all(
       { kind: "AUDIT" },
       any(
         { match: 'ctx.auditLog.entry.method.startsWith("Delete")' },
@@ -250,38 +253,64 @@ const event = (
   ...fields,
 });
 
+const evidence: Record<string, RiskP.EventList> = {};
+
 const detection = (
   name: string,
   ruleName: string,
-  status: Record<string, unknown>,
-) =>
-  RiskP.Detection.fromJson({
+  { events = [], ...status }: Record<string, unknown>,
+) => {
+  const active = !status.state || status.state === "ACTIVE";
+  evidence[name] = RiskP.EventList.fromJson({ items: events } as any);
+  return RiskP.Detection.fromJson({
     apiVersion: "risk/v1",
     kind: "Detection",
     metadata: metadata(name, 2 * HOUR),
     spec: {},
     status: {
-      detectionRuleRef: ref("risk/v1", "DetectionRule", ruleName),
+      detectionRuleRef: ruleName ? ref("risk/v1", "DetectionRule", ruleName) : null,
       severity: "HIGH",
       mitreTechniqueIDs: ["T1110", "T1078"],
-      groupBy: [{ field: "USER", value: "alice" }],
+      groupBy: [{ field: "USER", value: "alice", ref: userRef("alice") }],
       userRef: userRef("alice"),
-      sessionRef: sessionRef("alice-laptop"),
-      sourceIP: "203.0.113.7",
-      firstEventAt: at(-70 * MINUTE),
-      lastEventAt: at(-52 * MINUTE),
-      risk: { entityRef: userRef("alice"), expiresAt: at(23 * HOUR) },
-      review: { state: "OPEN" },
+      entityRef: userRef("alice"),
+      firstMatchAt: at(-70 * MINUTE),
+      lastMatchAt: at(-52 * MINUTE),
+      matchCount: 2,
+      state: "ACTIVE",
+      activeAt: at(-70 * MINUTE),
+      expiresAt: at(23 * HOUR),
+      confidence: 80,
+      baseScore: 65,
+      score: active ? 65 : 0,
+      level: active ? "HIGH" : "LEVEL_UNSET",
+      scoreExpiresAt: active ? at(8 * MINUTE) : null,
+      triage: status.manual
+        ? { status: "INVESTIGATING", verdict: "TRUE_POSITIVE", assigneeRef: userRef("root") }
+        : { status: "OPEN" },
       ...status,
     },
   } as any);
+};
 
 const detections: Record<string, RiskP.Detection> = {
   "brute-force-then-success-7k2qd": detection(
     "brute-force-then-success-7k2qd",
     "brute-force-then-success",
     {
-      sequence: { firstCount: 9 },
+      sequence: { firstCount: 9, firstAt: at(-75 * MINUTE) },
+      responses: [
+        {
+          responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk"),
+          responseActionRefs: [ref("risk/v1", "ResponseAction", "restrict-high-risk-alice-1")],
+          createdAt: at(-HOUR),
+        },
+        {
+          responsePolicyRef: ref("risk/v1", "ResponsePolicy", "revoke-on-travel"),
+          skipReason: "RATE_LIMITED",
+          createdAt: at(-HOUR),
+        },
+      ],
       events: [
         event("01JF8W2S0FAIL1", 70 * MINUTE, {
           kind: "AUTHENTICATION",
@@ -312,11 +341,11 @@ const detections: Record<string, RiskP.Detection> = {
   ),
   "impossible-travel-p9x3m": detection("impossible-travel-p9x3m", "impossible-travel", {
     mitreTechniqueIDs: ["T1078"],
-    sourceIP: "198.51.100.23",
+    state: "PARTIAL",
     isPartial: true,
-    risk: null,
-    review: {
-      state: "ACKNOWLEDGED",
+    triage: {
+      status: "INVESTIGATING",
+      assigneeRef: userRef("root"),
       reason: "Asking alice about the trip.",
       userRef: userRef("root"),
       updatedAt: at(-30 * MINUTE),
@@ -343,13 +372,15 @@ const detections: Record<string, RiskP.Detection> = {
   }),
   "bulk-deletions-q1w8e": detection("bulk-deletions-q1w8e", "bulk-deletions", {
     mitreTechniqueIDs: ["T1485"],
-    groupBy: [{ field: "USER", value: "bob" }],
+    groupBy: [{ field: "USER", value: "bob", ref: userRef("bob") }],
     userRef: userRef("bob"),
-    sessionRef: sessionRef("bob-cli"),
-    risk: { entityRef: userRef("bob"), expiresAt: at(23 * HOUR) },
+    entityRef: userRef("bob"),
+    state: "CLOSED",
+    closedAt: at(-HOUR),
     threshold: { count: 36 },
-    review: {
-      state: "BENIGN_POSITIVE",
+    triage: {
+      status: "CLOSED",
+      verdict: "BENIGN_POSITIVE",
       reason: "Planned cleanup of the staging Namespace.",
       userRef: userRef("root"),
       updatedAt: at(-HOUR),
@@ -376,11 +407,15 @@ const detections: Record<string, RiskP.Detection> = {
     {
       severity: "MEDIUM",
       mitreTechniqueIDs: ["T1699"],
-      groupBy: [{ field: "SESSION", value: "carol-cli" }],
+      groupBy: [{ field: "SESSION", value: "carol-cli", ref: sessionRef("carol-cli") }],
       userRef: userRef("carol"),
       sessionRef: sessionRef("carol-cli"),
-      serviceRef: ref("core/v1", "Service", "openai.default"),
-      risk: { entityRef: sessionRef("carol-cli"), expiresAt: at(20 * HOUR) },
+      entityRef: sessionRef("carol-cli"),
+      baseScore: 40,
+      score: 40,
+      level: "MEDIUM",
+      expiresAt: at(20 * HOUR),
+      scoreExpiresAt: at(20 * HOUR),
       threshold: { count: 12 },
       events: [
         event("01JF8Z9LLM0001", 20 * MINUTE, {
@@ -408,21 +443,34 @@ const detections: Record<string, RiskP.Detection> = {
   "new-country-h4t2c": detection("new-country-h4t2c", "new-country", {
     severity: "MEDIUM",
     mitreTechniqueIDs: ["T1078"],
-    risk: null,
+    state: "CLOSED",
+    closedAt: at(-HOUR),
     newValue: { values: [{ fields: [{ field: "COUNTRY", value: "BR" }] }] },
-    review: { state: "FALSE_POSITIVE", userRef: userRef("root"), updatedAt: at(-HOUR) },
+    triage: { status: "CLOSED", verdict: "FALSE_POSITIVE", userRef: userRef("root"), updatedAt: at(-HOUR) },
   }),
   "brute-force-then-success-m3r8t": detection(
     "brute-force-then-success-m3r8t",
     "brute-force-then-success",
     {
-      isRetracted: true,
+      state: "RETRACTED",
       userRef: userRef("erin"),
       sequence: { firstCount: 5 },
-      review: { state: "TRUE_POSITIVE" },
+      triage: { status: "CLOSED", verdict: "TRUE_POSITIVE" },
     },
   ),
 };
+
+detections["manual-dave"] = detection("manual-dave", "", {
+  groupBy: [],
+  userRef: userRef("dave"),
+  entityRef: userRef("dave"),
+  severity: "CRITICAL",
+  baseScore: 90,
+  score: 90,
+  level: "CRITICAL",
+  scoreExpiresAt: at(23 * HOUR),
+  manual: { userRef: userRef("root"), reason: "Confirmed phishing victim" },
+});
 
 const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
   "restrict-high-risk": RiskP.ResponsePolicy.fromJson({
@@ -431,19 +479,11 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
     metadata: { ...metadata("restrict-high-risk"), displayName: "Restrict high-risk Users" },
     spec: {
       mode: "REQUIRE_APPROVAL",
-      trigger: {
-        riskLevel: {
-          kind: "USER",
-          minLevel: "HIGH",
-          filter: all(
-            { not: any({ groupRef: groupRef("sre-oncall") }, { groupRef: groupRef("break-glass") }) },
-            any(
-              { userType: "HUMAN" },
-              { match: "size(ctx.entityRisk.contributions) >= 2" },
-            ),
-          ),
-        },
-      },
+      condition: all(
+        { not: any({ groupRef: groupRef("sre-oncall") }, { groupRef: groupRef("break-glass") }) },
+        any({ userType: "HUMAN" }, { match: "ctx.detection.status.score >= 70" }),
+        { minSeverity: "HIGH" },
+      ),
       target: "USER",
       effects: [
         {
@@ -461,14 +501,10 @@ const responsePolicies: Record<string, RiskP.ResponsePolicy> = {
     metadata: metadata("revoke-on-travel"),
     spec: {
       mode: "AUTOMATIC",
-      trigger: {
-        detection: {
-          filter: all(
-            { detectionRuleRef: ref("risk/v1", "DetectionRule", "impossible-travel") },
-            { minSeverity: "HIGH" },
-          ),
-        },
-      },
+      condition: all(
+        { detectionRuleRef: ref("risk/v1", "DetectionRule", "impossible-travel") },
+        { minSeverity: "HIGH" },
+      ),
       target: "USER",
       effects: [
         { revokeSessions: {} },
@@ -500,7 +536,7 @@ const actions: Record<string, RiskP.ResponseAction> = {
           serviceRefs: [ref("core/v1", "Service", "payments.production")],
         },
       },
-      detectionRefs: [ref("risk/v1", "Detection", "brute-force-then-success-7k2qd")],
+      detectionRef: ref("risk/v1", "Detection", "brute-force-then-success-7k2qd"),
     },
     {
       state: "PENDING_APPROVAL",
@@ -532,13 +568,13 @@ const actions: Record<string, RiskP.ResponseAction> = {
     "restrict-high-risk-bob-1",
     {
       entityRef: userRef("bob"),
+      detectionRef: ref("risk/v1", "Detection", "bulk-deletions-q1w8e"),
       effect: { restrictAccess: { allServices: true } },
     },
     {
       state: "CANCELLED",
-      message: "The risk of the Session has fallen below the level of the ResponsePolicy",
+      message: "The Detection was closed before the effect was applied",
       responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk"),
-      triggerRef: sessionRef("bob-cli"),
       userRef: userRef("bob"),
     },
   ),
@@ -558,50 +594,30 @@ const actions: Record<string, RiskP.ResponseAction> = {
   ),
 };
 
-const contribution = (name: string, ruleName: string, level: string) => ({
-  detectionRef: ref("risk/v1", "Detection", name),
-  detectionRuleRef: ref("risk/v1", "DetectionRule", ruleName),
-  level,
-  expiresAt: at(20 * HOUR),
-});
-
-const entityRisks = [
-  {
-    entityRef: userRef("alice"),
-    level: "HIGH",
-    computedLevel: "HIGH",
-    contributions: [
-      contribution("brute-force-then-success-7k2qd", "brute-force-then-success", "HIGH"),
-    ],
-    expiresAt: at(23 * HOUR),
-    updatedAt: at(-50 * MINUTE),
-  },
-  {
-    entityRef: userRef("dave"),
-    level: "CRITICAL",
-    computedLevel: "LOW",
-    override: {
-      level: "CRITICAL",
-      reason: "Confirmed phishing victim: keep restricted until the password reset.",
-      userRef: userRef("root"),
-      createdAt: at(-2 * HOUR),
-      expiresAt: at(22 * HOUR),
-      resourceVersion: "version-dave-1",
-    },
-    updatedAt: at(-2 * HOUR),
-  },
-  {
-    entityRef: sessionRef("carol-cli"),
-    userRef: userRef("carol"),
-    level: "MEDIUM",
-    computedLevel: "MEDIUM",
-    contributions: [
-      contribution("llm-guardrail-violations-z5v6b", "llm-guardrail-violations", "MEDIUM"),
-    ],
-    expiresAt: at(20 * HOUR),
-    updatedAt: at(-20 * MINUTE),
-  },
-].map((item) => RiskP.EntityRisk.fromJson(item));
+const entityRisks = () => {
+  const risks = new Map<string, RiskP.EntityRisk>();
+  const active = Object.values(detections)
+    .filter((item) => item.status?.state === RiskP.Detection_Status_State.ACTIVE && item.status.entityRef)
+    .sort((a, b) => b.status!.score - a.status!.score);
+  for (const item of active) {
+    const { entityRef, userRef, score, level, scoreExpiresAt, expiresAt, detectionRuleRef } = item.status!;
+    const key = entityRef!.uid;
+    const entity = risks.get(key) ?? RiskP.EntityRisk.create({
+      entityRef, userRef, score, level, scoreExpiresAt, expiresAt,
+    });
+    entity.contributions.push(RiskP.EntityRisk_Contribution.create({
+      detectionRef: ref("risk/v1", "Detection", item.metadata!.name),
+      detectionRuleRef,
+      score,
+      level,
+      scoreExpiresAt,
+      expiresAt,
+    }));
+    entity.contributionCount++;
+    risks.set(key, entity);
+  }
+  return [...risks.values()];
+};
 
 const dataPoints = Array.from({ length: 24 }, (_, index) => ({
   timestamp: at(-(24 - index) * HOUR),
@@ -641,6 +657,8 @@ const status = RiskP.GetStatusResponse.fromJson({
       evaluatedThrough: at(-15 * MINUTE),
       lastRunAt: at(-60),
       lastRunDuration: { milliseconds: 2140 },
+      droppedCount: 12,
+      lastDroppedAt: at(-HOUR),
       lastError: "Binder Error: Referenced column \"target\" not found",
     },
     {
@@ -650,6 +668,12 @@ const status = RiskP.GetStatusResponse.fromJson({
       lastRunDuration: { milliseconds: 31 },
     },
   ],
+  responseState: {
+    pendingCount: 2,
+    oldestPendingAt: at(-10 * MINUTE),
+    lastRunAt: at(-MINUTE),
+    lastError: "Response evaluation timed out",
+  },
   responsePolicies: [
     { responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk") },
   ],
@@ -660,6 +684,7 @@ let clusterConfig = RiskP.ClusterConfig.fromJson({
   kind: "ClusterConfig",
   metadata: metadata("default", 60 * DAY),
   spec: { response: { protectedUserRefs: [userRef("root")] } },
+  status: { responseEnabledAt: at(-DAY) },
 });
 
 const list = <T,>(kind: string, items: T[], request: any) => {
@@ -697,11 +722,20 @@ const filterDetections = (request: RiskP.ListDetectionOptions) =>
         request.mitreTechniqueIDs.some((id) =>
           item.status!.mitreTechniqueIDs.some((cur) => cur === id || cur.startsWith(`${id}.`)),
         )) &&
-      (request.reviewStates.length === 0 ||
-        request.reviewStates.includes(item.status!.review!.state)),
+      (!request.entityRef || (
+        item.status?.entityRef?.kind === request.entityRef.kind &&
+        item.status?.entityRef?.name === request.entityRef.name
+      )) &&
+      (!request.assigneeRef?.name || item.status?.triage?.assigneeRef?.name === request.assigneeRef.name) &&
+      (!request.states.length || request.states.includes(item.status!.state)) &&
+      (!request.verdicts.length || request.verdicts.includes(item.status!.triage!.verdict)) &&
+      (!request.triageStatuses.length || request.triageStatuses.includes(item.status!.triage!.status)),
   );
 
 const handlers: Record<string, (request: any) => unknown> = {
+  listSession: () => ({
+    items: [{ apiVersion: "core/v1", kind: "Session", metadata: metadata("alice-laptop") }],
+  }),
   listDetectionRule: (request) => list("DetectionRule", Object.values(rules), request),
   getDetectionRule: (request) => byRef(rules, request),
   createDetectionRule: (request) => request,
@@ -721,7 +755,24 @@ const handlers: Record<string, (request: any) => unknown> = {
     }),
   listDetection: (request) => list("Detection", filterDetections(request), request),
   getDetection: (request) => byRef(detections, request),
-  reviewDetection: (request) => {
+  listDetectionEvent: (request) => evidence[byRef(detections, request.detectionRef)!.metadata!.name],
+  createDetection: (request: RiskP.CreateDetectionRequest) => {
+    const score = request.baseScore || request.severity * 25 - 10;
+    detections.manual = detection("manual", "", {
+      groupBy: [],
+      entityRef: request.entityRef,
+      sessionRef: request.entityRef?.kind === "Session" ? request.entityRef : null,
+      level: request.severity,
+      scoreExpiresAt: at(24 * HOUR),
+      expiresAt: at(24 * HOUR),
+      severity: request.severity,
+      baseScore: score,
+      score,
+      manual: { userRef: userRef("root"), reason: request.reason },
+    });
+    return detections.manual;
+  },
+  triageDetection: (request: RiskP.TriageDetectionRequest) => {
     for (const item of request.detectionRefs) {
       const found = byRef(detections, item)!;
       if (item.resourceVersion !== found.metadata!.resourceVersion) {
@@ -731,21 +782,41 @@ const handlers: Record<string, (request: any) => unknown> = {
         );
       }
     }
-    const items = request.detectionRefs.map((item: any) => {
+    const detectionRefs = request.detectionRefs.map((item) => {
       const found = byRef(detections, item)!;
-      found.status!.review = RiskP.Detection_Status_Review.fromJson({
-        state: RiskP.Detection_Status_Review_State[request.state],
-        reason: request.reason,
-        userRef: userRef("root"),
-        updatedAt: at(0),
-      });
-      return found;
+      const status = found.status!;
+      const triage = status.triage!;
+      triage.status = request.status || triage.status;
+      if (request.verdict) triage.verdict = request.verdict;
+      if (request.assigneeRef || request.unassign) triage.assigneeRef = request.assigneeRef;
+      if (request.reason) triage.reason = request.reason;
+      triage.updatedAt = Timestamp.fromDate(new Date());
+      if (triage.status === RiskP.Detection_Status_Triage_Status.CLOSED) {
+        status.closedAt ??= Timestamp.fromDate(new Date());
+        status.state = RiskP.Detection_Status_State.CLOSED;
+        status.score = 0;
+        status.level = 0;
+        status.scoreExpiresAt = undefined;
+      } else if (status.state === RiskP.Detection_Status_State.CLOSED) {
+        status.state = RiskP.Detection_Status_State.ACTIVE;
+        status.score = status.baseScore;
+        status.level = Math.ceil(status.score / 25);
+        status.scoreExpiresAt = status.expiresAt;
+        if (triage.verdict !== RiskP.Detection_Status_Triage_Verdict.TRUE_POSITIVE) {
+          triage.verdict = RiskP.Detection_Status_Triage_Verdict.VERDICT_UNSET;
+        }
+      }
+      found.metadata!.resourceVersion = crypto.randomUUID();
+      return { ...item, resourceVersion: found.metadata!.resourceVersion };
     });
-    return { apiVersion: "risk/v1", kind: "DetectionList", items };
+    return RiskP.TriageDetectionResponse.create({ detectionRefs });
   },
   getDetectionSummary: () =>
     RiskP.GetDetectionSummaryResponse.fromJson({
       totalCount: 41,
+      activeCount: 14,
+      triageStatuses: [{ status: "OPEN", count: 20 }, { status: "CLOSED", count: 21 }],
+      verdicts: [{ verdict: "BENIGN_POSITIVE", count: 21 }, { count: 20 }],
       severities: [
         { severity: "LOW", count: 22 },
         { severity: "MEDIUM", count: 13 },
@@ -758,7 +829,7 @@ const handlers: Record<string, (request: any) => unknown> = {
         { ref: ref("risk/v1", "DetectionRule", "impossible-travel"), count: 3 },
       ],
       topUsers: [
-        { ref: userRef("alice"), count: 11 },
+        { ref: userRef("alice"), count: 11, maxSeverity: "HIGH" },
         { ref: userRef("carol"), count: 9 },
       ],
       dataPoints,
@@ -767,7 +838,7 @@ const handlers: Record<string, (request: any) => unknown> = {
   listEntityRisk: (request) =>
     list(
       "EntityRisk",
-      entityRisks.filter(
+      entityRisks().filter(
         (item) =>
           (!request.kind || item.entityRef?.kind === (request.kind === 1 ? "User" : "Session")) &&
           (!request.minLevel || item.level >= request.minLevel),
@@ -775,11 +846,9 @@ const handlers: Record<string, (request: any) => unknown> = {
       request,
     ),
   getEntityRisk: (request) =>
-    entityRisks.find((item) => item.entityRef?.name === request.entityRef?.name) ?? {
+    entityRisks().find((item) => item.entityRef?.name === request.entityRef?.name) ?? {
       entityRef: request.entityRef,
     },
-  setRiskOverride: (request) => ({ ...entityRisks[0], level: request.level }),
-  clearRiskOverride: () => entityRisks[0],
   listResponsePolicy: (request) => list("ResponsePolicy", Object.values(responsePolicies), request),
   getResponsePolicy: (request) => byRef(responsePolicies, request),
   createResponsePolicy: (request) => request,

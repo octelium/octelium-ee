@@ -4,7 +4,13 @@ import {
   durationSeconds,
   formatSeconds,
 } from "@/components/ResourceLayout/overview";
-import { EVENT_KINDS, FIELD_META, RuleKind } from "../common";
+import {
+  EVENT_KINDS,
+  FIELD_META,
+  getScoreBand,
+  RuleKind,
+  SEVERITY_META,
+} from "../common";
 import { mitreTechniqueIssues } from "../mitre";
 import {
   ALL_KINDS,
@@ -28,8 +34,10 @@ export const DEFAULT_LEARNING_PERIOD = 14 * 24 * 3600;
 export const MIN_LEARNING_PERIOD = 24 * 3600;
 export const MAX_LEARNING_PERIOD = 30 * 24 * 3600;
 export const DEFAULT_MIN_ACTIVE_DAYS = 3;
-export const MIN_RISK_DURATION = 5 * 60;
+export const MIN_RISK_DURATION = 15 * 60;
 export const MAX_RISK_DURATION = 30 * 24 * 3600;
+export const MIN_DECAY_INTERVAL = 5 * 60;
+export const MAX_CONFIDENCE = 100;
 export const DEFAULT_MAX_SPEED = 1000;
 export const MIN_MAX_SPEED = 100;
 export const MAX_MAX_SPEED = 20000;
@@ -109,9 +117,7 @@ export const getGroupBy = (
     case "sequence":
       return type.sequence.groupBy;
     case "impossibleTravel":
-      return spec?.risk?.target === RiskP.EntityRisk_Kind.SESSION
-        ? [RiskP.Event_Field.USER, RiskP.Event_Field.SESSION]
-        : [RiskP.Event_Field.USER];
+      return [RiskP.Event_Field.USER];
     default:
       return [];
   }
@@ -126,7 +132,6 @@ export const hasUserSubject = (spec?: RiskP.DetectionRule_Spec) => {
 };
 
 export const hasSessionSubject = (spec?: RiskP.DetectionRule_Spec) =>
-  spec?.type.oneofKind === "impossibleTravel" ||
   getGroupBy(spec).includes(RiskP.Event_Field.SESSION);
 
 export const getWindow = (spec?: RiskP.DetectionRule_Spec) => {
@@ -151,6 +156,19 @@ export const getDefaultMergePeriod = (spec?: RiskP.DetectionRule_Spec) =>
 export const getDefaultRiskDuration = (severity?: RiskP.Severity) =>
   RISK_DURATIONS[severity ?? 0] ?? 24 * 3600;
 
+export const getRiskDuration = (spec?: RiskP.DetectionRule_Spec) =>
+  spec?.risk?.duration
+    ? durationSeconds(spec.risk.duration)
+    : getDefaultRiskDuration(spec?.severity);
+
+export const baseScoreIssue = (severity: RiskP.Severity, baseScore: number) => {
+  const [low, high] = getScoreBand(severity);
+  if (!baseScore || !low || (baseScore >= low && baseScore <= high)) {
+    return undefined;
+  }
+  return `The base score of a ${SEVERITY_META[severity].label.toLowerCase()} Detection must be between ${low} and ${high}`;
+};
+
 const getRuleKinds = (spec?: RiskP.DetectionRule_Spec) => {
   const type = spec?.type;
   const fields = [
@@ -159,7 +177,7 @@ const getRuleKinds = (spec?: RiskP.DetectionRule_Spec) => {
   ];
   return fields.reduce(
     (kinds, field) => kinds & getFieldKinds(field),
-    getFilterKinds(spec?.filter) &
+    getFilterKinds(spec?.condition) &
       (type?.oneofKind === "impossibleTravel"
         ? 1 << RiskP.Event_Kind.AUTHENTICATION
         : ALL_KINDS),
@@ -334,10 +352,15 @@ const riskIssues = (spec: RiskP.DetectionRule_Spec) => {
       spec.risk.target === RiskP.EntityRisk_Kind.SESSION &&
       !hasSessionSubject(spec)
     ) {
-      issues.push("Group by Session to raise the risk of Sessions");
+      issues.push(
+        spec.type.oneofKind === "impossibleTravel"
+          ? "Impossible travel can only raise the risk of Users"
+          : "Group by Session to raise the risk of Sessions",
+      );
     }
   }
-  if (!spec.risk.target) issues.push("Choose whose risk is raised");
+  const baseScore = baseScoreIssue(spec.severity, spec.risk.baseScore);
+  if (baseScore) issues.push(baseScore);
   const duration = durationIssue(
     "risk duration",
     spec.risk.duration,
@@ -345,11 +368,26 @@ const riskIssues = (spec: RiskP.DetectionRule_Spec) => {
     MAX_RISK_DURATION,
   );
   if (duration) issues.push(duration);
+  const decay = durationIssue(
+    "decay interval",
+    spec.risk.decayInterval,
+    MIN_DECAY_INTERVAL,
+    MAX_RISK_DURATION,
+  );
+  if (decay) issues.push(decay);
+  if (
+    !decay &&
+    !duration &&
+    spec.risk.decayInterval &&
+    durationSeconds(spec.risk.decayInterval) >= getRiskDuration(spec)
+  ) {
+    issues.push("The decay interval must be shorter than the risk duration");
+  }
   return issues;
 };
 
 const getSpecFilters = (spec: RiskP.DetectionRule_Spec) => [
-  spec.filter,
+  spec.condition,
   ...(spec.type.oneofKind === "sequence"
     ? [spec.type.sequence.first, spec.type.sequence.last]
     : []),
@@ -363,8 +401,11 @@ export const specIssues = (spec?: RiskP.DetectionRule_Spec): string[] => {
   const issues: string[] = [];
   if (!spec.severity) issues.push("Choose the severity of the Detections");
   issues.push(...mitreTechniqueIssues(spec.mitreTechniqueIDs));
+  if (spec.confidence > MAX_CONFIDENCE) {
+    issues.push(`The confidence must be between 1 and ${MAX_CONFIDENCE}`);
+  }
 
-  issues.push(...filterIssues(spec.filter, "The filter"));
+  issues.push(...filterIssues(spec.condition, "The filter"));
   if (new Set(getSpecFilters(spec).flatMap(getMatches)).size > MAX_MATCHES) {
     issues.push(`Use at most ${MAX_MATCHES} different log expressions`);
   }

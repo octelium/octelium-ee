@@ -182,14 +182,14 @@ export interface InlinePolicy {
     spec?: Policy_Spec;
 }
 /**
- * RiskState is the risk level of a User or a Session as assessed by the
- * Cluster. It is only used, for example by the Policies, until it expires.
+ * RiskState is the risk score and level of a User or a Session as assessed by
+ * the Cluster. It is only used, for example by the Policies, until it expires.
  *
  * @generated from protobuf message octelium.api.main.core.v1.RiskState
  */
 export interface RiskState {
     /**
-     * Level is the risk level.
+     * Level is the risk level. It is the level of the Score.
      *
      * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 1
      */
@@ -207,6 +207,13 @@ export interface RiskState {
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 3
      */
     expiresAt?: Timestamp;
+    /**
+     * Score is the risk score, from 1 to 100. Its level is LOW from 1 to 25,
+     * MEDIUM from 26 to 50, HIGH from 51 to 75 and CRITICAL from 76 to 100.
+     *
+     * @generated from protobuf field: uint32 score = 4
+     */
+    score: number;
 }
 /**
  * Level is a risk level
@@ -20926,12 +20933,14 @@ class RiskState$Type extends MessageType<RiskState> {
         super("octelium.api.main.core.v1.RiskState", [
             { no: 1, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 2, name: "updatedAt", kind: "message", T: () => Timestamp },
-            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp }
+            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp },
+            { no: 4, name: "score", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
     create(value?: PartialMessage<RiskState>): RiskState {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.level = 0;
+        message.score = 0;
         if (value !== undefined)
             reflectionMergePartial<RiskState>(this, message, value);
         return message;
@@ -20949,6 +20958,9 @@ class RiskState$Type extends MessageType<RiskState> {
                     break;
                 case /* google.protobuf.Timestamp expiresAt */ 3:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                case /* uint32 score */ 4:
+                    message.score = reader.uint32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -20971,6 +20983,9 @@ class RiskState$Type extends MessageType<RiskState> {
         /* google.protobuf.Timestamp expiresAt = 3; */
         if (message.expiresAt)
             Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 score = 4; */
+        if (message.score !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.score);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

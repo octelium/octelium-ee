@@ -7,7 +7,7 @@ import { Crosshair, MessageSquareText, Zap } from "lucide-react";
 import * as React from "react";
 import { ReasonField } from "../actions";
 import { newEffect } from "../common";
-import { EditSection, InfoCallout, IssuesBox, RefsPicker } from "../edit";
+import { EditSection, InfoCallout, IssuesBox } from "../edit";
 import { toRef } from "../refs";
 import { responseActionIssues } from "../ResponsePolicy/rules";
 import { EffectEdit } from "./EffectEdit";
@@ -38,9 +38,9 @@ const Edit = (props: {
   return (
     <div className="@container flex w-full min-w-0 flex-col gap-4">
       <InfoCallout>
-        A Response Action is applied as soon as it is created. Restricting the
-        access can be reverted while it is in effect; revoking the Sessions and
-        requiring a re-authentication cannot.
+        A manual Response Action is applied as soon as it is created. You can
+        revert an access restriction while it is in effect. Revoking Sessions
+        and requiring re-authentication are irreversible.
       </InfoCallout>
 
       <EditSection
@@ -110,14 +110,18 @@ const Edit = (props: {
             updateReq();
           }}
         />
-        <RefsPicker
+        <SelectResource
           api="risk"
           kind="Detection"
-          label="Detections"
-          description="Optional. The Detections that it responds to, up to 20."
-          value={spec.detectionRefs}
-          onChange={(refs) => {
-            spec.detectionRefs = refs;
+          label="Detection"
+          description="Optional. Closing this Detection does not cancel a manual Response Action."
+          clearable
+          defaultValue={spec.detectionRef?.name || undefined}
+          onChange={(resource) => {
+            spec.detectionRef = toRef(resource, {
+              apiVersion: "risk/v1",
+              kind: "Detection",
+            });
             updateReq();
           }}
         />

@@ -285,6 +285,16 @@ describe("CEL editor", () => {
     }
   });
 
+  it("omits the current time from the Detection Rule function reference", async () => {
+    await load({ context: "detectionRule" });
+    assert.equal((await complete("")).options.some((item) => item.label === "now"), false);
+    await page.getByRole("button", { name: "Open the large CEL editor" }).click();
+    const dialog = page.getByRole("dialog", { name: "CEL expression" });
+    await dialog.getByText("Functions", { exact: true }).click();
+    await dialog.getByText("net.isIPInRange", { exact: true }).waitFor();
+    assert.equal(await dialog.getByText("now", { exact: true }).count(), 0);
+  });
+
   it("traverses recursive references without flattening the entire schema", async () => {
     await load();
     const result = await complete("ctx.next.next.next.", {

@@ -29,25 +29,32 @@ export const useClusterConfig = () =>
 
 export const useDetections = (
   options: RiskP.ListDetectionOptions,
-  extra: { enabled?: boolean; live?: boolean } = {},
+  extra: { enabled?: boolean; live?: boolean; seconds?: number } = {},
 ) =>
   useQuery({
-    queryKey: ["risk", "detections", RiskP.ListDetectionOptions.toJsonString(options)],
+    queryKey: ["risk", "detections", RiskP.ListDetectionOptions.toJsonString(options), extra.seconds],
     enabled: extra.enabled,
     staleTime: 10_000,
     refetchInterval: extra.live ? 30_000 : false,
     refetchOnWindowFocus: false,
     placeholderData: extra.live ? keepPreviousData : undefined,
     queryFn: async ({ signal }) =>
-      (await getClientRisk().listDetection(options, { abort: signal })).response,
+      (
+        await getClientRisk().listDetection(
+          extra.seconds
+            ? { ...options, from: Timestamp.fromDate(new Date(Date.now() - extra.seconds * 1000)) }
+            : options,
+          { abort: signal },
+        )
+      ).response,
   });
 
 export const useDetectionSummary = (
   seconds: number,
-  reviewStates: RiskP.Detection_Status_Review_State[] = [],
+  triageStatuses: RiskP.Detection_Status_Triage_Status[] = [],
 ) =>
   useQuery({
-    queryKey: ["risk", "detectionSummary", seconds, reviewStates],
+    queryKey: ["risk", "detectionSummary", seconds, triageStatuses],
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
@@ -55,8 +62,23 @@ export const useDetectionSummary = (
         await getClientRisk().getDetectionSummary(
           RiskP.GetDetectionSummaryRequest.create({
             from: Timestamp.fromDate(new Date(Date.now() - seconds * 1000)),
-            reviewStates,
+            triageStatuses,
           }),
+          { abort: signal },
+        )
+      ).response,
+  });
+
+export const useDetectionEvents = (detectionRef?: ObjectReference) =>
+  useQuery({
+    queryKey: ["risk", "detectionEvents", detectionRef],
+    enabled: hasRef(detectionRef),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) =>
+      (
+        await getClientRisk().listDetectionEvent(
+          RiskP.ListDetectionEventOptions.create({ detectionRef }),
           { abort: signal },
         )
       ).response,
@@ -87,7 +109,7 @@ export const useEntityRisks = (options: RiskP.ListEntityRiskOptions) =>
 
 export const useEntityRisk = (entityRef?: ObjectReference) =>
   useQuery({
-    queryKey: ["risk", "entityRisk", entityRef?.kind, entityRef?.uid, entityRef?.name],
+    queryKey: ["risk", "entityRisk", entityRef],
     enabled: hasRef(entityRef),
     staleTime: 15_000,
     refetchOnWindowFocus: false,

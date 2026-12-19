@@ -1,3 +1,4 @@
+import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import {
   ActionConfirmModal,
@@ -54,18 +55,30 @@ const DECISION_META: Record<
 const Decide = (props: { item: RiskP.ResponseAction }) => {
   const { item } = props;
   const [decision, setDecision] = React.useState<Decision>();
+  const [actionRef, setActionRef] = React.useState<ObjectReference>();
   const [reason, setReason] = React.useState("");
   const state = item.status?.state;
 
+  const open = (arg: Decision) => {
+    setDecision(arg);
+    setActionRef(
+      ObjectReference.create({
+        ...getResourceRef(item),
+        resourceVersion: item.metadata?.resourceVersion,
+      }),
+    );
+  };
+
   const close = () => {
     setDecision(undefined);
+    setActionRef(undefined);
     setReason("");
   };
 
   const mutation = useMutation({
     mutationFn: async (arg: Decision) => {
       const req = {
-        responseActionRef: getResourceRef(item),
+        responseActionRef: actionRef,
         reason: reason.trim(),
       };
       const client = getClientRisk();
@@ -99,11 +112,11 @@ const Decide = (props: { item: RiskP.ResponseAction }) => {
           <ResourceActionButton
             tone="primary"
             icon={Check}
-            onClick={() => setDecision("approve")}
+            onClick={() => open("approve")}
           >
             Approve
           </ResourceActionButton>
-          <ResourceActionButton icon={X} onClick={() => setDecision("reject")}>
+          <ResourceActionButton icon={X} onClick={() => open("reject")}>
             Reject
           </ResourceActionButton>
         </>
@@ -112,7 +125,7 @@ const Decide = (props: { item: RiskP.ResponseAction }) => {
         <ResourceActionButton
           tone="danger"
           icon={Undo2}
-          onClick={() => setDecision("revert")}
+          onClick={() => open("revert")}
         >
           Revert
         </ResourceActionButton>

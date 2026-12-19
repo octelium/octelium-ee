@@ -78,8 +78,8 @@ const CodeInput = (props: {
   const code =
     props.value?.type.oneofKind === "code"
       ? props.value.type.code
-      : RiskP.EventFilter_CodeRange.create();
-  const set = (patch: Partial<RiskP.EventFilter_CodeRange>) =>
+      : RiskP.DetectionRule_Spec_Condition_CodeRange.create();
+  const set = (patch: Partial<RiskP.DetectionRule_Spec_Condition_CodeRange>) =>
     props.onChange(newLeaf({ oneofKind: "code", code: { ...code, ...patch } }));
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
@@ -110,12 +110,12 @@ const TimeRangeInput = (props: {
   const range =
     props.value?.type.oneofKind === "createdAt"
       ? props.value.type.createdAt
-      : RiskP.EventFilter_TimeRange.create();
-  const set = (patch: Partial<RiskP.EventFilter_TimeRange>) =>
+      : RiskP.DetectionRule_Spec_Condition_TimeRange.create();
+  const set = (patch: Partial<RiskP.DetectionRule_Spec_Condition_TimeRange>) =>
     props.onChange(
       newLeaf({
         oneofKind: "createdAt",
-        createdAt: RiskP.EventFilter_TimeRange.create({ ...range, ...patch }),
+        createdAt: RiskP.DetectionRule_Spec_Condition_TimeRange.create({ ...range, ...patch }),
       }),
     );
   return (
@@ -333,7 +333,7 @@ const newValues = (field: ConditionField): EventFilter[] => {
       return [
         newLeaf({
           oneofKind: "createdAt",
-          createdAt: RiskP.EventFilter_TimeRange.create(),
+          createdAt: RiskP.DetectionRule_Spec_Condition_TimeRange.create(),
         }),
       ];
     case "match":
@@ -383,7 +383,7 @@ export const FilterEdit = (props: {
 }) => (
   <FilterTreeEdit
     value={props.value}
-    type={RiskP.EventFilter}
+    type={RiskP.DetectionRule_Spec_Condition}
     tree={TREE}
     fields={FIELDS}
     emptyLabel={props.emptyLabel}
