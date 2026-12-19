@@ -551,7 +551,7 @@ func TestSourceDetection(t *testing.T) {
 	)))
 	reviewed := tst.addNotification(t, "n2", newWebhookSpec("https://example.com", fAll(
 		fResource(&enterprisev1.Notification_Spec_Filter_Resource{ApiVersion: "risk/v1", Kind: "Detection"}),
-		fChanged("status.review"),
+		fChanged("status.triage"),
 	)))
 
 	newDetection := func(name string, severity riskv1.Severity) *riskv1.Detection {
@@ -561,8 +561,8 @@ func TestSourceDetection(t *testing.T) {
 			Metadata:   testMetadata(name),
 			Status: &riskv1.Detection_Status{
 				Severity: severity,
-				Review: &riskv1.Detection_Status_Review{
-					State: riskv1.Detection_Status_Review_OPEN,
+				Triage: &riskv1.Detection_Status_Triage{
+					Status: riskv1.Detection_Status_Triage_OPEN,
 				},
 			},
 		}
@@ -571,7 +571,8 @@ func TestSourceDetection(t *testing.T) {
 	high := newDetection("high", riskv1.Severity_HIGH)
 	highReviewed := proto.CloneOf(high)
 	highReviewed.Metadata.ResourceVersion = vutils.UUIDv7()
-	highReviewed.Status.Review.State = riskv1.Detection_Status_Review_FALSE_POSITIVE
+	highReviewed.Status.Triage.Status = riskv1.Detection_Status_Triage_CLOSED
+	highReviewed.Status.Triage.Verdict = riskv1.Detection_Status_Triage_FALSE_POSITIVE
 
 	newReader := func() *sourceReader {
 		return &sourceReader{

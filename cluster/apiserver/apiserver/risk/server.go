@@ -68,8 +68,16 @@ func (s *Server) GetDetectionSummary(ctx context.Context, req *riskv1.GetDetecti
 	return s.c.GetDetectionSummary(ctx, req)
 }
 
-func (s *Server) ReviewDetection(ctx context.Context, req *riskv1.ReviewDetectionRequest) (*riskv1.DetectionList, error) {
-	return s.c.ReviewDetection(ctx, req)
+func (s *Server) ListDetectionEvent(ctx context.Context, req *riskv1.ListDetectionEventOptions) (*riskv1.EventList, error) {
+	return s.c.ListDetectionEvent(ctx, req)
+}
+
+func (s *Server) TriageDetection(ctx context.Context, req *riskv1.TriageDetectionRequest) (*riskv1.TriageDetectionResponse, error) {
+	return s.c.TriageDetection(ctx, req)
+}
+
+func (s *Server) CreateDetection(ctx context.Context, req *riskv1.CreateDetectionRequest) (*riskv1.Detection, error) {
+	return s.c.CreateDetection(ctx, req)
 }
 
 func (s *Server) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskRequest) (*riskv1.EntityRisk, error) {
@@ -78,14 +86,6 @@ func (s *Server) GetEntityRisk(ctx context.Context, req *riskv1.GetEntityRiskReq
 
 func (s *Server) ListEntityRisk(ctx context.Context, req *riskv1.ListEntityRiskOptions) (*riskv1.EntityRiskList, error) {
 	return s.c.ListEntityRisk(ctx, req)
-}
-
-func (s *Server) SetRiskOverride(ctx context.Context, req *riskv1.SetRiskOverrideRequest) (*riskv1.EntityRisk, error) {
-	return s.c.SetRiskOverride(ctx, req)
-}
-
-func (s *Server) ClearRiskOverride(ctx context.Context, req *riskv1.ClearRiskOverrideRequest) (*riskv1.EntityRisk, error) {
-	return s.c.ClearRiskOverride(ctx, req)
 }
 
 func (s *Server) GetStatus(ctx context.Context, req *riskv1.GetStatusRequest) (*riskv1.GetStatusResponse, error) {

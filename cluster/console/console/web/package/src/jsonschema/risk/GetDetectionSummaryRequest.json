@@ -11,29 +11,27 @@
                 },
                 "to": {
                     "type": "string",
-                    "description": "To is the end of the time range. It defaults to now.",
+                    "description": "To is the end of the time range. It is not included. It defaults to now.",
                     "format": "date-time"
                 },
-                "reviewStates": {
+                "triageStatuses": {
                     "items": {
                         "enum": [
-                            "STATE_UNSET",
+                            "STATUS_UNSET",
                             "OPEN",
-                            "ACKNOWLEDGED",
-                            "TRUE_POSITIVE",
-                            "BENIGN_POSITIVE",
-                            "FALSE_POSITIVE"
+                            "INVESTIGATING",
+                            "CLOSED"
                         ]
                     },
                     "type": "array",
-                    "title": "State",
-                    "description": "State is the state of the review"
+                    "title": "Status",
+                    "description": "Status is the status of an investigation"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Get Detection Summary Request",
-            "description": "GetDetectionSummaryRequest is the request of the GetDetectionSummary method. The summary includes the Detections that were created within the time range."
+            "description": "GetDetectionSummaryRequest is the request of the GetDetectionSummary method. The summary includes the Detections that were first matched within the time range."
         }
     }
 }

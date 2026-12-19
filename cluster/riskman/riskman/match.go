@@ -618,7 +618,7 @@ func (s *Server) prepareMatches(ctx context.Context, rule *riskv1.DetectionRule,
 		return nil, err
 	}
 
-	if state == nil || state.revision != getRevision(rule.Spec) || state.evaluatedThrough.IsZero() ||
+	if state == nil || state.revision != getRuleRevision(rule) || state.evaluatedThrough.IsZero() ||
 		state.matchID == mc.maxID {
 		return mc, nil
 	}

@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -20,8 +21,8 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"go.uber.org/zap"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
@@ -30,7 +31,6 @@ const (
 	runIntervalNew   = 5 * time.Minute
 	maxRunRange      = 24 * time.Hour
 	maxBackoff       = 10 * time.Minute
-	compilerVersion  = "2"
 )
 
 type ruleState struct {
@@ -44,6 +44,8 @@ type ruleState struct {
 	lastError         string
 	matchID           uint32
 	matchFrom         time.Time
+	droppedCount      uint64
+	lastDroppedAt     time.Time
 }
 
 type ruleAttempt struct {
@@ -60,28 +62,46 @@ func (s *Server) runScheduler(ctx context.Context) {
 	})
 }
 
-func (s *Server) listActiveRules(ctx context.Context, now time.Time) ([]*riskv1.DetectionRule, error) {
+func getRuleRevision(rule *riskv1.DetectionRule) string {
+	if revision := rule.GetStatus().GetRevision(); revision != "" {
+		return revision
+	}
+
+	return rule.Metadata.Uid
+}
+
+func (s *Server) listRules(ctx context.Context) ([]*riskv1.DetectionRule, error) {
 	ruleList, err := s.octeliumC.RiskC().ListDetectionRule(ctx, &rmetav1.ListOptions{})
 	if err != nil {
 		return nil, err
 	}
 
+	return ruleList.Items, nil
+}
+
+func getActiveRules(rules []*riskv1.DetectionRule) []*riskv1.DetectionRule {
 	var ret []*riskv1.DetectionRule
-	active := make(map[string]bool)
-	for _, rule := range ruleList.Items {
-		if rule.Spec == nil || rule.Spec.IsDisabled {
-			continue
+	for _, rule := range rules {
+		if rule.Spec != nil && !rule.Spec.IsDisabled {
+			ret = append(ret, rule)
 		}
-		ret = append(ret, rule)
-		active[rule.Metadata.Uid] = true
 	}
 
-	return ret, s.cleanupRuleStates(ctx, active, now)
+	return ret
 }
 
 func (s *Server) schedule(ctx context.Context, now time.Time) error {
-	rules, err := s.listActiveRules(ctx, now)
+	allRules, err := s.listRules(ctx)
 	if err != nil {
+		return err
+	}
+
+	if err := s.reconcileRules(ctx, allRules, now); err != nil {
+		return err
+	}
+
+	rules := getActiveRules(allRules)
+	if err := s.cleanupRuleStates(ctx, rules); err != nil {
 		return err
 	}
 
@@ -91,7 +111,7 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 
 	for _, rule := range rules {
 		uid := rule.Metadata.Uid
-		revision := getRevision(rule.Spec)
+		revision := getRuleRevision(rule)
 
 		if !s.isDue(uid, revision, now) {
 			continue
@@ -170,33 +190,21 @@ ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = 
 	})
 }
 
-func getRevision(spec *riskv1.DetectionRule_Spec) string {
-	item := &riskv1.DetectionRule_Spec{
-		Filter: spec.Filter,
-		Type:   spec.Type,
-	}
-
-	itemBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(item)
-
-	return vutils.Sha256SumHex(append(
-		fmt.Appendf(nil, "%s:%v:", compilerVersion, riskutils.GetGroupBy(spec)), itemBytes...))[:32]
-}
-
 func getRuleState(ctx context.Context, q querier, uid string) (*ruleState, error) {
 	ret := &ruleState{
 		uid: uid,
 	}
 
 	var revision, lastError sql.NullString
-	var activeFrom, evaluatedThrough, scannedThrough, lastRunAt, matchFrom sql.NullTime
+	var activeFrom, evaluatedThrough, scannedThrough, lastRunAt, matchFrom, lastDroppedAt sql.NullTime
 	var lastRunDurationMs, matchID sql.NullInt64
 
 	err := q.QueryRowContext(ctx, `
 SELECT revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error,
-	match_id, match_from
+	match_id, match_from, dropped_count, last_dropped_at
 FROM rule_state WHERE uid = ?`, uid).Scan(
 		&revision, &activeFrom, &evaluatedThrough, &scannedThrough, &lastRunAt, &lastRunDurationMs, &lastError,
-		&matchID, &matchFrom)
+		&matchID, &matchFrom, &ret.droppedCount, &lastDroppedAt)
 	switch {
 	case err == nil:
 		ret.revision = revision.String
@@ -208,6 +216,7 @@ FROM rule_state WHERE uid = ?`, uid).Scan(
 		ret.lastError = lastError.String
 		ret.matchID = uint32(matchID.Int64)
 		ret.matchFrom = matchFrom.Time
+		ret.lastDroppedAt = lastDroppedAt.Time
 		return ret, nil
 	case errors.Is(err, sql.ErrNoRows):
 		return nil, nil
@@ -220,15 +229,16 @@ func saveRuleState(ctx context.Context, tx *sql.Tx, state *ruleState) error {
 	_, err := tx.ExecContext(ctx, `
 INSERT INTO rule_state
 	(uid, revision, active_from, evaluated_through, scanned_through, last_run_at, last_run_duration_ms, last_error,
-	match_id, match_from)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	match_id, match_from, dropped_count, last_dropped_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 ON CONFLICT (uid) DO UPDATE SET revision = excluded.revision, active_from = excluded.active_from,
 	evaluated_through = excluded.evaluated_through, scanned_through = excluded.scanned_through,
 	last_run_at = excluded.last_run_at, last_run_duration_ms = excluded.last_run_duration_ms,
-	last_error = excluded.last_error, match_id = excluded.match_id, match_from = excluded.match_from`,
+	last_error = excluded.last_error, match_id = excluded.match_id, match_from = excluded.match_from,
+	dropped_count = excluded.dropped_count, last_dropped_at = excluded.last_dropped_at`,
 		state.uid, state.revision, nullTime(state.activeFrom), nullTime(state.evaluatedThrough),
 		nullTime(state.scannedThrough), nullTime(state.lastRunAt), state.lastRunDurationMs, nullStr(state.lastError),
-		state.matchID, nullTime(state.matchFrom))
+		state.matchID, nullTime(state.matchFrom), state.droppedCount, nullTime(state.lastDroppedAt))
 
 	return err
 }
@@ -244,37 +254,153 @@ func (s *Server) activateRule(ctx context.Context, tx *sql.Tx, uid, revision str
 		return err
 	}
 
-	if err := saveRuleState(ctx, tx, &ruleState{
+	return saveRuleState(ctx, tx, &ruleState{
 		uid:              uid,
 		revision:         revision,
 		activeFrom:       activeFrom,
 		evaluatedThrough: activeFrom,
 		scannedThrough:   scannedThrough.Time,
-	}); err != nil {
-		return err
-	}
-
-	return s.refreshEntityRisks(ctx, tx, now)
+	})
 }
 
-func (s *Server) getRewind(ctx context.Context, q querier, kinds []riskv1.Event_Kind,
-	scannedThrough, now time.Time) (time.Time, time.Time, error) {
+func getRelevantConds(b *builder, spec *riskv1.DetectionRule_Spec) ([]string, error) {
+	var ret []string
+	fields := getGroupFields(spec)
+
+	switch spec.Type.(type) {
+	case *riskv1.DetectionRule_Spec_NewValue_:
+		fields = append(fields, spec.GetNewValue().Fields...)
+	case *riskv1.DetectionRule_Spec_Sequence_:
+		first, err := b.filter(spec.GetSequence().First)
+		if err != nil {
+			return nil, err
+		}
+		last, err := b.filter(spec.GetSequence().Last)
+		if err != nil {
+			return nil, err
+		}
+		ret = append(ret, fmt.Sprintf("(%s OR %s)", first, last))
+	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
+		ret = append(ret, getTravelConds()...)
+	}
+
+	for _, field := range fields {
+		ret = append(ret, fmt.Sprintf("e.%s IS NOT NULL", fieldCols[field].col))
+	}
+
+	return ret, nil
+}
+
+func (s *Server) getLateGroups(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec, mc *matchCtx,
+	scannedThrough, frontier, now time.Time) (map[string]time.Time, time.Time, error) {
 	floor := now.Add(-s.correctionHorizon)
 	if scannedThrough.IsZero() {
 		scannedThrough = floor
 	}
 
-	b := &builder{}
-	query := fmt.Sprintf(`SELECT MIN(ts) FILTER (WHERE ts >= %s OR ts >= ingested_at - %s), MAX(ingested_at) FROM event
-WHERE ingested_at > %s AND %s`, b.p(floor.UTC()), intervalLiteral(s.correctionHorizon), b.p(scannedThrough.UTC()),
-		b.in("kind", enumArgs(kinds)))
-
-	var rewindFrom, maxIngestedAt sql.NullTime
-	if err := q.QueryRowContext(ctx, query, b.args...).Scan(&rewindFrom, &maxIngestedAt); err != nil {
-		return time.Time{}, time.Time{}, err
+	b := &builder{
+		mc:   mc,
+		tsLo: scannedThrough.Add(-s.correctionHorizon),
+		tsHi: frontier,
 	}
 
-	return rewindFrom.Time, maxIngestedAt.Time, nil
+	conds := []string{
+		fmt.Sprintf("e.ingested_at > %s", b.p(scannedThrough.UTC())),
+		fmt.Sprintf("e.ts < %s", b.p(frontier.UTC())),
+		fmt.Sprintf("(e.ts >= %s OR e.ts >= e.ingested_at - %s)", b.p(floor.UTC()), intervalLiteral(s.correctionHorizon)),
+		b.in("e.kind", enumArgs(riskutils.GetKinds(spec))),
+	}
+
+	filter, err := b.ruleFilter(spec)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	conds = append(conds, filter)
+
+	relevant, err := getRelevantConds(b, spec)
+	if err != nil {
+		return nil, time.Time{}, err
+	}
+	conds = append(conds, relevant...)
+
+	fields := getGroupFields(spec)
+	var cols []string
+	for _, field := range fields {
+		cols = append(cols, fmt.Sprintf("CAST(e.%s AS VARCHAR)", fieldCols[field].col))
+	}
+
+	query := fmt.Sprintf(`SELECT %s FROM %s WHERE %s GROUP BY ALL`,
+		joinCols(cols, []string{"MIN(e.ts)"}), b.from(), strings.Join(conds, " AND "))
+	if len(cols) == 0 {
+		query = fmt.Sprintf(`SELECT MIN(e.ts) FROM %s WHERE %s HAVING COUNT(*) > 0`,
+			b.from(), strings.Join(conds, " AND "))
+	}
+
+	ret := make(map[string]time.Time)
+	if err := queryRows(ctx, q, query, b.args, func(row rowScanner) error {
+		vals := make([]sql.NullString, len(fields))
+		var minTs time.Time
+		dests := make([]any, 0, len(vals)+1)
+		for i := range vals {
+			dests = append(dests, &vals[i])
+		}
+		dests = append(dests, &minTs)
+		if err := row.Scan(dests...); err != nil {
+			return err
+		}
+
+		items := make([]string, 0, len(vals))
+		for _, val := range vals {
+			items = append(items, val.String)
+		}
+		ret[getGroupKeyFromValues(items)] = minTs
+		return nil
+	}); err != nil {
+		return nil, time.Time{}, err
+	}
+
+	var maxIngestedAt sql.NullTime
+	b = &builder{}
+	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT MAX(ingested_at) FROM event WHERE ingested_at > %s AND %s`,
+		b.p(scannedThrough.UTC()), b.in("kind", enumArgs(riskutils.GetKinds(spec)))), b.args,
+		func(row rowScanner) error {
+			return row.Scan(&maxIngestedAt)
+		}); err != nil {
+		return nil, time.Time{}, err
+	}
+
+	return ret, maxIngestedAt.Time, nil
+}
+
+func loadGroupRows(ctx context.Context, q queryer, ruleUID, revision string,
+	keys []string, after time.Time) ([]*detection, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	var ret []*detection
+	err := queryRows(ctx, q, fmt.Sprintf(`SELECT %s, next_anchor FROM (
+	SELECT *, lead(anchor_at) OVER (PARTITION BY group_key ORDER BY anchor_at, created_at, uid) AS next_anchor,
+		row_number() OVER (PARTITION BY group_key ORDER BY anchor_at DESC, created_at DESC, uid DESC) AS rn
+	FROM detection
+	WHERE origin = %d AND rule_uid = ? AND revision = ? AND evidence <> %d AND group_key IN (SELECT unnest(?))
+) WHERE rn = 1 OR least(merge_expires_at, COALESCE(next_anchor, merge_expires_at)) > ?`,
+		detectionCols, originRule, evidenceRetracted),
+		[]any{ruleUID, revision, keys, after.UTC()}, func(row rowScanner) error {
+			var nextAnchor sql.NullTime
+			det, err := scanDetection(row, &nextAnchor)
+			if err != nil {
+				return err
+			}
+			det.rangeEnd = det.item.Status.MergeExpiresAt.AsTime()
+			if nextAnchor.Valid && nextAnchor.Time.Before(det.rangeEnd) {
+				det.rangeEnd = nextAnchor.Time
+			}
+			ret = append(ret, det)
+			return nil
+		})
+
+	return ret, err
 }
 
 func (s *Server) prepareAndRunRule(ctx context.Context, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
@@ -308,8 +434,7 @@ func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule, mc *ma
 func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule,
 	mc *matchCtx, now time.Time) (bool, error) {
 	uid := rule.Metadata.Uid
-	kinds := riskutils.GetKinds(rule.Spec)
-	revision := getRevision(rule.Spec)
+	revision := getRuleRevision(rule)
 
 	state, err := getRuleState(ctx, tx, uid)
 	if err != nil {
@@ -331,7 +456,7 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 		return false, nil
 	}
 
-	hi, err := s.getWatermark(ctx, tx, kinds)
+	hi, err := s.getWatermark(ctx, tx, riskutils.GetKinds(rule.Spec))
 	if err != nil {
 		return false, err
 	}
@@ -339,38 +464,34 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 		return false, nil
 	}
 
-	rewindFrom, scannedThrough, err := s.getRewind(ctx, tx, kinds, state.scannedThrough, now)
-	if err != nil {
-		return false, err
-	}
-
-	lo := state.evaluatedThrough
-	if !rewindFrom.IsZero() && rewindFrom.Before(lo) {
-		lo = rewindFrom
-	}
-	if lo.Before(state.activeFrom) {
-		lo = state.activeFrom
-	}
-	if !lo.Before(hi) {
-		return false, nil
+	frontier := state.evaluatedThrough
+	if hi.Before(frontier) {
+		hi = frontier
 	}
 
 	isBehind := false
-	if limit := lo.Add(maxRunRange); hi.After(limit) {
+	if limit := frontier.Add(maxRunRange); hi.After(limit) {
 		hi = limit
 		isBehind = true
 	}
 
-	startedAt := time.Now()
-
-	warning, err := s.evaluateRule(ctx, tx, rule, state, mc, lo, hi, now)
+	lateGroups, scannedThrough, err := s.getLateGroups(ctx, tx, rule.Spec, mc, state.scannedThrough, frontier, now)
 	if err != nil {
 		return false, err
 	}
 
-	if hi.After(state.evaluatedThrough) {
-		state.evaluatedThrough = hi
+	if len(lateGroups) == 0 && !frontier.Before(hi) {
+		return false, nil
 	}
+
+	startedAt := time.Now()
+
+	warning, err := s.evaluateRule(ctx, tx, rule, state, mc, lateGroups, frontier, hi, now)
+	if err != nil {
+		return false, err
+	}
+
+	state.evaluatedThrough = hi
 	if scannedThrough.After(state.scannedThrough) {
 		state.scannedThrough = scannedThrough
 	}
@@ -381,15 +502,15 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 	return isBehind, saveRuleState(ctx, tx, state)
 }
 
-func getLimitWarning(m *merger) string {
+func getLimitWarning(dropped uint64, limit int) string {
 	switch {
-	case m.dropped > 0:
+	case dropped > 0:
 		return fmt.Sprintf(
-			"The DetectionRule raised more than %d Detections within an hour. %d matches were ignored",
-			maxRuleDetections, m.dropped)
-	case m.limit <= 0:
+			"The DetectionRule created more than %d Detections within an hour. %d matches were ignored",
+			maxRuleDetections, dropped)
+	case limit <= 0:
 		return fmt.Sprintf(
-			"The DetectionRule raised %d Detections within an hour. It cannot raise new Detections for now",
+			"The DetectionRule created %d Detections within an hour. It cannot create new Detections for now",
 			maxRuleDetections)
 	default:
 		return ""
@@ -397,7 +518,7 @@ func getLimitWarning(m *merger) string {
 }
 
 func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, state *ruleState,
-	mc *matchCtx, lo, hi, now time.Time) (string, error) {
+	mc *matchCtx, lateGroups map[string]time.Time, frontier, hi, now time.Time) (string, error) {
 	uid := rule.Metadata.Uid
 
 	var recentCount int
@@ -407,147 +528,109 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 		return "", err
 	}
 
-	mergePeriod := riskutils.GetMergePeriod(rule.Spec)
-	detections, err := listDetections(ctx, tx,
-		`rule_uid = ? AND revision = ? AND last_match_at > ? AND first_match_at < ? AND NOT is_retracted`,
-		[]any{uid, state.revision, lo.Add(-mergePeriod).UTC(), hi.Add(mergePeriod).UTC()})
+	sw := newSweeper(rule, state.revision, frontier, maxRuleDetections-recentCount, now)
+
+	activeFrom := state.activeFrom
+	lateKeys := make([]string, 0, len(lateGroups))
+	lateFrom := frontier
+	for key, at := range lateGroups {
+		if at.Before(activeFrom) {
+			at = activeFrom
+		}
+		if !at.Before(frontier) {
+			continue
+		}
+		sw.setLate(key, at)
+		lateKeys = append(lateKeys, key)
+		if at.Before(lateFrom) {
+			lateFrom = at
+		}
+	}
+
+	rows, err := loadGroupRows(ctx, tx, uid, state.revision, lateKeys, lateFrom)
 	if err != nil {
 		return "", err
 	}
+	sw.addRows(rows)
+
+	lo := sw.getRunFrom(frontier)
 
 	gaps, err := s.getGaps(ctx, tx, riskutils.GetKinds(rule.Spec), now)
 	if err != nil {
 		return "", err
 	}
-
 	if gap := mc.getGap(); gap != nil {
 		gaps = append(gaps, gap)
 	}
 
-	m := newMerger(rule, state.revision, maxRuleDetections-recentCount, detections)
-	if err := s.evaluate(ctx, tx, rule.Spec, mc, gaps, lo, hi, m); err != nil {
-		return "", err
-	}
-
-	if err := retractDetections(ctx, tx, rule.Spec, mc, m, state.scannedThrough, lo, hi); err != nil {
-		return "", err
-	}
-
-	if err := s.setEvents(ctx, tx, rule.Spec, mc, m.changed); err != nil {
-		return "", err
-	}
-
-	hasRisk := false
-	for _, det := range m.changed {
-		det.touch(now, nil, "")
-		hasRisk = hasRisk || det.item.Status.Risk != nil
-	}
-
-	if err := s.saveDetections(ctx, tx, m.changed); err != nil {
-		return "", err
-	}
-
-	for _, det := range m.changed {
-		switch {
-		case det.isNew:
-			if err := s.addFeedCreate(ctx, tx, det.item, now); err != nil {
-				return "", err
-			}
-		case det.item.Status.IsRetracted:
-			if err := s.addFeedUpdate(ctx, tx, det.item, det.oldItem, now); err != nil {
-				return "", err
-			}
-		}
-	}
-
-	if hasRisk {
-		if err := s.refreshEntityRisks(ctx, tx, now); err != nil {
-			return "", err
-		}
-	}
-
-	return getLimitWarning(m), nil
-}
-
-func retractDetections(ctx context.Context, q querier, spec *riskv1.DetectionRule_Spec,
-	mc *matchCtx, m *merger, scannedThrough, lo, hi time.Time) error {
-	if spec.GetSequence() == nil {
-		return nil
-	}
-
-	for _, det := range m.getUnmatched(lo, hi) {
-		hasLate, err := hasLateLastEvent(ctx, q, spec, mc, det, scannedThrough)
-		if err != nil {
-			return err
-		}
-		if hasLate {
-			m.retract(det)
-		}
-	}
-
-	return nil
-}
-
-func hasLateLastEvent(ctx context.Context, q querier, spec *riskv1.DetectionRule_Spec,
-	mc *matchCtx, det *detection, scannedThrough time.Time) (bool, error) {
-	seq := spec.GetSequence()
-
-	b := &builder{
-		mc:   mc,
-		tsLo: det.item.Status.FirstEventAt.AsTime(),
-		tsHi: det.lastMatchAt,
-	}
-	filter, err := b.ruleFilter(spec)
+	matches, err := s.evaluate(ctx, tx, rule.Spec, mc, gaps, lo, hi)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	last, err := b.filter(seq.Last)
+
+	var keys []string
+	for _, m := range matches {
+		if _, ok := sw.groups[m.groupKey]; !ok && !slices.Contains(keys, m.groupKey) {
+			keys = append(keys, m.groupKey)
+		}
+	}
+
+	rows, err = loadGroupRows(ctx, tx, uid, state.revision, keys, hi)
 	if err != nil {
-		return false, err
+		return "", err
+	}
+	sw.addRows(rows)
+
+	sw.run(matches)
+
+	changed := sw.getChanged()
+	if err := s.setEvents(ctx, tx, rule.Spec, mc, changed); err != nil {
+		return "", err
 	}
 
-	conds := []string{
-		filter, last,
-		fmt.Sprintf("e.ts >= %s", b.p(det.item.Status.FirstEventAt.AsTime())),
-		fmt.Sprintf("e.ts < %s", b.p(det.lastMatchAt.UTC())),
-		fmt.Sprintf("e.ingested_at > %s", b.p(scannedThrough.UTC())),
-	}
-	for i, val := range getGroupValues(det.groupKey) {
-		conds = append(conds, fmt.Sprintf("CAST(e.%s AS VARCHAR) = %s", fieldCols[seq.GroupBy[i]].col, b.p(val)))
+	items := make([]*savedDetection, 0, len(changed))
+	for _, det := range changed {
+		items = append(items, &savedDetection{det: det})
 	}
 
-	var ret bool
-	err = q.QueryRowContext(ctx, fmt.Sprintf(`SELECT COUNT(*) > 0 FROM %s WHERE %s`,
-		b.from(), strings.Join(conds, " AND ")), b.args...).Scan(&ret)
+	if err := s.saveDetections(ctx, tx, items, now); err != nil {
+		return "", err
+	}
 
-	return ret, err
+	if sw.dropped > 0 {
+		state.droppedCount += sw.dropped
+		state.lastDroppedAt = now
+	}
+
+	return getLimitWarning(sw.dropped, sw.limit), nil
 }
 
 func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
-	mc *matchCtx, gaps []*gapRange, lo, hi time.Time, m *merger) error {
+	mc *matchCtx, gaps []*gapRange, lo, hi time.Time) ([]*match, error) {
 	c, err := compile(spec, mc, lo, hi)
 	if err != nil {
-		return err
+		return nil, err
 	}
 
 	rows, err := q.QueryContext(ctx, c.query, c.args...)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer rows.Close()
 
+	var ret []*match
 	lookback := getLookback(spec)
 	for rows.Next() {
 		item, err := c.scan(rows)
 		if err != nil {
-			return err
+			return nil, err
 		}
 
 		item.isPartial = needsFullHistory(spec) && hasGap(gaps, item.at.Add(-lookback), item.at)
-		m.add(item)
+		ret = append(ret, item)
 	}
 
-	return rows.Err()
+	return ret, rows.Err()
 }
 
 type gapRange struct {
@@ -594,7 +677,12 @@ func hasGap(gaps []*gapRange, lo, hi time.Time) bool {
 	return false
 }
 
-func (s *Server) cleanupRuleStates(ctx context.Context, active map[string]bool, now time.Time) error {
+func (s *Server) cleanupRuleStates(ctx context.Context, rules []*riskv1.DetectionRule) error {
+	active := make(map[string]bool)
+	for _, rule := range rules {
+		active[rule.Metadata.Uid] = true
+	}
+
 	var stale []string
 	if err := queryRows(ctx, s.db, `SELECT uid FROM rule_state`, nil, func(row rowScanner) error {
 		var uid string
@@ -620,12 +708,107 @@ func (s *Server) cleanupRuleStates(ctx context.Context, active map[string]bool, 
 	s.mu.Unlock()
 
 	return s.withTx(ctx, func(tx *sql.Tx) error {
-		for _, uid := range stale {
-			if _, err := tx.ExecContext(ctx, `DELETE FROM rule_state WHERE uid = ?`, uid); err != nil {
+		_, err := tx.ExecContext(ctx, `DELETE FROM rule_state WHERE uid IN (SELECT unnest(?))`, stale)
+		return err
+	})
+}
+
+type openRevision struct {
+	ruleUID  string
+	revision string
+}
+
+func getRetirementReason(rules map[string]*riskv1.DetectionRule,
+	item *openRevision) riskv1.Detection_Status_Retirement_Reason {
+	rule, ok := rules[item.ruleUID]
+	switch {
+	case !ok:
+		return riskv1.Detection_Status_Retirement_DELETED
+	case rule.Spec == nil || rule.Spec.IsDisabled:
+		return riskv1.Detection_Status_Retirement_DISABLED
+	case getRuleRevision(rule) != item.revision:
+		return riskv1.Detection_Status_Retirement_REVISED
+	default:
+		return riskv1.Detection_Status_Retirement_REASON_UNSET
+	}
+}
+
+func (s *Server) reconcileRules(ctx context.Context, rules []*riskv1.DetectionRule, now time.Time) error {
+	byUID := make(map[string]*riskv1.DetectionRule)
+	for _, rule := range rules {
+		byUID[rule.Metadata.Uid] = rule
+	}
+
+	var items []*openRevision
+	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT DISTINCT rule_uid, revision FROM detection
+WHERE origin = %d AND retired_reason IS NULL AND evidence <> %d AND expires_at > ?`, originRule, evidenceRetracted),
+		[]any{now}, func(row rowScanner) error {
+			item := &openRevision{}
+			if err := row.Scan(&item.ruleUID, &item.revision); err != nil {
 				return err
 			}
+			items = append(items, item)
+			return nil
+		}); err != nil {
+		return err
+	}
+
+	for _, item := range items {
+		reason := getRetirementReason(byUID, item)
+		if reason == riskv1.Detection_Status_Retirement_REASON_UNSET {
+			continue
 		}
 
-		return s.refreshEntityRisks(ctx, tx, now)
-	})
+		if err := s.withTx(ctx, func(tx *sql.Tx) error {
+			return s.retireDetections(ctx, tx, item, reason, now)
+		}); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (s *Server) retireDetections(ctx context.Context, tx *sql.Tx, item *openRevision,
+	reason riskv1.Detection_Status_Retirement_Reason, now time.Time) error {
+	detections, err := listDetections(ctx, tx, fmt.Sprintf(
+		`origin = %d AND rule_uid = ? AND revision = ? AND retired_reason IS NULL AND evidence <> %d AND expires_at > ?`,
+		originRule, evidenceRetracted), []any{item.ruleUID, item.revision, now})
+	if err != nil || len(detections) == 0 {
+		return err
+	}
+
+	version := vutils.UUIDv7()
+	uids := make([]string, 0, len(detections))
+	feed := make([][]byte, 0, len(detections))
+	for _, det := range detections {
+		oldItem := pbutils.Clone(det.getProto(now)).(*riskv1.Detection)
+
+		md := det.item.Metadata
+		md.LastResourceVersion = md.ResourceVersion
+		md.ResourceVersion = version
+		md.UpdatedAt = pbutils.Timestamp(now)
+		md.ActorRef = nil
+		md.ActorOperation = ""
+		det.item.Status.Retirement = &riskv1.Detection_Status_Retirement{
+			Reason:    reason,
+			CreatedAt: pbutils.Timestamp(now),
+		}
+
+		event, err := getFeedUpdate(det.getProto(now), oldItem)
+		if err != nil {
+			return err
+		}
+		feed = append(feed, event)
+		uids = append(uids, md.Uid)
+	}
+
+	if _, err := tx.ExecContext(ctx, `UPDATE detection SET retired_reason = ?, retired_at = ?,
+	last_resource_version = resource_version, resource_version = ?, updated_at = ?,
+	actor_ref = NULL, actor_operation = NULL
+WHERE uid IN (SELECT unnest(?))`, int32(reason), now, version, now, uids); err != nil {
+		return err
+	}
+
+	return insertFeed(ctx, tx, feed, now)
 }

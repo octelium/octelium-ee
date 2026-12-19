@@ -31,9 +31,9 @@ import (
 
 const testSessionMatch = `ctx.authenticationLog.entry.sessionRef.name == "sess-1"`
 
-func matchOf(exp string) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Match{
+func matchOf(exp string) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Match{
 			Match: exp,
 		},
 	}
@@ -41,8 +41,8 @@ func matchOf(exp string) *riskv1.EventFilter {
 
 func newSessionMatchSpec() *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
-		Severity: riskv1.Severity_HIGH,
-		Filter:   allOf(kindOf(riskv1.Event_AUTHENTICATION), matchOf(testSessionMatch)),
+		Severity:  riskv1.Severity_HIGH,
+		Condition: allOf(kindOf(riskv1.Event_AUTHENTICATION), matchOf(testSessionMatch)),
 		Type: &riskv1.DetectionRule_Spec_Threshold_{
 			Threshold: &riskv1.DetectionRule_Spec_Threshold{
 				GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},
@@ -237,9 +237,7 @@ func TestRunRuleMatchBackfill(t *testing.T) {
 
 	detections := ts.getDetections(t, uid)
 	require.Len(t, detections, 1)
-	det, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: detections[0].item.Metadata.Uid})
-	require.Nil(t, err)
-	assert.Equal(t, []string{"auth-2", "auth-4"}, getEventIDs(det))
+	assert.Equal(t, []string{"auth-2", "auth-4"}, getIDs(ts.listEvents(t, detections[0].item.Metadata.Uid)))
 
 	ts.tailC.getReq = nil
 	ts.run(t, rule, now.Add(time.Minute))
@@ -332,10 +330,9 @@ func TestBackfillMatchesReset(t *testing.T) {
 
 	detections := ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 1)
-	det, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: detections[0].item.Metadata.Uid})
-	require.Nil(t, err)
-	require.Len(t, det.Status.Events, 2)
-	for _, ev := range det.Status.Events {
+	events := ts.listEvents(t, detections[0].item.Metadata.Uid)
+	require.Len(t, events, 2)
+	for _, ev := range events {
 		assert.Equal(t, ev.Id, ev.GetAuthenticationLog().GetMetadata().GetId())
 	}
 }
@@ -346,7 +343,7 @@ func TestRunRuleMatchUsers(t *testing.T) {
 
 	for _, tc := range []struct {
 		name   string
-		filter *riskv1.EventFilter
+		filter *riskv1.DetectionRule_Spec_Condition
 		count  int
 	}{
 		{"match", matchOf(testSessionMatch), 1},
@@ -359,7 +356,7 @@ func TestRunRuleMatchUsers(t *testing.T) {
 			ts.setLogStore(items...)
 
 			spec := newSessionMatchSpec()
-			spec.Filter = allOf(kindOf(riskv1.Event_AUTHENTICATION), groupOf("devs"), tc.filter)
+			spec.Condition = allOf(kindOf(riskv1.Event_AUTHENTICATION), groupOf("devs"), tc.filter)
 			rule := newTestRule("sessions", spec)
 			ts.activate(t, rule, testBase)
 			require.Nil(t, ts.srv.syncExprs(ts.ctx, []*riskv1.DetectionRule{rule}, now))
@@ -399,7 +396,7 @@ func TestPreviewDetectionRuleMatch(t *testing.T) {
 
 	{
 		spec := newSessionMatchSpec()
-		spec.Filter = matchOf(`ctx.(`)
+		spec.Condition = matchOf(`ctx.(`)
 		_, err := ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
 			Spec: spec,
 		}, now)
@@ -416,14 +413,14 @@ func TestPreviewDetectionRuleMatch(t *testing.T) {
 	require.Nil(t, err)
 	assert.True(t, resp.IsPartial)
 	require.Len(t, resp.Items, 1)
-	assert.Equal(t, []string{"auth-2", "auth-4"}, getEventIDs(resp.Items[0]))
+	assert.Equal(t, uint32(2), resp.Items[0].Status.GetThreshold().Count)
 
 	store.items[1] = items[0]
 	resp, err = ts.srv.previewDetectionRule(ts.ctx, req, now)
 	require.Nil(t, err)
 	assert.False(t, resp.IsPartial)
 	require.Len(t, resp.Items, 1)
-	assert.Equal(t, []string{"auth-1", "auth-2", "auth-4"}, getEventIDs(resp.Items[0]))
+	assert.Equal(t, uint32(3), resp.Items[0].Status.GetThreshold().Count)
 
 	require.Nil(t, ts.srv.syncExprs(ts.ctx, nil, now.Add(30*time.Minute)))
 	assert.Len(t, ts.srv.exprs, 1)
@@ -460,31 +457,28 @@ func TestGetDetectionEventLogs(t *testing.T) {
 
 	detections := ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 1)
-	opts := &metav1.GetOptions{Uid: detections[0].item.Metadata.Uid}
+	uid := detections[0].item.Metadata.Uid
 
-	det, err := ts.srv.getDetection(ts.ctx, opts)
-	require.Nil(t, err)
-	require.Len(t, det.Status.Events, 3)
-	assert.Equal(t, []string{"auth-1", "auth-2", "auth-4"}, getEventIDs(det))
-	for _, ev := range det.Status.Events {
+	events := ts.listEvents(t, uid)
+	require.Len(t, events, 3)
+	assert.Equal(t, []string{"auth-1", "auth-2", "auth-4"}, getIDs(events))
+	for _, ev := range events {
 		assert.Equal(t, ev.Id, ev.GetAuthenticationLog().GetMetadata().GetId())
 		assert.Equal(t, "sess-1", ev.GetAuthenticationLog().Entry.SessionRef.Name)
 	}
 
 	delete(store.items, 1)
 	store.items[2] = newTailAuthItem(2, "auth-0", testBase.Add(2*time.Minute), "sess-1", "fr")
-	det, err = ts.srv.getDetection(ts.ctx, opts)
-	require.Nil(t, err)
-	require.Len(t, det.Status.Events, 3)
-	assert.Nil(t, det.Status.Events[0].Log)
-	assert.Nil(t, det.Status.Events[1].Log)
-	assert.NotNil(t, det.Status.Events[2].GetAuthenticationLog())
+	events = ts.listEvents(t, uid)
+	require.Len(t, events, 3)
+	assert.Nil(t, events[0].Log)
+	assert.Nil(t, events[1].Log)
+	assert.NotNil(t, events[2].GetAuthenticationLog())
 
 	store.err = errors.New("unavailable")
-	det, err = ts.srv.getDetection(ts.ctx, opts)
-	require.Nil(t, err)
-	require.Len(t, det.Status.Events, 3)
-	for _, ev := range det.Status.Events {
+	events = ts.listEvents(t, uid)
+	require.Len(t, events, 3)
+	for _, ev := range events {
 		assert.Nil(t, ev.Log)
 	}
 }

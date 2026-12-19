@@ -191,7 +191,7 @@
             "properties": {
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled disables the DetectionRule. The Detections that it has already raised no longer contribute to any risk while it is disabled."
+                    "description": "IsDisabled disables the DetectionRule. Its Detections that have not expired yet are RETIRED."
                 },
                 "severity": {
                     "enum": [
@@ -203,29 +203,33 @@
                     ],
                     "type": "string",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Detection if it is a real threat"
+                    "description": "Severity is the impact of a Detection if it is a real threat. It also sets the range and the default value of the base score of the Detection."
+                },
+                "confidence": {
+                    "type": "integer",
+                    "description": "Confidence is how likely, from 1 to 100, a created Detection is a real threat (e.g. 30 for a noisy DetectionRule). It does not affect the score of the Detections. It is unknown if unset."
                 },
                 "mitreTechniqueIDs": {
                     "items": {
                         "type": "string"
                     },
                     "type": "array",
-                    "description": "MitreTechniqueIDs is the list of the IDs of the MITRE ATT\u0026CK techniques and sub-techniques that the raised Detections may indicate (e.g. `T1078` or `T1110.003`). It is only informational. It does not affect how the DetectionRule is evaluated."
+                    "description": "MitreTechniqueIDs is the list of the IDs of the MITRE ATT\u0026CK techniques and sub-techniques that the created Detections may indicate (e.g. `T1078` or `T1110.003`). It is only informational."
                 },
-                "filter": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                "condition": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition",
                     "additionalProperties": false,
-                    "description": "Filter selects the Events that are evaluated (e.g. a Not ignores the Events that are known to be harmless). All the Events are evaluated if unset."
+                    "description": "Condition selects the Events that are evaluated (e.g. a Not ignores the Events that are known to be harmless). All the Events are evaluated if unset."
                 },
                 "mergePeriod": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are merged into the Detection instead of raising another one. It defaults to 1 hour, or to the window of the DetectionRule if it is longer. It cannot be shorter than the window and it cannot be longer than 24 hours. The matches are never merged into a Detection whose review is TRUE_POSITIVE, BENIGN_POSITIVE or FALSE_POSITIVE."
+                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are added to the Detection instead of creating another one. A match is only added to the most recent Detection of its group, and only if, at the time of the match, the Detection has not expired, has never been CLOSED and is not RETRACTED or RETIRED. It defaults to 1 hour, or to the window of a Threshold or a Sequence if it is longer. It cannot be shorter than 1 minute or than that window, and it cannot be longer than 24 hours."
                 },
                 "risk": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Risk",
                     "additionalProperties": false,
-                    "description": "Risk sets how the Detections raise the risk of a User or a Session. The Detections do not affect any risk if unset."
+                    "description": "Risk sets the risk score of the Detections over time and whether they raise the risk of a User or a Session."
                 },
                 "threshold": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold",
@@ -305,235 +309,22 @@
             "title": "Spec",
             "description": "Spec is the DetectionRule specification"
         },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel": {
-            "properties": {
-                "maxSpeedKmh": {
-                    "type": "integer",
-                    "description": "MaxSpeedKmh is the maximum plausible travel speed in kilometers per hour. It defaults to 1000."
-                },
-                "minDistanceKm": {
-                    "type": "integer",
-                    "description": "MinDistanceKm is the minimum distance in kilometers between the two locations. It defaults to 500."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Impossible Travel",
-            "description": "ImpossibleTravel matches a User whenever two consecutive successful authentications with known locations imply an implausible travel speed. The accuracy radii of both locations are subtracted from the distance."
-        },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.NewValue": {
-            "properties": {
-                "groupBy": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
-                },
-                "fields": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
-                },
-                "learningPeriod": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "LearningPeriod is how far back the values are remembered. It defaults to 14 days and it cannot be longer than 30 days."
-                },
-                "minActiveDays": {
-                    "type": "integer",
-                    "description": "MinActiveDays is the minimum number of the distinct days within the learning period on which a group must have been active before it can match. It defaults to 3."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "New Value",
-            "description": "NewValue matches a group whenever an Event has a value that has not been seen for the group within the learning period. The groups that were active on too few days within the learning period are still learning and never match."
-        },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.Risk": {
-            "properties": {
-                "target": {
-                    "enum": [
-                        "KIND_UNSET",
-                        "USER",
-                        "SESSION"
-                    ],
-                    "type": "string",
-                    "title": "Kind",
-                    "description": "Kind is the kind of an entity that has a risk"
-                },
-                "duration": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "Duration is how long a Detection raises the risk after its last Event. By default, it is 4 hours for the LOW Detections, 24 hours for the MEDIUM and the HIGH Detections and 72 hours for the CRITICAL Detections. It cannot be longer than 30 days."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Risk",
-            "description": "Risk sets how the Detections raise the risk of a User or a Session. A Detection raises the risk to at least the level that corresponds to its severity."
-        },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.Sequence": {
-            "properties": {
-                "groupBy": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
-                },
-                "first": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
-                    "additionalProperties": false,
-                    "description": "First matches the Events of the first step. Required."
-                },
-                "minFirstCount": {
-                    "type": "integer",
-                    "description": "MinFirstCount is the minimum number of the Events of the first step. It defaults to 1."
-                },
-                "last": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
-                    "additionalProperties": false,
-                    "description": "Last matches the Event of the last step. An Event that matches both steps is only an Event of the last step. Required."
-                },
-                "window": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "Window is the maximum duration between the first counted Event and the Event of the last step. It defaults to 1 hour and it cannot be longer than 24 hours."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Sequence",
-            "description": "Sequence matches a group whenever enough Events of the first step are followed by an Event of the last step. Only the Events of the first step that occur after the previous Event of the last step are counted."
-        },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold": {
-            "properties": {
-                "groupBy": {
-                    "items": {
-                        "enum": [
-                            "FIELD_UNSET",
-                            "USER",
-                            "SESSION",
-                            "DEVICE",
-                            "SERVICE",
-                            "NAMESPACE",
-                            "SOURCE_IP",
-                            "COUNTRY",
-                            "ASN",
-                            "REASON"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
-                },
-                "window": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "Window is the length of the period. It defaults to 5 minutes, it cannot be shorter than 1 minute and it cannot be longer than 24 hours."
-                },
-                "minCount": {
-                    "type": "integer",
-                    "description": "MinCount is the minimum number of the Events. Required unless DistinctCounts is set."
-                },
-                "distinctCounts": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "DistinctCounts is the list of the minimum numbers of distinct values."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Threshold",
-            "description": "Threshold matches a group whenever its Events, within any period as long as the window, reach all of the set minimums"
-        },
-        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount": {
-            "properties": {
-                "field": {
-                    "enum": [
-                        "FIELD_UNSET",
-                        "USER",
-                        "SESSION",
-                        "DEVICE",
-                        "SERVICE",
-                        "NAMESPACE",
-                        "SOURCE_IP",
-                        "COUNTRY",
-                        "ASN",
-                        "REASON"
-                    ],
-                    "type": "string",
-                    "title": "Field",
-                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
-                },
-                "min": {
-                    "type": "integer",
-                    "description": "Min is the minimum number of the distinct values. Required."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Distinct Count",
-            "description": "DistinctCount is a minimum number of the distinct values of a field"
-        },
-        "octelium.api.main.risk.v1.EventFilter": {
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Condition": {
             "properties": {
                 "all": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.All",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition.All",
                     "additionalProperties": false,
-                    "description": "All matches if all of its EventFilters match."
+                    "description": "All matches if all of its Conditions match."
                 },
                 "any": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.Any",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition.Any",
                     "additionalProperties": false,
-                    "description": "Any matches if at least one of its EventFilters matches."
+                    "description": "Any matches if at least one of its Conditions matches."
                 },
                 "not": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition",
                     "additionalProperties": false,
-                    "description": "Not matches if its EventFilter does not match."
+                    "description": "Not matches if its Condition does not match."
                 },
                 "kind": {
                     "enum": [
@@ -559,7 +350,7 @@
                     "description": "Outcome is the outcome of the logged operation"
                 },
                 "reason": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.StringMatch",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition.StringMatch",
                     "additionalProperties": false,
                     "description": "Reason matches the reason of the outcome."
                 },
@@ -587,7 +378,7 @@
                     "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
                 },
                 "code": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.CodeRange",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition.CodeRange",
                     "additionalProperties": false,
                     "description": "Code matches the mode-specific status code (e.g. the HTTP status codes from 400 to 499)."
                 },
@@ -600,7 +391,8 @@
                         "TOKEN_RATE_LIMITED",
                         "CONTENT_FILTERED",
                         "PROTOCOL_ERROR",
-                        "TOOL_ERROR"
+                        "TOOL_ERROR",
+                        "RESPONSE_DENIED"
                     ],
                     "type": "string",
                     "title": "Flag",
@@ -659,13 +451,13 @@
                     "description": "ASN matches the autonomous system number of the downstream IP address."
                 },
                 "createdAt": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter.TimeRange",
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition.TimeRange",
                     "additionalProperties": false,
                     "description": "CreatedAt matches the creation time of the log. Within a Not, it can ignore some Events only until a time (e.g. a Not of an All of a SourceNetwork and of a CreatedAt that only sets To)."
                 },
                 "match": {
                     "type": "string",
-                    "description": "Match is a CEL expression that matches the content of the log that the Event comes from (e.g. `ctx.accessLog.entry.info.kubernetes.namespace == \"kube-system\"`). It is evaluated with `ctx.accessLog` (the AccessLog of an ACCESS Event), `ctx.authenticationLog` (the AuthenticationLog of an AUTHENTICATION Event) or `ctx.auditLog` (the AuditLog of an AUDIT Event). The bodies and the headers of the HTTP requests and responses, the SSH exec commands, the SQL queries and the attributes of the external authentications are not available. An expression that cannot be evaluated (e.g. it uses a field that the log does not have) does not match. The logs that are no longer stored cannot be evaluated, and the DetectionRules that use the expression ignore their Events, even within a Not."
+                    "description": "Match is a CEL expression that matches the content of the log that the Event comes from (e.g. `ctx.accessLog.entry.info.kubernetes.namespace == \"kube-system\"`). It is evaluated with `ctx.accessLog` (the AccessLog of an ACCESS Event), `ctx.authenticationLog` (the AuthenticationLog of an AUTHENTICATION Event) or `ctx.auditLog` (the AuditLog of an AUDIT Event). The bodies and the headers of the HTTP requests and responses, the SSH exec commands, the SQL queries and the attributes of the external authentications are not available. The expression cannot depend on the current time (e.g. `now()`). An expression that cannot be evaluated (e.g. it uses a field that the log does not have) does not match. The logs that are no longer stored cannot be evaluated, and the DetectionRules that use the expression ignore their Events, even within a Not."
                 }
             },
             "additionalProperties": false,
@@ -892,42 +684,42 @@
                     ]
                 }
             ],
-            "title": "Event Filter",
-            "description": "EventFilter matches Events. A type that checks a field that an Event does not have (e.g. the country of an AUDIT Event) does not match the Event."
+            "title": "Condition",
+            "description": "Condition matches Events. A type that checks a field that an Event does not have (e.g. the country of an AUDIT Event) does not match the Event."
         },
-        "octelium.api.main.risk.v1.EventFilter.All": {
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Condition.All": {
             "properties": {
                 "of": {
                     "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Of is the list of EventFilters."
+                    "description": "Of is the list of Conditions."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "All",
-            "description": "All matches if all of its EventFilters match"
+            "description": "All matches if all of its Conditions match"
         },
-        "octelium.api.main.risk.v1.EventFilter.Any": {
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Condition.Any": {
             "properties": {
                 "of": {
                     "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.EventFilter"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Of is the list of EventFilters."
+                    "description": "Of is the list of Conditions."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Any",
-            "description": "Any matches if at least one of its EventFilters matches"
+            "description": "Any matches if at least one of its Conditions matches"
         },
-        "octelium.api.main.risk.v1.EventFilter.CodeRange": {
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Condition.CodeRange": {
             "properties": {
                 "min": {
                     "type": "integer",
@@ -943,7 +735,7 @@
             "title": "Code Range",
             "description": "CodeRange matches a range of status codes"
         },
-        "octelium.api.main.risk.v1.EventFilter.StringMatch": {
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Condition.StringMatch": {
             "properties": {
                 "exact": {
                     "type": "string",
@@ -1019,7 +811,7 @@
             "title": "String Match",
             "description": "StringMatch matches a string. It is case-sensitive."
         },
-        "octelium.api.main.risk.v1.EventFilter.TimeRange": {
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Condition.TimeRange": {
             "properties": {
                 "from": {
                     "type": "string",
@@ -1036,6 +828,228 @@
             "type": "object",
             "title": "Time Range",
             "description": "TimeRange matches a range of times. At least one of From and To must be set."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel": {
+            "properties": {
+                "maxSpeedKmh": {
+                    "type": "integer",
+                    "description": "MaxSpeedKmh is the maximum plausible travel speed in kilometers per hour. It defaults to 1000."
+                },
+                "minDistanceKm": {
+                    "type": "integer",
+                    "description": "MinDistanceKm is the minimum distance in kilometers between the two locations. It defaults to 500."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Impossible Travel",
+            "description": "ImpossibleTravel matches a User whenever two consecutive successful authentications with known locations imply an implausible travel speed. The accuracy radii of both locations are subtracted from the distance. The Detections are always grouped by USER."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.NewValue": {
+            "properties": {
+                "groupBy": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "fields": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "learningPeriod": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "LearningPeriod is how far back the values are remembered. It defaults to 14 days, it cannot be shorter than 1 day and it cannot be longer than 30 days."
+                },
+                "minActiveDays": {
+                    "type": "integer",
+                    "description": "MinActiveDays is the minimum number of the distinct UTC days within the learning period, before the day of the Event, on which a group must have been active before it can match. It defaults to 3, or to the number of whole days of the LearningPeriod if it is shorter, and it cannot be larger than that number."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "New Value",
+            "description": "NewValue matches a group whenever an Event has a value that has not been seen for the group within the learning period. The groups that were active on too few days within the learning period are still learning and never match. The Condition selects both the learned Events and the matched ones."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Risk": {
+            "properties": {
+                "baseScore": {
+                    "type": "integer",
+                    "description": "BaseScore is the risk score, from 1 to 100, of a Detection at its last match. It must be within the range of the Severity. It defaults to 15 for LOW, to 40 for MEDIUM, to 65 for HIGH and to 90 for CRITICAL."
+                },
+                "target": {
+                    "enum": [
+                        "KIND_UNSET",
+                        "USER",
+                        "SESSION"
+                    ],
+                    "type": "string",
+                    "title": "Kind",
+                    "description": "Kind is the kind of an entity that has a risk"
+                },
+                "duration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Duration is how long a Detection stays ACTIVE after its last match. By default, it is 4 hours for the LOW severity, 24 hours for the MEDIUM and the HIGH severities and 72 hours for the CRITICAL severity. It cannot be shorter than 15 minutes and it cannot be longer than 30 days."
+                },
+                "decayInterval": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "DecayInterval lowers the score of an ACTIVE Detection by 25, which lowers its level by one, but never below 1, every time this duration passes since its last match (e.g. with a BaseScore of 65 and a DecayInterval of 1 hour, the score is 65 (HIGH) for 1 hour after the last match, then 40 (MEDIUM) for 1 hour, then 15 (LOW) for 1 hour and then 1 (LOW) until the Detection expires). A new match restores the BaseScore. The score does not decay if unset. It cannot be shorter than 5 minutes and it must be shorter than Duration."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Risk",
+            "description": "Risk sets the risk score of the Detections over time and whether they raise the risk of a User or a Session"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Sequence": {
+            "properties": {
+                "groupBy": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "first": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition",
+                    "additionalProperties": false,
+                    "description": "First matches the Events of the first step. Required."
+                },
+                "minFirstCount": {
+                    "type": "integer",
+                    "description": "MinFirstCount is the minimum number of the Events of the first step. It defaults to 1."
+                },
+                "last": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition",
+                    "additionalProperties": false,
+                    "description": "Last matches the Event of the last step. An Event that matches both steps is only an Event of the last step. Required."
+                },
+                "window": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Window is the maximum duration between the first counted Event and the Event of the last step. It defaults to 1 hour and it cannot be longer than 24 hours."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Sequence",
+            "description": "Sequence matches a group whenever enough Events of the first step are followed by an Event of the last step. Only the Events of the first step that occur after the previous Event of the last step, and strictly before the Event of the last step, are counted."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold": {
+            "properties": {
+                "groupBy": {
+                    "items": {
+                        "enum": [
+                            "FIELD_UNSET",
+                            "USER",
+                            "SESSION",
+                            "DEVICE",
+                            "SERVICE",
+                            "NAMESPACE",
+                            "SOURCE_IP",
+                            "COUNTRY",
+                            "ASN",
+                            "REASON"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "window": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Window is the length of the period. It defaults to 5 minutes, it cannot be shorter than 1 minute and it cannot be longer than 24 hours."
+                },
+                "minCount": {
+                    "type": "integer",
+                    "description": "MinCount is the minimum number of the Events. Required unless DistinctCounts is set."
+                },
+                "distinctCounts": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DistinctCounts is the list of the minimum numbers of distinct values."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Threshold",
+            "description": "Threshold matches a group whenever its Events, within any period as long as the window, reach all of the set minimums"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount": {
+            "properties": {
+                "field": {
+                    "enum": [
+                        "FIELD_UNSET",
+                        "USER",
+                        "SESSION",
+                        "DEVICE",
+                        "SERVICE",
+                        "NAMESPACE",
+                        "SOURCE_IP",
+                        "COUNTRY",
+                        "ASN",
+                        "REASON"
+                    ],
+                    "type": "string",
+                    "title": "Field",
+                    "description": "Field is a field of an Event that the DetectionRules can group by, count or learn the values of"
+                },
+                "min": {
+                    "type": "integer",
+                    "description": "Min is the minimum number of the distinct values. Required."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Distinct Count",
+            "description": "DistinctCount is a minimum number of the distinct values of a field"
         }
     }
 }

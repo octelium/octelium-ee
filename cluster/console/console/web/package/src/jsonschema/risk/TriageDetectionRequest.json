@@ -1,0 +1,86 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/TriageDetectionRequest",
+    "definitions": {
+        "TriageDetectionRequest": {
+            "properties": {
+                "detectionRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DetectionRefs is the list of the references of the Detections. It can include up to 100 Detections. The uid and the resourceVersion of every reference must be set. The request fails if a Detection has changed since then. Required."
+                },
+                "status": {
+                    "enum": [
+                        "STATUS_UNSET",
+                        "OPEN",
+                        "INVESTIGATING",
+                        "CLOSED"
+                    ],
+                    "type": "string",
+                    "title": "Status",
+                    "description": "Status is the status of an investigation"
+                },
+                "verdict": {
+                    "enum": [
+                        "VERDICT_UNSET",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE",
+                        "UNDETERMINED"
+                    ],
+                    "type": "string",
+                    "title": "Verdict",
+                    "description": "Verdict is the conclusion of an investigation"
+                },
+                "assigneeRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "AssigneeRef is the reference of the new assignee. It cannot be set together with Unassign."
+                },
+                "unassign": {
+                    "type": "boolean",
+                    "description": "Unassign removes the assignee."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason explains the change. It is required to close the Detections and to change the verdict of the CLOSED ones. The current reason is kept if unset."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Triage Detection Request",
+            "description": "TriageDetectionRequest is the request of the TriageDetection method. The fields that are not set are not changed."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        }
+    }
+}

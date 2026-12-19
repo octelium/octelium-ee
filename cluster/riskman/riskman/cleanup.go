@@ -49,9 +49,10 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 			query string
 			arg   time.Time
 		}{
-			{query: `DELETE FROM detection WHERE last_event_at < ?`, arg: detectionCutoff},
-			{query: `DELETE FROM risk_override WHERE expires_at < ?`, arg: now},
-			{query: `DELETE FROM response_episode WHERE ended_at < ?`, arg: detectionCutoff},
+			{
+				query: `DELETE FROM detection WHERE greatest(expires_at, COALESCE(triage_updated_at, expires_at)) < ?`,
+				arg:   detectionCutoff,
+			},
 			{
 				query: `DELETE FROM detection_feed WHERE created_at < ? AND seq < (SELECT MAX(seq) FROM detection_feed)`,
 				arg:   now.Add(-feedRetention),

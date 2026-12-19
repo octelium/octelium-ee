@@ -16,30 +16,25 @@ import (
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 )
 
-func listTriggerMatches(f *riskv1.ResponsePolicy_Spec_Trigger_Filter) []string {
+func listConditionMatches(c *riskv1.ResponsePolicy_Spec_Condition) []string {
 	var ret []string
 
-	switch f.GetType().(type) {
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_All_:
-		for _, child := range f.GetAll().GetOf() {
-			ret = append(ret, listTriggerMatches(child)...)
+	switch c.GetType().(type) {
+	case *riskv1.ResponsePolicy_Spec_Condition_All_:
+		for _, child := range c.GetAll().GetOf() {
+			ret = append(ret, listConditionMatches(child)...)
 		}
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Any_:
-		for _, child := range f.GetAny().GetOf() {
-			ret = append(ret, listTriggerMatches(child)...)
+	case *riskv1.ResponsePolicy_Spec_Condition_Any_:
+		for _, child := range c.GetAny().GetOf() {
+			ret = append(ret, listConditionMatches(child)...)
 		}
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Not:
-		return listTriggerMatches(f.GetNot())
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Match:
-		return []string{f.GetMatch()}
+	case *riskv1.ResponsePolicy_Spec_Condition_Not:
+		return listConditionMatches(c.GetNot())
+	case *riskv1.ResponsePolicy_Spec_Condition_Match:
+		return []string{c.GetMatch()}
 	}
 
 	return ret
-}
-
-func validateTriggerMatches(ctx context.Context, trigger *riskv1.ResponsePolicy_Spec_Trigger) error {
-	return validateMatches(ctx, append(listTriggerMatches(trigger.GetRiskLevel().GetFilter()),
-		listTriggerMatches(trigger.GetDetection().GetFilter())...))
 }
 
 func validateMatches(ctx context.Context, matches []string) error {

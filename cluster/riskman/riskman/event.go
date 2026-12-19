@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -128,9 +129,21 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		ev.Flags = getLLMFlags(llm)
 	}
 
+	if isResponseDenied(common) {
+		ev.Flags = append(ev.Flags, riskv1.Event_RESPONSE_DENIED)
+	}
+
 	return &eventRecord{
 		ev: ev,
 	}
+}
+
+func isResponseDenied(common *corev1.AccessLog_Entry_Common) bool {
+	ref := common.GetReason().GetDetails().GetPolicyMatch().GetInlinePolicy().GetResourceRef()
+
+	return common.Status == corev1.AccessLog_Entry_Common_DENIED &&
+		common.GetReason().GetType() == corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH &&
+		ref.GetApiVersion() == uriskv1.APIVersion && ref.GetKind() == uriskv1.KindResponseAction
 }
 
 func getHTTPCode(info *corev1.AccessLog_Entry_Info_HTTP) *int32 {

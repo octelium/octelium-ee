@@ -80,7 +80,7 @@ func TestWatchDetection(t *testing.T) {
 		assert.Equal(t, uriskv1.KindDetection, ev.Event.Kind)
 		det := &riskv1.Detection{}
 		require.Nil(t, ev.Event.GetCreate().Item.UnmarshalTo(det))
-		assert.Len(t, det.Status.Events, 0)
+		assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, det.Status.Triage.Status)
 		return det.Status.UserRef.Name
 	}
 
@@ -95,14 +95,24 @@ func TestWatchDetection(t *testing.T) {
 	assert.Equal(t, "carol", getCreated(recv(stream)))
 
 	ts.run(t, rule, now)
-	raise("bob")
+	time.Sleep(200 * time.Millisecond)
 	assert.Len(t, stream.ch, 0)
+
+	raise("bob")
+	absorbed := recv(stream).Event.GetUpdate()
+	require.NotNil(t, absorbed)
+	absorbedItem := &riskv1.Detection{}
+	require.Nil(t, absorbed.NewItem.UnmarshalTo(absorbedItem))
+	assert.Equal(t, "bob", absorbedItem.Status.UserRef.Name)
+	assert.Equal(t, uint32(2), absorbedItem.Status.MatchCount)
 
 	detections := ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 3)
-	_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
+	_, err := ts.srv.triageDetection(ts.newActorCtx(t), &riskv1.TriageDetectionRequest{
 		DetectionRefs: []*metav1.ObjectReference{getDetectionRef(detections[0])},
-		State:         riskv1.Detection_Status_Review_FALSE_POSITIVE,
+		Status:        riskv1.Detection_Status_Triage_CLOSED,
+		Verdict:       riskv1.Detection_Status_Triage_FALSE_POSITIVE,
+		Reason:        "noise",
 	}, now)
 	require.Nil(t, err)
 	update := recv(stream).Event.GetUpdate()
@@ -110,12 +120,15 @@ func TestWatchDetection(t *testing.T) {
 	newItem, oldItem := &riskv1.Detection{}, &riskv1.Detection{}
 	require.Nil(t, update.NewItem.UnmarshalTo(newItem))
 	require.Nil(t, update.OldItem.UnmarshalTo(oldItem))
-	assert.Equal(t, riskv1.Detection_Status_Review_FALSE_POSITIVE, newItem.Status.Review.State)
-	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, oldItem.Status.Review.State)
+	assert.Equal(t, riskv1.Detection_Status_Triage_FALSE_POSITIVE, newItem.Status.Triage.Verdict)
+	assert.Equal(t, riskv1.Detection_Status_CLOSED, newItem.Status.State)
+	assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, oldItem.Status.Triage.Status)
+	assert.Equal(t, oldItem.Metadata.ResourceVersion, newItem.Metadata.LastResourceVersion)
 	cancel()
 
 	stream, _, cancel = watch(&rmetav1.WatchOptions{AfterID: first.Id})
 	assert.Equal(t, "carol", getCreated(recv(stream)))
+	assert.NotNil(t, recv(stream).Event.GetUpdate())
 	assert.NotNil(t, recv(stream).Event.GetUpdate())
 	cancel()
 

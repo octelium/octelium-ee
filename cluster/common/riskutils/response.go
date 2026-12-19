@@ -26,17 +26,20 @@ import (
 const (
 	DefaultRestrictDuration  = time.Hour
 	MaxRestrictDuration      = 7 * 24 * time.Hour
-	DefaultOverrideDuration  = 24 * time.Hour
-	MaxOverrideDuration      = 7 * 24 * time.Hour
+	DefaultManualDuration    = 24 * time.Hour
+	MaxManualDuration        = 7 * 24 * time.Hour
 	DefaultMaxActionsPerHour = 20
 	MaxReason                = 1024
-	MaxActionDetections      = 20
-	MaxReviewDetections      = 100
+	MaxTriageDetections      = 100
+
+	EffectKindRestrictAccess          = "restrict-access"
+	EffectKindRevokeSessions          = "revoke-sessions"
+	EffectKindRequireReauthentication = "require-reauthentication"
 
 	maxPolicyEffects  = 3
 	maxActionsPerHour = 10000
 	maxRefs           = 64
-	maxTriggerMatch   = 8192
+	maxConditionMatch = 8192
 )
 
 func ToRiskLevel(severity riskv1.Severity) corev1.RiskState_Level {
@@ -85,8 +88,8 @@ func GetMaxActionsPerHour(spec *riskv1.ResponsePolicy_Spec) int {
 	return int(spec.MaxActionsPerHour)
 }
 
-func GetOverrideDuration(req *riskv1.SetRiskOverrideRequest) time.Duration {
-	return toDuration(req.Duration, DefaultOverrideDuration)
+func GetManualDuration(req *riskv1.CreateDetectionRequest) time.Duration {
+	return toDuration(req.Duration, DefaultManualDuration)
 }
 
 func GetEntityKind(ref *metav1.ObjectReference) riskv1.EntityRisk_Kind {
@@ -100,17 +103,17 @@ func GetEntityKind(ref *metav1.ObjectReference) riskv1.EntityRisk_Kind {
 	}
 }
 
-func IsReviewDismissed(state riskv1.Detection_Status_Review_State) bool {
-	switch state {
-	case riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE:
-		return true
+func GetEffectKind(effect *riskv1.ResponseAction_Spec_Effect) string {
+	switch effect.GetType().(type) {
+	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
+		return EffectKindRestrictAccess
+	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_:
+		return EffectKindRevokeSessions
+	case *riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
+		return EffectKindRequireReauthentication
 	default:
-		return false
+		return ""
 	}
-}
-
-func IsReviewFinal(state riskv1.Detection_Status_Review_State) bool {
-	return state == riskv1.Detection_Status_Review_TRUE_POSITIVE || IsReviewDismissed(state)
 }
 
 func ValidateEntityRef(ref *metav1.ObjectReference) error {
@@ -158,12 +161,6 @@ func validateEffect(effect *riskv1.ResponseAction_Spec_Effect) error {
 	}
 }
 
-func isSameEffectType(a, b *riskv1.ResponseAction_Spec_Effect) bool {
-	return (a.GetRestrictAccess() != nil) == (b.GetRestrictAccess() != nil) &&
-		(a.GetRevokeSessions() != nil) == (b.GetRevokeSessions() != nil) &&
-		(a.GetRequireReauthentication() != nil) == (b.GetRequireReauthentication() != nil)
-}
-
 func ValidateResponseActionSpec(spec *riskv1.ResponseAction_Spec) error {
 	if spec == nil {
 		return errors.Errorf("Nil spec")
@@ -175,8 +172,10 @@ func ValidateResponseActionSpec(spec *riskv1.ResponseAction_Spec) error {
 	if err := validateEffect(spec.Effect); err != nil {
 		return err
 	}
-	if len(spec.DetectionRefs) > MaxActionDetections {
-		return errors.Errorf("The detectionRefs must not exceed %d", MaxActionDetections)
+	if spec.DetectionRef != nil {
+		if err := ValidateRef("detectionRef", spec.DetectionRef, uriskv1.KindDetection); err != nil {
+			return err
+		}
 	}
 
 	return ValidateReason(spec.Reason, false)
@@ -191,27 +190,26 @@ func validateEntityKind(name string, kind riskv1.EntityRisk_Kind) error {
 	}
 }
 
-type triggerFilterValidator struct {
-	isDetection bool
-	nodes       int
+type conditionValidator struct {
+	nodes int
 }
 
-func (v *triggerFilterValidator) validate(f *riskv1.ResponsePolicy_Spec_Trigger_Filter, depth int) error {
-	if f == nil {
-		return errors.Errorf("The filter must be set")
+func (v *conditionValidator) validate(c *riskv1.ResponsePolicy_Spec_Condition, depth int) error {
+	if c == nil {
+		return errors.Errorf("The condition must be set")
 	}
 	if depth > MaxFilterDepth {
-		return errors.Errorf("The filter nesting must not exceed %d", MaxFilterDepth)
+		return errors.Errorf("The condition nesting must not exceed %d", MaxFilterDepth)
 	}
 
 	v.nodes++
 	if v.nodes > MaxFilterNodes {
-		return errors.Errorf("The filter must not exceed %d conditions", MaxFilterNodes)
+		return errors.Errorf("The condition must not exceed %d nodes", MaxFilterNodes)
 	}
 
-	validateChildren := func(name string, children []*riskv1.ResponsePolicy_Spec_Trigger_Filter) error {
+	validateChildren := func(name string, children []*riskv1.ResponsePolicy_Spec_Condition) error {
 		if len(children) == 0 {
-			return errors.Errorf("Empty %s filter", name)
+			return errors.Errorf("Empty %s condition", name)
 		}
 		for _, child := range children {
 			if err := v.validate(child, depth+1); err != nil {
@@ -221,39 +219,54 @@ func (v *triggerFilterValidator) validate(f *riskv1.ResponsePolicy_Spec_Trigger_
 		return nil
 	}
 
-	switch f.Type.(type) {
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_All_:
-		return validateChildren("all", f.GetAll().GetOf())
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Any_:
-		return validateChildren("any", f.GetAny().GetOf())
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Not:
-		return v.validate(f.GetNot(), depth+1)
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_DetectionRuleRef:
-		if !v.isDetection {
-			return errors.Errorf("detectionRuleRef requires a Detection trigger")
+	switch c.Type.(type) {
+	case *riskv1.ResponsePolicy_Spec_Condition_All_:
+		return validateChildren("all", c.GetAll().GetOf())
+	case *riskv1.ResponsePolicy_Spec_Condition_Any_:
+		return validateChildren("any", c.GetAny().GetOf())
+	case *riskv1.ResponsePolicy_Spec_Condition_Not:
+		return v.validate(c.GetNot(), depth+1)
+	case *riskv1.ResponsePolicy_Spec_Condition_DetectionRuleRef:
+		return ValidateRef("detectionRuleRef", c.GetDetectionRuleRef(), uriskv1.KindDetectionRule)
+	case *riskv1.ResponsePolicy_Spec_Condition_MinSeverity:
+		return validateSeverity("minSeverity", c.GetMinSeverity())
+	case *riskv1.ResponsePolicy_Spec_Condition_MinConfidence:
+		if c.GetMinConfidence() == 0 || c.GetMinConfidence() > MaxConfidence {
+			return errors.Errorf("The minConfidence must be between 1 and %d", MaxConfidence)
 		}
-		return ValidateRef("detectionRuleRef", f.GetDetectionRuleRef(), uriskv1.KindDetectionRule)
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_MinSeverity:
-		if !v.isDetection {
-			return errors.Errorf("minSeverity requires a Detection trigger")
-		}
-		return validateSeverity("minSeverity", f.GetMinSeverity())
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_UserRef:
-		return ValidateRef("userRef", f.GetUserRef(), ucorev1.KindUser)
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_UserType:
-		return validateEnum("userType", f.GetUserType(), corev1.User_Spec_Type_name)
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_GroupRef:
-		return ValidateRef("groupRef", f.GetGroupRef(), ucorev1.KindGroup)
-	case *riskv1.ResponsePolicy_Spec_Trigger_Filter_Match:
-		if strings.TrimSpace(f.GetMatch()) == "" {
+		return nil
+	case *riskv1.ResponsePolicy_Spec_Condition_UserRef:
+		return ValidateRef("userRef", c.GetUserRef(), ucorev1.KindUser)
+	case *riskv1.ResponsePolicy_Spec_Condition_UserType:
+		return validateEnum("userType", c.GetUserType(), corev1.User_Spec_Type_name)
+	case *riskv1.ResponsePolicy_Spec_Condition_GroupRef:
+		return ValidateRef("groupRef", c.GetGroupRef(), ucorev1.KindGroup)
+	case *riskv1.ResponsePolicy_Spec_Condition_Match:
+		if strings.TrimSpace(c.GetMatch()) == "" {
 			return errors.Errorf("The match expression must be set")
 		}
-		if len(f.GetMatch()) > maxTriggerMatch {
-			return errors.Errorf("The match expression must not exceed %d bytes", maxTriggerMatch)
+		if len(c.GetMatch()) > maxConditionMatch {
+			return errors.Errorf("The match expression must not exceed %d bytes", maxConditionMatch)
 		}
 		return nil
 	default:
-		return errors.Errorf("The filter type must be set")
+		return errors.Errorf("The condition type must be set")
+	}
+}
+
+func IsConditionBound(c *riskv1.ResponsePolicy_Spec_Condition) bool {
+	switch c.GetType().(type) {
+	case *riskv1.ResponsePolicy_Spec_Condition_DetectionRuleRef:
+		return true
+	case *riskv1.ResponsePolicy_Spec_Condition_All_:
+		return slices.ContainsFunc(c.GetAll().GetOf(), IsConditionBound)
+	case *riskv1.ResponsePolicy_Spec_Condition_Any_:
+		of := c.GetAny().GetOf()
+		return len(of) > 0 && !slices.ContainsFunc(of, func(itm *riskv1.ResponsePolicy_Spec_Condition) bool {
+			return !IsConditionBound(itm)
+		})
+	default:
+		return false
 	}
 }
 
@@ -269,33 +282,16 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		return err
 	}
 
-	switch spec.GetTrigger().GetType().(type) {
-	case *riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_:
-		trigger := spec.Trigger.GetRiskLevel()
-		if err := validateEntityKind("trigger kind", trigger.GetKind()); err != nil {
-			return err
+	if spec.Condition != nil {
+		v := &conditionValidator{}
+		if err := v.validate(spec.Condition, 1); err != nil {
+			return errors.Wrap(err, "condition")
 		}
-		if err := validateEnum("trigger minLevel", trigger.MinLevel, corev1.RiskState_Level_name); err != nil {
-			return err
-		}
-		if trigger.Kind == riskv1.EntityRisk_USER && spec.Target == riskv1.EntityRisk_SESSION {
-			return errors.Errorf("A SESSION target requires a trigger that has a Session")
-		}
-		if trigger.Filter != nil {
-			v := &triggerFilterValidator{}
-			if err := v.validate(trigger.Filter, 1); err != nil {
-				return errors.Wrap(err, "trigger filter")
-			}
-		}
-	case *riskv1.ResponsePolicy_Spec_Trigger_Detection_:
-		v := &triggerFilterValidator{
-			isDetection: true,
-		}
-		if err := v.validate(spec.Trigger.GetDetection().GetFilter(), 1); err != nil {
-			return errors.Wrap(err, "trigger filter")
-		}
-	default:
-		return errors.Errorf("The trigger type must be set")
+	}
+
+	if spec.Mode == riskv1.ResponsePolicy_Spec_AUTOMATIC && !IsConditionBound(spec.Condition) {
+		return errors.Errorf("An AUTOMATIC ResponsePolicy requires a condition that only matches " +
+			"the Detections of the DetectionRules that it references")
 	}
 
 	if len(spec.Effects) == 0 || len(spec.Effects) > maxPolicyEffects {
@@ -306,7 +302,7 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 			return err
 		}
 		if slices.ContainsFunc(spec.Effects[:i], func(o *riskv1.ResponseAction_Spec_Effect) bool {
-			return isSameEffectType(o, effect)
+			return GetEffectKind(o) == GetEffectKind(effect)
 		}) {
 			return errors.Errorf("Duplicate effect types")
 		}
@@ -340,34 +336,28 @@ func ValidateReason(reason string, isRequired bool) error {
 	}
 }
 
-func ValidateSetRiskOverride(req *riskv1.SetRiskOverrideRequest) error {
-	if err := ValidateEntityRef(req.EntityRef); err != nil {
-		return err
+func IsClosingVerdict(verdict riskv1.Detection_Status_Triage_Verdict) bool {
+	switch verdict {
+	case riskv1.Detection_Status_Triage_BENIGN_POSITIVE,
+		riskv1.Detection_Status_Triage_FALSE_POSITIVE,
+		riskv1.Detection_Status_Triage_UNDETERMINED:
+		return true
+	default:
+		return false
 	}
-	if err := validateEnum("level", req.Level, corev1.RiskState_Level_name); err != nil {
-		return err
-	}
-	if err := ValidateReason(req.Reason, true); err != nil {
-		return err
-	}
-
-	return validateDuration("duration", req.Duration, time.Minute, MaxOverrideDuration)
 }
 
-func ValidateClearRiskOverride(req *riskv1.ClearRiskOverrideRequest) error {
-	if err := ValidateEntityRef(req.EntityRef); err != nil {
-		return err
-	}
-	if req.ResourceVersion == "" {
-		return errors.Errorf("The resourceVersion must be set")
+func validateOptionalEnum[T ~int32](name string, arg T, names map[int32]string) error {
+	if arg == 0 {
+		return nil
 	}
 
-	return nil
+	return validateEnum(name, arg, names)
 }
 
-func ValidateReviewDetection(req *riskv1.ReviewDetectionRequest) error {
-	if len(req.DetectionRefs) == 0 || len(req.DetectionRefs) > MaxReviewDetections {
-		return errors.Errorf("The detectionRefs must be between 1 and %d", MaxReviewDetections)
+func ValidateTriageDetection(req *riskv1.TriageDetectionRequest) error {
+	if len(req.DetectionRefs) == 0 || len(req.DetectionRefs) > MaxTriageDetections {
+		return errors.Errorf("The detectionRefs must be between 1 and %d", MaxTriageDetections)
 	}
 
 	uids := make(map[string]bool, len(req.DetectionRefs))
@@ -384,11 +374,53 @@ func ValidateReviewDetection(req *riskv1.ReviewDetectionRequest) error {
 		uids[ref.Uid] = true
 	}
 
-	if err := validateEnum("state", req.State, riskv1.Detection_Status_Review_State_name); err != nil {
+	if err := validateOptionalEnum("status", req.Status, riskv1.Detection_Status_Triage_Status_name); err != nil {
+		return err
+	}
+	if err := validateOptionalEnum("verdict", req.Verdict, riskv1.Detection_Status_Triage_Verdict_name); err != nil {
 		return err
 	}
 
+	if IsClosingVerdict(req.Verdict) && req.Status != riskv1.Detection_Status_Triage_CLOSED {
+		return errors.Errorf("The %s verdict requires the CLOSED status", req.Verdict)
+	}
+
+	if req.AssigneeRef != nil {
+		if req.Unassign {
+			return errors.Errorf("assigneeRef cannot be used with unassign")
+		}
+		if err := ValidateRef("assigneeRef", req.AssigneeRef, ucorev1.KindUser); err != nil {
+			return err
+		}
+	}
+
+	if req.Status == riskv1.Detection_Status_Triage_STATUS_UNSET &&
+		req.Verdict == riskv1.Detection_Status_Triage_VERDICT_UNSET &&
+		req.AssigneeRef == nil && !req.Unassign {
+		return errors.Errorf("Either the status, the verdict, the assigneeRef or unassign must be set")
+	}
+
 	return ValidateReason(req.Reason, false)
+}
+
+func ValidateCreateDetection(req *riskv1.CreateDetectionRequest) error {
+	if err := ValidateEntityRef(req.EntityRef); err != nil {
+		return err
+	}
+	if req.EntityRef.Kind == "" {
+		return errors.Errorf("The kind of the entityRef must be set")
+	}
+	if err := validateSeverity("severity", req.Severity); err != nil {
+		return err
+	}
+	if err := validateBaseScore(req.Severity, req.BaseScore); err != nil {
+		return err
+	}
+	if err := validateDuration("duration", req.Duration, MinRiskDuration, MaxManualDuration); err != nil {
+		return err
+	}
+
+	return ValidateReason(req.Reason, true)
 }
 
 func ValidateClusterConfigSpec(spec *riskv1.ClusterConfig_Spec) error {

@@ -8,6 +8,10 @@
                     "type": "integer",
                     "description": "TotalCount is the total number of the Detections."
                 },
+                "activeCount": {
+                    "type": "integer",
+                    "description": "ActiveCount is the number of the Detections that are currently ACTIVE."
+                },
                 "severities": {
                     "items": {
                         "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount"
@@ -16,13 +20,21 @@
                     "type": "array",
                     "description": "Severities is the number of the Detections per severity."
                 },
-                "reviewStates": {
+                "triageStatuses": {
                     "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount"
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.TriageStatusCount"
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "ReviewStates is the number of the Detections per review state."
+                    "description": "TriageStatuses is the number of the Detections per triage status."
+                },
+                "verdicts": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.GetDetectionSummaryResponse.VerdictCount"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Verdicts is the number of the Detections per verdict."
                 },
                 "topDetectionRules": {
                     "items": {
@@ -30,7 +42,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "TopDetectionRules is the list of the DetectionRules with the most Detections."
+                    "description": "TopDetectionRules is the list of the DetectionRules with the most Detections. The manual Detections are not included."
                 },
                 "topUsers": {
                     "items": {
@@ -132,38 +144,13 @@
                     ],
                     "type": "string",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Detection if it is a real threat"
+                    "description": "Severity is the impact of a Detection if it is a real threat. It also sets the range and the default value of the base score of the Detection."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Ref Count",
             "description": "RefCount is the number of the Detections of a resource"
-        },
-        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.ReviewStateCount": {
-            "properties": {
-                "state": {
-                    "enum": [
-                        "STATE_UNSET",
-                        "OPEN",
-                        "ACKNOWLEDGED",
-                        "TRUE_POSITIVE",
-                        "BENIGN_POSITIVE",
-                        "FALSE_POSITIVE"
-                    ],
-                    "type": "string",
-                    "title": "State",
-                    "description": "State is the state of the review"
-                },
-                "count": {
-                    "type": "integer",
-                    "description": "Count is the number of the Detections."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Review State Count",
-            "description": "ReviewStateCount is the number of the Detections of a review state"
         },
         "octelium.api.main.risk.v1.GetDetectionSummaryResponse.SeverityCount": {
             "properties": {
@@ -177,7 +164,7 @@
                     ],
                     "type": "string",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Detection if it is a real threat"
+                    "description": "Severity is the impact of a Detection if it is a real threat. It also sets the range and the default value of the base score of the Detection."
                 },
                 "count": {
                     "type": "integer",
@@ -188,6 +175,53 @@
             "type": "object",
             "title": "Severity Count",
             "description": "SeverityCount is the number of the Detections of a severity"
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.TriageStatusCount": {
+            "properties": {
+                "status": {
+                    "enum": [
+                        "STATUS_UNSET",
+                        "OPEN",
+                        "INVESTIGATING",
+                        "CLOSED"
+                    ],
+                    "type": "string",
+                    "title": "Status",
+                    "description": "Status is the status of an investigation"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Detections."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Triage Status Count",
+            "description": "TriageStatusCount is the number of the Detections of a triage status"
+        },
+        "octelium.api.main.risk.v1.GetDetectionSummaryResponse.VerdictCount": {
+            "properties": {
+                "verdict": {
+                    "enum": [
+                        "VERDICT_UNSET",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE",
+                        "UNDETERMINED"
+                    ],
+                    "type": "string",
+                    "title": "Verdict",
+                    "description": "Verdict is the conclusion of an investigation"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the Detections."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Verdict Count",
+            "description": "VerdictCount is the number of the Detections of a verdict"
         }
     }
 }

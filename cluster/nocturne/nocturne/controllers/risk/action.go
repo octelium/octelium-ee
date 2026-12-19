@@ -125,6 +125,7 @@ func (c *ActionController) sweep(ctx context.Context, now time.Time) error {
 	for _, state := range []riskv1.ResponseAction_Status_State{
 		riskv1.ResponseAction_Status_PENDING_APPROVAL,
 		riskv1.ResponseAction_Status_APPROVED,
+		riskv1.ResponseAction_Status_APPLYING,
 		riskv1.ResponseAction_Status_APPLIED,
 		riskv1.ResponseAction_Status_REVERTING,
 	} {
@@ -209,11 +210,23 @@ func isActionable(itm *riskv1.ResponseAction, now time.Time) bool {
 	case riskv1.ResponseAction_Status_APPLIED:
 		return isExpired(itm.Status.ExpiresAt, now)
 	case riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED,
-		riskv1.ResponseAction_Status_REVERTING:
+		riskv1.ResponseAction_Status_APPLYING, riskv1.ResponseAction_Status_REVERTING:
 		return true
 	default:
 		return false
 	}
+}
+
+func setStateErr(status *riskv1.ResponseAction_Status, err error) error {
+	var sErr *stateErr
+	if !errors.As(err, &sErr) {
+		return err
+	}
+
+	status.State = sErr.state
+	status.Message = sErr.msg
+
+	return nil
 }
 
 func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.ResponseAction, now time.Time) error {
@@ -240,28 +253,17 @@ func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.ResponseAc
 			status.Message = "The approval timed out"
 			break
 		}
-		if err := c.checkTrigger(ctx, itm); err != nil {
-			var sErr *stateErr
-			if !errors.As(err, &sErr) {
+		if _, err := c.checkPolicy(ctx, itm); err != nil {
+			if err := setStateErr(status, err); err != nil {
 				return err
 			}
-			status.State = sErr.state
-			status.Message = sErr.msg
 			break
 		}
 		return nil
 	case riskv1.ResponseAction_Status_APPROVED:
-		if err := c.apply(ctx, itm, now); err != nil {
-			var sErr *stateErr
-			if !errors.As(err, &sErr) {
-				return err
-			}
-			if err := c.deletePolicyTrigger(ctx, itm); err != nil {
-				return err
-			}
-			status.State = sErr.state
-			status.Message = sErr.msg
-		}
+		return c.start(ctx, itm, now)
+	case riskv1.ResponseAction_Status_APPLYING:
+		return c.resume(ctx, itm, now)
 	case riskv1.ResponseAction_Status_APPLIED:
 		if status.ExpiresAt == nil || !isExpired(status.ExpiresAt, now) {
 			return nil
@@ -283,49 +285,117 @@ func (c *ActionController) Reconcile(ctx context.Context, itm *riskv1.ResponseAc
 	return err
 }
 
-func (c *ActionController) checkTrigger(ctx context.Context, itm *riskv1.ResponseAction) error {
-	policyRef, triggerRef := itm.Status.ResponsePolicyRef, itm.Status.TriggerRef
-	if policyRef == nil || triggerRef == nil {
-		return nil
+func (c *ActionController) start(ctx context.Context, itm *riskv1.ResponseAction, now time.Time) error {
+	status := itm.Status
+
+	det, err := c.checkPolicy(ctx, itm)
+	if err != nil {
+		if err := setStateErr(status, err); err != nil {
+			return err
+		}
+		_, err = c.octeliumC.RiskC().UpdateResponseAction(ctx, itm)
+		return err
 	}
 
-	if triggerRef.Kind == uriskv1.KindDetection {
-		det, err := c.c.GetDetection(ctx, &metav1.GetOptions{Uid: triggerRef.Uid})
-		switch {
-		case grpcerr.IsNotFound(err):
-			return nil
-		case err != nil:
+	status.State = riskv1.ResponseAction_Status_APPLYING
+	status.StartedAt = pbutils.Timestamp(now)
+	itm, err = c.octeliumC.RiskC().UpdateResponseAction(ctx, itm)
+	if err != nil {
+		return err
+	}
+	status = itm.Status
+
+	if itm.Spec.DetectionRef != nil && status.ResponsePolicyRef != nil {
+		det, err = c.checkDetection(ctx, itm)
+		if err != nil {
+			if err := setStateErr(status, err); err != nil {
+				return err
+			}
+			_, err = c.octeliumC.RiskC().UpdateResponseAction(ctx, itm)
 			return err
-		case det.Status.IsRetracted:
-			return errCancelled("The Detection has been retracted")
-		case riskutils.IsReviewDismissed(det.Status.GetReview().GetState()):
-			return errCancelled("The Detection has been dismissed")
-		default:
-			return nil
 		}
+	}
+
+	return c.finish(ctx, itm, det, false)
+}
+
+func (c *ActionController) resume(ctx context.Context, itm *riskv1.ResponseAction, now time.Time) error {
+	if itm.Status.StartedAt == nil {
+		itm.Status.StartedAt = pbutils.Timestamp(now)
+	}
+
+	return c.finish(ctx, itm, nil, true)
+}
+
+func (c *ActionController) finish(ctx context.Context,
+	itm *riskv1.ResponseAction, det *riskv1.Detection, isResumed bool) error {
+	if err := c.apply(ctx, itm, det, isResumed); err != nil {
+		var sErr *stateErr
+		if !errors.As(err, &sErr) {
+			return err
+		}
+		if err := c.deletePolicyTrigger(ctx, itm); err != nil {
+			return err
+		}
+		itm.Status.State = sErr.state
+		itm.Status.Message = sErr.msg
+	}
+
+	_, err := c.octeliumC.RiskC().UpdateResponseAction(ctx, itm)
+	return err
+}
+
+func (c *ActionController) checkPolicy(ctx context.Context, itm *riskv1.ResponseAction) (*riskv1.Detection, error) {
+	policyRef := itm.Status.ResponsePolicyRef
+	if policyRef == nil {
+		return nil, nil
+	}
+
+	cc, err := c.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+	if err != nil {
+		return nil, err
+	}
+	if cc.Spec.GetResponse().GetIsDisabled() {
+		return nil, errCancelled("The ResponsePolicies are disabled in the ClusterConfig")
+	}
+	if enabledAt := cc.Status.GetResponseEnabledAt(); enabledAt != nil &&
+		itm.Metadata.CreatedAt.AsTime().Before(enabledAt.AsTime()) {
+		return nil, errCancelled("The ResponseAction was created before the ResponsePolicies were last enabled")
 	}
 
 	policy, err := c.octeliumC.RiskC().GetResponsePolicy(ctx, &rmetav1.GetOptions{Uid: policyRef.Uid})
-	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			return nil
-		}
-		return err
+	switch {
+	case grpcerr.IsNotFound(err):
+		return nil, errCancelled("The ResponsePolicy no longer exists")
+	case err != nil:
+		return nil, err
+	case policy.Spec.IsDisabled:
+		return nil, errCancelled("The ResponsePolicy is disabled")
+	case policy.Metadata.ResourceVersion != policyRef.ResourceVersion:
+		return nil, errCancelled("The ResponsePolicy has been updated")
 	}
 
-	risk, err := c.c.GetEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: triggerRef})
-	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			return nil
-		}
-		return err
+	if itm.Spec.DetectionRef == nil {
+		return nil, nil
 	}
 
-	if risk.Level < policy.Spec.GetTrigger().GetRiskLevel().GetMinLevel() {
-		return errCancelled("The risk of the %s has fallen below the level of the ResponsePolicy", triggerRef.Kind)
-	}
+	return c.checkDetection(ctx, itm)
+}
 
-	return nil
+func (c *ActionController) checkDetection(ctx context.Context, itm *riskv1.ResponseAction) (*riskv1.Detection, error) {
+	det, err := c.c.GetDetection(ctx, &metav1.GetOptions{Uid: itm.Spec.DetectionRef.Uid})
+	switch {
+	case grpcerr.IsNotFound(err):
+		return nil, errCancelled("The Detection no longer exists")
+	case err != nil:
+		return nil, err
+	case det.Status.ClosedAt != nil:
+		return nil, errCancelled("The Detection has been closed")
+	case det.Status.State != riskv1.Detection_Status_ACTIVE:
+		return nil, errCancelled("The Detection is %s", det.Status.State)
+	default:
+		return det, nil
+	}
 }
 
 func isProtected(cc *riskv1.ClusterConfig, usr *corev1.User) bool {
@@ -336,8 +406,37 @@ func isProtected(cc *riskv1.ClusterConfig, usr *corev1.User) bool {
 	})
 }
 
-func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction, now time.Time) error {
+func (c *ActionController) getOwnerSession(ctx context.Context,
+	itm *riskv1.ResponseAction, det *riskv1.Detection) (*corev1.Session, error) {
+	sessRef := itm.Spec.EntityRef
+	if sessRef.GetKind() != ucorev1.KindSession {
+		sessRef = det.GetStatus().GetSessionRef()
+	}
+	if sessRef == nil {
+		return nil, nil
+	}
+
+	sess, err := c.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: sessRef.Uid})
+	switch {
+	case grpcerr.IsNotFound(err):
+		return nil, nil
+	case err != nil:
+		return nil, err
+	case sess.Status.UserRef.GetUid() != itm.Status.UserRef.GetUid():
+		return nil, errFailed("The owner of the Session is not the User of the ResponseAction")
+	default:
+		return sess, nil
+	}
+}
+
+func (c *ActionController) apply(ctx context.Context,
+	itm *riskv1.ResponseAction, det *riskv1.Detection, isResumed bool) error {
 	status := itm.Status
+	startedAt := status.StartedAt.AsTime()
+
+	if _, err := c.getOwnerSession(ctx, itm, det); err != nil {
+		return err
+	}
 
 	usr, err := c.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Uid: status.UserRef.GetUid()})
 	if err != nil {
@@ -352,24 +451,20 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction
 		return err
 	}
 	if isProtected(cc, usr) {
+		if isResumed {
+			return errFailed("The User became protected while the ResponseAction was applied, it might be partially applied")
+		}
 		return errFailed("The User is protected")
-	}
-	if status.ResponsePolicyRef != nil && cc.Spec.GetResponse().GetIsDisabled() {
-		return errCancelled("The ResponsePolicies are disabled in the ClusterConfig")
-	}
-
-	if err := c.checkTrigger(ctx, itm); err != nil {
-		return err
 	}
 
 	switch itm.Spec.Effect.GetType().(type) {
 	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
-		pt, err := c.buildPolicyTrigger(ctx, itm, now.Add(riskutils.GetRestrictDuration(itm.Spec.Effect.GetRestrictAccess())))
+		pt, err := c.buildPolicyTrigger(ctx, itm,
+			startedAt.Add(riskutils.GetRestrictDuration(itm.Spec.Effect.GetRestrictAccess())))
 		if err != nil {
 			return err
 		}
 
-		appliedAt := now
 		created, err := c.octeliumC.CoreC().CreatePolicyTrigger(ctx, pt)
 		switch {
 		case err == nil:
@@ -377,9 +472,6 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction
 			created, err = c.octeliumC.CoreC().GetPolicyTrigger(ctx, &rmetav1.GetOptions{Name: pt.Metadata.Name})
 			if err != nil {
 				return err
-			}
-			if created.Metadata.CreatedAt != nil {
-				appliedAt = created.Metadata.CreatedAt.AsTime()
 			}
 		default:
 			return err
@@ -391,7 +483,7 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction
 		}
 
 		status.State = riskv1.ResponseAction_Status_APPLIED
-		status.AppliedAt = pbutils.Timestamp(appliedAt)
+		status.AppliedAt = pbutils.Timestamp(startedAt)
 		status.ExpiresAt = expiresAt
 	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_:
 		if err := c.revokeSessions(ctx, itm); err != nil {
@@ -399,27 +491,21 @@ func (c *ActionController) apply(ctx context.Context, itm *riskv1.ResponseAction
 		}
 
 		status.State = riskv1.ResponseAction_Status_COMPLETED
-		status.AppliedAt = pbutils.Timestamp(now)
+		status.AppliedAt = pbutils.Timestamp(startedAt)
 	case *riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
 		if err := c.requireReauthentication(ctx, itm, usr); err != nil {
 			return err
 		}
 
 		status.State = riskv1.ResponseAction_Status_COMPLETED
-		status.AppliedAt = pbutils.Timestamp(now)
+		status.AppliedAt = pbutils.Timestamp(startedAt)
 	default:
 		return errFailed("Unsupported effect type")
 	}
 
+	status.Message = ""
+
 	return nil
-}
-
-func getAuthorizedAt(itm *riskv1.ResponseAction) time.Time {
-	if approval := itm.Status.GetApproval(); approval.GetCreatedAt() != nil {
-		return approval.CreatedAt.AsTime()
-	}
-
-	return itm.Metadata.CreatedAt.AsTime()
 }
 
 func hasReauthenticated(sess *corev1.Session, since time.Time) bool {
@@ -451,10 +537,10 @@ func (c *ActionController) getSessions(ctx context.Context, itm *riskv1.Response
 		return nil, err
 	}
 
-	authorizedAt := getAuthorizedAt(itm)
+	startedAt := itm.Status.StartedAt.AsTime()
 
 	return slices.DeleteFunc(sessList.Items, func(sess *corev1.Session) bool {
-		return sess.Metadata.CreatedAt.AsTime().After(authorizedAt)
+		return sess.Metadata.CreatedAt.AsTime().After(startedAt)
 	}), nil
 }
 
@@ -505,12 +591,12 @@ func (c *ActionController) requireReauthentication(ctx context.Context,
 		return errFailed("The Session does not exist")
 	}
 
-	authorizedAt := getAuthorizedAt(itm)
+	startedAt := itm.Status.StartedAt.AsTime()
 
 	var errs []error
 	for _, sess := range sessions {
 		if sess.Status.AuthenticatorAction == corev1.Session_Status_AUTHENTICATION_REQUIRED ||
-			hasReauthenticated(sess, authorizedAt) {
+			hasReauthenticated(sess, startedAt) {
 			continue
 		}
 

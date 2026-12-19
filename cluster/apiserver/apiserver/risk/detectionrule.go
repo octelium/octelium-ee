@@ -11,6 +11,7 @@ package risk
 import (
 	"context"
 
+	"github.com/google/uuid"
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -20,6 +21,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 )
 
@@ -55,7 +57,7 @@ func (s *Server) CreateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 	item := &riskv1.DetectionRule{
 		Metadata: apisrvcommon.MetadataFrom(req.Metadata),
 		Spec:     req.Spec,
-		Status:   &riskv1.DetectionRule_Status{},
+		Status:   newRuleStatus(),
 	}
 
 	item, err = s.octeliumC.RiskC().CreateDetectionRule(ctx, item)
@@ -64,6 +66,31 @@ func (s *Server) CreateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 	}
 
 	return item, nil
+}
+
+func newRuleStatus() *riskv1.DetectionRule_Status {
+	return &riskv1.DetectionRule_Status{
+		Revision:  uuid.NewString(),
+		RevisedAt: pbutils.Now(),
+	}
+}
+
+func isRuleRevised(old, new *riskv1.DetectionRule_Spec) (bool, error) {
+	if old.IsDisabled && !new.IsDisabled {
+		return true, nil
+	}
+
+	oldHash, err := riskutils.GetLogicHash(old)
+	if err != nil {
+		return false, err
+	}
+
+	newHash, err := riskutils.GetLogicHash(new)
+	if err != nil {
+		return false, err
+	}
+
+	return oldHash != newHash, nil
 }
 
 func (s *Server) GetDetectionRule(ctx context.Context, req *metav1.GetOptions) (*riskv1.DetectionRule, error) {
@@ -144,8 +171,18 @@ func (s *Server) UpdateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 		return nil, err
 	}
 
+	isRevised, err := isRuleRevised(item.Spec, req.Spec)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
 	apisrvcommon.MetadataUpdate(item.Metadata, req.Metadata)
 	item.Spec = req.Spec
+	if isRevised {
+		item.Status = newRuleStatus()
+	} else if item.Status == nil {
+		item.Status = &riskv1.DetectionRule_Status{}
+	}
 
 	item, err = s.octeliumC.RiskC().UpdateDetectionRule(ctx, item)
 	if err != nil {

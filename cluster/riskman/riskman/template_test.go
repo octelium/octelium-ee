@@ -334,11 +334,14 @@ func (ts *testServer) countTemplateDetections(t *testing.T, spec *riskv1.Detecti
 	ts.insert(t, records...)
 	require.Nil(t, ts.srv.saveMatchHits(ts.ctx, ts.srv.evalMatches(ts.ctx, records, ts.srv.getActiveExprsLocked())))
 
-	m := newMerger(newTestRule("rule", spec), "", maxPreviewDetections, nil)
-	require.Nil(t, ts.srv.evaluate(ts.ctx, ts.srv.db, spec, mc, nil, testBase, testBase.Add(24*time.Hour), m))
-	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, mc, m.changed))
+	matches, err := ts.srv.evaluate(ts.ctx, ts.srv.db, spec, mc, nil, testBase, testBase.Add(24*time.Hour))
+	require.Nil(t, err)
 
-	return len(m.changed)
+	sw := newSweeper(newTestRule("rule", spec), "", testBase, maxPreviewDetections, testBase.Add(24*time.Hour))
+	sw.run(matches)
+	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, mc, sw.touched))
+
+	return len(sw.touched)
 }
 
 func TestTemplates(t *testing.T) {

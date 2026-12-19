@@ -35,7 +35,8 @@ var refKinds = map[string]string{
 	"protectedUserRefs":  ucorev1.KindUser,
 	"protectedGroupRefs": ucorev1.KindGroup,
 	"detectionRuleRef":   uriskv1.KindDetectionRule,
-	"detectionRefs":      uriskv1.KindDetection,
+	"detectionRef":       uriskv1.KindDetection,
+	"assigneeRef":        ucorev1.KindUser,
 }
 
 func walkRefs(m protoreflect.Message, fn func(name string, ref *metav1.ObjectReference) error) error {

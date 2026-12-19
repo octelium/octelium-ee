@@ -85,6 +85,8 @@ func TestDetectionRule(t *testing.T) {
 	require.Nil(t, err, "%+v", err)
 	assert.NotEmpty(t, det.Metadata.Uid)
 	assert.True(t, proto.Equal(tmpl.Spec, det.Spec))
+	assert.NotEmpty(t, det.Status.Revision)
+	assert.NotNil(t, det.Status.RevisedAt)
 
 	_, err = srv.CreateDetectionRule(ctx, &riskv1.DetectionRule{
 		Metadata: &metav1.Metadata{
@@ -112,7 +114,7 @@ func TestDetectionRule(t *testing.T) {
 
 	for _, match := range []string{"ctx.(", `"not a boolean"`} {
 		spec := proto.Clone(tmpl.Spec).(*riskv1.DetectionRule_Spec)
-		spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: match}}
+		spec.Condition = &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{Match: match}}
 		_, err = srv.CreateDetectionRule(ctx, &riskv1.DetectionRule{
 			Metadata: &metav1.Metadata{
 				Name: utilrand.GetRandomStringCanonical(8),
@@ -145,11 +147,11 @@ func TestDetectionRule(t *testing.T) {
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
 	invalid = proto.Clone(det).(*riskv1.DetectionRule)
-	invalid.Spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: "ctx.("}}
+	invalid.Spec.Condition = &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{Match: "ctx.("}}
 	_, err = srv.UpdateDetectionRule(ctx, invalid)
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
-	det.Spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{
+	det.Spec.Condition = &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{
 		Match: `ctx.authenticationLog.entry.authentication.info.downstream.ipAddress != "10.0.0.1"`,
 	}}
 
@@ -159,6 +161,37 @@ func TestDetectionRule(t *testing.T) {
 	require.Nil(t, err, "%+v", err)
 	assert.True(t, detU.Spec.IsDisabled)
 	assert.Equal(t, riskv1.Severity_CRITICAL, detU.Spec.Severity)
+	assert.NotEqual(t, det.Status.Revision, detU.Status.Revision)
+
+	revision := detU.Status.Revision
+	update := func(fn func(spec *riskv1.DetectionRule_Spec)) *riskv1.DetectionRule {
+		fn(detU.Spec)
+		detU, err = srv.UpdateDetectionRule(ctx, detU)
+		require.Nil(t, err, "%+v", err)
+		return detU
+	}
+
+	assert.Equal(t, revision, update(func(spec *riskv1.DetectionRule_Spec) {
+		spec.Severity = riskv1.Severity_MEDIUM
+		spec.Confidence = 40
+		spec.MitreTechniqueIDs = []string{"T1110"}
+		spec.MergePeriod = &metav1.Duration{Type: &metav1.Duration_Hours{Hours: 2}}
+		spec.Risk = &riskv1.DetectionRule_Spec_Risk{BaseScore: 45}
+		spec.GetSequence().Window = &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 30}}
+	}).Status.Revision)
+
+	assert.Equal(t, revision, update(func(spec *riskv1.DetectionRule_Spec) {
+		spec.IsDisabled = true
+	}).Status.Revision)
+
+	enabled := update(func(spec *riskv1.DetectionRule_Spec) {
+		spec.IsDisabled = false
+	}).Status.Revision
+	assert.NotEqual(t, revision, enabled)
+
+	assert.NotEqual(t, enabled, update(func(spec *riskv1.DetectionRule_Spec) {
+		spec.GetSequence().MinFirstCount = 6
+	}).Status.Revision)
 
 	_, err = srv.DeleteDetectionRule(ctx, &metav1.DeleteOptions{})
 	assert.True(t, grpcerr.IsInvalidArg(err))
@@ -224,11 +257,13 @@ func TestProxy(t *testing.T) {
 	require.Nil(t, err)
 	assert.Equal(t, uint32(1), resp.TotalCount)
 
-	_, err = srv.ReviewDetection(ctx, &riskv1.ReviewDetectionRequest{})
+	_, err = srv.TriageDetection(ctx, &riskv1.TriageDetectionRequest{})
 	require.Nil(t, err)
-	_, err = srv.SetRiskOverride(ctx, &riskv1.SetRiskOverrideRequest{EntityRef: &metav1.ObjectReference{Name: "alice"}})
+	_, err = srv.CreateDetection(ctx, &riskv1.CreateDetectionRequest{EntityRef: &metav1.ObjectReference{Name: "alice"}})
+	require.Nil(t, err)
+	_, err = srv.ListDetectionEvent(ctx, &riskv1.ListDetectionEventOptions{})
 	require.Nil(t, err)
 
 	assert.Equal(t, []string{"ListDetection", "GetDetection", "GetDetectionSummary", "GetStatus", "PreviewDetectionRule",
-		"ReviewDetection", "SetRiskOverride"}, c.calls)
+		"TriageDetection", "CreateDetection", "ListDetectionEvent"}, c.calls)
 }

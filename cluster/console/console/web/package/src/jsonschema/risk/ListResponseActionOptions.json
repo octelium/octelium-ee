@@ -15,6 +15,7 @@
                         "SIMULATED",
                         "PENDING_APPROVAL",
                         "APPROVED",
+                        "APPLYING",
                         "APPLIED",
                         "COMPLETED",
                         "REJECTED",
@@ -37,6 +38,11 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
                     "description": "ResponsePolicyRef filters by the ResponsePolicy."
+                },
+                "detectionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRef filters by the Detection."
                 }
             },
             "additionalProperties": false,

@@ -19,6 +19,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -27,19 +28,57 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-func (c *fakeMainC) ReviewDetection(ctx context.Context,
-	req *riskv1.ReviewDetectionRequest, opts ...grpc.CallOption) (*riskv1.DetectionList, error) {
-	c.calls = append(c.calls, "ReviewDetection")
-	return &riskv1.DetectionList{}, nil
+func (c *fakeMainC) TriageDetection(ctx context.Context,
+	req *riskv1.TriageDetectionRequest, opts ...grpc.CallOption) (*riskv1.TriageDetectionResponse, error) {
+	c.calls = append(c.calls, "TriageDetection")
+	return &riskv1.TriageDetectionResponse{}, nil
 }
 
-func (c *fakeMainC) SetRiskOverride(ctx context.Context,
-	req *riskv1.SetRiskOverrideRequest, opts ...grpc.CallOption) (*riskv1.EntityRisk, error) {
-	c.calls = append(c.calls, "SetRiskOverride")
-	return &riskv1.EntityRisk{EntityRef: req.EntityRef, Level: req.Level}, nil
+func (c *fakeMainC) CreateDetection(ctx context.Context,
+	req *riskv1.CreateDetectionRequest, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+	c.calls = append(c.calls, "CreateDetection")
+	return &riskv1.Detection{}, nil
+}
+
+func (c *fakeMainC) ListDetectionEvent(ctx context.Context,
+	req *riskv1.ListDetectionEventOptions, opts ...grpc.CallOption) (*riskv1.EventList, error) {
+	c.calls = append(c.calls, "ListDetectionEvent")
+	return &riskv1.EventList{}, nil
+}
+
+func newActorCtx(t *testing.T, tst *tests.T) context.Context {
+	ctx := context.Background()
+
+	usr, err := tst.C.OcteliumC.CoreC().CreateUser(ctx, &corev1.User{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec:   &corev1.User_Spec{Type: corev1.User_Spec_HUMAN},
+		Status: &corev1.User_Status{},
+	})
+	require.Nil(t, err)
+
+	sess, err := tst.C.OcteliumC.CoreC().CreateSession(ctx, &corev1.Session{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: &corev1.Session_Spec{
+			State: corev1.Session_Spec_ACTIVE,
+		},
+		Status: &corev1.Session_Status{
+			UserRef: umetav1.GetObjectReference(usr),
+		},
+	})
+	require.Nil(t, err)
+
+	refBytes, err := pbutils.MarshalJSON(umetav1.GetObjectReference(sess), false)
+	require.Nil(t, err)
+
+	return metadata.NewIncomingContext(ctx, metadata.Pairs("x-octelium-session-ref", string(refBytes)))
 }
 
 func newRestrictEffect() *riskv1.ResponseAction_Spec_Effect {
@@ -61,13 +100,8 @@ func newRevokeEffect() *riskv1.ResponseAction_Spec_Effect {
 func newTestResponsePolicySpec() *riskv1.ResponsePolicy_Spec {
 	return &riskv1.ResponsePolicy_Spec{
 		Mode: riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL,
-		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
-				RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
-					Kind:     riskv1.EntityRisk_USER,
-					MinLevel: corev1.RiskState_HIGH,
-				},
-			},
+		Condition: &riskv1.ResponsePolicy_Spec_Condition{
+			Type: &riskv1.ResponsePolicy_Spec_Condition_MinSeverity{MinSeverity: riskv1.Severity_HIGH},
 		},
 		Target:  riskv1.EntityRisk_USER,
 		Effects: []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
@@ -114,9 +148,13 @@ func TestResponsePolicy(t *testing.T) {
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
 	policy.Spec.Mode = riskv1.ResponsePolicy_Spec_AUTOMATIC
+	_, err = srv.UpdateResponsePolicy(ctx, policy)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	policy.Spec.Mode = riskv1.ResponsePolicy_Spec_REPORT_ONLY
 	policyU, err := srv.UpdateResponsePolicy(ctx, policy)
 	require.Nil(t, err)
-	assert.Equal(t, riskv1.ResponsePolicy_Spec_AUTOMATIC, policyU.Spec.Mode)
+	assert.Equal(t, riskv1.ResponsePolicy_Spec_REPORT_ONLY, policyU.Spec.Mode)
 
 	policyList, err := srv.ListResponsePolicy(ctx, &riskv1.ListResponsePolicyOptions{})
 	require.Nil(t, err)
@@ -216,38 +254,57 @@ func TestResponseAction(t *testing.T) {
 	})
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
-	ref := &metav1.ObjectReference{Name: restrict.Metadata.Name}
+	actorCtx := newActorCtx(t, tst)
+	getRef := func(itm *riskv1.ResponseAction) *metav1.ObjectReference {
+		return &metav1.ObjectReference{Uid: itm.Metadata.Uid, ResourceVersion: itm.Metadata.ResourceVersion}
+	}
 
-	_, err = srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{ResponseActionRef: ref})
+	_, err = srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{ResponseActionRef: getRef(restrict)})
 	assert.True(t, grpcerr.IsInvalidArg(err))
-	_, err = srv.RevertResponseAction(ctx, &riskv1.RevertResponseActionRequest{ResponseActionRef: ref})
+	_, err = srv.RevertResponseAction(actorCtx, &riskv1.RevertResponseActionRequest{ResponseActionRef: getRef(restrict)})
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
 	restrict.Status.State = riskv1.ResponseAction_Status_PENDING_APPROVAL
 	restrict.Status.ApprovalExpiresAt = pbutils.Timestamp(time.Now().Add(time.Hour))
-	_, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, restrict)
+	restrict, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, restrict)
 	require.Nil(t, err)
 
-	action, err := srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{ResponseActionRef: ref})
+	for _, ref := range []*metav1.ObjectReference{
+		{Name: restrict.Metadata.Name},
+		{Uid: restrict.Metadata.Uid},
+		{Name: restrict.Metadata.Name, ResourceVersion: restrict.Metadata.ResourceVersion},
+	} {
+		_, err = srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{ResponseActionRef: ref})
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", ref)
+	}
+
+	_, err = srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{ResponseActionRef: getRef(restrict)})
+	assert.True(t, grpcerr.IsPermissionDenied(err), "%+v", err)
+
+	action, err := srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{ResponseActionRef: getRef(restrict)})
 	require.Nil(t, err)
 	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, action.Status.State)
+	assert.NotEmpty(t, action.Status.Approval.UserRef.Uid)
 
 	action.Status.State = riskv1.ResponseAction_Status_APPLIED
-	_, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, action)
+	action, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, action)
 	require.Nil(t, err)
 
-	action, err = srv.RevertResponseAction(ctx, &riskv1.RevertResponseActionRequest{ResponseActionRef: ref, Reason: "false alarm"})
+	action, err = srv.RevertResponseAction(actorCtx, &riskv1.RevertResponseActionRequest{
+		ResponseActionRef: getRef(action),
+		Reason:            "false alarm",
+	})
 	require.Nil(t, err)
 	assert.Equal(t, riskv1.ResponseAction_Status_REVERTING, action.Status.State)
 	assert.Equal(t, "false alarm", action.Status.Reversion.Reason)
 	assert.NotNil(t, action.Status.Approval)
 
 	revoke.Status.State = riskv1.ResponseAction_Status_PENDING_APPROVAL
-	_, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, revoke)
+	revoke, err = tst.C.OcteliumC.RiskC().UpdateResponseAction(ctx, revoke)
 	require.Nil(t, err)
 
-	action, err = srv.RejectResponseAction(ctx, &riskv1.RejectResponseActionRequest{
-		ResponseActionRef: &metav1.ObjectReference{Uid: revoke.Metadata.Uid},
+	action, err = srv.RejectResponseAction(actorCtx, &riskv1.RejectResponseActionRequest{
+		ResponseActionRef: getRef(revoke),
 		Reason:            "expected",
 	})
 	require.Nil(t, err)
@@ -261,6 +318,7 @@ func TestResponseAction(t *testing.T) {
 		req   *riskv1.ListResponseActionOptions
 		count int
 	}{
+		{req: &riskv1.ListResponseActionOptions{DetectionRef: &metav1.ObjectReference{Name: "det"}}, count: 0},
 		{req: &riskv1.ListResponseActionOptions{State: riskv1.ResponseAction_Status_REJECTED}, count: 1},
 		{req: &riskv1.ListResponseActionOptions{State: riskv1.ResponseAction_Status_APPLIED}, count: 0},
 		{req: &riskv1.ListResponseActionOptions{UserRef: &metav1.ObjectReference{Uid: usr.Metadata.Uid}}, count: 2},
@@ -371,47 +429,49 @@ func TestResponsePolicyRefs(t *testing.T) {
 		})
 	}
 
-	setTrigger := func(spec *riskv1.ResponsePolicy_Spec, of ...*riskv1.ResponsePolicy_Spec_Trigger_Filter) {
-		spec.Trigger = &riskv1.ResponsePolicy_Spec_Trigger{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-					Filter: &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-						Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All_{
-							All: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All{Of: of},
-						},
-					},
-				},
+	setCondition := func(spec *riskv1.ResponsePolicy_Spec, of ...*riskv1.ResponsePolicy_Spec_Condition) {
+		spec.Condition = &riskv1.ResponsePolicy_Spec_Condition{
+			Type: &riskv1.ResponsePolicy_Spec_Condition_All_{
+				All: &riskv1.ResponsePolicy_Spec_Condition_All{Of: of},
 			},
 		}
 	}
-	ruleFilter := func(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-		return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_DetectionRuleRef{DetectionRuleRef: ref},
+	ruleCond := func(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Condition {
+		return &riskv1.ResponsePolicy_Spec_Condition{
+			Type: &riskv1.ResponsePolicy_Spec_Condition_DetectionRuleRef{DetectionRuleRef: ref},
 		}
 	}
-	matchFilter := func(match string) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-		return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Match{Match: match},
+	matchCond := func(match string) *riskv1.ResponsePolicy_Spec_Condition {
+		return &riskv1.ResponsePolicy_Spec_Condition{
+			Type: &riskv1.ResponsePolicy_Spec_Condition_Match{Match: match},
 		}
 	}
-	notFilter := func(f *riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-		return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Not{Not: f},
+	notCond := func(c *riskv1.ResponsePolicy_Spec_Condition) *riskv1.ResponsePolicy_Spec_Condition {
+		return &riskv1.ResponsePolicy_Spec_Condition{
+			Type: &riskv1.ResponsePolicy_Spec_Condition_Not{Not: c},
 		}
 	}
 	getRuleRef := func(policy *riskv1.ResponsePolicy) *metav1.ObjectReference {
-		return policy.Spec.Trigger.GetDetection().Filter.GetAll().Of[0].GetNot().GetDetectionRuleRef()
+		return policy.Spec.Condition.GetAll().Of[0].GetNot().GetDetectionRuleRef()
 	}
 
 	policy, err := create(func(spec *riskv1.ResponsePolicy_Spec) {
-		setTrigger(spec, notFilter(ruleFilter(&metav1.ObjectReference{Name: rule.Metadata.Name})),
-			matchFilter(`"contractors" in ctx.user.spec.groups`))
+		setCondition(spec, notCond(ruleCond(&metav1.ObjectReference{Name: rule.Metadata.Name})),
+			matchCond(`"contractors" in ctx.user.spec.groups`))
 		spec.Effects[0].GetRestrictAccess().AllServices = false
 		spec.Effects[0].GetRestrictAccess().NamespaceRefs = []*metav1.ObjectReference{{Name: "default"}}
 	})
 	require.Nil(t, err, "%+v", err)
 	assert.Equal(t, rule.Metadata.Uid, getRuleRef(policy).Uid)
 	assert.NotEmpty(t, policy.Spec.Effects[0].GetRestrictAccess().NamespaceRefs[0].Uid)
+
+	automatic, err := create(func(spec *riskv1.ResponsePolicy_Spec) {
+		spec.Mode = riskv1.ResponsePolicy_Spec_AUTOMATIC
+		setCondition(spec, ruleCond(&metav1.ObjectReference{Name: rule.Metadata.Name}),
+			matchCond(`ctx.detection.status.score > 70`))
+	})
+	require.Nil(t, err, "%+v", err)
+	assert.Equal(t, rule.Metadata.Uid, automatic.Spec.Condition.GetAll().Of[0].GetDetectionRuleRef().Uid)
 
 	_, err = srv.DeleteDetectionRule(ctx, &metav1.DeleteOptions{Uid: rule.Metadata.Uid})
 	require.Nil(t, err)
@@ -422,20 +482,20 @@ func TestResponsePolicyRefs(t *testing.T) {
 
 	for _, fn := range []func(spec *riskv1.ResponsePolicy_Spec){
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			setTrigger(spec, ruleFilter(&metav1.ObjectReference{Uid: rule.Metadata.Uid}))
+			setCondition(spec, ruleCond(&metav1.ObjectReference{Uid: rule.Metadata.Uid}))
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
 			spec.Effects[0].GetRestrictAccess().AllServices = false
 			spec.Effects[0].GetRestrictAccess().ServiceRefs = []*metav1.ObjectReference{{Name: "missing"}}
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			setTrigger(spec)
+			setCondition(spec)
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			setTrigger(spec, notFilter(matchFilter("ctx.(")))
+			setCondition(spec, notCond(matchCond("ctx.(")))
 		},
 		func(spec *riskv1.ResponsePolicy_Spec) {
-			spec.Trigger.GetRiskLevel().Filter = matchFilter(`"not a boolean"`)
+			spec.Condition = matchCond(`"not a boolean"`)
 		},
 	} {
 		_, err = create(fn)
@@ -474,24 +534,37 @@ func TestResponseActionApprovalDeadline(t *testing.T) {
 		return ret
 	}
 
+	actorCtx := newActorCtx(t, tst)
+
 	for _, item := range []*riskv1.ResponseAction{
 		create(pbutils.Timestamp(time.Now().Add(-time.Minute))),
 		create(nil),
 	} {
-		_, err = srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{
-			ResponseActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid},
+		_, err = srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{
+			ResponseActionRef: &metav1.ObjectReference{
+				Uid:             item.Metadata.Uid,
+				ResourceVersion: item.Metadata.ResourceVersion,
+			},
 		})
 		assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
 	}
 
 	item := create(pbutils.Timestamp(time.Now().Add(time.Minute)))
-	_, err = srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{
-		ResponseActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid, Name: "other"},
+	_, err = srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{
+		ResponseActionRef: &metav1.ObjectReference{
+			Uid:             item.Metadata.Uid,
+			Name:            "other",
+			ResourceVersion: item.Metadata.ResourceVersion,
+		},
 	})
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
-	action, err := srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{
-		ResponseActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid, Name: item.Metadata.Name},
+	action, err := srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{
+		ResponseActionRef: &metav1.ObjectReference{
+			Uid:             item.Metadata.Uid,
+			Name:            item.Metadata.Name,
+			ResourceVersion: item.Metadata.ResourceVersion,
+		},
 	})
 	require.Nil(t, err)
 	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, action.Status.State)
@@ -539,7 +612,7 @@ func TestUpdateResourceVersion(t *testing.T) {
 	require.Nil(t, err)
 
 	policyU := pbutils.Clone(policy).(*riskv1.ResponsePolicy)
-	policyU.Spec.Mode = riskv1.ResponsePolicy_Spec_AUTOMATIC
+	policyU.Spec.Mode = riskv1.ResponsePolicy_Spec_REPORT_ONLY
 	_, err = srv.UpdateResponsePolicy(ctx, policyU)
 	require.Nil(t, err)
 
@@ -557,18 +630,32 @@ func TestResponseActionDecisionChecks(t *testing.T) {
 		tst.Destroy()
 	})
 
+	c := &fakeDetectionC{
+		state: riskv1.Detection_Status_ACTIVE,
+	}
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		c:         c,
 	}
+	actorCtx := newActorCtx(t, tst)
 
-	create := func(policyRef *metav1.ObjectReference) *riskv1.ResponseAction {
+	policy, err := srv.CreateResponsePolicy(ctx, &riskv1.ResponsePolicy{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: newTestResponsePolicySpec(),
+	})
+	require.Nil(t, err)
+
+	create := func(policyRef *metav1.ObjectReference, detectionRef *metav1.ObjectReference) *riskv1.ResponseAction {
 		ret, err := tst.C.OcteliumC.RiskC().CreateResponseAction(ctx, &riskv1.ResponseAction{
 			Metadata: &metav1.Metadata{
 				Name: utilrand.GetRandomStringCanonical(8),
 			},
 			Spec: &riskv1.ResponseAction_Spec{
-				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Name: "alice"},
-				Effect:    newRestrictEffect(),
+				EntityRef:    &metav1.ObjectReference{Kind: ucorev1.KindUser, Name: "alice"},
+				Effect:       newRestrictEffect(),
+				DetectionRef: detectionRef,
 			},
 			Status: &riskv1.ResponseAction_Status{
 				State:             riskv1.ResponseAction_Status_PENDING_APPROVAL,
@@ -580,31 +667,48 @@ func TestResponseActionDecisionChecks(t *testing.T) {
 		return ret
 	}
 	approve := func(item *riskv1.ResponseAction, version string) (*riskv1.ResponseAction, error) {
-		return srv.ApproveResponseAction(ctx, &riskv1.ApproveResponseActionRequest{
+		return srv.ApproveResponseAction(actorCtx, &riskv1.ApproveResponseActionRequest{
 			ResponseActionRef: &metav1.ObjectReference{Uid: item.Metadata.Uid, ResourceVersion: version},
 		})
 	}
 	setDisabled := func(isDisabled bool) {
-		cc, err := tst.C.OcteliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+		cc, err := srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
 		require.Nil(t, err)
 		cc.Spec.Response = &riskv1.ClusterConfig_Spec_Response{IsDisabled: isDisabled}
-		_, err = tst.C.OcteliumC.RiskC().UpdateClusterConfig(ctx, cc)
+		_, err = srv.UpdateClusterConfig(ctx, cc)
 		require.Nil(t, err)
 	}
 
-	policyRef := &metav1.ObjectReference{Name: "policy"}
-	item := create(policyRef)
+	policyRef := umetav1.GetObjectReference(policy)
+	detectionRef := &metav1.ObjectReference{Uid: "det-uid", Name: "det"}
+
+	item := create(policyRef, detectionRef)
 
 	setDisabled(true)
-	_, err = approve(item, "")
+	_, err = approve(item, item.Metadata.ResourceVersion)
 	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
-	_, err = approve(create(nil), "")
+	manual := create(nil, nil)
+	_, err = approve(manual, manual.Metadata.ResourceVersion)
 	assert.Nil(t, err)
-	_, err = srv.RejectResponseAction(ctx, &riskv1.RejectResponseActionRequest{
-		ResponseActionRef: &metav1.ObjectReference{Uid: create(policyRef).Metadata.Uid},
+	rejected := create(policyRef, detectionRef)
+	_, err = srv.RejectResponseAction(actorCtx, &riskv1.RejectResponseActionRequest{
+		ResponseActionRef: &metav1.ObjectReference{
+			Uid:             rejected.Metadata.Uid,
+			ResourceVersion: rejected.Metadata.ResourceVersion,
+		},
 	})
 	assert.Nil(t, err)
 	setDisabled(false)
+
+	cc, err := srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
+	require.Nil(t, err)
+	require.NotNil(t, cc.Status.ResponseEnabledAt)
+	assert.False(t, cc.Status.ResponseEnabledAt.AsTime().Before(item.Metadata.CreatedAt.AsTime()))
+
+	_, err = approve(item, item.Metadata.ResourceVersion)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	item = create(policyRef, detectionRef)
 
 	version := item.Metadata.ResourceVersion
 	item.Status.Message = "updated"
@@ -612,7 +716,56 @@ func TestResponseActionDecisionChecks(t *testing.T) {
 	require.Nil(t, err)
 	_, err = approve(item, version)
 	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	c.state = riskv1.Detection_Status_CLOSED
+	_, err = approve(item, item.Metadata.ResourceVersion)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	c.state = riskv1.Detection_Status_ACTIVE
+	c.closedAt = pbutils.Now()
+	_, err = approve(item, item.Metadata.ResourceVersion)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	c.closedAt = nil
+
+	c.isNotFound = true
+	_, err = approve(item, item.Metadata.ResourceVersion)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+	c.isNotFound = false
+
+	stale := create(&metav1.ObjectReference{Uid: policy.Metadata.Uid, ResourceVersion: "stale"}, detectionRef)
+	_, err = approve(stale, stale.Metadata.ResourceVersion)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
 	item, err = approve(item, item.Metadata.ResourceVersion)
 	require.Nil(t, err)
 	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, item.Status.State)
+
+	policy.Spec.IsDisabled = true
+	policy, err = srv.UpdateResponsePolicy(ctx, policy)
+	require.Nil(t, err)
+	disabled := create(umetav1.GetObjectReference(policy), detectionRef)
+	_, err = approve(disabled, disabled.Metadata.ResourceVersion)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+}
+
+type fakeDetectionC struct {
+	riskv1.MainServiceClient
+	state      riskv1.Detection_Status_State
+	closedAt   *timestamppb.Timestamp
+	isNotFound bool
+}
+
+func (c *fakeDetectionC) GetDetection(ctx context.Context,
+	req *metav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+	if c.isNotFound {
+		return nil, grpcutils.NotFound("Not found")
+	}
+
+	return &riskv1.Detection{
+		Metadata: &metav1.Metadata{Uid: req.Uid},
+		Status: &riskv1.Detection_Status{
+			State:    c.state,
+			ClosedAt: c.closedAt,
+		},
+	}, nil
 }

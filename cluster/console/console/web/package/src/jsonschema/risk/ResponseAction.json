@@ -297,13 +297,10 @@
                     "type": "string",
                     "description": "Reason is why the ResponseAction is created."
                 },
-                "detectionRefs": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
-                    },
+                "detectionRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "type": "array",
-                    "description": "DetectionRefs is the list of the references of the Detections that the ResponseAction responds to. It can include up to 20 Detections."
+                    "description": "DetectionRef is the reference of the Detection that the ResponseAction responds to. A ResponseAction of a ResponsePolicy is CANCELLED if the Detection is no longer ACTIVE before the effect starts to be applied. It is only informational for the ResponseActions that are created by the Users."
                 }
             },
             "additionalProperties": false,
@@ -380,14 +377,14 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Require Reauthentication",
-            "description": "RequireReauthentication requires the Session, or all the Sessions of the User that were created before the ResponseAction was created or approved, to authenticate again with an Authenticator before any further access. It only applies to the HUMAN Users that have at least one Authenticator. It cannot be reverted."
+            "description": "RequireReauthentication requires the Session, or all the Sessions of the User that were created before the effect started to be applied, to authenticate again with an Authenticator before any further access. It only applies to the HUMAN Users that have at least one Authenticator. It cannot be reverted."
         },
         "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess": {
             "properties": {
                 "duration": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "Duration is how long the access is restricted. It defaults to 1 hour and it cannot be longer than 7 days."
+                    "description": "Duration is how long the access is restricted, starting when the effect starts to be applied. It defaults to 1 hour and it cannot be longer than 7 days."
                 },
                 "serviceRefs": {
                     "items": {
@@ -419,7 +416,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Revoke Sessions",
-            "description": "RevokeSessions deletes the Session, or all the Sessions of the User that were created before the ResponseAction was created or approved. It cannot be reverted."
+            "description": "RevokeSessions deletes the Session, or all the Sessions of the User that were created before the effect started to be applied. It cannot be reverted."
         },
         "octelium.api.main.risk.v1.ResponseAction.Status": {
             "properties": {
@@ -429,6 +426,7 @@
                         "SIMULATED",
                         "PENDING_APPROVAL",
                         "APPROVED",
+                        "APPLYING",
                         "APPLIED",
                         "COMPLETED",
                         "REJECTED",
@@ -471,6 +469,11 @@
                     "additionalProperties": false,
                     "description": "Approval is the decision that approved or rejected the ResponseAction, if any."
                 },
+                "startedAt": {
+                    "type": "string",
+                    "description": "StartedAt is the time at which the effect started to be applied. The Sessions that are created after it are not affected and the Duration of a RestrictAccess starts from it.",
+                    "format": "date-time"
+                },
                 "appliedAt": {
                     "type": "string",
                     "description": "AppliedAt is the time at which the effect was applied.",
@@ -485,11 +488,6 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Status.Decision",
                     "additionalProperties": false,
                     "description": "Reversion is the decision that reverted the ResponseAction, if any."
-                },
-                "triggerRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "TriggerRef is the reference of what triggered the ResponsePolicy. It is the User or the Session whose risk reached the level or the Detection."
                 }
             },
             "additionalProperties": false,

@@ -24,70 +24,70 @@ func minutes(arg uint32) *metav1.Duration {
 	}
 }
 
-func matchAll(of ...*riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_All_{
-			All: &riskv1.EventFilter_All{
+func matchAll(of ...*riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_All_{
+			All: &riskv1.DetectionRule_Spec_Condition_All{
 				Of: of,
 			},
 		},
 	}
 }
 
-func matchAny(of ...*riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Any_{
-			Any: &riskv1.EventFilter_Any{
+func matchAny(of ...*riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Any_{
+			Any: &riskv1.DetectionRule_Spec_Condition_Any{
 				Of: of,
 			},
 		},
 	}
 }
 
-func matchKind(arg riskv1.Event_Kind) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Kind{
+func matchKind(arg riskv1.Event_Kind) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Kind{
 			Kind: arg,
 		},
 	}
 }
 
-func matchOutcome(arg riskv1.Event_Outcome) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Outcome{
+func matchOutcome(arg riskv1.Event_Outcome) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Outcome{
 			Outcome: arg,
 		},
 	}
 }
 
-func matchMode(arg corev1.Service_Spec_Mode) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Mode{
+func matchMode(arg corev1.Service_Spec_Mode) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Mode{
 			Mode: arg,
 		},
 	}
 }
 
-func matchFlag(arg riskv1.Event_Flag) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Flag{
+func matchFlag(arg riskv1.Event_Flag) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Flag{
 			Flag: arg,
 		},
 	}
 }
 
-func matchUserType(arg corev1.User_Spec_Type) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_UserType{
+func matchUserType(arg corev1.User_Spec_Type) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_UserType{
 			UserType: arg,
 		},
 	}
 }
 
-func matchCode(min, max int32) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Code{
-			Code: &riskv1.EventFilter_CodeRange{
+func matchCode(min, max int32) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Code{
+			Code: &riskv1.DetectionRule_Spec_Condition_CodeRange{
 				Min: min,
 				Max: max,
 			},
@@ -95,11 +95,11 @@ func matchCode(min, max int32) *riskv1.EventFilter {
 	}
 }
 
-func matchReason[T interface{ String() string }](arg T) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Reason{
-			Reason: &riskv1.EventFilter_StringMatch{
-				Type: &riskv1.EventFilter_StringMatch_Exact{
+func matchReason[T interface{ String() string }](arg T) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Reason{
+			Reason: &riskv1.DetectionRule_Spec_Condition_StringMatch{
+				Type: &riskv1.DetectionRule_Spec_Condition_StringMatch_Exact{
 					Exact: arg.String(),
 				},
 			},
@@ -107,26 +107,27 @@ func matchReason[T interface{ String() string }](arg T) *riskv1.EventFilter {
 	}
 }
 
-func matchCEL(arg string) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Match{
+func matchCEL(arg string) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Match{
 			Match: arg,
 		},
 	}
 }
 
-func matchNot(arg *riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Not{
+func matchNot(arg *riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Not{
 			Not: arg,
 		},
 	}
 }
 
-func matchDeniedByPolicy() *riskv1.EventFilter {
+func matchDeniedByPolicy() *riskv1.DetectionRule_Spec_Condition {
 	return matchAll(
 		matchKind(riskv1.Event_ACCESS),
 		matchOutcome(riskv1.Event_DENIED),
+		matchNot(matchFlag(riskv1.Event_RESPONSE_DENIED)),
 		matchAny(
 			matchReason(corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH),
 			matchReason(corev1.AccessLog_Entry_Common_Reason_NO_POLICY_MATCH),
@@ -185,7 +186,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1110", "T1078"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchCEL(`ctx.authenticationLog.entry.authentication.info.type == "AUTHENTICATOR"`),
 			),
@@ -212,7 +213,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1110"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchOutcome(riskv1.Event_FAILURE),
 				matchAny(
@@ -233,7 +234,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1110"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchOutcome(riskv1.Event_FAILURE),
 				matchNot(matchAny(
@@ -253,7 +254,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1078", "T1550.001"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchOutcome(riskv1.Event_FAILURE),
 				matchReason(enterprisev1.AuthenticationLog_Entry_Failure_REVOKED_CREDENTIAL),
@@ -271,7 +272,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1078"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchOutcome(riskv1.Event_FAILURE),
 				matchAny(
@@ -293,7 +294,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1078"},
-			Filter:            matchUserType(corev1.User_Spec_HUMAN),
+			Condition:         matchUserType(corev1.User_Spec_HUMAN),
 			Risk:              userRisk(),
 			Type: &riskv1.DetectionRule_Spec_ImpossibleTravel_{
 				ImpossibleTravel: &riskv1.DetectionRule_Spec_ImpossibleTravel{},
@@ -308,7 +309,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1078"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchOutcome(riskv1.Event_SUCCESS),
 			),
@@ -324,7 +325,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1078", "T1550.001"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUTHENTICATION),
 				matchOutcome(riskv1.Event_SUCCESS),
 				matchUserType(corev1.User_Spec_WORKLOAD),
@@ -341,7 +342,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1046"},
-			Filter:            matchDeniedByPolicy(),
+			Condition:         matchDeniedByPolicy(),
 			Risk:              userRisk(),
 			Type:              countDistinct(riskv1.Event_SERVICE, 5, 15, riskv1.Event_USER),
 		},
@@ -354,7 +355,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1046"},
-			Filter:            matchDeniedByPolicy(),
+			Condition:         matchDeniedByPolicy(),
 			Risk:              userRisk(),
 			Type:              countEvents(50, 10, riskv1.Event_USER, riskv1.Event_SERVICE),
 		},
@@ -367,7 +368,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1078", "T1021"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_ACCESS),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchUserType(corev1.User_Spec_WORKLOAD),
@@ -384,7 +385,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1021"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_ACCESS),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchAny(
@@ -406,7 +407,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1021.004", "T1059.004"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_SSH),
 				matchUserType(corev1.User_Spec_WORKLOAD),
 				matchCEL(`ctx.accessLog.entry.info.ssh.type == "SESSION_REQUEST_SHELL"`),
@@ -424,7 +425,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1609"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_KUBERNETES),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchCEL(`ctx.accessLog.entry.info.kubernetes.resource == "pods" && ctx.accessLog.entry.info.kubernetes.namespace == "kube-system" && ctx.accessLog.entry.info.kubernetes.subresource in ["exec", "attach", "ephemeralcontainers"]`),
@@ -441,7 +442,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1552.007"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_KUBERNETES),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchCode(200, 299),
@@ -460,7 +461,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1098.006"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_KUBERNETES),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchCode(200, 299),
@@ -478,7 +479,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1485"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_KUBERNETES),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchCode(200, 299),
@@ -496,7 +497,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1213.006"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_POSTGRES),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchUserType(corev1.User_Spec_HUMAN),
@@ -514,7 +515,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1595.003"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchAny(
 					matchMode(corev1.Service_Spec_HTTP),
 					matchMode(corev1.Service_Spec_WEB),
@@ -537,7 +538,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1595.002"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchAny(
 					matchMode(corev1.Service_Spec_HTTP),
 					matchMode(corev1.Service_Spec_WEB),
@@ -556,7 +557,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1213"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchAny(
 					matchMode(corev1.Service_Spec_HTTP),
 					matchMode(corev1.Service_Spec_WEB),
@@ -578,7 +579,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1552.005"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchAny(
 					matchMode(corev1.Service_Spec_SSH),
 					matchMode(corev1.Service_Spec_SOCKS5),
@@ -597,7 +598,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1071.004", "T1572"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_DNS),
 				matchCEL(`size(ctx.accessLog.entry.info.dns.name) >= 100`),
 			),
@@ -613,7 +614,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1699"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_LLM),
 				matchAny(
 					matchFlag(riskv1.Event_GUARDRAIL_DENIED),
@@ -632,7 +633,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1496.004"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_LLM),
 				matchFlag(riskv1.Event_TOKEN_RATE_LIMITED),
 			),
@@ -647,12 +648,13 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Description: "The Policies or the guardrails of the MCP Services block at least 5 tool calls of a User within 30 minutes. It can be an AI agent that was manipulated into calling tools that it must not use. An agent whose tools are not all allowed yet also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_MEDIUM,
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_MCP),
 				matchAny(
 					matchOutcome(riskv1.Event_DENIED),
 					matchCode(-40005, -40005),
 				),
+				matchNot(matchFlag(riskv1.Event_RESPONSE_DENIED)),
 				matchCEL(`ctx.accessLog.entry.info.mcp.method == "tools/call"`),
 			),
 			Risk: userRisk(),
@@ -667,7 +669,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1485"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_MCP),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchCEL(`ctx.accessLog.entry.info.mcp.method == "tools/call" && ctx.accessLog.entry.info.mcp.name.matches("(?i)(delete|destroy|purge|truncate|terminate|wipe|drop[_-]?(table|database|schema|collection|index))")`),
@@ -683,7 +685,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Description: "A User receives at least 20 tool or protocol errors from the same MCP Service within an hour. It can be an AI agent in a loop or someone who probes the tools. The errors of the requests that Octelium itself blocks are not counted. A broken MCP client or tool also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity: riskv1.Severity_LOW,
-			Filter: matchAll(
+			Condition: matchAll(
 				matchMode(corev1.Service_Spec_MCP),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchAny(
@@ -704,7 +706,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_HIGH,
 			MitreTechniqueIDs: []string{"T1485", "T1531"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUDIT),
 				matchCEL(`ctx.auditLog.entry.method.startsWith("Delete")`),
 			),
@@ -720,7 +722,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1484.002"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUDIT),
 				matchCEL(`ctx.auditLog.entry.method in ["CreateIdentityProvider", "UpdateIdentityProvider", "CreateDirectoryProvider", "UpdateDirectoryProvider"]`),
 			),
@@ -736,7 +738,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1556.006"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUDIT),
 				matchCEL(`ctx.auditLog.entry.method == "DeleteAuthenticator"`),
 			),
@@ -752,7 +754,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1078", "T1098"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchDeniedByPolicy(),
 				matchMode(corev1.Service_Spec_GRPC),
 				matchCEL(`ctx.accessLog.entry.info.grpc.package.startsWith("octelium.api.main.") && ctx.accessLog.entry.info.grpc.method.matches("^(Create|Update|Delete|Generate)")`),
@@ -769,7 +771,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1685"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_ACCESS),
 				matchOutcome(riskv1.Event_ALLOWED),
 				matchMode(corev1.Service_Spec_GRPC),
@@ -788,7 +790,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1685.002"},
-			Filter: matchAll(
+			Condition: matchAll(
 				matchKind(riskv1.Event_AUDIT),
 				matchCEL(`ctx.auditLog.entry.method in ["UpdateCollectorExporter", "DeleteCollectorExporter"]`),
 			),

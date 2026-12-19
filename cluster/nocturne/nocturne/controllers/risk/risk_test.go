@@ -308,7 +308,7 @@ func TestActionProtectionAndApproval(t *testing.T) {
 	automatic := e.createAction(t, spec, &riskv1.ResponseAction_Status{
 		State:             riskv1.ResponseAction_Status_APPROVED,
 		UserRef:           umetav1.GetObjectReference(usr),
-		ResponsePolicyRef: &metav1.ObjectReference{Name: "policy"},
+		ResponsePolicyRef: umetav1.GetObjectReference(e.createPolicy(t)),
 	})
 	automatic = e.reconcile(t, ctl, automatic, now)
 	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, automatic.Status.State)
@@ -341,10 +341,14 @@ type fakeMainC struct {
 	extra      []*riskv1.EntityRisk
 	detections []*riskv1.Detection
 	err        error
+	onGet      func()
 }
 
 func (c *fakeMainC) GetDetection(ctx context.Context,
 	req *metav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+	if c.onGet != nil {
+		c.onGet()
+	}
 	if c.err != nil {
 		return nil, c.err
 	}
@@ -391,16 +395,19 @@ func TestPublisher(t *testing.T) {
 			{
 				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
 				Level:     corev1.RiskState_HIGH,
+				Score:     65,
 				ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 			},
 			{
 				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindSession, Uid: sess.Metadata.Uid},
 				Level:     corev1.RiskState_CRITICAL,
+				Score:     90,
 				ExpiresAt: pbutils.Timestamp(now.Add(time.Minute)),
 			},
 			{
 				EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: "5f9b2c57-3a46-4f43-9a37-4a3a8f6c1c11"},
 				Level:     corev1.RiskState_LOW,
+				Score:     15,
 				ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 			},
 		},
@@ -427,6 +434,7 @@ func TestPublisher(t *testing.T) {
 	usrRisk, sessRisk := getRisks()
 	require.NotNil(t, usrRisk)
 	assert.Equal(t, corev1.RiskState_HIGH, usrRisk.Level)
+	assert.Equal(t, uint32(65), usrRisk.Score)
 	assert.Equal(t, now.Add(time.Hour).Unix(), usrRisk.ExpiresAt.AsTime().Unix())
 	require.NotNil(t, sessRisk)
 	assert.Equal(t, corev1.RiskState_CRITICAL, sessRisk.Level)
@@ -467,6 +475,7 @@ func TestPublisherWrites(t *testing.T) {
 	item := &riskv1.EntityRisk{
 		EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
 		Level:     corev1.RiskState_HIGH,
+		Score:     65,
 	}
 	p := newPublisher(e.octeliumC, &fakeMainC{items: []*riskv1.EntityRisk{item}})
 
@@ -494,11 +503,15 @@ func TestNeedsRiskUpdate(t *testing.T) {
 	getRisk := func(level corev1.RiskState_Level, expiresAt time.Time) *corev1.RiskState {
 		return &corev1.RiskState{
 			Level:     level,
+			Score:     65,
 			ExpiresAt: pbutils.Timestamp(expiresAt),
 		}
 	}
 
 	cur := getRisk(corev1.RiskState_HIGH, now.Add(time.Hour))
+	lower := getRisk(corev1.RiskState_HIGH, now.Add(time.Hour))
+	lower.Score = 51
+	assert.True(t, needsRiskUpdate(cur, lower, now))
 
 	assert.False(t, needsRiskUpdate(nil, nil, now))
 	assert.True(t, needsRiskUpdate(cur, nil, now))
@@ -555,17 +568,22 @@ func TestActionRetryExistingTrigger(t *testing.T) {
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	action := newRestrictAction(e, t, usr)
+	action := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:     riskv1.ResponseAction_Status_APPLYING,
+		UserRef:   umetav1.GetObjectReference(usr),
+		StartedAt: pbutils.Timestamp(now),
+	})
 
 	pt, err := ctl.buildPolicyTrigger(e.ctx, action, now.Add(time.Hour))
 	require.Nil(t, err)
-	pt, err = e.octeliumC.CoreC().CreatePolicyTrigger(e.ctx, pt)
+	_, err = e.octeliumC.CoreC().CreatePolicyTrigger(e.ctx, pt)
 	require.Nil(t, err)
 
 	action = e.reconcile(t, ctl, action, now.Add(5*time.Minute))
 	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State)
 	assert.Equal(t, now.Add(time.Hour).UnixMicro(), action.Status.ExpiresAt.AsTime().UnixMicro())
-	assert.Equal(t, pt.Metadata.CreatedAt.AsTime(), action.Status.AppliedAt.AsTime())
+	assert.Equal(t, now.UnixMicro(), action.Status.AppliedAt.AsTime().UnixMicro())
+	assert.Equal(t, now.UnixMicro(), action.Status.StartedAt.AsTime().UnixMicro())
 }
 
 func TestActionSweep(t *testing.T) {
@@ -600,6 +618,7 @@ func TestPublisherRecheck(t *testing.T) {
 	item := &riskv1.EntityRisk{
 		EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
 		Level:     corev1.RiskState_HIGH,
+		Score:     65,
 		ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
 	}
 	fakeC := &fakeMainC{items: []*riskv1.EntityRisk{item}}
@@ -628,7 +647,6 @@ func TestPublisherRecheck(t *testing.T) {
 func TestActionUserSessions(t *testing.T) {
 	e := newTstEnv(t)
 	ctl := newActionController(e.octeliumC, nil)
-	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	other := e.createSession(t, e.createUser(t, corev1.User_Spec_HUMAN))
@@ -636,6 +654,7 @@ func TestActionUserSessions(t *testing.T) {
 	for range 3 {
 		sessions = append(sessions, e.createSession(t, usr))
 	}
+	now := time.Now()
 
 	_, err := e.octeliumC.CoreC().CreateAuthenticator(e.ctx, &corev1.Authenticator{
 		Metadata: &metav1.Metadata{
@@ -755,7 +774,6 @@ func (e *tstEnv) createAuthenticator(t *testing.T, usr *corev1.User) *corev1.Aut
 func TestActionRetryRevokeSessions(t *testing.T) {
 	e := newTstEnv(t)
 	ctl := newActionController(e.octeliumC, nil)
-	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 
@@ -768,40 +786,37 @@ func TestActionRetryRevokeSessions(t *testing.T) {
 	}
 
 	old := e.createSession(t, usr)
-	action := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	require.Nil(t, ctl.apply(e.ctx, action, now))
-	assert.False(t, hasSession(old))
-
+	startedAt := time.Now()
 	fresh := e.createSession(t, usr)
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+
+	action := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:     riskv1.ResponseAction_Status_APPLYING,
+		UserRef:   umetav1.GetObjectReference(usr),
+		StartedAt: pbutils.Timestamp(startedAt),
+	})
+	action = e.reconcile(t, ctl, action, time.Now())
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, action.Status.State)
+	assert.Equal(t, startedAt.UnixMicro(), action.Status.StartedAt.AsTime().UnixMicro())
+	assert.False(t, hasSession(old))
 	assert.True(t, hasSession(fresh))
 
 	action = e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_PENDING_APPROVAL,
+		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
-	beforeApproval := e.createSession(t, usr)
-	action.Status.State = riskv1.ResponseAction_Status_APPROVED
-	action.Status.Approval = &riskv1.ResponseAction_Status_Decision{
-		CreatedAt: pbutils.Now(),
-	}
-	action, err := e.octeliumC.RiskC().UpdateResponseAction(e.ctx, action)
-	require.Nil(t, err)
-	afterApproval := e.createSession(t, usr)
+	now := time.Now()
+	afterStart := e.createSession(t, usr)
 
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	action = e.reconcile(t, ctl, action, now)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, action.Status.State)
+	assert.Equal(t, now.UnixMicro(), action.Status.StartedAt.AsTime().UnixMicro())
 	assert.False(t, hasSession(fresh))
-	assert.False(t, hasSession(beforeApproval))
-	assert.True(t, hasSession(afterApproval))
+	assert.True(t, hasSession(afterStart))
 }
 
 func TestActionRetryReauthentication(t *testing.T) {
 	e := newTstEnv(t)
 	ctl := newActionController(e.octeliumC, nil)
-	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	authn := e.createAuthenticator(t, usr)
@@ -814,10 +829,11 @@ func TestActionRetryReauthentication(t *testing.T) {
 	}
 
 	action := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
+		State:     riskv1.ResponseAction_Status_APPLYING,
+		UserRef:   umetav1.GetObjectReference(usr),
+		StartedAt: pbutils.Now(),
 	})
-	require.Nil(t, ctl.apply(e.ctx, action, now))
+	require.Nil(t, ctl.apply(e.ctx, action, nil, true))
 
 	completed = getSession(completed)
 	require.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, completed.Status.AuthenticatorAction)
@@ -845,7 +861,7 @@ func TestActionRetryReauthentication(t *testing.T) {
 	require.Nil(t, err)
 	fresh := e.createSession(t, usr)
 
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, time.Now()).Status.State)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(completed).Status.AuthenticatorAction)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(fresh).Status.AuthenticatorAction)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(outstanding).Status.AuthenticatorAction)
@@ -854,19 +870,23 @@ func TestActionRetryReauthentication(t *testing.T) {
 		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
 	})
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, now).Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, time.Now()).Status.State)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(completed).Status.AuthenticatorAction)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(fresh).Status.AuthenticatorAction)
 }
 
-func TestActionFailedRemovesTrigger(t *testing.T) {
+func TestActionResumeProtected(t *testing.T) {
 	e := newTstEnv(t)
 	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	action := newRestrictAction(e, t, usr)
-	require.Nil(t, ctl.apply(e.ctx, action, now))
+	action := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:     riskv1.ResponseAction_Status_APPLYING,
+		UserRef:   umetav1.GetObjectReference(usr),
+		StartedAt: pbutils.Timestamp(now),
+	})
+	require.Nil(t, ctl.apply(e.ctx, action, nil, true))
 
 	_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
 	require.Nil(t, err)
@@ -879,11 +899,46 @@ func TestActionFailedRemovesTrigger(t *testing.T) {
 	_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
 	require.Nil(t, err)
 
-	action = e.reconcile(t, ctl, action, now)
+	action = e.reconcile(t, ctl, action, now.Add(time.Minute))
 	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
-	assert.Equal(t, "The User is protected", action.Status.Message)
+	assert.Equal(t,
+		"The User became protected while the ResponseAction was applied, it might be partially applied",
+		action.Status.Message)
 	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
 	assert.True(t, grpcerr.IsNotFound(err))
+}
+
+func TestActionSessionOwner(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := newActionController(e.octeliumC, nil)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	sess := e.createSession(t, e.createUser(t, corev1.User_Spec_HUMAN))
+
+	action := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(sess)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	action = e.reconcile(t, ctl, action, now)
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
+	assert.Equal(t, "The owner of the Session is not the User of the ResponseAction", action.Status.Message)
+
+	det := &riskv1.Detection{
+		Metadata: &metav1.Metadata{Uid: "det-1"},
+		Status: &riskv1.Detection_Status{
+			State:      riskv1.Detection_Status_ACTIVE,
+			SessionRef: umetav1.GetObjectReference(sess),
+		},
+	}
+	assert.NotNil(t, ctl.apply(e.ctx, &riskv1.ResponseAction{
+		Metadata: action.Metadata,
+		Spec:     newRestrictSpec(umetav1.GetObjectReference(usr)),
+		Status: &riskv1.ResponseAction_Status{
+			UserRef:   umetav1.GetObjectReference(usr),
+			StartedAt: pbutils.Timestamp(now),
+		},
+	}, det, false))
 }
 
 type failListRiskC struct {
@@ -994,7 +1049,7 @@ func TestPublisherSyncMany(t *testing.T) {
 	assert.NotNil(t, p.published[getKey(umetav1.GetObjectReference(sess))])
 }
 
-func (e *tstEnv) createPolicy(t *testing.T, trigger *riskv1.ResponsePolicy_Spec_Trigger) *riskv1.ResponsePolicy {
+func (e *tstEnv) createPolicy(t *testing.T) *riskv1.ResponsePolicy {
 	t.Helper()
 
 	ret, err := e.octeliumC.RiskC().CreateResponsePolicy(e.ctx, &riskv1.ResponsePolicy{
@@ -1002,9 +1057,11 @@ func (e *tstEnv) createPolicy(t *testing.T, trigger *riskv1.ResponsePolicy_Spec_
 			Name: utilrand.GetRandomStringCanonical(8),
 		},
 		Spec: &riskv1.ResponsePolicy_Spec{
-			Mode:    riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL,
-			Trigger: trigger,
-			Target:  riskv1.EntityRisk_USER,
+			Mode: riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL,
+			Condition: &riskv1.ResponsePolicy_Spec_Condition{
+				Type: &riskv1.ResponsePolicy_Spec_Condition_MinSeverity{MinSeverity: riskv1.Severity_LOW},
+			},
+			Target: riskv1.EntityRisk_USER,
 		},
 		Status: &riskv1.ResponsePolicy_Status{},
 	})
@@ -1023,15 +1080,28 @@ func (e *tstEnv) setResponseDisabled(t *testing.T, isDisabled bool) {
 	require.Nil(t, err)
 }
 
-func TestActionTriggerDetection(t *testing.T) {
+func (e *tstEnv) createPolicyAction(t *testing.T, usr *corev1.User, policy *riskv1.ResponsePolicy,
+	state riskv1.ResponseAction_Status_State, now time.Time) *riskv1.ResponseAction {
+	t.Helper()
+
+	spec := newRestrictSpec(umetav1.GetObjectReference(usr))
+	spec.DetectionRef = &metav1.ObjectReference{Kind: uriskv1.KindDetection, Uid: "det-1"}
+
+	return e.createAction(t, spec, &riskv1.ResponseAction_Status{
+		State:             state,
+		UserRef:           umetav1.GetObjectReference(usr),
+		ResponsePolicyRef: umetav1.GetObjectReference(policy),
+		ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+	})
+}
+
+func TestActionCheckDetection(t *testing.T) {
 	e := newTstEnv(t)
 	now := time.Now()
 
 	det := &riskv1.Detection{
 		Metadata: &metav1.Metadata{Uid: "det-1"},
-		Status: &riskv1.Detection_Status{
-			Review: &riskv1.Detection_Status_Review{},
-		},
+		Status:   &riskv1.Detection_Status{},
 	}
 	mainC := &fakeMainC{
 		detections: []*riskv1.Detection{det},
@@ -1039,68 +1109,50 @@ func TestActionTriggerDetection(t *testing.T) {
 	ctl := newActionController(e.octeliumC, mainC)
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	policy := e.createPolicy(t, &riskv1.ResponsePolicy_Spec_Trigger{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-			Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-				Filter: &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-					Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_MinSeverity{MinSeverity: riskv1.Severity_LOW},
-				},
-			},
-		},
-	})
+	policy := e.createPolicy(t)
 
 	for _, tc := range []struct {
-		name        string
-		review      riskv1.Detection_Status_Review_State
-		isRetracted bool
-		uid         string
-		isManual    bool
-		message     string
+		name     string
+		state    riskv1.Detection_Status_State
+		isClosed bool
+		uid      string
+		isManual bool
+		message  string
 	}{
-		{name: "open", review: riskv1.Detection_Status_Review_OPEN},
-		{name: "true positive", review: riskv1.Detection_Status_Review_TRUE_POSITIVE},
-		{name: "deleted", uid: "det-2"},
-		{
-			name: "false positive", review: riskv1.Detection_Status_Review_FALSE_POSITIVE,
-			message: "The Detection has been dismissed",
-		},
-		{
-			name: "benign", review: riskv1.Detection_Status_Review_BENIGN_POSITIVE,
-			message: "The Detection has been dismissed",
-		},
-		{
-			name: "retracted", review: riskv1.Detection_Status_Review_OPEN, isRetracted: true,
-			message: "The Detection has been retracted",
-		},
-		{name: "manual", review: riskv1.Detection_Status_Review_FALSE_POSITIVE, isManual: true},
+		{name: "active", state: riskv1.Detection_Status_ACTIVE},
+		{name: "deleted", state: riskv1.Detection_Status_ACTIVE, uid: "det-2", message: "The Detection no longer exists"},
+		{name: "partial", state: riskv1.Detection_Status_PARTIAL, message: "The Detection is PARTIAL"},
+		{name: "expired", state: riskv1.Detection_Status_EXPIRED, message: "The Detection is EXPIRED"},
+		{name: "retracted", state: riskv1.Detection_Status_RETRACTED, message: "The Detection is RETRACTED"},
+		{name: "closed", state: riskv1.Detection_Status_CLOSED, isClosed: true, message: "The Detection has been closed"},
+		{name: "reopened", state: riskv1.Detection_Status_ACTIVE, isClosed: true, message: "The Detection has been closed"},
+		{name: "manual", state: riskv1.Detection_Status_RETRACTED, isManual: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			det.Status.Review.State = tc.review
-			det.Status.IsRetracted = tc.isRetracted
+			det.Status.State = tc.state
+			det.Status.ClosedAt = nil
+			if tc.isClosed {
+				det.Status.ClosedAt = pbutils.Timestamp(now)
+			}
 
 			for _, state := range []riskv1.ResponseAction_Status_State{
 				riskv1.ResponseAction_Status_PENDING_APPROVAL,
 				riskv1.ResponseAction_Status_APPROVED,
 			} {
-				status := &riskv1.ResponseAction_Status{
-					State:             state,
-					UserRef:           umetav1.GetObjectReference(usr),
-					ResponsePolicyRef: umetav1.GetObjectReference(policy),
-					TriggerRef:        &metav1.ObjectReference{Kind: uriskv1.KindDetection, Uid: "det-1"},
-					ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
-				}
+				action := e.createPolicyAction(t, usr, policy, state, now)
 				if tc.uid != "" {
-					status.TriggerRef.Uid = tc.uid
+					action.Spec.DetectionRef.Uid = tc.uid
 				}
 				if tc.isManual {
-					status.ResponsePolicyRef = nil
+					action.Status.ResponsePolicyRef = nil
 				}
+				action, err := e.octeliumC.RiskC().UpdateResponseAction(e.ctx, action)
+				require.Nil(t, err)
 
-				action := e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), status)
 				action = e.reconcile(t, ctl, action, now)
 				assert.Equal(t, tc.message, action.Status.Message)
 
-				_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx,
+				_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx,
 					&rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
 				switch {
 				case tc.message != "":
@@ -1108,6 +1160,7 @@ func TestActionTriggerDetection(t *testing.T) {
 					assert.True(t, grpcerr.IsNotFound(err))
 				case state == riskv1.ResponseAction_Status_APPROVED:
 					assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State)
+					assert.Equal(t, now.UnixMicro(), action.Status.StartedAt.AsTime().UnixMicro())
 					assert.Nil(t, err)
 				default:
 					assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, action.Status.State)
@@ -1118,87 +1171,146 @@ func TestActionTriggerDetection(t *testing.T) {
 	}
 }
 
-func TestActionTriggerRiskLevel(t *testing.T) {
+func TestActionCheckDetectionAfterClaim(t *testing.T) {
 	e := newTstEnv(t)
 	now := time.Now()
 
-	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	sess := e.createSession(t, usr)
-	risk := &riskv1.EntityRisk{EntityRef: umetav1.GetObjectReference(sess)}
+	det := &riskv1.Detection{
+		Metadata: &metav1.Metadata{Uid: "det-1"},
+		Status: &riskv1.Detection_Status{
+			State: riskv1.Detection_Status_ACTIVE,
+		},
+	}
+	calls := 0
 	mainC := &fakeMainC{
-		items: []*riskv1.EntityRisk{risk},
+		detections: []*riskv1.Detection{det},
+	}
+	mainC.onGet = func() {
+		calls++
+		if calls == 2 {
+			det.Status.State = riskv1.Detection_Status_CLOSED
+			det.Status.ClosedAt = pbutils.Timestamp(now)
+		}
 	}
 	ctl := newActionController(e.octeliumC, mainC)
 
-	policy := e.createPolicy(t, &riskv1.ResponsePolicy_Spec_Trigger{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
-			RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
-				Kind:     riskv1.EntityRisk_SESSION,
-				MinLevel: corev1.RiskState_HIGH,
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	action := e.createPolicyAction(t, usr, e.createPolicy(t), riskv1.ResponseAction_Status_APPROVED, now)
+	action = e.reconcile(t, ctl, action, now)
+	assert.Equal(t, 2, calls)
+	assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, action.Status.State)
+	assert.Equal(t, "The Detection has been closed", action.Status.Message)
+	assert.NotNil(t, action.Status.StartedAt)
+	_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	assert.True(t, grpcerr.IsNotFound(err))
+
+	det.Status.State = riskv1.Detection_Status_ACTIVE
+	det.Status.ClosedAt = nil
+	mainC.onGet = nil
+	mainC.err = grpcutils.Internal("unavailable")
+
+	pending := e.createPolicyAction(t, usr, e.createPolicy(t), riskv1.ResponseAction_Status_PENDING_APPROVAL, now)
+	approved := e.createPolicyAction(t, usr, e.createPolicy(t), riskv1.ResponseAction_Status_APPROVED, now)
+	assert.NotNil(t, ctl.Reconcile(e.ctx, pending, now))
+	assert.NotNil(t, ctl.Reconcile(e.ctx, approved, now))
+	approved, err = e.octeliumC.RiskC().GetResponseAction(e.ctx, &rmetav1.GetOptions{Uid: approved.Metadata.Uid})
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.ResponseAction_Status_APPROVED, approved.Status.State)
+	assert.Equal(t, riskv1.ResponseAction_Status_EXPIRED, e.reconcile(t, ctl, pending, now.Add(time.Hour)).Status.State)
+}
+
+func TestActionCheckPolicy(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	mainC := &fakeMainC{
+		detections: []*riskv1.Detection{
+			{
+				Metadata: &metav1.Metadata{Uid: "det-1"},
+				Status:   &riskv1.Detection_Status{State: riskv1.Detection_Status_ACTIVE},
 			},
 		},
-	})
-	create := func(state riskv1.ResponseAction_Status_State) *riskv1.ResponseAction {
-		return e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-			State:             state,
-			UserRef:           umetav1.GetObjectReference(usr),
-			ResponsePolicyRef: umetav1.GetObjectReference(policy),
-			TriggerRef:        umetav1.GetObjectReference(sess),
-			ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
-		})
 	}
+	ctl := newActionController(e.octeliumC, mainC)
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 
-	pending := create(riskv1.ResponseAction_Status_PENDING_APPROVAL)
-	risk.Level = corev1.RiskState_CRITICAL
-	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, e.reconcile(t, ctl, pending, now).Status.State)
-	risk.Level = corev1.RiskState_HIGH
-	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL, e.reconcile(t, ctl, pending, now).Status.State)
-	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED,
-		e.reconcile(t, ctl, create(riskv1.ResponseAction_Status_APPROVED), now).Status.State)
-
-	mainC.err = grpcutils.Internal("unavailable")
-	approved := create(riskv1.ResponseAction_Status_APPROVED)
-	assert.NotNil(t, ctl.Reconcile(e.ctx, approved, now))
-	assert.NotNil(t, ctl.Reconcile(e.ctx, pending, now))
-	expired := create(riskv1.ResponseAction_Status_PENDING_APPROVAL)
-	assert.Equal(t, riskv1.ResponseAction_Status_EXPIRED, e.reconcile(t, ctl, expired, now.Add(time.Hour)).Status.State)
-	mainC.err = nil
-
-	risk.Level = corev1.RiskState_MEDIUM
-	for _, action := range []*riskv1.ResponseAction{approved, pending} {
+	check := func(action *riskv1.ResponseAction, message string) {
+		t.Helper()
 		action = e.reconcile(t, ctl, action, now)
 		assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, action.Status.State)
-		assert.Equal(t, "The risk of the Session has fallen below the level of the ResponsePolicy", action.Status.Message)
-		assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, e.reconcile(t, ctl, action, now).Status.State)
+		assert.Equal(t, message, action.Status.Message)
 		assert.True(t, isEnded(action))
 	}
 
-	action := create(riskv1.ResponseAction_Status_APPROVED)
-	_, err := e.octeliumC.RiskC().DeleteResponsePolicy(e.ctx, &rmetav1.DeleteOptions{Uid: policy.Metadata.Uid})
-	require.Nil(t, err)
-	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED, e.reconcile(t, ctl, action, now).Status.State)
+	{
+		policy := e.createPolicy(t)
+		action := e.createPolicyAction(t, usr, policy, riskv1.ResponseAction_Status_APPROVED, now)
+		policy.Spec.Mode = riskv1.ResponsePolicy_Spec_AUTOMATIC
+		_, err := e.octeliumC.RiskC().UpdateResponsePolicy(e.ctx, policy)
+		require.Nil(t, err)
+		check(action, "The ResponsePolicy has been updated")
+	}
+
+	{
+		policy := e.createPolicy(t)
+		policy.Spec.IsDisabled = true
+		policy, err := e.octeliumC.RiskC().UpdateResponsePolicy(e.ctx, policy)
+		require.Nil(t, err)
+		check(e.createPolicyAction(t, usr, policy, riskv1.ResponseAction_Status_PENDING_APPROVAL, now),
+			"The ResponsePolicy is disabled")
+	}
+
+	{
+		policy := e.createPolicy(t)
+		action := e.createPolicyAction(t, usr, policy, riskv1.ResponseAction_Status_APPROVED, now)
+		_, err := e.octeliumC.RiskC().DeleteResponsePolicy(e.ctx, &rmetav1.DeleteOptions{Uid: policy.Metadata.Uid})
+		require.Nil(t, err)
+		check(action, "The ResponsePolicy no longer exists")
+	}
+
+	{
+		policy := e.createPolicy(t)
+		action := e.createPolicyAction(t, usr, policy, riskv1.ResponseAction_Status_APPROVED, now)
+		cc, err := e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
+		require.Nil(t, err)
+		cc.Status.ResponseEnabledAt = pbutils.Timestamp(action.Metadata.CreatedAt.AsTime().Add(time.Second))
+		_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
+		require.Nil(t, err)
+		check(action, "The ResponseAction was created before the ResponsePolicies were last enabled")
+
+		cc, err = e.octeliumC.RiskC().GetClusterConfig(e.ctx, &rmetav1.GetOptions{Name: "default"})
+		require.Nil(t, err)
+		cc.Status.ResponseEnabledAt = nil
+		_, err = e.octeliumC.RiskC().UpdateClusterConfig(e.ctx, cc)
+		require.Nil(t, err)
+	}
+
+	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED,
+		e.reconcile(t, ctl, e.createPolicyAction(t, usr, e.createPolicy(t),
+			riskv1.ResponseAction_Status_APPROVED, now), now).Status.State)
 }
 
 func TestActionResponseDisabled(t *testing.T) {
 	e := newTstEnv(t)
-	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
-	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	create := func(state riskv1.ResponseAction_Status_State) *riskv1.ResponseAction {
-		return e.createAction(t, newRestrictSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-			State:             state,
-			UserRef:           umetav1.GetObjectReference(usr),
-			ResponsePolicyRef: &metav1.ObjectReference{Name: "policy"},
-			ApprovalExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
-		})
+	mainC := &fakeMainC{
+		detections: []*riskv1.Detection{
+			{
+				Metadata: &metav1.Metadata{Uid: "det-1"},
+				Status:   &riskv1.Detection_Status{State: riskv1.Detection_Status_ACTIVE},
+			},
+		},
 	}
+	ctl := newActionController(e.octeliumC, mainC)
 
-	applied := create(riskv1.ResponseAction_Status_APPROVED)
-	require.Nil(t, ctl.apply(e.ctx, applied, now))
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	policy := e.createPolicy(t)
+	approved := e.createPolicyAction(t, usr, policy, riskv1.ResponseAction_Status_APPROVED, now)
+	pending := e.createPolicyAction(t, usr, policy, riskv1.ResponseAction_Status_PENDING_APPROVAL, now)
 	e.setResponseDisabled(t, true)
 
-	for _, action := range []*riskv1.ResponseAction{applied, create(riskv1.ResponseAction_Status_APPROVED)} {
+	for _, action := range []*riskv1.ResponseAction{approved, pending} {
 		action = e.reconcile(t, ctl, action, now)
 		assert.Equal(t, riskv1.ResponseAction_Status_CANCELLED, action.Status.State)
 		assert.Equal(t, "The ResponsePolicies are disabled in the ClusterConfig", action.Status.Message)
@@ -1206,8 +1318,6 @@ func TestActionResponseDisabled(t *testing.T) {
 		assert.True(t, grpcerr.IsNotFound(err))
 	}
 
-	assert.Equal(t, riskv1.ResponseAction_Status_PENDING_APPROVAL,
-		e.reconcile(t, ctl, create(riskv1.ResponseAction_Status_PENDING_APPROVAL), now).Status.State)
 	assert.Equal(t, riskv1.ResponseAction_Status_APPLIED,
 		e.reconcile(t, ctl, newRestrictAction(e, t, usr), now).Status.State)
 }
@@ -1226,4 +1336,59 @@ func TestActionRestrictScope(t *testing.T) {
 	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
 	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
 	assert.True(t, grpcerr.IsNotFound(err))
+}
+
+func TestPublisherScore(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	item := &riskv1.EntityRisk{
+		EntityRef:      &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
+		Level:          corev1.RiskState_HIGH,
+		Score:          65,
+		ScoreExpiresAt: pbutils.Timestamp(now.Add(5 * time.Minute)),
+		ExpiresAt:      pbutils.Timestamp(now.Add(24 * time.Hour)),
+	}
+	p := newPublisher(e.octeliumC, &fakeMainC{items: []*riskv1.EntityRisk{item}})
+
+	getUser := func() *corev1.User {
+		usrG, err := e.octeliumC.CoreC().GetUser(e.ctx, &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
+		require.Nil(t, err)
+		return usrG
+	}
+
+	require.Nil(t, p.publish(e.ctx, now))
+	usrG := getUser()
+	require.NotNil(t, usrG.Status.Risk)
+	assert.Equal(t, uint32(65), usrG.Status.Risk.Score)
+	assert.Equal(t, corev1.RiskState_HIGH, usrG.Status.Risk.Level)
+	assert.Equal(t, now.Add(15*time.Minute).UnixMicro(), usrG.Status.Risk.ExpiresAt.AsTime().UnixMicro())
+
+	require.Nil(t, p.publish(e.ctx, now.Add(time.Minute)))
+	assert.Equal(t, usrG.Metadata.ResourceVersion, getUser().Metadata.ResourceVersion)
+
+	item.Level, item.Score = corev1.RiskState_MEDIUM, 40
+	item.ScoreExpiresAt = pbutils.Timestamp(now.Add(65 * time.Minute))
+	require.Nil(t, p.publish(e.ctx, now.Add(5*time.Minute)))
+	usrG = getUser()
+	assert.Equal(t, uint32(40), usrG.Status.Risk.Score)
+	assert.Equal(t, corev1.RiskState_MEDIUM, usrG.Status.Risk.Level)
+	assert.Equal(t, now.Add(75*time.Minute).UnixMicro(), usrG.Status.Risk.ExpiresAt.AsTime().UnixMicro())
+
+	item.Score = 26
+	require.Nil(t, p.publish(e.ctx, now.Add(6*time.Minute)))
+	assert.Equal(t, uint32(26), getUser().Status.Risk.Score)
+
+	assert.Equal(t, now.Add(time.Hour).UnixMicro(), getRiskState(&riskv1.EntityRisk{
+		Level:          corev1.RiskState_LOW,
+		Score:          1,
+		ScoreExpiresAt: pbutils.Timestamp(now.Add(2 * time.Hour)),
+		ExpiresAt:      pbutils.Timestamp(now.Add(time.Hour)),
+	}, now).ExpiresAt.AsTime().UnixMicro())
+	assert.Equal(t, now.Add(time.Hour).UnixMicro(), getRiskState(&riskv1.EntityRisk{
+		Level:     corev1.RiskState_LOW,
+		Score:     1,
+		ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+	}, now).ExpiresAt.AsTime().UnixMicro())
 }

@@ -31,2225 +31,6 @@
             "title": "Detection List",
             "description": "DetectionList is the list of Detections returned by the ListDetection method."
         },
-        "octelium.api.main.core.v1.AccessLog": {
-            "properties": {
-                "apiVersion": {
-                    "type": "string",
-                    "description": "APIVersion is the API version (i.e. \"core/v1\")"
-                },
-                "kind": {
-                    "type": "string",
-                    "description": "Kind is the kind (i.e. \"AccessLog\")"
-                },
-                "metadata": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.LogMetadata",
-                    "additionalProperties": false,
-                    "description": "Metadata is the metadata"
-                },
-                "entry": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry",
-                    "additionalProperties": false,
-                    "description": "Entry is the Log entry information"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Access Log",
-            "description": "AccessLog is a log entry of a request that and is emitted in real time by a Service to the Cluster collector. It records a User's access to the Service with the application-layer aware information of the protocol used by that Service."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry": {
-            "properties": {
-                "common": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common",
-                    "additionalProperties": false,
-                    "description": "Common is the information that is common to every AccessLog entry"
-                },
-                "info": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info",
-                    "additionalProperties": false,
-                    "description": "Info is the log entry information."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Entry",
-            "description": "Entry is the AccessLog's entry information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common": {
-            "properties": {
-                "startedAt": {
-                    "type": "string",
-                    "description": "StartedAt is the start time of the connection/request.",
-                    "format": "date-time"
-                },
-                "endedAt": {
-                    "type": "string",
-                    "description": "EndedAt is the end time of the connection/request.",
-                    "format": "date-time"
-                },
-                "status": {
-                    "enum": [
-                        "STATUS_UNSET",
-                        "ALLOWED",
-                        "DENIED"
-                    ],
-                    "type": "string",
-                    "title": "Status",
-                    "description": "Status is the authorization decision of the request"
-                },
-                "mode": {
-                    "enum": [
-                        "MODE_UNSET",
-                        "TCP",
-                        "UDP",
-                        "HTTP",
-                        "SSH",
-                        "KUBERNETES",
-                        "POSTGRES",
-                        "MYSQL",
-                        "GRPC",
-                        "WEB",
-                        "DNS",
-                        "SOCKS5",
-                        "RDP_WEB",
-                        "MCP",
-                        "LLM",
-                        "RDP"
-                    ],
-                    "type": "string",
-                    "title": "Mode",
-                    "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
-                },
-                "reason": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason",
-                    "additionalProperties": false,
-                    "description": "Reason sets the details as to why the request is allowed or denied (e.g. the Policy that triggered the decision)"
-                },
-                "sessionRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "SessionRef refers the Session."
-                },
-                "userRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "UserRef refers the User."
-                },
-                "deviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "DeviceRef refers the Device, if available."
-                },
-                "serviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ServiceRef refers the Service."
-                },
-                "namespaceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "NamespaceRef refers the Service's Namespace."
-                },
-                "regionRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "RegionRef refers the Region in which the Service is deployed."
-                },
-                "connectionID": {
-                    "type": "string",
-                    "description": "ConnectionID is the identifier that correlates all the entries that belong to the same connection"
-                },
-                "sessionID": {
-                    "type": "string",
-                    "description": "SessionID is the identifier of the Session that issued the request"
-                },
-                "sequence": {
-                    "type": "integer",
-                    "description": "Sequence is the position of the entry within its connection"
-                },
-                "isPublic": {
-                    "type": "boolean",
-                    "description": "IsPublic shows whether the request was served over the public clientless/BeyondCorp mode"
-                },
-                "isAnonymous": {
-                    "type": "boolean",
-                    "description": "IsAnonymous shows whether the request was served anonymously"
-                },
-                "network": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Network",
-                    "additionalProperties": false
-                },
-                "upstream": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream",
-                    "additionalProperties": false,
-                    "description": "Upstream is the upstream information of the request. It is currently only set for the HTTP-based requests whose Config has a Failover."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Common",
-            "description": "Common is the information that is common to every AccessLog entry regardless of the Service's mode"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Network": {
-            "properties": {
-                "downstream": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Network.Endpoint",
-                    "additionalProperties": false
-                },
-                "upstreamLocal": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Network.Endpoint",
-                    "additionalProperties": false
-                },
-                "upstreamRemote": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Network.Endpoint",
-                    "additionalProperties": false
-                },
-                "forwardedClientIP": {
-                    "type": "string"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Network"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Network.Endpoint": {
-            "properties": {
-                "ip": {
-                    "type": "string"
-                },
-                "port": {
-                    "type": "integer"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Endpoint"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN_REASON",
-                        "SESSION_NOT_ACTIVE",
-                        "DEVICE_NOT_ACTIVE",
-                        "USER_DEACTIVATED",
-                        "SCOPE_UNAUTHORIZED",
-                        "POLICY_MATCH",
-                        "NO_POLICY_MATCH",
-                        "SESSION_CLIENT_TYPE_INVALID",
-                        "SESSION_LOCKED",
-                        "USER_LOCKED",
-                        "DEVICE_LOCKED",
-                        "AUTHENTICATOR_AUTHENTICATION_REQUIRED",
-                        "AUTHENTICATOR_REGISTRATION_REQUIRED",
-                        "SESSION_EXPIRED",
-                        "ACCESS_TOKEN_EXPIRED"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the reason of the authorization decision"
-                },
-                "details": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details",
-                    "additionalProperties": false,
-                    "description": "Details is the type-specific details of the Reason"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Reason",
-            "description": "Reason is why the request was allowed or denied"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details": {
-            "properties": {
-                "policyMatch": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.PolicyMatch",
-                    "additionalProperties": false,
-                    "description": "PolicyMatch shows the details of the Policy rule that triggered the decision"
-                },
-                "sessionNotActive": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.SessionNotActive",
-                    "additionalProperties": false,
-                    "description": "SessionNotActive shows the details of the Session that is not active"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "policyMatch"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "sessionNotActive"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "policyMatch"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "sessionNotActive"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Details",
-            "description": "Details is the type-specific details of the Reason"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.PolicyMatch": {
-            "properties": {
-                "policy": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.PolicyMatch.Policy",
-                    "additionalProperties": false,
-                    "description": "Policy is the standalone Policy whose rule match triggered the decision"
-                },
-                "inlinePolicy": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.PolicyMatch.InlinePolicy",
-                    "additionalProperties": false,
-                    "description": "InlinePolicy is the inline Policy of a resource whose rule match triggered the decision"
-                },
-                "ruleName": {
-                    "type": "string",
-                    "description": "RuleName is the name of the Policy rule that matched, if available"
-                },
-                "priority": {
-                    "type": "integer",
-                    "description": "Priority is the priority level of the Policy rule that matched"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "policy"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "inlinePolicy"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "policy"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "inlinePolicy"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Policy Match",
-            "description": "PolicyMatch is the details of the Policy rule that triggered the authorization decision"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.PolicyMatch.InlinePolicy": {
-            "properties": {
-                "resourceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ResourceRef is the reference to the Resource whose inline Policy triggered the rule match"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the name of the inline Policy if available"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Inline Policy",
-            "description": "InlinePolicy is the inline Policy whose rule matched"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.PolicyMatch.Policy": {
-            "properties": {
-                "policyRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "PolicyRef is the reference to the Policy"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Policy",
-            "description": "Policy is the standalone Policy whose rule matched"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.SessionNotActive": {
-            "properties": {
-                "state": {
-                    "enum": [
-                        "STATE_UNKNOWN",
-                        "ACTIVE",
-                        "PENDING",
-                        "REJECTED"
-                    ],
-                    "type": "string",
-                    "title": "State",
-                    "description": "State is the state of the Session"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Session Not Active",
-            "description": "SessionNotActive is the details of a decision that was triggered by a Session that is not active"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream": {
-            "properties": {
-                "configName": {
-                    "type": "string",
-                    "description": "ConfigName is the name of the Config that served the request. It is empty for the Configs that are generated by eval or OPA rules, and when no Config was available to serve the request."
-                },
-                "failedAttempts": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "FailedAttempts is the list of the attempts that failed over to the next Config"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Upstream",
-            "description": "Upstream is the upstream information of the request"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream.Attempt": {
-            "properties": {
-                "configName": {
-                    "type": "string",
-                    "description": "ConfigName is the name of the Config of the attempt"
-                },
-                "result": {
-                    "enum": [
-                        "RESULT_UNSET",
-                        "UNAVAILABLE",
-                        "STATUS_CODE",
-                        "CONNECTION_ERROR",
-                        "TIMEOUT"
-                    ],
-                    "type": "string",
-                    "title": "Result",
-                    "description": "Result is why the attempt failed"
-                },
-                "statusCode": {
-                    "type": "integer",
-                    "description": "StatusCode is the upstream response status code, if any"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Attempt",
-            "description": "Attempt is a failed attempt to serve the request by a Config"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info": {
-            "properties": {
-                "tcp": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.TCP",
-                    "additionalProperties": false,
-                    "description": "TCP sets the TCP-specific entry details"
-                },
-                "http": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP",
-                    "additionalProperties": false,
-                    "description": "HTTP sets the HTTP-specific entry details"
-                },
-                "ssh": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH",
-                    "additionalProperties": false,
-                    "description": "SSH sets the SSH-specific entry details"
-                },
-                "udp": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.UDP",
-                    "additionalProperties": false,
-                    "description": "UDP sets the UDP-specific entry details"
-                },
-                "postgres": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres",
-                    "additionalProperties": false,
-                    "description": "Postgres sets the PostgreSQL-specific entry details"
-                },
-                "kubernetes": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes",
-                    "additionalProperties": false,
-                    "description": "Kubernetes sets the Kubernetes-specific entry details"
-                },
-                "grpc": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.GRPC",
-                    "additionalProperties": false,
-                    "description": "GRPC sets the gRPC-specific entry details"
-                },
-                "mysql": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL",
-                    "additionalProperties": false,
-                    "description": "MySQL sets the MySQL-specific entry details"
-                },
-                "dns": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.DNS",
-                    "additionalProperties": false,
-                    "description": "DNS sets the DNS-specific entry details"
-                },
-                "socks5": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SOCKS5",
-                    "additionalProperties": false,
-                    "description": "SOCKS5 sets the SOCKS5-specific entry details"
-                },
-                "mcp": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MCP",
-                    "additionalProperties": false,
-                    "description": "MCP sets the Model Context Protocol-specific entry details"
-                },
-                "llm": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM",
-                    "additionalProperties": false,
-                    "description": "LLM sets the LLM-gateway-specific entry details"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "tcp"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "http"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "ssh"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "udp"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "postgres"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "kubernetes"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "grpc"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "mysql"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "dns"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "socks5"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "mcp"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "llm"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "tcp"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "http"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "ssh"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "udp"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "postgres"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "kubernetes"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "grpc"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "mysql"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "dns"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "socks5"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "mcp"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "llm"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Info",
-            "description": "Info is the application-layer specific information of the entry"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.DNS": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNSET",
-                        "A",
-                        "AAAA",
-                        "TXT",
-                        "CNAME",
-                        "MX",
-                        "TYPE_OTHER"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the type of the DNS query"
-                },
-                "typeID": {
-                    "type": "integer",
-                    "description": "TypeID is the numeric DNS query type"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the queried domain name"
-                },
-                "answer": {
-                    "type": "string",
-                    "description": "Answer is the answer of the DNS query"
-                },
-                "rcode": {
-                    "type": "integer",
-                    "description": "Rcode is the DNS response code"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "DNS",
-            "description": "DNS is the DNS-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.GRPC": {
-            "properties": {
-                "http": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP",
-                    "additionalProperties": false,
-                    "description": "HTTP shows the underlying HTTP information of the request/response"
-                },
-                "method": {
-                    "type": "string",
-                    "description": "Method is the gRPC method"
-                },
-                "service": {
-                    "type": "string",
-                    "description": "Service is the gRPC service"
-                },
-                "serviceFullName": {
-                    "type": "string",
-                    "description": "ServiceFullName is the full name of the Service (i.e. \"\u003cpackage\u003e.\u003cservice\u003e\")"
-                },
-                "package": {
-                    "type": "string",
-                    "description": "Package is the gRPC package"
-                },
-                "status": {
-                    "type": "integer",
-                    "description": "Status is the grpc-status value"
-                },
-                "message": {
-                    "type": "string",
-                    "description": "Message is the grpc-message value"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "GRPC",
-            "description": "GRPC is the gRPC-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP": {
-            "properties": {
-                "request": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP.Request",
-                    "additionalProperties": false,
-                    "description": "Request is the HTTP request information."
-                },
-                "response": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP.Response",
-                    "additionalProperties": false,
-                    "description": "Response is the HTTP response information."
-                },
-                "httpVersion": {
-                    "enum": [
-                        "HTTP_VERSION_UNKNOWN",
-                        "HTTP10",
-                        "HTTP11",
-                        "HTTP2",
-                        "HTTP3"
-                    ],
-                    "type": "string",
-                    "title": "HTTP Version",
-                    "description": "HTTPVersion is the HTTP version of the request"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "HTTP",
-            "description": "HTTP is the HTTP-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP.Request": {
-            "properties": {
-                "path": {
-                    "type": "string",
-                    "description": "Path is the request's path without the query params."
-                },
-                "userAgent": {
-                    "type": "string",
-                    "description": "UserAgent is the value of the `User-Agent` request header."
-                },
-                "method": {
-                    "type": "string",
-                    "description": "Method is the request HTTP method."
-                },
-                "referer": {
-                    "type": "string",
-                    "description": "Referer is the value of the `Referer` request header."
-                },
-                "scheme": {
-                    "type": "string",
-                    "description": "Scheme is th scheme portion of the request's URI."
-                },
-                "bodyBytes": {
-                    "type": "integer",
-                    "description": "BodyBytes is the size of the HTTP request body in bytes."
-                },
-                "forwardedHost": {
-                    "type": "string",
-                    "description": "ForwardedHost represents the value of the X-Forwarded-Host header."
-                },
-                "uri": {
-                    "type": "string",
-                    "description": "URI is the request path including the query params"
-                },
-                "body": {
-                    "type": "string",
-                    "description": "Body is the body content",
-                    "format": "binary",
-                    "binaryEncoding": "base64"
-                },
-                "bodyMap": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "description": "BodyMap is the serialized, usually JSON, body content"
-                },
-                "origin": {
-                    "type": "string",
-                    "description": "Origin is the value of the Origin header"
-                },
-                "headers": {
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "type": "object",
-                    "description": "Headers is the map of request headers, when enabled."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Request",
-            "description": "Request is the HTTP request information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP.Response": {
-            "properties": {
-                "code": {
-                    "type": "integer",
-                    "description": "Code is the response code."
-                },
-                "bodyBytes": {
-                    "type": "integer",
-                    "description": "BodyBytes is the size of the HTTP response body in bytes."
-                },
-                "body": {
-                    "type": "string",
-                    "description": "Body is the body content",
-                    "format": "binary",
-                    "binaryEncoding": "base64"
-                },
-                "bodyMap": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "description": "BodyMap is the serialized, usually JSON, body content"
-                },
-                "contentType": {
-                    "type": "string",
-                    "description": "ContentType is the value of the Content-Type header"
-                },
-                "headers": {
-                    "additionalProperties": {
-                        "type": "string"
-                    },
-                    "type": "object",
-                    "description": "Headers is the map of request headers, when enabled."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Response",
-            "description": "Response is the HTTP response information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes": {
-            "properties": {
-                "http": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP",
-                    "additionalProperties": false,
-                    "description": "HTTP shows the underlying HTTP information of the request/response"
-                },
-                "verb": {
-                    "type": "string",
-                    "description": "Verb is the request verb (e.g. \"create\", \"get\", \"update\", \"list\", \"delete\", \"watch\", \"patch\", \"deletecollection\")"
-                },
-                "apiPrefix": {
-                    "type": "string",
-                    "description": "APIPrefix is the API prefix"
-                },
-                "apiGroup": {
-                    "type": "string",
-                    "description": "APIGroup is the API group"
-                },
-                "apiVersion": {
-                    "type": "string",
-                    "description": "APIVersion is the API version"
-                },
-                "namespace": {
-                    "type": "string",
-                    "description": "Namespace is the namespace"
-                },
-                "resource": {
-                    "type": "string",
-                    "description": "Resource is the resource (e.g. \"pods\")"
-                },
-                "subresource": {
-                    "type": "string",
-                    "description": "Subresource is the subresource (e.g. \"status\")"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the resource name if available"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Kubernetes",
-            "description": "Kubernetes is the Kubernetes-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM": {
-            "properties": {
-                "http": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP",
-                    "additionalProperties": false,
-                    "description": "HTTP shows the underlying HTTP information of the request/response"
-                },
-                "type": {
-                    "enum": [
-                        "TYPE_UNSET",
-                        "COMPLETE",
-                        "STREAM_START",
-                        "STREAM_END"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the LLM-specific type of the entry"
-                },
-                "protocol": {
-                    "enum": [
-                        "PROTOCOL_UNSET",
-                        "OPENAI",
-                        "ANTHROPIC",
-                        "GEMINI",
-                        "BEDROCK"
-                    ],
-                    "type": "string",
-                    "title": "Protocol",
-                    "description": "Protocol is the inference API protocol served by the Service."
-                },
-                "operation": {
-                    "enum": [
-                        "OPERATION_UNSET",
-                        "GENERATE",
-                        "EMBED",
-                        "MODERATE",
-                        "COUNT_TOKENS",
-                        "LIST_MODELS",
-                        "GET_MODEL",
-                        "RAW_INFERENCE"
-                    ],
-                    "type": "string",
-                    "title": "Operation",
-                    "description": "Operation is the inference operation of a request, normalized across the protocols. It names what a request does rather than which route it arrived on, so a rule that matches the generation traffic of a Cluster is one term rather than a disjunction over every protocol that spells generation differently, and a rule written for one protocol keeps working for a Service that later serves another. The Protocol enum alongside it, and the request path, identify the exact route wherever that matters."
-                },
-                "route": {
-                    "enum": [
-                        "ROUTE_UNSET",
-                        "CHAT_COMPLETIONS",
-                        "RESPONSES",
-                        "COMPLETIONS",
-                        "EMBEDDINGS",
-                        "MODERATIONS",
-                        "MODELS_LIST",
-                        "MODELS_GET",
-                        "MESSAGES",
-                        "COUNT_TOKENS",
-                        "GENERATE_CONTENT",
-                        "EMBED_CONTENT",
-                        "CONVERSE",
-                        "INVOKE_MODEL"
-                    ],
-                    "type": "string",
-                    "title": "Route",
-                    "description": "Route is the canonical inference API route of the request. It names the exact surface that the request arrived on, which the Operation field deliberately does not, so it is what a rule that has to distinguish two routes of the same protocol reads."
-                },
-                "source": {
-                    "enum": [
-                        "SOURCE_UNSET",
-                        "UPSTREAM",
-                        "SEMANTIC_CACHE",
-                        "OCTELIUM"
-                    ],
-                    "type": "string",
-                    "title": "Source",
-                    "description": "Source is what produced the response"
-                },
-                "isUpstreamInvoked": {
-                    "type": "boolean",
-                    "description": "IsUpstreamInvoked is set for the requests whose inference upstream actually responded. It is not the same fact as the Source field: a response that a Guardrail Plugin blocked has a Source of OCTELIUM and was still generated by the upstream, and therefore still cost whatever the Usage field reports. It is what separates the requests that were rejected before the upstream ran from the ones that were rejected after it did."
-                },
-                "model": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Model",
-                    "additionalProperties": false,
-                    "description": "Model shows which model the request named and which one served it"
-                },
-                "stream": {
-                    "type": "boolean",
-                    "description": "Stream is set for the requests that asked for a streamed response"
-                },
-                "maxOutputTokens": {
-                    "type": "integer",
-                    "description": "MaxOutputTokens is the maximum output token count that the downstream itself requested. It is zero whenever the request declares none."
-                },
-                "inputItemCount": {
-                    "type": "integer",
-                    "description": "InputItemCount is the number of the input items (i.e. the messages or the embedding inputs) of the request"
-                },
-                "hasImageInput": {
-                    "type": "boolean",
-                    "description": "HasImageInput is set for the requests that carry image input"
-                },
-                "hasAudioInput": {
-                    "type": "boolean",
-                    "description": "HasAudioInput is set for the requests that carry audio input"
-                },
-                "estimatedInputTokens": {
-                    "type": "integer",
-                    "description": "EstimatedInputTokens is Octelium's own pre-flight input token estimate. It is always set for the parsed inference requests regardless of the Usage field, and it must never be treated as a billing truth. Read the EstimateQuality field alongside it."
-                },
-                "estimateQuality": {
-                    "enum": [
-                        "ESTIMATE_QUALITY_UNSET",
-                        "COMPLETE",
-                        "PARTIAL",
-                        "UNAVAILABLE"
-                    ],
-                    "type": "string",
-                    "title": "Estimate Quality",
-                    "description": "EstimateQuality is whether the EstimatedInputTokens field accounted for the entire input of the request"
-                },
-                "usage": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Usage",
-                    "additionalProperties": false,
-                    "description": "Usage is the token usage reported by the upstream provider itself"
-                },
-                "responseID": {
-                    "type": "string",
-                    "description": "ResponseID is the response identifier reported by the upstream provider itself"
-                },
-                "finishReason": {
-                    "enum": [
-                        "FINISH_REASON_UNSET",
-                        "STOP",
-                        "LENGTH",
-                        "TOOL_CALL",
-                        "CONTENT_FILTER",
-                        "ERROR",
-                        "OTHER"
-                    ],
-                    "type": "string",
-                    "title": "Finish Reason",
-                    "description": "FinishReason is the completion status of the response, normalized across the providers. The providers spell the same outcome differently (e.g. `stop`, `end_turn` and `STOP` all mean that the model finished on its own), so a chart that grouped on the raw value would split one outcome into one slice per protocol."
-                },
-                "rawFinishReason": {
-                    "type": "string",
-                    "description": "RawFinishReason is the completion status exactly as the upstream provider spelled it (e.g. \"stop\", \"end_turn\", \"max_tokens\"). It is kept alongside the normalized FinishReason field for the investigations that need the provider's own vocabulary."
-                },
-                "timeToFirstToken": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "TimeToFirstToken is the duration between accepting the request and the first generated content of a streamed response"
-                },
-                "eventCount": {
-                    "type": "integer",
-                    "description": "EventCount is the number of the events of a streamed response, whether they are the events of a `text/event-stream` or the messages of the AWS event stream that the BEDROCK protocol serves"
-                },
-                "reasoning": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Reasoning",
-                    "additionalProperties": false,
-                    "description": "Reasoning is the reasoning configuration that the upstream was served"
-                },
-                "tools": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Tools",
-                    "additionalProperties": false,
-                    "description": "Tools is the tool surface that the request carried"
-                },
-                "guardrails": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Guardrail"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Guardrails is the outcome of every Guardrail Plugin that was applied to the request, one entry per Plugin and leg"
-                },
-                "tokenRateLimit": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.TokenRateLimit",
-                    "additionalProperties": false,
-                    "description": "TokenRateLimit is the outcome of the token quota enforcement"
-                },
-                "semanticCache": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.SemanticCache",
-                    "additionalProperties": false,
-                    "description": "SemanticCache is the outcome of the SemanticCache Plugin"
-                },
-                "semanticRouter": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.SemanticRouter",
-                    "additionalProperties": false,
-                    "description": "SemanticRouter is the outcome of the SemanticRouter Plugin"
-                },
-                "translation": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Translation",
-                    "additionalProperties": false,
-                    "description": "Translation is the record of a request whose upstream protocol differed from the one that the downstream used. It is unset for the requests that were not translated at all."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "LLM",
-            "description": "LLM is the LLM-gateway-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Guardrail": {
-            "properties": {
-                "result": {
-                    "enum": [
-                        "RESULT_UNSET",
-                        "PASS",
-                        "MODIFIED",
-                        "DENIED",
-                        "ERROR"
-                    ],
-                    "type": "string",
-                    "title": "Result",
-                    "description": "Result is the outcome that the Plugin reached on the leg"
-                },
-                "leg": {
-                    "enum": [
-                        "LEG_UNSET",
-                        "REQUEST",
-                        "RESPONSE",
-                        "BOTH"
-                    ],
-                    "type": "string",
-                    "title": "Leg",
-                    "description": "Leg is the part of the exchange that is inspected"
-                },
-                "plugin": {
-                    "type": "string",
-                    "description": "Plugin is the name of the Guardrail Plugin"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Note that the Usage, ResponseID, RawFinishReason and Model.Reported\n fields of a translated entry are the ones that the upstream itself\n reported rather than the ones that the translated response carried,\n since a translation regenerates the response identifier and spells\n the completion status in the downstream's own vocabulary. The Usage\n counts therefore follow the accounting of the UpstreamProtocol\n rather than of the entry's own `protocol` field, which matters for\n the cache token counts that the two protocols account for\n differently.",
-            "description": "Note that the Usage, ResponseID, RawFinishReason and Model.Reported fields of a translated entry are the ones that the upstream itself reported rather than the ones that the translated response carried, since a translation regenerates the response identifier and spells the completion status in the downstream's own vocabulary. The Usage counts therefore follow the accounting of the UpstreamProtocol rather than of the entry's own `protocol` field, which matters for the cache token counts that the two protocols account for differently.  Guardrail is the outcome that one Guardrail Plugin reached on one leg of the exchange. A request carries one of them per applied Plugin and leg rather than a single summary, since a redaction that one Plugin performed is a security event in its own right and it would be lost by a record that only kept the strongest outcome of the request."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Model": {
-            "properties": {
-                "requested": {
-                    "type": "string",
-                    "description": "Requested is the model name requested by the downstream, verbatim. It is set even for the requests that Octelium rejected, since it is read from the request itself."
-                },
-                "effective": {
-                    "type": "string",
-                    "description": "Effective is the model name that Octelium proxied to the upstream. It differs from the Requested one exactly when the Source field is set, which is the record of the Service overriding what the downstream asked for."
-                },
-                "reported": {
-                    "type": "string",
-                    "description": "Reported is the model name that the upstream provider itself named in its response. It resolves the aliases and the unpinned names that the Effective one can carry, and for a request that the SemanticCache served it is the model that generated the cached response rather than one that was invoked now."
-                },
-                "source": {
-                    "enum": [
-                        "SOURCE_UNSET",
-                        "CONFIG",
-                        "PLUGIN",
-                        "SEMANTIC_ROUTER"
-                    ],
-                    "type": "string",
-                    "title": "Source",
-                    "description": "Source is what decided the Effective model"
-                },
-                "plugin": {
-                    "type": "string",
-                    "description": "Plugin is the name of the Plugin that decided the Effective model. It is empty whenever the Source is not a Plugin."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Model",
-            "description": "Model shows which model the request named and which one served it"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Reasoning": {
-            "properties": {
-                "isDisabled": {
-                    "type": "boolean",
-                    "description": "IsDisabled is set for the requests that were proxied with reasoning explicitly turned off"
-                },
-                "effort": {
-                    "type": "string",
-                    "description": "Effort is the ordinal reasoning effort that was served to the upstream, verbatim. It is empty for the models that accept a numeric budget instead."
-                },
-                "tokenBudget": {
-                    "type": "integer",
-                    "description": "TokenBudget is the reasoning token budget that was served to the upstream. It is zero for the models that accept an ordinal effort instead."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Reasoning",
-            "description": "Reasoning is the reasoning configuration that the upstream was actually served. It is only set for the requests whose reasoning configuration the Service itself decided, since Octelium does not read the one that a downstream sets for itself."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.SemanticCache": {
-            "properties": {
-                "result": {
-                    "enum": [
-                        "RESULT_UNSET",
-                        "EXACT_HIT",
-                        "SEMANTIC_HIT",
-                        "MISS",
-                        "BYPASS",
-                        "ERROR"
-                    ],
-                    "type": "string",
-                    "title": "Result",
-                    "description": "Result is the outcome of the cache lookup"
-                },
-                "similarity": {
-                    "type": "number",
-                    "description": "Similarity is the cosine similarity of the entry that was served. It is only set for a SEMANTIC_HIT."
-                },
-                "isStored": {
-                    "type": "boolean",
-                    "description": "IsStored is set for the requests whose response was stored in the cache"
-                },
-                "plugin": {
-                    "type": "string",
-                    "description": "Plugin is the name of the SemanticCache Plugin that was applied"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Semantic Cache",
-            "description": "SemanticCache is the outcome of the SemanticCache Plugin"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.SemanticRouter": {
-            "properties": {
-                "result": {
-                    "enum": [
-                        "RESULT_UNSET",
-                        "MATCH",
-                        "NO_MATCH",
-                        "BYPASS",
-                        "ERROR"
-                    ],
-                    "type": "string",
-                    "title": "Result",
-                    "description": "Result is the outcome of the routing decision"
-                },
-                "route": {
-                    "type": "string",
-                    "description": "Route is the name of the Route of the Plugin that matched. It is only set for a MATCH. Note that it is unrelated to the LLM entry's own `route` field, which names the inference API surface instead."
-                },
-                "similarity": {
-                    "type": "number",
-                    "description": "Similarity is the cosine similarity at which the Route matched. It is only set for a MATCH."
-                },
-                "model": {
-                    "type": "string",
-                    "description": "Model is the model that the Plugin selected. Note that it is not necessarily the model that the request was eventually served with, since a Model Plugin overwrites it."
-                },
-                "plugin": {
-                    "type": "string",
-                    "description": "Plugin is the name of the SemanticRouter Plugin that reached the decision"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Semantic Router",
-            "description": "SemanticRouter is the outcome of the SemanticRouter Plugin. It is recorded separately from the Model field because a Model Plugin overwrites the model that the SemanticRouter selected, which would otherwise erase every trace that the request was routed at all."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.TokenRateLimit": {
-            "properties": {
-                "result": {
-                    "enum": [
-                        "RESULT_UNSET",
-                        "ALLOWED",
-                        "DENIED"
-                    ],
-                    "type": "string",
-                    "title": "Result",
-                    "description": "Result is the outcome of the quota enforcement"
-                },
-                "plugin": {
-                    "type": "string",
-                    "description": "Plugin is the name of the TokenRateLimit Plugin that denied the request. It is empty for an ALLOWED result, since no single Plugin decided it."
-                },
-                "scope": {
-                    "enum": [
-                        "SCOPE_UNSET",
-                        "TOTAL",
-                        "INPUT",
-                        "OUTPUT"
-                    ],
-                    "type": "string",
-                    "title": "Scope",
-                    "description": "Scope sets which of the token counts of a request are counted against the limit"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Token Rate Limit",
-            "description": "TokenRateLimit is the outcome of the token quota enforcement of the request. It is a single record rather than one per Plugin because the enforcement has a single outcome: every applied Plugin has to admit the request, so a denial is always the decision of exactly one of them and an admission is the decision of none of them in particular. The per-Plugin reservation and charge counts are deliberately not recorded, since they are quantities of separate quotas that cannot be summed into one number."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Tools": {
-            "properties": {
-                "count": {
-                    "type": "integer",
-                    "description": "Count is the number of the tools that the upstream was offered, after every Tools Plugin was applied"
-                },
-                "names": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "Names is the sorted list of the names of those tools. It is bounded, so a request that declares an unusually large number of them carries a sample rather than a complete list, which is visible as a Names list shorter than the Count field."
-                },
-                "removedCount": {
-                    "type": "integer",
-                    "description": "RemovedCount is the number of the tools that the downstream declared and that a Tools Plugin removed before the request was proxied"
-                },
-                "removedNames": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "RemovedNames is the sorted list of the names of those removed tools. It is the record of what the downstream tried to expose to the model and was not allowed to, which is the question that the RemovedCount field alone cannot answer. It is bounded in the same way as the Names field."
-                },
-                "calledNames": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "CalledNames is the sorted list of the distinct names of the tools that the model asked to invoke in its response. It is the record of what the model tried to do rather than of what it was allowed to do, which is why it is kept separately from the Names field. Note that it is a set of identities rather than a count of calls: read the CallCount field for the latter."
-                },
-                "callCount": {
-                    "type": "integer",
-                    "description": "CallCount is the number of the tool calls that the response carried. It counts the calls rather than the distinct tools, so a response that invoked one tool twenty times has a CallCount of twenty and a single CalledNames entry."
-                },
-                "isCalledNamesTruncated": {
-                    "type": "boolean",
-                    "description": "IsCalledNamesTruncated is set whenever the response carried more distinct tool identities than the CalledNames list can hold. It exists because the absence of a name from a bounded list is not evidence that the tool was not called, and a security dashboard that treated it as such would report a false negative."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Tools",
-            "description": "Tools is the tool surface that the request carried"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Translation": {
-            "properties": {
-                "upstreamProtocol": {
-                    "enum": [
-                        "PROTOCOL_UNSET",
-                        "OPENAI",
-                        "ANTHROPIC",
-                        "GEMINI",
-                        "BEDROCK"
-                    ],
-                    "type": "string",
-                    "title": "Protocol",
-                    "description": "Protocol is the inference API protocol served by the Service."
-                },
-                "upstreamRoute": {
-                    "enum": [
-                        "ROUTE_UNSET",
-                        "CHAT_COMPLETIONS",
-                        "RESPONSES",
-                        "COMPLETIONS",
-                        "EMBEDDINGS",
-                        "MODERATIONS",
-                        "MODELS_LIST",
-                        "MODELS_GET",
-                        "MESSAGES",
-                        "COUNT_TOKENS",
-                        "GENERATE_CONTENT",
-                        "EMBED_CONTENT",
-                        "CONVERSE",
-                        "INVOKE_MODEL"
-                    ],
-                    "type": "string",
-                    "title": "Route",
-                    "description": "Route is the canonical inference API route of the request. It names the exact surface that the request arrived on, which the Operation field deliberately does not, so it is what a rule that has to distinguish two routes of the same protocol reads."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Translation",
-            "description": "Translation is the record of a request whose upstream protocol differed from the one that the downstream used. It is only set for the requests that Octelium actually translated, so its absence means that the upstream spoke the entry's own `protocol` field. The downstream protocol and route are deliberately not repeated here, since the entry already carries them."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.LLM.Usage": {
-            "properties": {
-                "state": {
-                    "enum": [
-                        "STATE_UNSET",
-                        "COMPLETE",
-                        "PARTIAL"
-                    ],
-                    "type": "string",
-                    "title": "State",
-                    "description": "State is whether the reported usage is the final one"
-                },
-                "inputTokens": {
-                    "type": "integer",
-                    "description": "InputTokens is the number of the input/prompt tokens"
-                },
-                "outputTokens": {
-                    "type": "integer",
-                    "description": "OutputTokens is the number of the generated/completion tokens"
-                },
-                "totalTokens": {
-                    "type": "integer",
-                    "description": "TotalTokens is the total token count reported by the upstream provider itself. Whenever the provider reports none, which is the case for the ANTHROPIC protocol as well as for many OpenAI-compatible servers, it is computed as the sum of the input and output tokens plus only those cache token counts that the provider accounts for additively (i.e. the ANTHROPIC ones). The OPENAI cached and reasoning token counts are already included in the input and the output counts respectively and they are therefore never added again."
-                },
-                "cacheReadInputTokens": {
-                    "type": "integer",
-                    "description": "CacheReadInputTokens is the number of the input tokens that were read from the provider's prompt cache. Note that the providers account for it differently: it is a subset of the InputTokens field for the OPENAI protocol while it is additive to it for the ANTHROPIC one."
-                },
-                "cacheWriteInputTokens": {
-                    "type": "integer",
-                    "description": "CacheWriteInputTokens is the number of the input tokens that were written to the provider's prompt cache. It is only reported by the ANTHROPIC protocol and it is additive to the InputTokens field."
-                },
-                "reasoningOutputTokens": {
-                    "type": "integer",
-                    "description": "ReasoningOutputTokens is the number of the reasoning tokens. It is only reported by the OPENAI protocol where it is already included in the OutputTokens field."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Usage",
-            "description": "Usage is the token usage of the request as reported by the upstream provider itself. It is only set for the requests whose provider reported one at all, so it never carries an Octelium estimate and it is unset for a request that the SemanticCache served, which invoked no inference at all. Summing its counts is therefore a sum of the tokens that were really consumed rather than of a mixture of measurements and guesses. Read the EstimatedInputTokens field for the requests that carry no usage."
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MCP": {
-            "properties": {
-                "http": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.HTTP",
-                    "additionalProperties": false,
-                    "description": "HTTP shows the underlying HTTP information of the request/response"
-                },
-                "type": {
-                    "enum": [
-                        "TYPE_UNSET",
-                        "COMPLETE",
-                        "STREAM_START",
-                        "STREAM_END"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the MCP-specific type of the entry"
-                },
-                "protocolVersion": {
-                    "type": "string",
-                    "description": "ProtocolVersion is the MCP protocol version declared by the request (e.g. \"2026-07-28\"). Note that it is read from the request itself and it is therefore also set for the requests that are eventually rejected by Octelium."
-                },
-                "method": {
-                    "type": "string",
-                    "description": "Method is the JSON-RPC method of the request (e.g. `tools/call`)"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the logical MCP target of the method whenever it has one (i.e. the tool name, the prompt name or the resource URI)"
-                },
-                "requestID": {
-                    "type": "string",
-                    "description": "RequestID is the JSON-RPC request `id` normalized into a string"
-                },
-                "isNotification": {
-                    "type": "boolean",
-                    "description": "IsNotification is set for JSON-RPC notification requests"
-                },
-                "resultType": {
-                    "type": "string",
-                    "description": "ResultType is the `resultType` discriminator of a successful result (e.g. \"complete\", \"input_required\"). It is a string rather than an enum since MCP extensions can define further values."
-                },
-                "isProtocolError": {
-                    "type": "boolean",
-                    "description": "IsProtocolError is set when the response carried a JSON-RPC `error`"
-                },
-                "errorCode": {
-                    "type": "integer",
-                    "description": "ErrorCode is the JSON-RPC error code of the response (e.g. -32601 for `Method not found` or -32020 for `HeaderMismatch`)"
-                },
-                "errorMessage": {
-                    "type": "string",
-                    "description": "ErrorMessage is the JSON-RPC error message of the response"
-                },
-                "isToolError": {
-                    "type": "boolean",
-                    "description": "IsToolError is set when the method is `tools/call` and the successful result carried an `isError` value. This is a different layer from the ErrorCode field: the call succeeded at the protocol layer while the tool itself failed."
-                },
-                "eventCount": {
-                    "type": "integer",
-                    "description": "EventCount is the number of the `text/event-stream` events of the response"
-                },
-                "notificationCount": {
-                    "type": "integer",
-                    "description": "NotificationCount is the number of the JSON-RPC notifications, such as progress notifications, of the response stream"
-                },
-                "ttlMs": {
-                    "type": "integer",
-                    "description": "TTLMs is the `ttlMs` cache freshness hint of the result, if set"
-                },
-                "cacheScope": {
-                    "type": "string",
-                    "description": "CacheScope is the `cacheScope` of the result, if set (e.g. \"public\")"
-                },
-                "client": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MCP.Client",
-                    "additionalProperties": false,
-                    "description": "Client is the client information reported by the downstream itself. It is NOT an identity."
-                },
-                "sessionID": {
-                    "type": "string",
-                    "description": "SessionID is the value of the `Mcp-Session-Id` header used by the protocol revisions between 2025-03-26 and 2025-11-25. It is an MCP transport identifier that is unrelated to the Octelium Session as well as to the AccessLog entry's own sessionID field."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "MCP",
-            "description": "MCP is the Model Context Protocol-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MCP.Client": {
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "Name is the name reported by the downstream client itself"
-                },
-                "version": {
-                    "type": "string",
-                    "description": "Version is the version reported by the downstream client itself"
-                },
-                "title": {
-                    "type": "string",
-                    "description": "Title is the human-readable title reported by the downstream client itself"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Client",
-            "description": "Client is the client information reported by the downstream itself"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "SESSION_START",
-                        "SESSION_END",
-                        "QUERY",
-                        "INIT_DB",
-                        "CREATE_DB",
-                        "DROP_DB",
-                        "QUIT",
-                        "PREPARE_STATEMENT",
-                        "EXECUTE_STATEMENT",
-                        "CLOSE_STATEMENT",
-                        "FETCH_STATEMENT",
-                        "RESET_STATEMENT",
-                        "DEBUG",
-                        "CHANGE_USER"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the MySQL-specific type of the entry"
-                },
-                "query": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Query",
-                    "additionalProperties": false,
-                    "description": "Query shows the details of a query command"
-                },
-                "initDB": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.InitDB",
-                    "additionalProperties": false,
-                    "description": "InitDB shows the details of a command that changes the default database"
-                },
-                "createDB": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.CreateDB",
-                    "additionalProperties": false,
-                    "description": "CreateDB shows the details of a command that creates a database"
-                },
-                "dropDB": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.DropDB",
-                    "additionalProperties": false,
-                    "description": "DropDB shows the details of a command that drops a database"
-                },
-                "prepareStatement": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.PrepareStatement",
-                    "additionalProperties": false,
-                    "description": "PrepareStatement shows the details of a command that prepares a statement"
-                },
-                "isTruncated": {
-                    "type": "boolean",
-                    "description": "IsTruncated shows whether the recorded statement text was truncated since it exceeded the maximum recorded length"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "query"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "initDB"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "createDB"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "dropDB"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "prepareStatement"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "query"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "initDB"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "createDB"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "dropDB"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "prepareStatement"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "My SQL",
-            "description": "MySQL is the MySQL-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.CreateDB": {
-            "properties": {
-                "database": {
-                    "type": "string",
-                    "description": "Database is the name of the database"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Create DB",
-            "description": "CreateDB is the details of a command that creates a database"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.DropDB": {
-            "properties": {
-                "database": {
-                    "type": "string",
-                    "description": "Database is the name of the database"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Drop DB",
-            "description": "DropDB is the details of a command that drops a database"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.InitDB": {
-            "properties": {
-                "database": {
-                    "type": "string",
-                    "description": "Database is the name of the database"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Init DB",
-            "description": "InitDB is the details of a command that changes the default database"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.PrepareStatement": {
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Query is the query of the prepared statement"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Prepare Statement",
-            "description": "PrepareStatement is the details of a command that prepares a statement"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Query": {
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Query is the query itself"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Query",
-            "description": "Query is the details of a query command"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "SESSION_START",
-                        "SESSION_END",
-                        "QUERY",
-                        "PARSE",
-                        "CLOSE",
-                        "EXECUTE",
-                        "BIND",
-                        "FUNCTION_CALL"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the PostgreSQL-specific type of the entry"
-                },
-                "start": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Start",
-                    "additionalProperties": false,
-                    "description": "Starts shows the details of the start of a PostgreSQL connection"
-                },
-                "query": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Query",
-                    "additionalProperties": false,
-                    "description": "Query shows the details of the query message"
-                },
-                "parse": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Parse",
-                    "additionalProperties": false,
-                    "description": "Parse shows the details of the parse message"
-                },
-                "isTruncated": {
-                    "type": "boolean",
-                    "description": "IsTruncated shows whether the recorded statement text was truncated since it exceeded the maximum recorded length"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "start"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "query"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "parse"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "start"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "query"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "parse"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Postgres",
-            "description": "Postgres is the PostgreSQL-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Parse": {
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "Name is the name in the parse message"
-                },
-                "query": {
-                    "type": "string",
-                    "description": "Query is the query in the parse message"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Parse",
-            "description": "Parse is the details of a PostgreSQL parse message"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Query": {
-            "properties": {
-                "query": {
-                    "type": "string",
-                    "description": "Query is the query in the query message"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Query",
-            "description": "Query is the details of a PostgreSQL query message"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Start": {
-            "properties": {
-                "user": {
-                    "type": "string",
-                    "description": "User is the effective user used to connect to the upstream server"
-                },
-                "database": {
-                    "type": "string",
-                    "description": "Database is the effective database used to connect to the upstream server"
-                },
-                "requestedUser": {
-                    "type": "string",
-                    "description": "RequestedUser is the user requested by the downstream. Maybe overridden according to the Service configuration"
-                },
-                "requestedDatabase": {
-                    "type": "string",
-                    "description": "RequestedDatabase is the database requested by the downstream. Maybe overridden according to the Service configuration"
-                },
-                "applicationName": {
-                    "type": "string",
-                    "description": "ApplicationName is the application_name parameter set by the downstream in the initial startup message"
-                },
-                "backendPID": {
-                    "type": "integer"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Start",
-            "description": "Start is the details of the start of a PostgreSQL connection"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SOCKS5": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNSPECIFIED",
-                        "CONNECT",
-                        "SESSION_END"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the SOCKS5-specific type of the entry"
-                },
-                "host": {
-                    "type": "string",
-                    "description": "Host is the requested destination host"
-                },
-                "port": {
-                    "type": "integer",
-                    "description": "Port is the requested destination port"
-                },
-                "addressType": {
-                    "enum": [
-                        "ADDRESS_TYPE_UNSPECIFIED",
-                        "IPV4",
-                        "DOMAIN",
-                        "IPV6"
-                    ],
-                    "type": "string",
-                    "title": "Address Type",
-                    "description": "AddressType is the type of the requested destination address"
-                },
-                "receivedBytes": {
-                    "type": "integer",
-                    "description": "ReceivedBytes is the number of bytes received from the downstream. Only used with SESSION_END entries."
-                },
-                "sentBytes": {
-                    "type": "integer",
-                    "description": "SentBytes is the number of bytes sent to the downstream. Only used with SESSION_END entries."
-                },
-                "upstreamHost": {
-                    "type": "string",
-                    "description": "UpstreamHost is the host of the upstream SOCKS5 server"
-                },
-                "upstreamPort": {
-                    "type": "integer",
-                    "description": "UpstreamPort is the port of the upstream SOCKS5 server"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "SOCKS 5",
-            "description": "SOCKS5 is the SOCKS5-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SSH": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "START",
-                        "END",
-                        "DIRECT_TCPIP_START",
-                        "DIRECT_TCPIP_END",
-                        "SESSION_START",
-                        "SESSION_END",
-                        "SESSION_RECORDING",
-                        "SESSION_REQUEST_SHELL",
-                        "SESSION_REQUEST_EXEC",
-                        "SESSION_REQUEST_SUBSYSTEM"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the SSH-specific type of the entry"
-                },
-                "start": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.Start",
-                    "additionalProperties": false,
-                    "description": "Start shows the details of the new SSH connection"
-                },
-                "directTCPIPStart": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.DirectTCPIPStart",
-                    "additionalProperties": false,
-                    "description": "DirectTCPIPStart shows the details of the requested \"direct-tcpip\" channel"
-                },
-                "sessionRecording": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRecording",
-                    "additionalProperties": false,
-                    "description": "SessionRecording shows the details and a session recording"
-                },
-                "sessionRequestExec": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRequestExec",
-                    "additionalProperties": false,
-                    "description": "SessionRequestExec shows the details of a session exec request"
-                },
-                "sessionRequestSubsystem": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRequestSubsystem",
-                    "additionalProperties": false,
-                    "description": "SessionRequestSubsystem shows the details of a session subsystem request"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "start"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "directTCPIPStart"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "sessionRecording"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "sessionRequestExec"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "sessionRequestSubsystem"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "start"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "directTCPIPStart"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "sessionRecording"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "sessionRequestExec"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "sessionRequestSubsystem"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "SSH",
-            "description": "SSH is the SSH-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.DirectTCPIPStart": {
-            "properties": {
-                "host": {
-                    "type": "string",
-                    "description": "Host is the destination host of the \"direct-tcpip\" channel"
-                },
-                "port": {
-                    "type": "integer",
-                    "description": "Port is the destination port of the \"direct-tcpip\" channel"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Direct TCPIP Start",
-            "description": "DirectTCPIPStart is the details of a requested \"direct-tcpip\" channel"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRecording": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "STDIN",
-                        "STDOUT"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the type of the recording chunk"
-                },
-                "data": {
-                    "type": "string",
-                    "description": "Data is the data content of the recording chunk",
-                    "format": "binary",
-                    "binaryEncoding": "base64"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Session Recording",
-            "description": "SessionRecording is a recording chunk of an SSH session"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRequestExec": {
-            "properties": {
-                "command": {
-                    "type": "string",
-                    "description": "Command is the command of the exec request"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Session Request Exec",
-            "description": "SessionRequestExec is the details of a session exec request"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRequestSubsystem": {
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "Name is the name of the subsystem request"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Session Request Subsystem",
-            "description": "SessionRequestSubsystem is the details of a session subsystem request"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.Start": {
-            "properties": {
-                "requestedUser": {
-                    "type": "string",
-                    "description": "RequestedUser is the requested SSH user by the downstream."
-                },
-                "user": {
-                    "type": "string",
-                    "description": "User is the effective SSH user actually used to connect to the upstream server"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Start",
-            "description": "Start is the details of a new SSH connection"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.TCP": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "START",
-                        "END",
-                        "CONNECTED"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the TCP-specific type of the entry"
-                },
-                "receivedBytes": {
-                    "type": "integer",
-                    "description": "ReceivedBytes is the number of bytes received from downstream. Only used with END entries."
-                },
-                "sentBytes": {
-                    "type": "integer",
-                    "description": "SentBytes is the number of bytes sent to downstream. Only used with END entries."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "TCP",
-            "description": "TCP is the TCP-specific information"
-        },
-        "octelium.api.main.core.v1.AccessLog.Entry.Info.UDP": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "START",
-                        "END"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the UDP-specific type of the entry"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "UDP",
-            "description": "UDP is the UDP-specific information"
-        },
-        "octelium.api.main.core.v1.GeoIP": {
-            "properties": {
-                "ip": {
-                    "type": "string",
-                    "description": "IP is the IP address itself"
-                },
-                "ipVersion": {
-                    "enum": [
-                        "IP_VERSION_UNKNOWN",
-                        "V4",
-                        "V6"
-                    ],
-                    "type": "string",
-                    "title": "IP Version",
-                    "description": "IPVersion is the version of the IP address"
-                },
-                "country": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Country",
-                    "additionalProperties": false,
-                    "description": "Country is the country of the IP address"
-                },
-                "region": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Region",
-                    "additionalProperties": false,
-                    "description": "Region is the subdivision/region of the IP address within its country"
-                },
-                "city": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.City",
-                    "additionalProperties": false,
-                    "description": "City is the city of the IP address"
-                },
-                "continent": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Continent",
-                    "additionalProperties": false,
-                    "description": "Continent is the continent of the IP address"
-                },
-                "network": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Network",
-                    "additionalProperties": false,
-                    "description": "Network is the network information of the IP address"
-                },
-                "timezone": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Timezone",
-                    "additionalProperties": false,
-                    "description": "Timezone is the timezone of the IP address"
-                },
-                "postalCode": {
-                    "type": "string",
-                    "description": "PostalCode is the postal code of the IP address"
-                },
-                "coordinates": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP.Coordinates",
-                    "additionalProperties": false,
-                    "description": "Coordinates is the approximate geographic location of the IP address"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Geo IP",
-            "description": "GeoIP is the geolocation information of an IP address. It is resolved by the Cluster from the MaxMind MMDB databases that are set in the ClusterConfig and it is only set if geolocation is enabled."
-        },
-        "octelium.api.main.core.v1.GeoIP.City": {
-            "properties": {
-                "name": {
-                    "type": "string",
-                    "description": "Name is the city's name (e.g. \"New York\")"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "City",
-            "description": "City is the city of the IP address"
-        },
-        "octelium.api.main.core.v1.GeoIP.Continent": {
-            "properties": {
-                "code": {
-                    "type": "string",
-                    "description": "Code is the continent's code (e.g. \"EU\")"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the continent's name (e.g. \"Europe\")"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Continent",
-            "description": "Continent is the continent of the IP address"
-        },
         "octelium.api.main.core.v1.GeoIP.Coordinates": {
             "properties": {
                 "latitude": {
@@ -2269,733 +50,6 @@
             "type": "object",
             "title": "Coordinates",
             "description": "Coordinates is the approximate geographic location of the IP address"
-        },
-        "octelium.api.main.core.v1.GeoIP.Country": {
-            "properties": {
-                "code": {
-                    "type": "string",
-                    "description": "Code is the ISO 3166-1 country code (e.g. \"US\")"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the country's name (e.g. \"United States\")"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Country",
-            "description": "Country is the country of the IP address"
-        },
-        "octelium.api.main.core.v1.GeoIP.Network": {
-            "properties": {
-                "asn": {
-                    "type": "integer",
-                    "description": "ASN is the autonomous system number of the network"
-                },
-                "isp": {
-                    "type": "string",
-                    "description": "ISP is the name of the internet service provider"
-                },
-                "organization": {
-                    "type": "string",
-                    "description": "Organization is the name of the organization that owns the network"
-                },
-                "domain": {
-                    "type": "string",
-                    "description": "Domain is the second-level domain of the network"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Network",
-            "description": "Network is the network information of the IP address"
-        },
-        "octelium.api.main.core.v1.GeoIP.Region": {
-            "properties": {
-                "code": {
-                    "type": "string",
-                    "description": "Code is the region's code"
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the region's name"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Region",
-            "description": "Region is the subdivision/region of the IP address within its country"
-        },
-        "octelium.api.main.core.v1.GeoIP.Timezone": {
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "description": "ID is the IANA timezone identifier (e.g. \"America/New_York\")"
-                },
-                "offset": {
-                    "type": "number",
-                    "description": "Offset is the timezone's offset in hours from UTC"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Timezone",
-            "description": "Timezone is the timezone of the IP address"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication": {
-            "properties": {
-                "info": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info",
-                    "additionalProperties": false,
-                    "description": "Info is the detailed information of the authentication operation"
-                },
-                "setAt": {
-                    "type": "string",
-                    "description": "SetAt is the timestamp at which the authentication was performed",
-                    "format": "date-time"
-                },
-                "tokenID": {
-                    "type": "string",
-                    "description": "TokenID is the ID of the Session's token pair that was issued by this authentication. It is rotated with every re-authentication."
-                },
-                "accessTokenDuration": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "AccessTokenDuration is the duration of the issued access token"
-                },
-                "refreshTokenDuration": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
-                    "additionalProperties": false,
-                    "description": "RefreshTokenDuration is the duration of the issued refresh token. Once the refresh token expires, the Session as a whole is deemed expired."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Authentication",
-            "description": "Authentication is the information of a single authentication operation of the Session"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info": {
-            "properties": {
-                "type": {
-                    "enum": [
-                        "TYPE_UNSET",
-                        "CREDENTIAL",
-                        "INTERNAL",
-                        "REFRESH_TOKEN",
-                        "EXTERNAL",
-                        "IDENTITY_PROVIDER",
-                        "AUTHENTICATOR"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the method by which the Session was authenticated"
-                },
-                "external": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.External",
-                    "additionalProperties": false,
-                    "description": "External is the information of an authentication done by an external owner of the Session"
-                },
-                "identityProvider": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.IdentityProvider",
-                    "additionalProperties": false,
-                    "description": "IdentityProvider is the information of an IdentityProvider-based authentication"
-                },
-                "credential": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.Credential",
-                    "additionalProperties": false,
-                    "description": "Credential is the information of a Credential-based authentication"
-                },
-                "authenticator": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.Authenticator",
-                    "additionalProperties": false,
-                    "description": "Authenticator is the information of an Authenticator-based authentication"
-                },
-                "aal": {
-                    "enum": [
-                        "AAL_UNSET",
-                        "AAL1",
-                        "AAL2",
-                        "AAL3"
-                    ],
-                    "type": "string",
-                    "title": "AAL",
-                    "description": "AAL is the authenticator assurance level (AAL) of the authentication as defined by NIST SP 800-63B"
-                },
-                "downstream": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.Downstream",
-                    "additionalProperties": false,
-                    "description": "Downstream is the information of the client that performed the authentication"
-                },
-                "geoip": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.GeoIP",
-                    "additionalProperties": false,
-                    "description": "GeoIP is the geolocation information of the client that performed the authentication. It is only set if geolocation is enabled in the ClusterConfig."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "external"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "identityProvider"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "credential"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "authenticator"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "external"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "identityProvider"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "credential"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "authenticator"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Info",
-            "description": "Info is the detailed information of the authentication operation"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.Authenticator": {
-            "properties": {
-                "authenticatorRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "AuthenticatorRef is the reference of the Authenticator that authenticated the User"
-                },
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "FIDO",
-                        "TOTP",
-                        "TPM"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the type of the Authenticator"
-                },
-                "info": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.Authenticator.Info",
-                    "additionalProperties": false,
-                    "description": "Info is the type-specific information of the Authenticator"
-                },
-                "mode": {
-                    "enum": [
-                        "MODE_UNSET",
-                        "DEFAULT",
-                        "PASSKEY",
-                        "MFA"
-                    ],
-                    "type": "string",
-                    "title": "Mode",
-                    "description": "Mode is the role that the Authenticator played in the authentication"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Authenticator",
-            "description": "Authenticator is the information of an Authenticator-based authentication (e.g. MFA or a Passkey login)"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.Authenticator.Info": {
-            "properties": {
-                "fido": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication.Info.Authenticator.Info.FIDO",
-                    "additionalProperties": false
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "fido"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "fido"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Info",
-            "description": "Info is the type-specific information of the Authenticator"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.Authenticator.Info.FIDO": {
-            "properties": {
-                "userPresent": {
-                    "type": "boolean",
-                    "description": "UserPresent means that the User presence check was satisfied"
-                },
-                "userVerified": {
-                    "type": "boolean",
-                    "description": "UserVerified means that the User was verified by the Authenticator (e.g. via a PIN or a biometric)"
-                },
-                "isHardware": {
-                    "type": "boolean",
-                    "description": "IsHardware means that the Authenticator is hardware-backed (e.g. a security key or a platform authenticator)"
-                },
-                "isSoftware": {
-                    "type": "boolean",
-                    "description": "IsSoftware means that the Authenticator is software-based (e.g. a password manager)"
-                },
-                "isAttestationVerified": {
-                    "type": "boolean",
-                    "description": "IsAttestationVerified means that the Authenticator's attestation was verified"
-                },
-                "isPasskey": {
-                    "type": "boolean",
-                    "description": "IsPasskey means that the Authenticator is a Passkey (i.e. it uses a resident/discoverable key credential)"
-                },
-                "aaguid": {
-                    "type": "string",
-                    "description": "AAGUID is the Authenticator Attestation GUID that identifies the model of the Authenticator"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "FIDO",
-            "description": "FIDO is the information of a FIDO/WebAuthn Authenticator"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.Credential": {
-            "properties": {
-                "credentialRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "CredentialRef is the reference of the Credential that authenticated the User"
-                },
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "AUTH_TOKEN",
-                        "OAUTH2",
-                        "ACCESS_TOKEN"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the type of the Credential"
-                },
-                "tokenID": {
-                    "type": "string",
-                    "description": "TokenID is the ID of the Credential's token that was used for the authentication. It is rotated whenever the Credential is rotated."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Credential",
-            "description": "Credential is the information of a Credential-based authentication"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.Downstream": {
-            "properties": {
-                "ipAddress": {
-                    "type": "string",
-                    "description": "IPAddress is the IP address of the client"
-                },
-                "userAgent": {
-                    "type": "string",
-                    "description": "UserAgent is the `User-Agent` request header of the client"
-                },
-                "clientVersion": {
-                    "type": "string",
-                    "description": "ClientVersion is the version of the Octelium client"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Downstream",
-            "description": "Downstream is the information of the client that performed the authentication"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.External": {
-            "properties": {
-                "ownerRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "OwnerRef is the reference of the external owner of the Session"
-                },
-                "attrs": {
-                    "additionalProperties": true,
-                    "type": "object",
-                    "description": "Attrs is a map of the attributes provided by the external owner"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "External",
-            "description": "External is the information of an authentication done by an external owner of the Session"
-        },
-        "octelium.api.main.core.v1.Session.Status.Authentication.Info.IdentityProvider": {
-            "properties": {
-                "identityProviderRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "IdentityProviderRef is the reference of the IdentityProvider that authenticated the User"
-                },
-                "type": {
-                    "enum": [
-                        "TYPE_UNKNOWN",
-                        "GITHUB",
-                        "OIDC",
-                        "SAML",
-                        "OIDC_IDENTITY_TOKEN"
-                    ],
-                    "type": "string",
-                    "title": "Type",
-                    "description": "Type is the type of the IdentityProvider"
-                },
-                "identifier": {
-                    "type": "string",
-                    "description": "Identifier is the value that identifies the User account according to the IdentityProvider"
-                },
-                "picURL": {
-                    "type": "string",
-                    "description": "PicURL is the URL of the User's picture as provided by the IdentityProvider"
-                },
-                "email": {
-                    "type": "string",
-                    "description": "Email is the User's email as provided by the IdentityProvider"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Identity Provider",
-            "description": "IdentityProvider is the information of an IdentityProvider-based authentication"
-        },
-        "octelium.api.main.enterprise.v1.AuditLog": {
-            "properties": {
-                "apiVersion": {
-                    "type": "string",
-                    "description": "APIVersion is the API version (i.e. \"enterprise/v1\")"
-                },
-                "kind": {
-                    "type": "string",
-                    "description": "Kind is the kind (i.e. \"AuditLog\")"
-                },
-                "metadata": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.LogMetadata",
-                    "additionalProperties": false,
-                    "description": "Metadata is the metadata"
-                },
-                "entry": {
-                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.AuditLog.Entry",
-                    "additionalProperties": false,
-                    "description": "Entry is the Log entry information"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Audit Log",
-            "description": "AuditLog is a log entry that records a change that was made to a Cluster resource via the API (e.g. the creation of a Service or the update of a Policy). It answers who changed what and when, as opposed to the AccessLog which records the access to the Services themselves."
-        },
-        "octelium.api.main.enterprise.v1.AuditLog.Entry": {
-            "properties": {
-                "resourceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ResourceRef is a reference to the resource that was changed."
-                },
-                "operation": {
-                    "type": "string",
-                    "description": "Operation is the full name of the API method that performed the change (i.e. `\u003cPACKAGE\u003e.\u003cSERVICE\u003e/\u003cMETHOD\u003e`)."
-                },
-                "sessionRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "SessionRef is a reference to the Session that performed the change."
-                },
-                "userRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "UserRef is a reference to the User that owns the Session."
-                },
-                "deviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "DeviceRef is a reference to the Device of the Session."
-                },
-                "package": {
-                    "type": "string",
-                    "description": "Package is the protobuf package of the API method (e.g. `octelium.api.main.core.v1`)."
-                },
-                "service": {
-                    "type": "string",
-                    "description": "Service is the gRPC service name of the API method (e.g. `MainService`)."
-                },
-                "method": {
-                    "type": "string",
-                    "description": "Method is the gRPC method name of the API method (e.g. `CreateService`)."
-                },
-                "changedPaths": {
-                    "items": {
-                        "type": "string"
-                    },
-                    "type": "array",
-                    "description": "ChangedPaths is the list of the JSON paths of the fields that an update changed (e.g. `spec.rules` or `spec.authorization.inlinePolicies`). It never contains the values. A list or a map is a single path, and the fields of a Secret's `spec` and `data` are reported as `spec` and `data`. When there are more than 100 paths, they are shortened to their parent paths (e.g. `spec.config`) until there are at most 100. It is empty for creations and deletions."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Entry",
-            "description": "Entry is the AuditLog entry information"
-        },
-        "octelium.api.main.enterprise.v1.AuthenticationLog": {
-            "properties": {
-                "apiVersion": {
-                    "type": "string",
-                    "description": "APIVersion is the API version (i.e. \"enterprise/v1\")"
-                },
-                "kind": {
-                    "type": "string",
-                    "description": "Kind is the kind (i.e. \"AuthenticationLog\")"
-                },
-                "metadata": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.LogMetadata",
-                    "additionalProperties": false,
-                    "description": "Metadata is the metadata"
-                },
-                "entry": {
-                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.AuthenticationLog.Entry",
-                    "additionalProperties": false,
-                    "description": "Entry is the Log entry information"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Authentication Log",
-            "description": "AuthenticationLog is a log entry that records a single authentication of a Session (e.g. an OIDC login or a Credential-based authentication) or a single failed authentication attempt (e.g. an invalid Authenticator challenge response or an expired Credential). A Session that re-authenticates produces more than one AuthenticationLog."
-        },
-        "octelium.api.main.enterprise.v1.AuthenticationLog.Entry": {
-            "properties": {
-                "sessionRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "SessionRef is a reference to the Session that authenticated. For a failed authentication attempt, it is only set if the attempt was made by an existing Session (e.g. a re-authentication)."
-                },
-                "userRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "UserRef is a reference to the User that owns the Session. For a failed authentication attempt, it is only set if the User could be identified."
-                },
-                "deviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "DeviceRef is a reference to the Device of the Session."
-                },
-                "authentication": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.Authentication",
-                    "additionalProperties": false,
-                    "description": "Authentication is the authentication information of the Session (e.g. its type, its assurance level and its GeoIP information). For a failed authentication attempt, only the `info` (i.e. the attempted method, its IdentityProvider, Credential or Authenticator, and the downstream information) and the `setAt` fields are set."
-                },
-                "authenticationIndex": {
-                    "type": "integer",
-                    "description": "AuthenticationIndex is the zero-based index of this authentication among the Session's total authentications. It is not used by failed authentication attempts."
-                },
-                "status": {
-                    "enum": [
-                        "STATUS_UNSET",
-                        "SUCCESS",
-                        "FAILURE"
-                    ],
-                    "type": "string",
-                    "title": "Status",
-                    "description": "Status is the result of the authentication"
-                },
-                "failure": {
-                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.AuthenticationLog.Entry.Failure",
-                    "additionalProperties": false,
-                    "description": "Failure is the information of the failed authentication attempt. It is only set when the Status is FAILURE."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Entry",
-            "description": "Entry is the AuthenticationLog entry information"
-        },
-        "octelium.api.main.enterprise.v1.AuthenticationLog.Entry.Failure": {
-            "properties": {
-                "reason": {
-                    "enum": [
-                        "REASON_UNSET",
-                        "INVALID_CREDENTIAL",
-                        "EXPIRED_CREDENTIAL",
-                        "REVOKED_CREDENTIAL",
-                        "USER_NOT_FOUND",
-                        "USER_DEACTIVATED",
-                        "USER_LOCKED",
-                        "DENIED_BY_RULE",
-                        "NOT_ALLOWED",
-                        "LIMIT_EXCEEDED",
-                        "IDENTITY_PROVIDER_ERROR",
-                        "INTERNAL_ERROR"
-                    ],
-                    "type": "string",
-                    "title": "Reason",
-                    "description": "Reason is the reason for which the authentication attempt was rejected"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Failure",
-            "description": "Failure is the information of a failed authentication attempt"
-        },
-        "octelium.api.main.meta.v1.Duration": {
-            "properties": {
-                "milliseconds": {
-                    "type": "integer",
-                    "description": "Milliseconds is the duration set in milliseconds"
-                },
-                "seconds": {
-                    "type": "integer",
-                    "description": "Seconds is the duration set in seconds"
-                },
-                "minutes": {
-                    "type": "integer",
-                    "description": "Minutes is the duration set in minutes"
-                },
-                "hours": {
-                    "type": "integer",
-                    "description": "Hours is the duration set in hours"
-                },
-                "days": {
-                    "type": "integer",
-                    "description": "Days is the duration set in days"
-                },
-                "weeks": {
-                    "type": "integer",
-                    "description": "Weeks is the duration set in weeks"
-                },
-                "months": {
-                    "type": "integer",
-                    "description": "Months is the duration set in months"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "milliseconds"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "seconds"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "minutes"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "hours"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "days"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "weeks"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "months"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "milliseconds"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "seconds"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "minutes"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "hours"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "days"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "weeks"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "months"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Duration",
-            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
         },
         "octelium.api.main.meta.v1.ListResponseMeta": {
             "properties": {
@@ -3020,33 +74,6 @@
             "type": "object",
             "title": "List Response Meta",
             "description": "ListResponseMeta is the pagination information that is common to every List response."
-        },
-        "octelium.api.main.meta.v1.LogMetadata": {
-            "properties": {
-                "id": {
-                    "type": "string",
-                    "description": "ID is the unique ID for the log entry"
-                },
-                "createdAt": {
-                    "type": "string",
-                    "description": "CreatedAt is the timestamp of creation.",
-                    "format": "date-time"
-                },
-                "actorRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ActorRef is the reference of the actor whose action triggered the log entry (i.e. the User, their Session and Device if available)"
-                },
-                "targetRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "TargetRef is the reference of the target of the action that triggered the log entry (e.g. the Service and its Namespace in the case of a SERVICE log entry)"
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Log Metadata",
-            "description": "LogMetadata is the metadata that is common to every log entry (i.e. the AccessLogs and the ComponentLogs). It is the log-entry counterpart of the Metadata of the Cluster resources."
         },
         "octelium.api.main.meta.v1.Metadata": {
             "properties": {
@@ -3207,7 +234,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Detection",
-            "description": "Detection is raised by a DetectionRule whenever the Events match it"
+            "description": "Detection is a threat that a DetectionRule detects for a group (e.g. a User, a Session or an IP address) or that a User manually reports. It is created by the first match of a group and the next matches of the group within the merge period are added to it. It is the single source of truth of the lifecycle of the threat: its evidence, its risk score over time, its triage and how the ResponsePolicies responded to it."
         },
         "octelium.api.main.risk.v1.Detection.Spec": {
             "additionalProperties": false,
@@ -3217,10 +244,24 @@
         },
         "octelium.api.main.risk.v1.Detection.Status": {
             "properties": {
+                "state": {
+                    "enum": [
+                        "STATE_UNSET",
+                        "ACTIVE",
+                        "PARTIAL",
+                        "EXPIRED",
+                        "CLOSED",
+                        "RETRACTED",
+                        "RETIRED"
+                    ],
+                    "type": "string",
+                    "title": "State",
+                    "description": "State is the current state of a Detection. It is computed from the evidence, the triage, the retirement and the expiration of the Detection, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE."
+                },
                 "detectionRuleRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "DetectionRuleRef is the reference of the DetectionRule that raised the Detection. Its resourceVersion is the version of the DetectionRule that was evaluated."
+                    "description": "DetectionRuleRef is the reference of the DetectionRule that created the Detection. Its resourceVersion is the version of the DetectionRule when it created the Detection. It is unset for the manual Detections."
                 },
                 "severity": {
                     "enum": [
@@ -3232,14 +273,43 @@
                     ],
                     "type": "string",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Detection if it is a real threat"
+                    "description": "Severity is the impact of a Detection if it is a real threat. It also sets the range and the default value of the base score of the Detection."
+                },
+                "confidence": {
+                    "type": "integer",
+                    "description": "Confidence is how likely, from 1 to 100, the Detection is a real threat. It is unknown if unset."
                 },
                 "mitreTechniqueIDs": {
                     "items": {
                         "type": "string"
                     },
                     "type": "array",
-                    "description": "MitreTechniqueIDs is the list of the IDs of the MITRE ATT\u0026CK techniques that the DetectionRule had when it raised the Detection."
+                    "description": "MitreTechniqueIDs is the list of the IDs of the MITRE ATT\u0026CK techniques that the DetectionRule had when it created the Detection."
+                },
+                "baseScore": {
+                    "type": "integer",
+                    "description": "BaseScore is the risk score of the Detection at its last match."
+                },
+                "score": {
+                    "type": "integer",
+                    "description": "Score is the current risk score, from 1 to 100. It starts at the BaseScore and it decays with the DecayInterval of the DetectionRule. It is 0 unless the Detection is ACTIVE."
+                },
+                "level": {
+                    "enum": [
+                        "LEVEL_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Level",
+                    "description": "Level is a risk level"
+                },
+                "scoreExpiresAt": {
+                    "type": "string",
+                    "description": "ScoreExpiresAt is the time at which the current Score ends unless the Detection is matched again, either because it decays or because the Detection expires. It is unset unless the Detection is ACTIVE.",
+                    "format": "date-time"
                 },
                 "groupBy": {
                     "items": {
@@ -3247,67 +317,78 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "GroupBy is the list of the values that identify the group that matched the DetectionRule."
+                    "description": "GroupBy is the list of the values that identify the group of the Detection."
                 },
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef is the reference of the User, if the Detection is about a single User."
+                    "description": "UserRef is the reference of the User of the Detection. It is only set if the group identifies a single User (i.e. it includes USER or SESSION) or for a manual Detection."
                 },
                 "sessionRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "SessionRef is the reference of the Session of the first match, if any."
+                    "description": "SessionRef is the reference of the Session of the Detection. It is only set if the group includes SESSION or for a manual Detection of a Session. The ResponsePolicies whose target is SESSION only respond to the Detections that have a Session."
                 },
-                "deviceRef": {
+                "entityRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "DeviceRef is the reference of the Device of the first match, if any."
+                    "description": "EntityRef is the reference of the User or the Session whose risk the Detection raises, if any."
                 },
-                "serviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ServiceRef is the reference of the Service of the first match, if any."
-                },
-                "sourceIP": {
+                "firstMatchAt": {
                     "type": "string",
-                    "description": "SourceIP is the downstream IP address of the first match, if any."
-                },
-                "firstEventAt": {
-                    "type": "string",
-                    "description": "FirstEventAt is the creation time of the first Event.",
+                    "description": "FirstMatchAt is the time of the Event that completed the first valid match.",
                     "format": "date-time"
                 },
-                "lastEventAt": {
+                "lastMatchAt": {
                     "type": "string",
-                    "description": "LastEventAt is the creation time of the last Event.",
+                    "description": "LastMatchAt is the time of the Event that completed the last valid match. Once the Detection has a complete match, it is the time of the last complete match. The score and the expiration of the Detection start from it.",
                     "format": "date-time"
                 },
-                "events": {
-                    "items": {
-                        "$ref": "#/definitions/octelium.api.main.risk.v1.Event"
-                    },
-                    "additionalProperties": false,
-                    "type": "array",
-                    "description": "Events is the list of the earliest Events of the Detection. At most 20 Events are included. It is not set by the ListDetection method."
+                "matchCount": {
+                    "type": "integer",
+                    "description": "MatchCount is the number of the valid matches of the Detection. A Threshold and a Sequence match once for every Event that completes them, a NewValue once for every new value and an ImpossibleTravel once for every implausible authentication."
+                },
+                "activeAt": {
+                    "type": "string",
+                    "description": "ActiveAt is the time at which the Detection first became ACTIVE.",
+                    "format": "date-time"
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time at which the Detection expires unless it is matched again. It is the Duration of the DetectionRule after LastMatchAt.",
+                    "format": "date-time"
+                },
+                "mergeExpiresAt": {
+                    "type": "string",
+                    "description": "MergeExpiresAt is the time from which the matches of the group are no longer added to the Detection. It is the MergePeriod of the DetectionRule after the first match, and it never changes.",
+                    "format": "date-time"
                 },
                 "isPartial": {
                     "type": "boolean",
-                    "description": "IsPartial is true if some missing logs make the Detection less certain (e.g. a new value whose learning period has a gap). A partial Detection never raises any risk and never triggers a ResponsePolicy."
+                    "description": "IsPartial is true if all the matches of the Detection are less certain because of some missing logs."
                 },
-                "isRetracted": {
-                    "type": "boolean",
-                    "description": "IsRetracted is true if some logs that were read late show that the Events do not match the DetectionRule (e.g. another Event of the last step of a Sequence that occurred in between). A retracted Detection no longer raises any risk and no longer triggers any ResponsePolicy."
-                },
-                "risk": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Risk",
+                "triage": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Triage",
                     "additionalProperties": false,
-                    "description": "Risk is the risk that the Detection raises, if any."
+                    "description": "Triage is the investigation of the Detection by the Users."
                 },
-                "review": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Review",
+                "retirement": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Retirement",
                     "additionalProperties": false,
-                    "description": "Review is the conclusion of a human about the Detection."
+                    "description": "Retirement is why the Detection was retired, if it was."
+                },
+                "responses": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Response"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Responses is the list of the responses of the ResponsePolicies to the Detection, in the order in which they were made."
+                },
+                "closedAt": {
+                    "type": "string",
+                    "description": "ClosedAt is the time at which the triage of the Detection was first CLOSED. It is kept if the Detection is reopened: the next matches of its group still create another Detection and the ResponsePolicies still never respond to it.",
+                    "format": "date-time"
                 },
                 "threshold": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Threshold",
@@ -3328,6 +409,11 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel",
                     "additionalProperties": false,
                     "description": "ImpossibleTravel is the result of an ImpossibleTravel DetectionRule."
+                },
+                "manual": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Manual",
+                    "additionalProperties": false,
+                    "description": "Manual is a Detection that a User created."
                 }
             },
             "additionalProperties": false,
@@ -3357,6 +443,11 @@
                                         "required": [
                                             "impossibleTravel"
                                         ]
+                                    },
+                                    {
+                                        "required": [
+                                            "manual"
+                                        ]
                                     }
                                 ]
                             }
@@ -3379,6 +470,11 @@
                         {
                             "required": [
                                 "impossibleTravel"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "manual"
                             ]
                         }
                     ]
@@ -3409,6 +505,11 @@
                 "value": {
                     "type": "string",
                     "description": "Value is the value of the field. It is the name of the resource for the fields that are resources (e.g. `USER`)."
+                },
+                "ref": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "Ref is the reference of the resource for the fields that are resources."
                 }
             },
             "additionalProperties": false,
@@ -3440,7 +541,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Impossible Travel",
-            "description": "ImpossibleTravel is the result of an ImpossibleTravel DetectionRule"
+            "description": "ImpossibleTravel is the result of the last match of an ImpossibleTravel DetectionRule"
         },
         "octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel.Location": {
             "properties": {
@@ -3468,6 +569,23 @@
             "title": "Location",
             "description": "Location is the location of an authentication"
         },
+        "octelium.api.main.risk.v1.Detection.Status.Manual": {
+            "properties": {
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User that created the Detection."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is why the Detection was created."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Manual",
+            "description": "Manual is a Detection that a User created with the CreateDetection method"
+        },
         "octelium.api.main.risk.v1.Detection.Status.NewValue": {
             "properties": {
                 "values": {
@@ -3476,7 +594,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Values is the list of the new values in the order in which they were detected. At most 20 values are included."
+                    "description": "Values is the list of the new values of all the matches, in the order in which they were seen. At most 20 values are included."
                 }
             },
             "additionalProperties": false,
@@ -3493,6 +611,11 @@
                     "additionalProperties": false,
                     "type": "array",
                     "description": "Fields is the list of the values of the learned fields."
+                },
+                "seenAt": {
+                    "type": "string",
+                    "description": "SeenAt is the creation time of the Event that has the value.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
@@ -3500,76 +623,90 @@
             "title": "Value",
             "description": "Value is a combined value that was seen for the first time"
         },
-        "octelium.api.main.risk.v1.Detection.Status.Review": {
+        "octelium.api.main.risk.v1.Detection.Status.Response": {
             "properties": {
-                "state": {
+                "responsePolicyRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ResponsePolicyRef is the reference of the ResponsePolicy, including its resource version at that time."
+                },
+                "responseActionRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "ResponseActionRefs is the list of the references of the ResponseActions, one for each effect of the ResponsePolicy. They are recorded before the ResponseActions are created and their uid is only set once they are created."
+                },
+                "skipReason": {
                     "enum": [
-                        "STATE_UNSET",
-                        "OPEN",
-                        "ACKNOWLEDGED",
-                        "TRUE_POSITIVE",
-                        "BENIGN_POSITIVE",
-                        "FALSE_POSITIVE"
+                        "SKIP_REASON_UNSET",
+                        "PROTECTED",
+                        "NO_TARGET",
+                        "DISABLED",
+                        "RATE_LIMITED"
                     ],
                     "type": "string",
-                    "title": "State",
-                    "description": "State is the state of the review"
+                    "title": "Skip Reason",
+                    "description": "SkipReason is why a ResponsePolicy did not create any ResponseAction"
                 },
-                "reason": {
+                "createdAt": {
                     "type": "string",
-                    "description": "Reason explains the State."
-                },
-                "userRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "UserRef is the reference of the User that set the State. It is unset for the Detections that have not been reviewed yet."
-                },
-                "updatedAt": {
-                    "type": "string",
-                    "description": "UpdatedAt is the time of the last change of the State.",
+                    "description": "CreatedAt is the time of the response.",
                     "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Review",
-            "description": "Review is the conclusion of a human about the Detection"
+            "title": "Response",
+            "description": "Response is how a ResponsePolicy responded to the Detection. Every ResponsePolicy responds at most once to a Detection."
         },
-        "octelium.api.main.risk.v1.Detection.Status.Risk": {
+        "octelium.api.main.risk.v1.Detection.Status.Retirement": {
             "properties": {
-                "entityRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "EntityRef is the reference of the User or the Session."
-                },
-                "expiresAt": {
+                "reason": {
+                    "enum": [
+                        "REASON_UNSET",
+                        "REVISED",
+                        "DISABLED",
+                        "DELETED"
+                    ],
                     "type": "string",
-                    "description": "ExpiresAt is the time after which the Detection no longer raises the risk.",
+                    "title": "Reason",
+                    "description": "Reason is why a Detection was retired"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the time at which the Detection was retired.",
                     "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "title": "Risk",
-            "description": "Risk is the risk that the Detection raises"
+            "title": "Retirement",
+            "description": "Retirement is why the Detection was RETIRED"
         },
         "octelium.api.main.risk.v1.Detection.Status.Sequence": {
             "properties": {
                 "firstCount": {
                     "type": "integer",
-                    "description": "FirstCount is the highest number of the Events of the first step that were followed by an Event of the last step."
+                    "description": "FirstCount is the number of the Events of the first step that were followed by the Event of the last step."
+                },
+                "firstAt": {
+                    "type": "string",
+                    "description": "FirstAt is the creation time of the first counted Event of the first step.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Sequence",
-            "description": "Sequence is the result of a Sequence DetectionRule"
+            "description": "Sequence is the result of the last match of a Sequence DetectionRule"
         },
         "octelium.api.main.risk.v1.Detection.Status.Threshold": {
             "properties": {
                 "count": {
                     "type": "integer",
-                    "description": "Count is the highest number of the Events within a window."
+                    "description": "Count is the number of the Events within the window."
                 },
                 "distinctCounts": {
                     "items": {
@@ -3578,12 +715,17 @@
                     "additionalProperties": false,
                     "type": "array",
                     "description": "DistinctCounts is the list of the numbers of distinct values that the DetectionRule has a minimum for."
+                },
+                "windowStartAt": {
+                    "type": "string",
+                    "description": "WindowStartAt is the creation time of the first Event within the window.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Threshold",
-            "description": "Threshold is the result of a Threshold DetectionRule"
+            "description": "Threshold is the result of the last match of a Threshold DetectionRule"
         },
         "octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount": {
             "properties": {
@@ -3606,7 +748,7 @@
                 },
                 "count": {
                     "type": "integer",
-                    "description": "Count is the highest number of the distinct values within a window."
+                    "description": "Count is the number of the distinct values within the window."
                 }
             },
             "additionalProperties": false,
@@ -3614,187 +756,55 @@
             "title": "Distinct Count",
             "description": "DistinctCount is the number of the distinct values of a field"
         },
-        "octelium.api.main.risk.v1.Event": {
+        "octelium.api.main.risk.v1.Detection.Status.Triage": {
             "properties": {
-                "kind": {
+                "status": {
                     "enum": [
-                        "KIND_UNSET",
-                        "ACCESS",
-                        "AUTHENTICATION",
-                        "AUDIT"
+                        "STATUS_UNSET",
+                        "OPEN",
+                        "INVESTIGATING",
+                        "CLOSED"
                     ],
                     "type": "string",
-                    "title": "Kind",
-                    "description": "Kind is the kind of the log that the Event comes from"
+                    "title": "Status",
+                    "description": "Status is the status of an investigation"
                 },
-                "id": {
-                    "type": "string",
-                    "description": "ID is the ID of the log."
-                },
-                "createdAt": {
-                    "type": "string",
-                    "description": "CreatedAt is the creation time of the log.",
-                    "format": "date-time"
-                },
-                "outcome": {
+                "verdict": {
                     "enum": [
-                        "OUTCOME_UNSET",
-                        "ALLOWED",
-                        "DENIED",
-                        "SUCCESS",
-                        "FAILURE"
+                        "VERDICT_UNSET",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE",
+                        "UNDETERMINED"
                     ],
                     "type": "string",
-                    "title": "Outcome",
-                    "description": "Outcome is the outcome of the logged operation"
+                    "title": "Verdict",
+                    "description": "Verdict is the conclusion of an investigation"
+                },
+                "assigneeRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "AssigneeRef is the reference of the User that investigates the Detection, if any. The manual Detections start with their creator."
                 },
                 "reason": {
                     "type": "string",
-                    "description": "Reason is the reason of the outcome. It is the AccessLog reason type of the ACCESS Events and the failure reason of the AUTHENTICATION Events."
-                },
-                "mode": {
-                    "enum": [
-                        "MODE_UNSET",
-                        "TCP",
-                        "UDP",
-                        "HTTP",
-                        "SSH",
-                        "KUBERNETES",
-                        "POSTGRES",
-                        "MYSQL",
-                        "GRPC",
-                        "WEB",
-                        "DNS",
-                        "SOCKS5",
-                        "RDP_WEB",
-                        "MCP",
-                        "LLM",
-                        "RDP"
-                    ],
-                    "type": "string",
-                    "title": "Mode",
-                    "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
-                },
-                "code": {
-                    "type": "integer",
-                    "description": "Code is the mode-specific status code (e.g. the HTTP status code, the gRPC status code or the DNS rcode) of the ACCESS Events, if any."
+                    "description": "Reason explains the last change."
                 },
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef is the reference of the User."
+                    "description": "UserRef is the reference of the User that made the last change."
                 },
-                "sessionRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "SessionRef is the reference of the Session."
-                },
-                "deviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "DeviceRef is the reference of the Device."
-                },
-                "serviceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ServiceRef is the reference of the Service of the ACCESS Events."
-                },
-                "namespaceRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "NamespaceRef is the reference of the Namespace of the Service of the ACCESS Events."
-                },
-                "sourceIP": {
+                "updatedAt": {
                     "type": "string",
-                    "description": "SourceIP is the IP address of the downstream."
-                },
-                "country": {
-                    "type": "string",
-                    "description": "Country is the country code of the downstream IP address, if known."
-                },
-                "asn": {
-                    "type": "integer",
-                    "description": "ASN is the autonomous system number of the downstream IP address, if known."
-                },
-                "flags": {
-                    "items": {
-                        "enum": [
-                            "FLAG_UNSET",
-                            "GUARDRAIL_DENIED",
-                            "GUARDRAIL_MODIFIED",
-                            "GUARDRAIL_ERROR",
-                            "TOKEN_RATE_LIMITED",
-                            "CONTENT_FILTERED",
-                            "PROTOCOL_ERROR",
-                            "TOOL_ERROR"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Flag",
-                    "description": "Flag is a mode-specific property of the logged operation"
-                },
-                "accessLog": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog",
-                    "additionalProperties": false,
-                    "description": "AccessLog is the log of an ACCESS Event. It is only set by the GetDetection method, while the log is still stored. It only has the content that is available to the EventFilter Match type."
-                },
-                "authenticationLog": {
-                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.AuthenticationLog",
-                    "additionalProperties": false,
-                    "description": "AuthenticationLog is the log of an AUTHENTICATION Event. It is only set by the GetDetection method, while the log is still stored. It only has the content that is available to the EventFilter Match type."
-                },
-                "auditLog": {
-                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.AuditLog",
-                    "additionalProperties": false,
-                    "description": "AuditLog is the log of an AUDIT Event. It is only set by the GetDetection method, while the log is still stored. It only has the content that is available to the EventFilter Match type."
+                    "description": "UpdatedAt is the time of the last change.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
-            "allOf": [
-                {
-                    "oneOf": [
-                        {
-                            "not": {
-                                "anyOf": [
-                                    {
-                                        "required": [
-                                            "accessLog"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "authenticationLog"
-                                        ]
-                                    },
-                                    {
-                                        "required": [
-                                            "auditLog"
-                                        ]
-                                    }
-                                ]
-                            }
-                        },
-                        {
-                            "required": [
-                                "accessLog"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "authenticationLog"
-                            ]
-                        },
-                        {
-                            "required": [
-                                "auditLog"
-                            ]
-                        }
-                    ]
-                }
-            ],
-            "title": "Event",
-            "description": "Event is the normalized form of an AccessLog, an AuthenticationLog or an AuditLog that the DetectionRules are evaluated against"
+            "title": "Triage",
+            "description": "Triage is the investigation of the Detection by the Users"
         }
     }
 }

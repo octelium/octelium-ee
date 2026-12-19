@@ -34,16 +34,16 @@ func newThresholdSpec() *riskv1.DetectionRule_Spec {
 	}
 }
 
-func kindFilter(kind riskv1.Event_Kind) *riskv1.EventFilter {
-	return &riskv1.EventFilter{Type: &riskv1.EventFilter_Kind{Kind: kind}}
+func kindFilter(kind riskv1.Event_Kind) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Kind{Kind: kind}}
 }
 
-func outcomeFilter(outcome riskv1.Event_Outcome) *riskv1.EventFilter {
-	return &riskv1.EventFilter{Type: &riskv1.EventFilter_Outcome{Outcome: outcome}}
+func outcomeFilter(outcome riskv1.Event_Outcome) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Outcome{Outcome: outcome}}
 }
 
-func notFilter(f *riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{Type: &riskv1.EventFilter_Not{Not: f}}
+func notFilter(f *riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Not{Not: f}}
 }
 
 func TestDefaults(t *testing.T) {
@@ -92,7 +92,7 @@ func TestGetKinds(t *testing.T) {
 		riskv1.Event_ACCESS, riskv1.Event_AUTHENTICATION, riskv1.Event_AUDIT,
 	}, GetKinds(spec))
 
-	spec.Filter = matchAny(kindFilter(riskv1.Event_AUDIT), kindFilter(riskv1.Event_ACCESS))
+	spec.Condition = matchAny(kindFilter(riskv1.Event_AUDIT), kindFilter(riskv1.Event_ACCESS))
 	assert.Equal(t, []riskv1.Event_Kind{riskv1.Event_ACCESS, riskv1.Event_AUDIT}, GetKinds(spec))
 
 	spec.Type = &riskv1.DetectionRule_Spec_ImpossibleTravel_{
@@ -100,7 +100,7 @@ func TestGetKinds(t *testing.T) {
 	}
 	assert.Empty(t, GetKinds(spec))
 
-	spec.Filter = nil
+	spec.Condition = nil
 	assert.Equal(t, []riskv1.Event_Kind{riskv1.Event_AUTHENTICATION}, GetKinds(spec))
 
 	spec.Type = &riskv1.DetectionRule_Spec_Sequence_{
@@ -117,12 +117,12 @@ func TestGetKinds(t *testing.T) {
 }
 
 func TestGetFilterKinds(t *testing.T) {
-	user := &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_UserRef{UserRef: &metav1.ObjectReference{Uid: "alice"}},
+	user := &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_UserRef{UserRef: &metav1.ObjectReference{Uid: "alice"}},
 	}
 
 	for i, tc := range []struct {
-		filter    *riskv1.EventFilter
+		filter    *riskv1.DetectionRule_Spec_Condition
 		may, must kindSet
 	}{
 		{kindFilter(riskv1.Event_AUDIT), kindSetAudit, kindSetAudit},
@@ -176,19 +176,19 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 			spec.Type = nil
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Filter = kindFilter(riskv1.Event_KIND_UNSET)
+			spec.Condition = kindFilter(riskv1.Event_KIND_UNSET)
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Filter = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{}}
+			spec.Condition = &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{}}
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			var of []*riskv1.EventFilter
+			var of []*riskv1.DetectionRule_Spec_Condition
 			for i := range maxMatches + 1 {
-				of = append(of, &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{
+				of = append(of, &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{
 					Match: fmt.Sprintf(`ctx.auditLog.entry.method == "Delete%d"`, i),
 				}})
 			}
-			spec.Filter = matchAny(of...)
+			spec.Condition = matchAny(of...)
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
 			spec.GetThreshold().GroupBy = nil
@@ -235,10 +235,10 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 			spec.MergePeriod = &metav1.Duration{Type: &metav1.Duration_Months{Months: 4294967295}}
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Filter = matchAll(kindFilter(riskv1.Event_ACCESS), kindFilter(riskv1.Event_AUDIT))
+			spec.Condition = matchAll(kindFilter(riskv1.Event_ACCESS), kindFilter(riskv1.Event_AUDIT))
 		},
 		func(spec *riskv1.DetectionRule_Spec) {
-			spec.Filter = kindFilter(riskv1.Event_AUDIT)
+			spec.Condition = kindFilter(riskv1.Event_AUDIT)
 			spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_COUNTRY}
 		},
 	}
@@ -251,18 +251,18 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 
 	{
 		spec := newThresholdSpec()
-		spec.Filter = matchAll(
-			&riskv1.EventFilter{Type: &riskv1.EventFilter_Country{Country: "US"}},
-			&riskv1.EventFilter{Type: &riskv1.EventFilter_SourceNetwork{SourceNetwork: "10.0.0.0/8"}},
-			&riskv1.EventFilter{Type: &riskv1.EventFilter_Match{
+		spec.Condition = matchAll(
+			&riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Country{Country: "US"}},
+			&riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_SourceNetwork{SourceNetwork: "10.0.0.0/8"}},
+			&riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{
 				Match: `ctx.accessLog.entry.info.kubernetes.namespace == "kube-system"`,
 			}},
 			notFilter(matchAll(
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_UserRef{
+				&riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_UserRef{
 					UserRef: &metav1.ObjectReference{Name: "root"},
 				}},
-				&riskv1.EventFilter{Type: &riskv1.EventFilter_CreatedAt{
-					CreatedAt: &riskv1.EventFilter_TimeRange{To: pbutils.Now()},
+				&riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{
+					CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{To: pbutils.Now()},
 				}},
 			)),
 		)
@@ -280,22 +280,22 @@ func TestValidateDetectionRuleSpec(t *testing.T) {
 }
 
 func TestValidateFilter(t *testing.T) {
-	nested := func(depth int) *riskv1.EventFilter {
+	nested := func(depth int) *riskv1.DetectionRule_Spec_Condition {
 		ret := kindFilter(riskv1.Event_ACCESS)
 		for range depth - 1 {
 			ret = matchAll(ret)
 		}
 		return ret
 	}
-	wide := func(count int) *riskv1.EventFilter {
-		var of []*riskv1.EventFilter
+	wide := func(count int) *riskv1.DetectionRule_Spec_Condition {
+		var of []*riskv1.DetectionRule_Spec_Condition
 		for range count - 1 {
 			of = append(of, kindFilter(riskv1.Event_ACCESS))
 		}
 		return matchAny(of...)
 	}
-	match := func(val string) *riskv1.EventFilter_StringMatch {
-		return &riskv1.EventFilter_StringMatch{Type: &riskv1.EventFilter_StringMatch_Exact{Exact: val}}
+	match := func(val string) *riskv1.DetectionRule_Spec_Condition_StringMatch {
+		return &riskv1.DetectionRule_Spec_Condition_StringMatch{Type: &riskv1.DetectionRule_Spec_Condition_StringMatch_Exact{Exact: val}}
 	}
 	ref := func(kind, uid, name string) *metav1.ObjectReference {
 		return &metav1.ObjectReference{Kind: kind, Uid: uid, Name: name}
@@ -303,29 +303,29 @@ func TestValidateFilter(t *testing.T) {
 	from := pbutils.Timestamp(time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	to := pbutils.Timestamp(time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))
 
-	for i, f := range []*riskv1.EventFilter{
+	for i, f := range []*riskv1.DetectionRule_Spec_Condition{
 		nested(MaxFilterDepth),
 		wide(MaxFilterNodes),
 		notFilter(outcomeFilter(riskv1.Event_DENIED)),
-		{Type: &riskv1.EventFilter_Mode{Mode: corev1.Service_Spec_LLM}},
-		{Type: &riskv1.EventFilter_Flag{Flag: riskv1.Event_TOOL_ERROR}},
-		{Type: &riskv1.EventFilter_UserType{UserType: corev1.User_Spec_WORKLOAD}},
-		{Type: &riskv1.EventFilter_Reason{Reason: match("POLICY_MATCH")}},
-		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: from}}},
-		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{To: to}}},
-		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: from, To: to}}},
-		{Type: &riskv1.EventFilter_Match{Match: `ctx.accessLog.entry.common.status == "DENIED"`}},
-		{Type: &riskv1.EventFilter_Code{Code: &riskv1.EventFilter_CodeRange{Min: 400, Max: 499}}},
-		{Type: &riskv1.EventFilter_Code{Code: &riskv1.EventFilter_CodeRange{}}},
-		{Type: &riskv1.EventFilter_UserRef{UserRef: ref("User", "", "alice")}},
-		{Type: &riskv1.EventFilter_GroupRef{GroupRef: ref("", "uid", "")}},
-		{Type: &riskv1.EventFilter_SourceNetwork{SourceNetwork: "2001:db8::1"}},
-		{Type: &riskv1.EventFilter_Asn{Asn: 64512}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Mode{Mode: corev1.Service_Spec_LLM}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Flag{Flag: riskv1.Event_TOOL_ERROR}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_UserType{UserType: corev1.User_Spec_WORKLOAD}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Reason{Reason: match("POLICY_MATCH")}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{From: from}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{To: to}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{From: from, To: to}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Match{Match: `ctx.accessLog.entry.common.status == "DENIED"`}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Code{Code: &riskv1.DetectionRule_Spec_Condition_CodeRange{Min: 400, Max: 499}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Code{Code: &riskv1.DetectionRule_Spec_Condition_CodeRange{}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_UserRef{UserRef: ref("User", "", "alice")}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_GroupRef{GroupRef: ref("", "uid", "")}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_SourceNetwork{SourceNetwork: "2001:db8::1"}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Asn{Asn: 64512}},
 	} {
 		assert.Nil(t, (&filterValidator{}).validate(f, 1), "case %d", i)
 	}
 
-	for i, f := range []*riskv1.EventFilter{
+	for i, f := range []*riskv1.DetectionRule_Spec_Condition{
 		nil,
 		{},
 		nested(MaxFilterDepth + 1),
@@ -335,38 +335,38 @@ func TestValidateFilter(t *testing.T) {
 		matchAll(nil),
 		notFilter(nil),
 		outcomeFilter(100),
-		{Type: &riskv1.EventFilter_Mode{}},
-		{Type: &riskv1.EventFilter_Flag{Flag: 100}},
-		{Type: &riskv1.EventFilter_UserType{}},
-		{Type: &riskv1.EventFilter_Reason{Reason: match("")}},
-		{Type: &riskv1.EventFilter_Reason{Reason: match(strings.Repeat("a", maxFilterString+1))}},
-		{Type: &riskv1.EventFilter_CreatedAt{}},
-		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{}}},
-		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: to, To: from}}},
-		{Type: &riskv1.EventFilter_CreatedAt{CreatedAt: &riskv1.EventFilter_TimeRange{From: from, To: from}}},
-		{Type: &riskv1.EventFilter_Match{}},
-		{Type: &riskv1.EventFilter_Match{Match: " "}},
-		{Type: &riskv1.EventFilter_Match{Match: strings.Repeat("a", maxMatch+1)}},
-		{Type: &riskv1.EventFilter_Code{Code: &riskv1.EventFilter_CodeRange{Min: 500, Max: 400}}},
-		{Type: &riskv1.EventFilter_UserRef{}},
-		{Type: &riskv1.EventFilter_UserRef{UserRef: ref("Group", "uid", "")}},
-		{Type: &riskv1.EventFilter_SourceNetwork{SourceNetwork: "10.0.0.0/33"}},
-		{Type: &riskv1.EventFilter_Country{Country: "usa"}},
-		{Type: &riskv1.EventFilter_Asn{}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Mode{}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Flag{Flag: 100}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_UserType{}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Reason{Reason: match("")}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Reason{Reason: match(strings.Repeat("a", maxFilterString+1))}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{From: to, To: from}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_CreatedAt{CreatedAt: &riskv1.DetectionRule_Spec_Condition_TimeRange{From: from, To: from}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Match{}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Match{Match: " "}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Match{Match: strings.Repeat("a", maxMatch+1)}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Code{Code: &riskv1.DetectionRule_Spec_Condition_CodeRange{Min: 500, Max: 400}}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_UserRef{}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_UserRef{UserRef: ref("Group", "uid", "")}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_SourceNetwork{SourceNetwork: "10.0.0.0/33"}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Country{Country: "usa"}},
+		{Type: &riskv1.DetectionRule_Spec_Condition_Asn{}},
 	} {
 		assert.NotNil(t, (&filterValidator{}).validate(f, 1), "case %d", i)
 	}
 }
 
 func TestGetMatches(t *testing.T) {
-	matchOf := func(exp string) *riskv1.EventFilter {
-		return &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: exp}}
+	matchOf := func(exp string) *riskv1.DetectionRule_Spec_Condition {
+		return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Match{Match: exp}}
 	}
 
 	spec := newThresholdSpec()
 	assert.Nil(t, GetMatches(spec))
 
-	spec.Filter = matchAll(
+	spec.Condition = matchAll(
 		kindFilter(riskv1.Event_ACCESS),
 		matchAny(matchOf("b"), notFilter(matchOf("a"))),
 		matchOf("b"),
@@ -374,7 +374,7 @@ func TestGetMatches(t *testing.T) {
 	assert.Equal(t, []string{"a", "b"}, GetMatches(spec))
 
 	spec = &riskv1.DetectionRule_Spec{
-		Filter: matchOf("c"),
+		Condition: matchOf("c"),
 		Type: &riskv1.DetectionRule_Spec_Sequence_{
 			Sequence: &riskv1.DetectionRule_Spec_Sequence{
 				First: matchOf("b"),
@@ -415,6 +415,7 @@ func TestValidateNewValue(t *testing.T) {
 		},
 		func(spec *riskv1.DetectionRule_Spec_NewValue) {
 			spec.LearningPeriod = &metav1.Duration{Type: &metav1.Duration_Days{Days: 2}}
+			spec.MinActiveDays = 3
 		},
 	} {
 		spec := newSpec()
@@ -426,8 +427,8 @@ func TestValidateNewValue(t *testing.T) {
 func TestValidateSequence(t *testing.T) {
 	newSpec := func() *riskv1.DetectionRule_Spec {
 		return &riskv1.DetectionRule_Spec{
-			Severity: riskv1.Severity_HIGH,
-			Filter:   kindFilter(riskv1.Event_AUTHENTICATION),
+			Severity:  riskv1.Severity_HIGH,
+			Condition: kindFilter(riskv1.Event_AUTHENTICATION),
 			Type: &riskv1.DetectionRule_Spec_Sequence_{
 				Sequence: &riskv1.DetectionRule_Spec_Sequence{
 					GroupBy:       []riskv1.Event_Field{riskv1.Event_USER},
@@ -452,7 +453,7 @@ func TestValidateSequence(t *testing.T) {
 			spec.Last = nil
 		},
 		func(spec *riskv1.DetectionRule_Spec_Sequence) {
-			spec.Last = &riskv1.EventFilter{}
+			spec.Last = &riskv1.DetectionRule_Spec_Condition{}
 		},
 		func(spec *riskv1.DetectionRule_Spec_Sequence) {
 			spec.MinFirstCount = maxFirstCount + 1
@@ -490,7 +491,7 @@ func TestValidateImpossibleTravel(t *testing.T) {
 
 	{
 		spec := newSpec(&riskv1.DetectionRule_Spec_ImpossibleTravel{})
-		spec.Filter = kindFilter(riskv1.Event_ACCESS)
+		spec.Condition = kindFilter(riskv1.Event_ACCESS)
 		assert.NotNil(t, ValidateDetectionRuleSpec(spec))
 	}
 }
@@ -583,6 +584,9 @@ func TestValidateMitreTechniqueIDs(t *testing.T) {
 func TestValidateRisk(t *testing.T) {
 	spec := newThresholdSpec()
 	spec.Risk = &riskv1.DetectionRule_Spec_Risk{}
+	assert.Nil(t, ValidateDetectionRuleSpec(spec))
+
+	spec.Risk.Target = 100
 	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
 
 	spec.Risk.Target = riskv1.EntityRisk_USER
@@ -590,6 +594,10 @@ func TestValidateRisk(t *testing.T) {
 
 	spec.Risk.Duration = minutes(1)
 	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+	spec.Risk.Duration = minutes(14)
+	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+	spec.Risk.Duration = minutes(15)
+	assert.Nil(t, ValidateDetectionRuleSpec(spec))
 	spec.Risk.Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 31}}
 	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
 	spec.Risk.Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 30}}
@@ -617,6 +625,162 @@ func TestValidateRisk(t *testing.T) {
 	assert.Nil(t, ValidateDetectionRuleSpec(travel))
 	assert.Equal(t, []riskv1.Event_Field{riskv1.Event_USER}, GetGroupBy(travel))
 	travel.Risk.Target = riskv1.EntityRisk_SESSION
-	assert.Nil(t, ValidateDetectionRuleSpec(travel))
-	assert.Equal(t, []riskv1.Event_Field{riskv1.Event_USER, riskv1.Event_SESSION}, GetGroupBy(travel))
+	assert.NotNil(t, ValidateDetectionRuleSpec(travel))
+	assert.Equal(t, []riskv1.Event_Field{riskv1.Event_USER}, GetGroupBy(travel))
+}
+
+func TestValidateScore(t *testing.T) {
+	spec := newThresholdSpec()
+	spec.Severity = riskv1.Severity_HIGH
+	spec.Risk = &riskv1.DetectionRule_Spec_Risk{Target: riskv1.EntityRisk_USER}
+
+	for _, tc := range []struct {
+		baseScore uint32
+		isValid   bool
+	}{
+		{0, true}, {51, true}, {75, true}, {50, false}, {76, false}, {101, false},
+	} {
+		spec.Risk.BaseScore = tc.baseScore
+		assert.Equal(t, tc.isValid, ValidateDetectionRuleSpec(spec) == nil, "%d", tc.baseScore)
+	}
+	spec.Risk.BaseScore = 0
+
+	spec.Risk.Duration = minutes(60)
+	for _, tc := range []struct {
+		decay   uint32
+		isValid bool
+	}{
+		{4, false}, {5, true}, {59, true}, {60, false},
+	} {
+		spec.Risk.DecayInterval = minutes(tc.decay)
+		assert.Equal(t, tc.isValid, ValidateDetectionRuleSpec(spec) == nil, "%d", tc.decay)
+	}
+
+	spec.Risk.Duration = nil
+	spec.Risk.DecayInterval = minutes(1440)
+	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+	spec.Risk.DecayInterval = minutes(1439)
+	assert.Nil(t, ValidateDetectionRuleSpec(spec))
+
+	spec.Confidence = 100
+	assert.Nil(t, ValidateDetectionRuleSpec(spec))
+	spec.Confidence = 101
+	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+
+	for _, severity := range []riskv1.Severity{
+		riskv1.Severity_LOW, riskv1.Severity_MEDIUM, riskv1.Severity_HIGH, riskv1.Severity_CRITICAL,
+	} {
+		lo, hi := GetScoreBand(severity)
+		base := GetDefaultBaseScore(severity)
+		assert.True(t, base >= lo && base <= hi)
+		assert.Equal(t, ToRiskLevel(severity), GetScoreLevel(lo))
+		assert.Equal(t, ToRiskLevel(severity), GetScoreLevel(hi))
+		assert.Equal(t, base, GetBaseScore(severity, 0))
+		assert.Equal(t, hi, GetBaseScore(severity, hi))
+	}
+	assert.Equal(t, corev1.RiskState_LEVEL_UNSET, GetScoreLevel(0))
+	assert.Equal(t, corev1.RiskState_CRITICAL, GetScoreLevel(1000))
+}
+
+func TestGetScore(t *testing.T) {
+	last := time.Date(2026, 12, 18, 10, 0, 0, 900000, time.UTC)
+	expiresAt := last.Add(2 * time.Hour)
+
+	for _, tc := range []struct {
+		now       time.Time
+		decay     time.Duration
+		score     uint32
+		expiresAt time.Time
+	}{
+		{last.Add(-2 * time.Minute), time.Hour, 65, last.Add(time.Hour)},
+		{last, time.Hour, 65, last.Add(time.Hour)},
+		{last.Add(time.Hour - time.Microsecond), time.Hour, 65, last.Add(time.Hour)},
+		{last.Add(time.Hour), time.Hour, 40, expiresAt},
+		{last.Add(time.Minute - time.Microsecond), time.Minute, 65, last.Add(time.Minute)},
+		{last.Add(time.Minute), time.Minute, 40, last.Add(2 * time.Minute)},
+		{last.Add(2 * time.Minute), time.Minute, 15, last.Add(3 * time.Minute)},
+		{last.Add(3 * time.Minute), time.Minute, 1, expiresAt},
+		{last.Add(90 * time.Minute), time.Minute, 1, expiresAt},
+		{last.Add(90 * time.Minute), 0, 65, expiresAt},
+	} {
+		assert.Equal(t, tc.score, GetScore(65, last, tc.decay, tc.now), "%s %s", tc.now, tc.decay)
+		assert.Equal(t, tc.expiresAt, GetScoreExpiresAt(65, last, tc.decay, expiresAt, tc.now),
+			"%s %s", tc.now, tc.decay)
+	}
+
+	assert.Equal(t, uint32(1), GetScore(1, last, time.Minute, last))
+	assert.Equal(t, expiresAt, GetScoreExpiresAt(1, last, time.Minute, expiresAt, last))
+}
+
+func TestGetLogicHash(t *testing.T) {
+	getHash := func(spec *riskv1.DetectionRule_Spec) string {
+		ret, err := GetLogicHash(spec)
+		assert.Nil(t, err)
+		return ret
+	}
+
+	spec := newThresholdSpec()
+	spec.Condition = matchAll(
+		matchKind(riskv1.Event_ACCESS),
+		&riskv1.DetectionRule_Spec_Condition{
+			Type: &riskv1.DetectionRule_Spec_Condition_UserRef{
+				UserRef: &metav1.ObjectReference{Uid: "u1", Name: "alice", Kind: "User"},
+			},
+		},
+	)
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_USER, riskv1.Event_SERVICE}
+	hash := getHash(spec)
+
+	same := pbutils.Clone(spec).(*riskv1.DetectionRule_Spec)
+	same.Severity = riskv1.Severity_CRITICAL
+	same.Confidence = 30
+	same.MitreTechniqueIDs = []string{"T1078"}
+	same.MergePeriod = minutes(120)
+	same.Risk = &riskv1.DetectionRule_Spec_Risk{Target: riskv1.EntityRisk_USER, BaseScore: 80}
+	same.IsDisabled = true
+	same.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_SERVICE, riskv1.Event_USER}
+	same.GetThreshold().Window = &metav1.Duration{Type: &metav1.Duration_Seconds{Seconds: 300}}
+	same.GetCondition().GetAll().Of[1].GetUserRef().Name = "renamed"
+	assert.Equal(t, hash, getHash(same))
+
+	for _, fn := range []func(*riskv1.DetectionRule_Spec){
+		func(s *riskv1.DetectionRule_Spec) { s.GetThreshold().MinCount = 11 },
+		func(s *riskv1.DetectionRule_Spec) { s.GetThreshold().Window = minutes(6) },
+		func(s *riskv1.DetectionRule_Spec) { s.Condition = nil },
+		func(s *riskv1.DetectionRule_Spec) { s.GetCondition().GetAll().Of[1].GetUserRef().Uid = "u2" },
+		func(s *riskv1.DetectionRule_Spec) { s.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_USER} },
+	} {
+		cur := pbutils.Clone(spec).(*riskv1.DetectionRule_Spec)
+		fn(cur)
+		assert.NotEqual(t, hash, getHash(cur))
+	}
+
+	for _, tpl := range templates {
+		explicit := pbutils.Clone(tpl.Spec).(*riskv1.DetectionRule_Spec)
+		switch {
+		case explicit.GetThreshold() != nil && explicit.GetThreshold().Window == nil:
+			explicit.GetThreshold().Window = minutes(5)
+		case explicit.GetSequence() != nil:
+			explicit.GetSequence().MinFirstCount = uint32(GetMinFirstCount(explicit.GetSequence()))
+			if explicit.GetSequence().Window == nil {
+				explicit.GetSequence().Window = minutes(60)
+			}
+		case explicit.GetNewValue() != nil:
+			explicit.GetNewValue().LearningPeriod = minutes(14 * 24 * 60)
+			explicit.GetNewValue().MinActiveDays = 3
+		case explicit.GetImpossibleTravel() != nil:
+			explicit.GetImpossibleTravel().MaxSpeedKmh = DefaultMaxSpeedKmh
+			explicit.GetImpossibleTravel().MinDistanceKm = DefaultMinDistanceKm
+		}
+		assert.Equal(t, getHash(tpl.Spec), getHash(explicit), tpl.Name)
+	}
+}
+
+func TestRejectNow(t *testing.T) {
+	spec := newThresholdSpec()
+	spec.Condition = matchCEL(`ctx.accessLog.metadata.createdAt > now() - duration("1h")`)
+	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+
+	spec.Condition = matchCEL(`ctx.accessLog.entry.info.http.path == "/now"`)
+	assert.Nil(t, ValidateDetectionRuleSpec(spec))
 }

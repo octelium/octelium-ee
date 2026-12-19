@@ -33,6 +33,7 @@ const (
 	publishInterval        = 10 * time.Second
 	publishSyncInterval    = time.Hour
 	publishExpiryTolerance = time.Minute
+	publishScoreGrace      = 10 * time.Minute
 	maxPublishesPerTick    = 200
 	publishPageSize        = 200
 )
@@ -108,13 +109,13 @@ func (p *Publisher) Run(ctx context.Context) {
 	}()
 }
 
-func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRisk, bool, error) {
+func (p *Publisher) getDesired(ctx context.Context) ([]*riskv1.EntityRisk, bool, error) {
 	cc, err := p.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
 	if err != nil {
 		return nil, false, err
 	}
 
-	ret := make(map[string]*riskv1.EntityRisk)
+	var ret []*riskv1.EntityRisk
 	if cc.Spec.GetPublication().GetIsDisabled() {
 		return ret, false, nil
 	}
@@ -131,8 +132,8 @@ func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRi
 		}
 
 		for _, itm := range itemList.Items {
-			if itm.Level != corev1.RiskState_LEVEL_UNSET && itm.ExpiresAt != nil {
-				ret[getKey(itm.EntityRef)] = itm
+			if itm.Level != corev1.RiskState_LEVEL_UNSET && itm.Score > 0 && itm.ExpiresAt != nil {
+				ret = append(ret, itm)
 			}
 		}
 
@@ -144,6 +145,22 @@ func (p *Publisher) getDesired(ctx context.Context) (map[string]*riskv1.EntityRi
 
 func getKey(ref *metav1.ObjectReference) string {
 	return ref.Kind + ":" + ref.Uid
+}
+
+func getRiskState(itm *riskv1.EntityRisk, now time.Time) *corev1.RiskState {
+	expiresAt := itm.ExpiresAt.AsTime()
+	if itm.ScoreExpiresAt != nil {
+		if scoreAt := itm.ScoreExpiresAt.AsTime().Add(publishScoreGrace); scoreAt.Before(expiresAt) {
+			expiresAt = scoreAt
+		}
+	}
+
+	return &corev1.RiskState{
+		Level:     itm.Level,
+		Score:     itm.Score,
+		UpdatedAt: pbutils.Timestamp(now),
+		ExpiresAt: pbutils.Timestamp(expiresAt),
+	}
 }
 
 func getPublishedOptions(level corev1.RiskState_Level, page uint32) *rmetav1.ListOptions {
@@ -219,17 +236,19 @@ func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 	}
 
 	writes := 0
+	desiredKeys := make(map[string]struct{}, len(desired))
 
-	for key, itm := range desired {
+	for _, itm := range desired {
+		desiredKeys[getKey(itm.EntityRef)] = struct{}{}
+	}
+
+	for _, itm := range desired {
 		if writes >= maxPublishesPerTick {
 			return nil
 		}
 
-		risk := &corev1.RiskState{
-			Level:     itm.Level,
-			UpdatedAt: pbutils.Timestamp(now),
-			ExpiresAt: itm.ExpiresAt,
-		}
+		key := getKey(itm.EntityRef)
+		risk := getRiskState(itm, now)
 
 		if cur := p.published[key]; cur != nil && !needsRiskUpdate(cur.risk, risk, now) {
 			continue
@@ -249,7 +268,7 @@ func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 	}
 
 	for key, itm := range p.published {
-		if _, ok := desired[key]; ok {
+		if _, ok := desiredKeys[key]; ok {
 			continue
 		}
 		if writes >= maxPublishesPerTick {
@@ -260,7 +279,7 @@ func (p *Publisher) publish(ctx context.Context, now time.Time) error {
 			risk, err := p.c.GetEntityRisk(ctx, &riskv1.GetEntityRiskRequest{EntityRef: itm.ref})
 			switch {
 			case err == nil:
-				if risk.Level != corev1.RiskState_LEVEL_UNSET {
+				if risk.Level != corev1.RiskState_LEVEL_UNSET && risk.Score > 0 {
 					continue
 				}
 			case !grpcerr.IsNotFound(err):
@@ -287,7 +306,7 @@ func needsRiskUpdate(cur, desired *corev1.RiskState, now time.Time) bool {
 	switch {
 	case desired == nil:
 		return cur != nil
-	case cur == nil, cur.Level != desired.Level:
+	case cur == nil, cur.Level != desired.Level, cur.Score != desired.Score:
 		return true
 	}
 

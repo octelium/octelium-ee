@@ -33,15 +33,17 @@ import type { ResponseAction } from "./riskv1";
 import type { ResponsePolicyList } from "./riskv1";
 import type { ListResponsePolicyOptions } from "./riskv1";
 import type { ResponsePolicy } from "./riskv1";
-import type { ClearRiskOverrideRequest } from "./riskv1";
-import type { SetRiskOverrideRequest } from "./riskv1";
 import type { EntityRiskList } from "./riskv1";
 import type { ListEntityRiskOptions } from "./riskv1";
 import type { EntityRisk } from "./riskv1";
 import type { GetEntityRiskRequest } from "./riskv1";
-import type { ReviewDetectionRequest } from "./riskv1";
+import type { CreateDetectionRequest } from "./riskv1";
+import type { TriageDetectionResponse } from "./riskv1";
+import type { TriageDetectionRequest } from "./riskv1";
 import type { GetDetectionSummaryResponse } from "./riskv1";
 import type { GetDetectionSummaryRequest } from "./riskv1";
+import type { EventList } from "./riskv1";
+import type { ListDetectionEventOptions } from "./riskv1";
 import type { DetectionList } from "./riskv1";
 import type { ListDetectionOptions } from "./riskv1";
 import type { Detection } from "./riskv1";
@@ -61,10 +63,10 @@ import type { RpcOptions } from "@protobuf-ts/runtime-rpc";
 /**
  * MainService is the management API of the Octelium risk API. It provides the
  * CRUD operations over the DetectionRules, which continuously evaluate the
- * Cluster's access, authentication and audit logs, and over the
- * ResponsePolicies, which respond to what is detected. It also provides the
- * access to the Detections, to the risk of the Users and the Sessions and to
- * the ResponseActions.
+ * Cluster's access, authentication and audit logs and create Detections, and
+ * over the ResponsePolicies, which respond to the Detections with
+ * ResponseActions. It also provides the access to the Detections, to the risk
+ * of the Users and the Sessions and to the ResponseActions.
  *
  * @generated from protobuf service octelium.api.main.risk.v1.MainService
  */
@@ -82,14 +84,16 @@ export interface IMainServiceClient {
      */
     getDetectionRule(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, DetectionRule>;
     /**
-     * UpdateDetectionRule updates a DetectionRule
+     * UpdateDetectionRule updates a DetectionRule. Its Detections that have not
+     * expired yet are RETIRED if the update changes its revision.
      *
      * @generated from protobuf rpc: UpdateDetectionRule
      */
     updateDetectionRule(input: DetectionRule, options?: RpcOptions): UnaryCall<DetectionRule, DetectionRule>;
     /**
-     * DeleteDetectionRule deletes a DetectionRule. The Detections that it has
-     * already raised are kept but they no longer contribute to any risk.
+     * DeleteDetectionRule deletes a DetectionRule. Its Detections that have not
+     * expired yet are RETIRED and all its Detections are kept until they are
+     * removed by the retention.
      *
      * @generated from protobuf rpc: DeleteDetectionRule
      */
@@ -109,66 +113,70 @@ export interface IMainServiceClient {
     listDetectionRuleTemplate(input: ListDetectionRuleTemplateOptions, options?: RpcOptions): UnaryCall<ListDetectionRuleTemplateOptions, DetectionRuleTemplateList>;
     /**
      * PreviewDetectionRule evaluates a DetectionRule specification over a past
-     * time range exactly like the Cluster evaluates a DetectionRule, without
-     * storing anything, and returns the Detections that it would have raised
+     * time range as if the DetectionRule had been created at the start of the
+     * time range, without storing anything, and returns the Detections that it
+     * would have created
      *
      * @generated from protobuf rpc: PreviewDetectionRule
      */
     previewDetectionRule(input: PreviewDetectionRuleRequest, options?: RpcOptions): UnaryCall<PreviewDetectionRuleRequest, PreviewDetectionRuleResponse>;
     /**
-     * GetDetection retrieves a specific Detection together with its Events
+     * GetDetection retrieves a specific Detection
      *
      * @generated from protobuf rpc: GetDetection
      */
     getDetection(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Detection>;
     /**
-     * ListDetection lists Detections, most recent first
+     * ListDetection lists Detections, most recently matched first
      *
      * @generated from protobuf rpc: ListDetection
      */
     listDetection(input: ListDetectionOptions, options?: RpcOptions): UnaryCall<ListDetectionOptions, DetectionList>;
     /**
-     * GetDetectionSummary returns aggregated statistics about the Detections of
-     * a time range
+     * ListDetectionEvent lists the Events of a Detection together with their
+     * logs
+     *
+     * @generated from protobuf rpc: ListDetectionEvent
+     */
+    listDetectionEvent(input: ListDetectionEventOptions, options?: RpcOptions): UnaryCall<ListDetectionEventOptions, EventList>;
+    /**
+     * GetDetectionSummary returns aggregated statistics about the Detections
+     * that were first matched within a time range
      *
      * @generated from protobuf rpc: GetDetectionSummary
      */
     getDetectionSummary(input: GetDetectionSummaryRequest, options?: RpcOptions): UnaryCall<GetDetectionSummaryRequest, GetDetectionSummaryResponse>;
     /**
-     * ReviewDetection sets the review of one or more Detections. Either all of
-     * the Detections are updated or none of them.
+     * TriageDetection updates the triage of one or more Detections. Either all
+     * of the Detections are updated or none of them.
      *
-     * @generated from protobuf rpc: ReviewDetection
+     * @generated from protobuf rpc: TriageDetection
      */
-    reviewDetection(input: ReviewDetectionRequest, options?: RpcOptions): UnaryCall<ReviewDetectionRequest, DetectionList>;
+    triageDetection(input: TriageDetectionRequest, options?: RpcOptions): UnaryCall<TriageDetectionRequest, TriageDetectionResponse>;
     /**
-     * GetEntityRisk retrieves the current risk of a User or a Session. Its level
-     * is unset if the User or the Session currently has no risk.
+     * CreateDetection manually creates a Detection for a User or a Session (e.g.
+     * a User that is known to be compromised). The Detection raises the risk of
+     * the User or the Session until it expires or until its triage is CLOSED.
+     * The ResponsePolicies never respond to it.
+     *
+     * @generated from protobuf rpc: CreateDetection
+     */
+    createDetection(input: CreateDetectionRequest, options?: RpcOptions): UnaryCall<CreateDetectionRequest, Detection>;
+    /**
+     * GetEntityRisk retrieves the current risk of a User or a Session. Its score
+     * is 0 and its level is unset if the User or the Session currently has no
+     * risk.
      *
      * @generated from protobuf rpc: GetEntityRisk
      */
     getEntityRisk(input: GetEntityRiskRequest, options?: RpcOptions): UnaryCall<GetEntityRiskRequest, EntityRisk>;
     /**
      * ListEntityRisk lists the Users and the Sessions that currently have a
-     * risk, highest risk first
+     * risk, highest score first
      *
      * @generated from protobuf rpc: ListEntityRisk
      */
     listEntityRisk(input: ListEntityRiskOptions, options?: RpcOptions): UnaryCall<ListEntityRiskOptions, EntityRiskList>;
-    /**
-     * SetRiskOverride manually sets the risk level of a User or a Session until
-     * it expires. It only replaces the current Override, if any, if the request
-     * has its resource version.
-     *
-     * @generated from protobuf rpc: SetRiskOverride
-     */
-    setRiskOverride(input: SetRiskOverrideRequest, options?: RpcOptions): UnaryCall<SetRiskOverrideRequest, EntityRisk>;
-    /**
-     * ClearRiskOverride removes the Override of a User or a Session, if any
-     *
-     * @generated from protobuf rpc: ClearRiskOverride
-     */
-    clearRiskOverride(input: ClearRiskOverrideRequest, options?: RpcOptions): UnaryCall<ClearRiskOverrideRequest, EntityRisk>;
     /**
      * CreateResponsePolicy creates a ResponsePolicy
      *
@@ -182,14 +190,16 @@ export interface IMainServiceClient {
      */
     getResponsePolicy(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponsePolicy>;
     /**
-     * UpdateResponsePolicy updates a ResponsePolicy
+     * UpdateResponsePolicy updates a ResponsePolicy. Its ResponseActions that
+     * have not started to be applied are CANCELLED.
      *
      * @generated from protobuf rpc: UpdateResponsePolicy
      */
     updateResponsePolicy(input: ResponsePolicy, options?: RpcOptions): UnaryCall<ResponsePolicy, ResponsePolicy>;
     /**
      * DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
-     * has already created are kept.
+     * has already created are kept. The ones that have not started to be
+     * applied are CANCELLED.
      *
      * @generated from protobuf rpc: DeleteResponsePolicy
      */
@@ -261,10 +271,10 @@ export interface IMainServiceClient {
 /**
  * MainService is the management API of the Octelium risk API. It provides the
  * CRUD operations over the DetectionRules, which continuously evaluate the
- * Cluster's access, authentication and audit logs, and over the
- * ResponsePolicies, which respond to what is detected. It also provides the
- * access to the Detections, to the risk of the Users and the Sessions and to
- * the ResponseActions.
+ * Cluster's access, authentication and audit logs and create Detections, and
+ * over the ResponsePolicies, which respond to the Detections with
+ * ResponseActions. It also provides the access to the Detections, to the risk
+ * of the Users and the Sessions and to the ResponseActions.
  *
  * @generated from protobuf service octelium.api.main.risk.v1.MainService
  */
@@ -293,7 +303,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, DetectionRule>("unary", this._transport, method, opt, input);
     }
     /**
-     * UpdateDetectionRule updates a DetectionRule
+     * UpdateDetectionRule updates a DetectionRule. Its Detections that have not
+     * expired yet are RETIRED if the update changes its revision.
      *
      * @generated from protobuf rpc: UpdateDetectionRule
      */
@@ -302,8 +313,9 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<DetectionRule, DetectionRule>("unary", this._transport, method, opt, input);
     }
     /**
-     * DeleteDetectionRule deletes a DetectionRule. The Detections that it has
-     * already raised are kept but they no longer contribute to any risk.
+     * DeleteDetectionRule deletes a DetectionRule. Its Detections that have not
+     * expired yet are RETIRED and all its Detections are kept until they are
+     * removed by the retention.
      *
      * @generated from protobuf rpc: DeleteDetectionRule
      */
@@ -332,8 +344,9 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     }
     /**
      * PreviewDetectionRule evaluates a DetectionRule specification over a past
-     * time range exactly like the Cluster evaluates a DetectionRule, without
-     * storing anything, and returns the Detections that it would have raised
+     * time range as if the DetectionRule had been created at the start of the
+     * time range, without storing anything, and returns the Detections that it
+     * would have created
      *
      * @generated from protobuf rpc: PreviewDetectionRule
      */
@@ -342,7 +355,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<PreviewDetectionRuleRequest, PreviewDetectionRuleResponse>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetDetection retrieves a specific Detection together with its Events
+     * GetDetection retrieves a specific Detection
      *
      * @generated from protobuf rpc: GetDetection
      */
@@ -351,7 +364,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, Detection>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListDetection lists Detections, most recent first
+     * ListDetection lists Detections, most recently matched first
      *
      * @generated from protobuf rpc: ListDetection
      */
@@ -360,64 +373,67 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<ListDetectionOptions, DetectionList>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetDetectionSummary returns aggregated statistics about the Detections of
-     * a time range
+     * ListDetectionEvent lists the Events of a Detection together with their
+     * logs
+     *
+     * @generated from protobuf rpc: ListDetectionEvent
+     */
+    listDetectionEvent(input: ListDetectionEventOptions, options?: RpcOptions): UnaryCall<ListDetectionEventOptions, EventList> {
+        const method = this.methods[9], opt = this._transport.mergeOptions(options);
+        return stackIntercept<ListDetectionEventOptions, EventList>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetDetectionSummary returns aggregated statistics about the Detections
+     * that were first matched within a time range
      *
      * @generated from protobuf rpc: GetDetectionSummary
      */
     getDetectionSummary(input: GetDetectionSummaryRequest, options?: RpcOptions): UnaryCall<GetDetectionSummaryRequest, GetDetectionSummaryResponse> {
-        const method = this.methods[9], opt = this._transport.mergeOptions(options);
+        const method = this.methods[10], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetDetectionSummaryRequest, GetDetectionSummaryResponse>("unary", this._transport, method, opt, input);
     }
     /**
-     * ReviewDetection sets the review of one or more Detections. Either all of
-     * the Detections are updated or none of them.
+     * TriageDetection updates the triage of one or more Detections. Either all
+     * of the Detections are updated or none of them.
      *
-     * @generated from protobuf rpc: ReviewDetection
+     * @generated from protobuf rpc: TriageDetection
      */
-    reviewDetection(input: ReviewDetectionRequest, options?: RpcOptions): UnaryCall<ReviewDetectionRequest, DetectionList> {
-        const method = this.methods[10], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ReviewDetectionRequest, DetectionList>("unary", this._transport, method, opt, input);
+    triageDetection(input: TriageDetectionRequest, options?: RpcOptions): UnaryCall<TriageDetectionRequest, TriageDetectionResponse> {
+        const method = this.methods[11], opt = this._transport.mergeOptions(options);
+        return stackIntercept<TriageDetectionRequest, TriageDetectionResponse>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetEntityRisk retrieves the current risk of a User or a Session. Its level
-     * is unset if the User or the Session currently has no risk.
+     * CreateDetection manually creates a Detection for a User or a Session (e.g.
+     * a User that is known to be compromised). The Detection raises the risk of
+     * the User or the Session until it expires or until its triage is CLOSED.
+     * The ResponsePolicies never respond to it.
+     *
+     * @generated from protobuf rpc: CreateDetection
+     */
+    createDetection(input: CreateDetectionRequest, options?: RpcOptions): UnaryCall<CreateDetectionRequest, Detection> {
+        const method = this.methods[12], opt = this._transport.mergeOptions(options);
+        return stackIntercept<CreateDetectionRequest, Detection>("unary", this._transport, method, opt, input);
+    }
+    /**
+     * GetEntityRisk retrieves the current risk of a User or a Session. Its score
+     * is 0 and its level is unset if the User or the Session currently has no
+     * risk.
      *
      * @generated from protobuf rpc: GetEntityRisk
      */
     getEntityRisk(input: GetEntityRiskRequest, options?: RpcOptions): UnaryCall<GetEntityRiskRequest, EntityRisk> {
-        const method = this.methods[11], opt = this._transport.mergeOptions(options);
+        const method = this.methods[13], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetEntityRiskRequest, EntityRisk>("unary", this._transport, method, opt, input);
     }
     /**
      * ListEntityRisk lists the Users and the Sessions that currently have a
-     * risk, highest risk first
+     * risk, highest score first
      *
      * @generated from protobuf rpc: ListEntityRisk
      */
     listEntityRisk(input: ListEntityRiskOptions, options?: RpcOptions): UnaryCall<ListEntityRiskOptions, EntityRiskList> {
-        const method = this.methods[12], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ListEntityRiskOptions, EntityRiskList>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * SetRiskOverride manually sets the risk level of a User or a Session until
-     * it expires. It only replaces the current Override, if any, if the request
-     * has its resource version.
-     *
-     * @generated from protobuf rpc: SetRiskOverride
-     */
-    setRiskOverride(input: SetRiskOverrideRequest, options?: RpcOptions): UnaryCall<SetRiskOverrideRequest, EntityRisk> {
-        const method = this.methods[13], opt = this._transport.mergeOptions(options);
-        return stackIntercept<SetRiskOverrideRequest, EntityRisk>("unary", this._transport, method, opt, input);
-    }
-    /**
-     * ClearRiskOverride removes the Override of a User or a Session, if any
-     *
-     * @generated from protobuf rpc: ClearRiskOverride
-     */
-    clearRiskOverride(input: ClearRiskOverrideRequest, options?: RpcOptions): UnaryCall<ClearRiskOverrideRequest, EntityRisk> {
         const method = this.methods[14], opt = this._transport.mergeOptions(options);
-        return stackIntercept<ClearRiskOverrideRequest, EntityRisk>("unary", this._transport, method, opt, input);
+        return stackIntercept<ListEntityRiskOptions, EntityRiskList>("unary", this._transport, method, opt, input);
     }
     /**
      * CreateResponsePolicy creates a ResponsePolicy
@@ -438,7 +454,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
-     * UpdateResponsePolicy updates a ResponsePolicy
+     * UpdateResponsePolicy updates a ResponsePolicy. Its ResponseActions that
+     * have not started to be applied are CANCELLED.
      *
      * @generated from protobuf rpc: UpdateResponsePolicy
      */
@@ -448,7 +465,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     }
     /**
      * DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
-     * has already created are kept.
+     * has already created are kept. The ones that have not started to be
+     * applied are CANCELLED.
      *
      * @generated from protobuf rpc: DeleteResponsePolicy
      */

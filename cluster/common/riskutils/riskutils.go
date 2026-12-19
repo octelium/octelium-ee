@@ -14,6 +14,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -31,8 +32,12 @@ const (
 	MinLearningPeriod      = 24 * time.Hour
 	MaxLearningPeriod      = 30 * 24 * time.Hour
 	DefaultMinActiveDays   = 3
-	MinRiskDuration        = 5 * time.Minute
+	MinRiskDuration        = 15 * time.Minute
 	MaxRiskDuration        = 30 * 24 * time.Hour
+	MinDecayInterval       = 5 * time.Minute
+	ScoreStep              = 25
+	MaxScore               = 100
+	MaxConfidence          = 100
 	DefaultMaxSpeedKmh     = 1000
 	DefaultMinDistanceKm   = 500
 
@@ -88,13 +93,103 @@ func getDefaultRiskDuration(severity riskv1.Severity) time.Duration {
 	}
 }
 
+func GetDecayInterval(spec *riskv1.DetectionRule_Spec) time.Duration {
+	return toDuration(spec.GetRisk().GetDecayInterval(), 0)
+}
+
+func GetScoreBand(severity riskv1.Severity) (uint32, uint32) {
+	switch severity {
+	case riskv1.Severity_LOW:
+		return 1, 25
+	case riskv1.Severity_MEDIUM:
+		return 26, 50
+	case riskv1.Severity_HIGH:
+		return 51, 75
+	case riskv1.Severity_CRITICAL:
+		return 76, 100
+	default:
+		return 0, 0
+	}
+}
+
+func GetDefaultBaseScore(severity riskv1.Severity) uint32 {
+	switch severity {
+	case riskv1.Severity_LOW:
+		return 15
+	case riskv1.Severity_MEDIUM:
+		return 40
+	case riskv1.Severity_HIGH:
+		return 65
+	case riskv1.Severity_CRITICAL:
+		return 90
+	default:
+		return 0
+	}
+}
+
+func GetBaseScore(severity riskv1.Severity, baseScore uint32) uint32 {
+	if baseScore == 0 {
+		return GetDefaultBaseScore(severity)
+	}
+
+	return baseScore
+}
+
+func validateBaseScore(severity riskv1.Severity, baseScore uint32) error {
+	if baseScore == 0 {
+		return nil
+	}
+
+	lo, hi := GetScoreBand(severity)
+	if baseScore < lo || baseScore > hi {
+		return errors.Errorf("The baseScore of the %s severity must be between %d and %d", severity, lo, hi)
+	}
+
+	return nil
+}
+
+func GetScoreLevel(score uint32) corev1.RiskState_Level {
+	if score == 0 {
+		return corev1.RiskState_LEVEL_UNSET
+	}
+
+	return corev1.RiskState_Level(1 + (min(score, MaxScore)-1)/ScoreStep)
+}
+
+func getDecaySteps(lastMatchAt time.Time, decayInterval time.Duration, now time.Time) int64 {
+	if decayInterval <= 0 {
+		return 0
+	}
+
+	return max(0, now.UnixMicro()-lastMatchAt.UnixMicro()) / decayInterval.Microseconds()
+}
+
+func GetScore(baseScore uint32, lastMatchAt time.Time, decayInterval time.Duration, now time.Time) uint32 {
+	return uint32(max(1, int64(baseScore)-ScoreStep*getDecaySteps(lastMatchAt, decayInterval, now)))
+}
+
+func GetScoreExpiresAt(baseScore uint32, lastMatchAt time.Time,
+	decayInterval time.Duration, expiresAt time.Time, now time.Time) time.Time {
+	if decayInterval <= 0 || GetScore(baseScore, lastMatchAt, decayInterval, now) <= 1 {
+		return expiresAt
+	}
+
+	next := time.UnixMicro(lastMatchAt.UnixMicro() +
+		decayInterval.Microseconds()*(getDecaySteps(lastMatchAt, decayInterval, now)+1)).UTC()
+	if next.Before(expiresAt) {
+		return next
+	}
+
+	return expiresAt
+}
+
 func GetLearningPeriod(spec *riskv1.DetectionRule_Spec_NewValue) time.Duration {
 	return toDuration(spec.LearningPeriod, DefaultLearningPeriod)
 }
 
 func GetMinActiveDays(spec *riskv1.DetectionRule_Spec_NewValue) int {
 	if spec.MinActiveDays == 0 {
-		return DefaultMinActiveDays
+		return min(DefaultMinActiveDays, int(GetLearningPeriod(spec)/(24*time.Hour)))
 	}
 
 	return int(spec.MinActiveDays)
@@ -133,9 +228,6 @@ func GetGroupBy(spec *riskv1.DetectionRule_Spec) []riskv1.Event_Field {
 	case *riskv1.DetectionRule_Spec_Sequence_:
 		return spec.GetSequence().GetGroupBy()
 	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
-		if spec.GetRisk().GetTarget() == riskv1.EntityRisk_SESSION {
-			return []riskv1.Event_Field{riskv1.Event_USER, riskv1.Event_SESSION}
-		}
 		return []riskv1.Event_Field{riskv1.Event_USER}
 	default:
 		return nil
@@ -162,12 +254,15 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 	if err := ValidateMitreTechniqueIDs(spec.MitreTechniqueIDs); err != nil {
 		return err
 	}
+	if spec.Confidence > MaxConfidence {
+		return errors.Errorf("The confidence must be between 1 and %d", MaxConfidence)
+	}
 
 	v := &filterValidator{}
 
-	if spec.Filter != nil {
-		if err := v.validate(spec.Filter, 1); err != nil {
-			return errors.Wrap(err, "filter")
+	if spec.Condition != nil {
+		if err := v.validate(spec.Condition, 1); err != nil {
+			return errors.Wrap(err, "condition")
 		}
 	}
 
@@ -206,7 +301,7 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 	}
 
 	if seq := spec.GetSequence(); seq != nil {
-		for _, step := range []*riskv1.EventFilter{seq.First, seq.Last} {
+		for _, step := range []*riskv1.DetectionRule_Spec_Condition{seq.First, seq.Last} {
 			if getRuleKinds(spec)&getFilterKinds(step).may == 0 {
 				return errors.Errorf("A step of the sequence can never match any Event")
 			}
@@ -222,6 +317,7 @@ func validateRisk(spec *riskv1.DetectionRule_Spec) error {
 	}
 
 	switch spec.Risk.Target {
+	case riskv1.EntityRisk_KIND_UNSET:
 	case riskv1.EntityRisk_USER:
 		if !HasUser(spec) {
 			return errors.Errorf("A USER risk target requires grouping by USER or SESSION")
@@ -234,7 +330,25 @@ func validateRisk(spec *riskv1.DetectionRule_Spec) error {
 		return errors.Errorf("Invalid risk target: %d", spec.Risk.Target)
 	}
 
-	return validateDuration("risk duration", spec.Risk.Duration, MinRiskDuration, MaxRiskDuration)
+	if err := validateBaseScore(spec.Severity, spec.Risk.BaseScore); err != nil {
+		return err
+	}
+
+	if err := validateDuration("risk duration", spec.Risk.Duration, MinRiskDuration, MaxRiskDuration); err != nil {
+		return err
+	}
+
+	if spec.Risk.DecayInterval != nil {
+		if err := validateDuration("risk decayInterval", spec.Risk.DecayInterval,
+			MinDecayInterval, MaxRiskDuration); err != nil {
+			return err
+		}
+		if GetDecayInterval(spec) >= GetRiskDuration(spec) {
+			return errors.Errorf("The risk decayInterval must be shorter than the risk duration")
+		}
+	}
+
+	return nil
 }
 
 func ValidateMitreTechniqueIDs(ids []string) error {

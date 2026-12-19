@@ -9,6 +9,7 @@
 package riskutils
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -56,76 +57,75 @@ func TestGetEffectiveUser(t *testing.T) {
 	assert.Nil(t, GetEffectiveUser(usr, now).Status.Risk)
 }
 
-func triggerAll(of ...*riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All_{
-			All: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All{Of: of},
+func condAll(of ...*riskv1.ResponsePolicy_Spec_Condition) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_All_{
+			All: &riskv1.ResponsePolicy_Spec_Condition_All{Of: of},
 		},
 	}
 }
 
-func triggerAny(of ...*riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Any_{
-			Any: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Any{Of: of},
+func condAny(of ...*riskv1.ResponsePolicy_Spec_Condition) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_Any_{
+			Any: &riskv1.ResponsePolicy_Spec_Condition_Any{Of: of},
 		},
 	}
 }
 
-func triggerNot(f *riskv1.ResponsePolicy_Spec_Trigger_Filter) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Not{Not: f},
+func condNot(c *riskv1.ResponsePolicy_Spec_Condition) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_Not{Not: c},
 	}
 }
 
-func triggerRule(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_DetectionRuleRef{DetectionRuleRef: ref},
+func condRule(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_DetectionRuleRef{DetectionRuleRef: ref},
 	}
 }
 
-func triggerSeverity(severity riskv1.Severity) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_MinSeverity{MinSeverity: severity},
+func condSeverity(severity riskv1.Severity) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_MinSeverity{MinSeverity: severity},
 	}
 }
 
-func triggerUser(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_UserRef{UserRef: ref},
+func condConfidence(confidence uint32) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_MinConfidence{MinConfidence: confidence},
 	}
 }
 
-func triggerUserType(typ corev1.User_Spec_Type) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_UserType{UserType: typ},
+func condUser(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_UserRef{UserRef: ref},
 	}
 }
 
-func triggerGroup(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_GroupRef{GroupRef: ref},
+func condUserType(typ corev1.User_Spec_Type) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_UserType{UserType: typ},
 	}
 }
 
-func triggerMatch(match string) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-	return &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-		Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_Match{Match: match},
+func condGroup(ref *metav1.ObjectReference) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_GroupRef{GroupRef: ref},
+	}
+}
+
+func condMatch(match string) *riskv1.ResponsePolicy_Spec_Condition {
+	return &riskv1.ResponsePolicy_Spec_Condition{
+		Type: &riskv1.ResponsePolicy_Spec_Condition_Match{Match: match},
 	}
 }
 
 func newResponsePolicySpec() *riskv1.ResponsePolicy_Spec {
 	return &riskv1.ResponsePolicy_Spec{
-		Mode: riskv1.ResponsePolicy_Spec_AUTOMATIC,
-		Trigger: &riskv1.ResponsePolicy_Spec_Trigger{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel_{
-				RiskLevel: &riskv1.ResponsePolicy_Spec_Trigger_RiskLevel{
-					Kind:     riskv1.EntityRisk_SESSION,
-					MinLevel: corev1.RiskState_HIGH,
-				},
-			},
-		},
-		Target: riskv1.EntityRisk_SESSION,
+		Mode:      riskv1.ResponsePolicy_Spec_AUTOMATIC,
+		Condition: condRule(&metav1.ObjectReference{Name: "impossible-travel"}),
+		Target:    riskv1.EntityRisk_SESSION,
 		Effects: []*riskv1.ResponseAction_Spec_Effect{
 			{
 				Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
@@ -149,13 +149,10 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 	valid := newResponsePolicySpec()
 	assert.Nil(t, ValidateResponsePolicySpec(valid))
 
-	detection := pbutils.Clone(valid).(*riskv1.ResponsePolicy_Spec)
-	detection.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-		Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-			Filter: triggerRule(&metav1.ObjectReference{Name: "impossible-travel"}),
-		},
-	}
-	assert.Nil(t, ValidateResponsePolicySpec(detection))
+	approval := pbutils.Clone(valid).(*riskv1.ResponsePolicy_Spec)
+	approval.Mode = riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL
+	approval.Condition = nil
+	assert.Nil(t, ValidateResponsePolicySpec(approval))
 
 	for _, tc := range []struct {
 		name   string
@@ -164,28 +161,16 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 		{"nil", nil},
 		{"mode", func(s *riskv1.ResponsePolicy_Spec) { s.Mode = riskv1.ResponsePolicy_Spec_MODE_UNSET }},
 		{"unknown mode", func(s *riskv1.ResponsePolicy_Spec) { s.Mode = 100 }},
-		{"no trigger", func(s *riskv1.ResponsePolicy_Spec) { s.Trigger = nil }},
+		{"automatic without a condition", func(s *riskv1.ResponsePolicy_Spec) { s.Condition = nil }},
+		{"automatic with an unbound condition", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Condition = condSeverity(riskv1.Severity_HIGH)
+		}},
 		{"target", func(s *riskv1.ResponsePolicy_Spec) { s.Target = riskv1.EntityRisk_KIND_UNSET }},
-		{"session target of a user trigger", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.GetRiskLevel().Kind = riskv1.EntityRisk_USER
-		}},
-		{"trigger kind", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.GetRiskLevel().Kind = riskv1.EntityRisk_KIND_UNSET
-		}},
-		{"min level", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.GetRiskLevel().MinLevel = corev1.RiskState_LEVEL_UNSET
-		}},
 		{"min severity", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{Filter: triggerSeverity(100)},
-			}
+			s.Condition = condAll(s.Condition, condSeverity(100))
 		}},
 		{"detection rule", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{
-					Filter: triggerRule(&metav1.ObjectReference{}),
-				},
-			}
+			s.Condition = condRule(&metav1.ObjectReference{})
 		}},
 		{"no effects", func(s *riskv1.ResponsePolicy_Spec) { s.Effects = nil }},
 		{"effect type", func(s *riskv1.ResponsePolicy_Spec) { s.Effects[1].Type = nil }},
@@ -224,6 +209,33 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 	}
 }
 
+func TestIsConditionBound(t *testing.T) {
+	rule := condRule(&metav1.ObjectReference{Name: "a"})
+	severity := condSeverity(riskv1.Severity_HIGH)
+
+	for _, tc := range []struct {
+		name    string
+		cond    *riskv1.ResponsePolicy_Spec_Condition
+		isBound bool
+	}{
+		{name: "unset"},
+		{name: "rule", cond: rule, isBound: true},
+		{name: "severity", cond: severity},
+		{name: "all of a rule and a severity", cond: condAll(rule, severity), isBound: true},
+		{name: "all of severities", cond: condAll(severity, severity)},
+		{name: "any of rules", cond: condAny(rule, condRule(&metav1.ObjectReference{Name: "b"})), isBound: true},
+		{name: "any of a rule and a severity", cond: condAny(rule, severity)},
+		{name: "empty any", cond: condAny()},
+		{name: "not of a rule", cond: condNot(rule)},
+		{name: "nested", cond: condAll(severity, condAny(rule, condAll(rule, severity))), isBound: true},
+		{name: "nested unbound", cond: condAll(severity, condAny(rule, condNot(rule)))},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.isBound, IsConditionBound(tc.cond))
+		})
+	}
+}
+
 func TestValidateResponseActionSpec(t *testing.T) {
 	restrict := &riskv1.ResponseAction_Spec_Effect{
 		Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
@@ -242,6 +254,7 @@ func TestValidateResponseActionSpec(t *testing.T) {
 				RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
 			},
 		},
+		DetectionRef: &metav1.ObjectReference{Name: "brute-force-0123456789ab"},
 	}))
 
 	assert.NotNil(t, ValidateResponseActionSpec(nil))
@@ -265,13 +278,15 @@ func TestValidateResponseActionSpec(t *testing.T) {
 		Reason:    string(make([]byte, MaxReason+1)),
 	}))
 	assert.NotNil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
-		EntityRef:     &metav1.ObjectReference{Kind: "User", Name: "alice"},
-		Effect:        restrict,
-		DetectionRefs: make([]*metav1.ObjectReference, MaxActionDetections+1),
+		EntityRef:    &metav1.ObjectReference{Kind: "User", Name: "alice"},
+		Effect:       restrict,
+		DetectionRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
 	}))
 
 	assert.Equal(t, DefaultRestrictDuration, GetRestrictDuration(nil))
 	assert.Equal(t, DefaultMaxActionsPerHour, GetMaxActionsPerHour(&riskv1.ResponsePolicy_Spec{}))
+	assert.Equal(t, EffectKindRestrictAccess, GetEffectKind(restrict))
+	assert.Equal(t, "", GetEffectKind(nil))
 }
 
 func TestValidateReason(t *testing.T) {
@@ -282,49 +297,118 @@ func TestValidateReason(t *testing.T) {
 	assert.NotNil(t, ValidateReason(strings.Repeat("é", MaxReason+1), false))
 }
 
-func TestValidateSetRiskOverride(t *testing.T) {
-	req := &riskv1.SetRiskOverrideRequest{
+func TestValidateCreateDetection(t *testing.T) {
+	req := &riskv1.CreateDetectionRequest{
 		EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
-		Level:     corev1.RiskState_HIGH,
-		Reason:    "Investigation",
+		Severity:  riskv1.Severity_HIGH,
+		Reason:    "Compromised laptop",
 	}
-	assert.Nil(t, ValidateSetRiskOverride(req))
-	assert.Equal(t, DefaultOverrideDuration, GetOverrideDuration(req))
+	assert.Nil(t, ValidateCreateDetection(req))
+	assert.Equal(t, DefaultManualDuration, GetManualDuration(req))
 
-	req.Reason = "  "
-	assert.NotNil(t, ValidateSetRiskOverride(req))
-	req.Reason = "Investigation"
+	req.BaseScore = 74
+	assert.Nil(t, ValidateCreateDetection(req))
 
-	req.Level = corev1.RiskState_LEVEL_UNSET
-	assert.NotNil(t, ValidateSetRiskOverride(req))
-	req.Level = corev1.RiskState_LOW
-
-	req.Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 8}}
-	assert.NotNil(t, ValidateSetRiskOverride(req))
-	req.Duration = nil
-
-	req.EntityRef.Kind = ""
-	assert.NotNil(t, ValidateSetRiskOverride(req))
+	for _, tc := range []struct {
+		name   string
+		update func(*riskv1.CreateDetectionRequest)
+	}{
+		{"blank reason", func(r *riskv1.CreateDetectionRequest) { r.Reason = "  " }},
+		{"severity", func(r *riskv1.CreateDetectionRequest) { r.Severity = riskv1.Severity_SEVERITY_UNSET }},
+		{"base score below the band", func(r *riskv1.CreateDetectionRequest) { r.BaseScore = 50 }},
+		{"base score above the band", func(r *riskv1.CreateDetectionRequest) { r.BaseScore = 76 }},
+		{"long duration", func(r *riskv1.CreateDetectionRequest) {
+			r.Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 8}}
+		}},
+		{"short duration", func(r *riskv1.CreateDetectionRequest) {
+			r.Duration = &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 14}}
+		}},
+		{"no kind", func(r *riskv1.CreateDetectionRequest) { r.EntityRef.Kind = "" }},
+		{"device", func(r *riskv1.CreateDetectionRequest) { r.EntityRef.Kind = "Device" }},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cur := pbutils.Clone(req).(*riskv1.CreateDetectionRequest)
+			tc.update(cur)
+			assert.NotNil(t, ValidateCreateDetection(cur))
+		})
+	}
 }
 
-func TestValidateReviewDetection(t *testing.T) {
-	req := &riskv1.ReviewDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{{Uid: "a", ResourceVersion: "1"}, {Uid: "b", ResourceVersion: "1"}},
-		State:         riskv1.Detection_Status_Review_FALSE_POSITIVE,
+func TestValidateTriageDetection(t *testing.T) {
+	newReq := func() *riskv1.TriageDetectionRequest {
+		return &riskv1.TriageDetectionRequest{
+			DetectionRefs: []*metav1.ObjectReference{{Uid: "a", ResourceVersion: "1"}, {Uid: "b", ResourceVersion: "1"}},
+			Status:        riskv1.Detection_Status_Triage_CLOSED,
+			Verdict:       riskv1.Detection_Status_Triage_FALSE_POSITIVE,
+			Reason:        "Known scanner",
+		}
 	}
-	assert.Nil(t, ValidateReviewDetection(req))
+	assert.Nil(t, ValidateTriageDetection(newReq()))
 
-	req.State = riskv1.Detection_Status_Review_STATE_UNSET
-	assert.NotNil(t, ValidateReviewDetection(req))
-	req.State = riskv1.Detection_Status_Review_OPEN
-	assert.Nil(t, ValidateReviewDetection(req))
-
-	req.DetectionRefs[1].Uid = "a"
-	assert.NotNil(t, ValidateReviewDetection(req))
-	req.DetectionRefs[1].Uid = ""
-	assert.NotNil(t, ValidateReviewDetection(req))
-	req.DetectionRefs = nil
-	assert.NotNil(t, ValidateReviewDetection(req))
+	for _, tc := range []struct {
+		name    string
+		update  func(*riskv1.TriageDetectionRequest)
+		isValid bool
+	}{
+		{"assignment only", func(r *riskv1.TriageDetectionRequest) {
+			r.Status, r.Verdict, r.Reason = 0, 0, ""
+			r.AssigneeRef = &metav1.ObjectReference{Name: "bob"}
+		}, true},
+		{"unassign only", func(r *riskv1.TriageDetectionRequest) {
+			r.Status, r.Verdict = 0, 0
+			r.Unassign = true
+		}, true},
+		{"true positive while investigating", func(r *riskv1.TriageDetectionRequest) {
+			r.Status = riskv1.Detection_Status_Triage_INVESTIGATING
+			r.Verdict = riskv1.Detection_Status_Triage_TRUE_POSITIVE
+		}, true},
+		{"closed without a verdict", func(r *riskv1.TriageDetectionRequest) {
+			r.Verdict = 0
+		}, true},
+		{"nothing", func(r *riskv1.TriageDetectionRequest) { r.Status, r.Verdict = 0, 0 }, false},
+		{"benign positive while open", func(r *riskv1.TriageDetectionRequest) {
+			r.Status = riskv1.Detection_Status_Triage_OPEN
+			r.Verdict = riskv1.Detection_Status_Triage_BENIGN_POSITIVE
+		}, false},
+		{"undetermined without status", func(r *riskv1.TriageDetectionRequest) {
+			r.Status = 0
+			r.Verdict = riskv1.Detection_Status_Triage_UNDETERMINED
+		}, false},
+		{"unknown status", func(r *riskv1.TriageDetectionRequest) { r.Status = 100 }, false},
+		{"unknown verdict", func(r *riskv1.TriageDetectionRequest) { r.Verdict = 100 }, false},
+		{"assignee and unassign", func(r *riskv1.TriageDetectionRequest) {
+			r.AssigneeRef = &metav1.ObjectReference{Name: "bob"}
+			r.Unassign = true
+		}, false},
+		{"assignee kind", func(r *riskv1.TriageDetectionRequest) {
+			r.AssigneeRef = &metav1.ObjectReference{Kind: "Group", Name: "bob"}
+		}, false},
+		{"long reason", func(r *riskv1.TriageDetectionRequest) {
+			r.Reason = strings.Repeat("a", MaxReason+1)
+		}, false},
+		{"duplicate", func(r *riskv1.TriageDetectionRequest) { r.DetectionRefs[1].Uid = "a" }, false},
+		{"no uid", func(r *riskv1.TriageDetectionRequest) { r.DetectionRefs[1].Uid = "" }, false},
+		{"no version", func(r *riskv1.TriageDetectionRequest) { r.DetectionRefs[1].ResourceVersion = "" }, false},
+		{"kind", func(r *riskv1.TriageDetectionRequest) { r.DetectionRefs[1].Kind = "User" }, false},
+		{"nil ref", func(r *riskv1.TriageDetectionRequest) { r.DetectionRefs[1] = nil }, false},
+		{"no refs", func(r *riskv1.TriageDetectionRequest) { r.DetectionRefs = nil }, false},
+		{"too many refs", func(r *riskv1.TriageDetectionRequest) {
+			r.DetectionRefs = nil
+			for i := range MaxTriageDetections + 1 {
+				r.DetectionRefs = append(r.DetectionRefs, &metav1.ObjectReference{
+					Uid:             fmt.Sprintf("%d", i),
+					ResourceVersion: "1",
+				})
+			}
+		}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := newReq()
+			tc.update(req)
+			err := ValidateTriageDetection(req)
+			assert.Equal(t, tc.isValid, err == nil, "%+v", err)
+		})
+	}
 }
 
 func TestValidateClusterConfigSpec(t *testing.T) {
@@ -368,105 +452,69 @@ func TestValidateScope(t *testing.T) {
 	}
 }
 
-func TestValidateTriggerFilter(t *testing.T) {
+func TestValidateCondition(t *testing.T) {
 	ref := &metav1.ObjectReference{Name: "a"}
+	rule := condRule(ref)
 
-	nest := func(depth int) *riskv1.ResponsePolicy_Spec_Trigger_Filter {
-		ret := triggerUser(ref)
+	nest := func(depth int) *riskv1.ResponsePolicy_Spec_Condition {
+		ret := condUser(ref)
 		for range depth - 1 {
-			ret = triggerNot(ret)
+			ret = condNot(ret)
 		}
 		return ret
 	}
-	repeat := func(count int) []*riskv1.ResponsePolicy_Spec_Trigger_Filter {
-		return slices.Repeat([]*riskv1.ResponsePolicy_Spec_Trigger_Filter{triggerUser(ref)}, count)
+	repeat := func(count int) []*riskv1.ResponsePolicy_Spec_Condition {
+		return slices.Repeat([]*riskv1.ResponsePolicy_Spec_Condition{condUser(ref)}, count)
 	}
 
 	for _, tc := range []struct {
-		name        string
-		filter      *riskv1.ResponsePolicy_Spec_Trigger_Filter
-		isDetection bool
-		isRisk      bool
+		name    string
+		cond    *riskv1.ResponsePolicy_Spec_Condition
+		isValid bool
 	}{
-		{name: "unset", isRisk: true},
-		{name: "unset type", filter: &riskv1.ResponsePolicy_Spec_Trigger_Filter{}},
-		{name: "rule", filter: triggerRule(ref), isDetection: true},
-		{name: "rule without a name", filter: triggerRule(&metav1.ObjectReference{})},
-		{name: "rule kind", filter: triggerRule(&metav1.ObjectReference{Kind: "User", Name: "a"})},
-		{name: "severity", filter: triggerSeverity(riskv1.Severity_LOW), isDetection: true},
-		{name: "unset severity", filter: triggerSeverity(riskv1.Severity_SEVERITY_UNSET)},
-		{name: "unknown severity", filter: triggerSeverity(100)},
-		{name: "user", filter: triggerUser(ref), isDetection: true, isRisk: true},
-		{name: "user kind", filter: triggerUser(&metav1.ObjectReference{Kind: "Group", Name: "a"})},
-		{name: "user type", filter: triggerUserType(corev1.User_Spec_WORKLOAD), isDetection: true, isRisk: true},
-		{name: "unset user type", filter: triggerUserType(corev1.User_Spec_TYPE_UNKNOWN)},
-		{name: "group", filter: triggerGroup(ref), isDetection: true, isRisk: true},
-		{name: "unset group", filter: triggerGroup(nil)},
-		{name: "match", filter: triggerMatch("ctx.user.spec.isDisabled"), isDetection: true, isRisk: true},
-		{name: "empty match", filter: triggerMatch("")},
-		{name: "blank match", filter: triggerMatch(" \n\t")},
-		{name: "long match", filter: triggerMatch(strings.Repeat("a", maxTriggerMatch+1))},
+		{name: "unset type", cond: &riskv1.ResponsePolicy_Spec_Condition{}},
+		{name: "rule", cond: rule, isValid: true},
+		{name: "rule without a name", cond: condRule(&metav1.ObjectReference{})},
+		{name: "rule kind", cond: condRule(&metav1.ObjectReference{Kind: "User", Name: "a"})},
+		{name: "severity", cond: condSeverity(riskv1.Severity_LOW), isValid: true},
+		{name: "unset severity", cond: condSeverity(riskv1.Severity_SEVERITY_UNSET)},
+		{name: "unknown severity", cond: condSeverity(100)},
+		{name: "confidence", cond: condConfidence(30), isValid: true},
+		{name: "unset confidence", cond: condConfidence(0)},
+		{name: "large confidence", cond: condConfidence(101)},
+		{name: "user", cond: condUser(ref), isValid: true},
+		{name: "user kind", cond: condUser(&metav1.ObjectReference{Kind: "Group", Name: "a"})},
+		{name: "user type", cond: condUserType(corev1.User_Spec_WORKLOAD), isValid: true},
+		{name: "unset user type", cond: condUserType(corev1.User_Spec_TYPE_UNKNOWN)},
+		{name: "group", cond: condGroup(ref), isValid: true},
+		{name: "unset group", cond: condGroup(nil)},
+		{name: "match", cond: condMatch("ctx.user.spec.isDisabled"), isValid: true},
+		{name: "empty match", cond: condMatch("")},
+		{name: "blank match", cond: condMatch(" \n\t")},
+		{name: "long match", cond: condMatch(strings.Repeat("a", maxConditionMatch+1))},
 		{
 			name: "nested",
-			filter: triggerAll(triggerAny(triggerUser(ref), triggerGroup(ref)),
-				triggerNot(triggerAny(triggerUserType(corev1.User_Spec_WORKLOAD), triggerMatch("true")))),
-			isDetection: true, isRisk: true,
+			cond: condAll(condAny(condUser(ref), condGroup(ref)),
+				condNot(condAny(condUserType(corev1.User_Spec_WORKLOAD), condMatch("true")))),
+			isValid: true,
 		},
-		{
-			name:        "nested rule",
-			filter:      triggerAll(triggerUser(ref), triggerNot(triggerAny(triggerGroup(ref), triggerRule(ref)))),
-			isDetection: true,
-		},
-		{name: "empty all", filter: triggerAll()},
-		{name: "empty any", filter: triggerAny()},
-		{name: "unset all", filter: &riskv1.ResponsePolicy_Spec_Trigger_Filter{
-			Type: &riskv1.ResponsePolicy_Spec_Trigger_Filter_All_{},
+		{name: "empty all", cond: condAll()},
+		{name: "empty any", cond: condAny()},
+		{name: "unset all", cond: &riskv1.ResponsePolicy_Spec_Condition{
+			Type: &riskv1.ResponsePolicy_Spec_Condition_All_{},
 		}},
-		{name: "unset not", filter: triggerNot(nil)},
-		{name: "nested unset", filter: triggerAll(triggerUser(ref), triggerAny(triggerUser(ref), nil))},
-		{name: "max depth", filter: nest(MaxFilterDepth), isDetection: true, isRisk: true},
-		{name: "too deep", filter: nest(MaxFilterDepth + 1)},
-		{name: "max conditions", filter: triggerAny(repeat(MaxFilterNodes - 1)...), isDetection: true, isRisk: true},
-		{name: "too many conditions", filter: triggerAny(repeat(MaxFilterNodes)...)},
+		{name: "unset not", cond: condNot(nil)},
+		{name: "nested unset", cond: condAll(condUser(ref), condAny(condUser(ref), nil))},
+		{name: "max depth", cond: nest(MaxFilterDepth - 1), isValid: true},
+		{name: "too deep", cond: nest(MaxFilterDepth)},
+		{name: "max conditions", cond: condAny(repeat(MaxFilterNodes - 3)...), isValid: true},
+		{name: "too many conditions", cond: condAny(repeat(MaxFilterNodes - 2)...)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			spec := newResponsePolicySpec()
-			spec.Trigger.GetRiskLevel().Filter = tc.filter
+			spec.Condition = condAll(rule, tc.cond)
 			err := ValidateResponsePolicySpec(spec)
-			assert.Equal(t, tc.isRisk, err == nil, "%+v", err)
-
-			spec.Trigger.Type = &riskv1.ResponsePolicy_Spec_Trigger_Detection_{
-				Detection: &riskv1.ResponsePolicy_Spec_Trigger_Detection{Filter: tc.filter},
-			}
-			err = ValidateResponsePolicySpec(spec)
-			assert.Equal(t, tc.isDetection, err == nil, "%+v", err)
+			assert.Equal(t, tc.isValid, err == nil, "%+v", err)
 		})
 	}
-}
-
-func TestValidateReviewDetectionRefs(t *testing.T) {
-	for _, tc := range []struct {
-		ref     *metav1.ObjectReference
-		isValid bool
-	}{
-		{&metav1.ObjectReference{Uid: "a", ResourceVersion: "1"}, true},
-		{&metav1.ObjectReference{Uid: "a", ResourceVersion: "1", Name: "x", Kind: "Detection"}, true},
-		{&metav1.ObjectReference{Uid: "a"}, false},
-		{&metav1.ObjectReference{Name: "a", ResourceVersion: "1"}, false},
-		{&metav1.ObjectReference{Uid: "a", ResourceVersion: "1", Kind: "User"}, false},
-		{nil, false},
-	} {
-		assert.Equal(t, tc.isValid, ValidateReviewDetection(&riskv1.ReviewDetectionRequest{
-			DetectionRefs: []*metav1.ObjectReference{tc.ref},
-			State:         riskv1.Detection_Status_Review_OPEN,
-		}) == nil, "%+v", tc.ref)
-	}
-}
-
-func TestValidateClearRiskOverride(t *testing.T) {
-	ref := &metav1.ObjectReference{Kind: "User", Name: "alice"}
-
-	assert.Nil(t, ValidateClearRiskOverride(&riskv1.ClearRiskOverrideRequest{EntityRef: ref, ResourceVersion: "1"}))
-	assert.NotNil(t, ValidateClearRiskOverride(&riskv1.ClearRiskOverrideRequest{EntityRef: ref}))
-	assert.NotNil(t, ValidateClearRiskOverride(&riskv1.ClearRiskOverrideRequest{ResourceVersion: "1"}))
 }

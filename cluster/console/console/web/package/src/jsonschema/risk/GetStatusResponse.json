@@ -27,6 +27,11 @@
                     "additionalProperties": false,
                     "type": "array",
                     "description": "ResponsePolicies is the state of the evaluation of every ResponsePolicy."
+                },
+                "responseState": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.GetStatusResponse.ResponseState",
+                    "additionalProperties": false,
+                    "description": "ResponseState is the state of the evaluation of the ResponsePolicies."
                 }
             },
             "additionalProperties": false,
@@ -204,7 +209,16 @@
                 },
                 "lastError": {
                     "type": "string",
-                    "description": "LastError is the error of the last evaluation, if it failed. It is also set while the DetectionRule cannot raise any new Detections since it has raised too many of them within the last hour."
+                    "description": "LastError is the error of the last evaluation, if it failed."
+                },
+                "droppedCount": {
+                    "type": "integer",
+                    "description": "DroppedCount is the number of the matches, since the current revision of the DetectionRule, that did not create a Detection because the DetectionRule had already created 500 Detections within the last hour."
+                },
+                "lastDroppedAt": {
+                    "type": "string",
+                    "description": "LastDroppedAt is the time of the last such match, if any.",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
@@ -221,13 +235,39 @@
                 },
                 "lastError": {
                     "type": "string",
-                    "description": "LastError is the error of the last evaluation, if it failed (e.g. an error of a CEL expression of its Trigger)."
+                    "description": "LastError is the error of the last evaluation, if it failed (e.g. an error of a CEL expression of its Condition)."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Response Policy State",
             "description": "ResponsePolicyState is the state of the evaluation of a ResponsePolicy"
+        },
+        "octelium.api.main.risk.v1.GetStatusResponse.ResponseState": {
+            "properties": {
+                "lastRunAt": {
+                    "type": "string",
+                    "description": "LastRunAt is the time of the last evaluation.",
+                    "format": "date-time"
+                },
+                "pendingCount": {
+                    "type": "integer",
+                    "description": "PendingCount is the number of the ACTIVE Detections for which the ResponsePolicies have not been evaluated yet."
+                },
+                "oldestPendingAt": {
+                    "type": "string",
+                    "description": "OldestPendingAt is the time at which the oldest of these Detections became ACTIVE.",
+                    "format": "date-time"
+                },
+                "lastError": {
+                    "type": "string",
+                    "description": "LastError is the error of the last evaluation, if it failed."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Response State",
+            "description": "ResponseState is the state of the evaluation of the ResponsePolicies for the Detections that become ACTIVE"
         },
         "octelium.api.main.risk.v1.GetStatusResponse.Source": {
             "properties": {

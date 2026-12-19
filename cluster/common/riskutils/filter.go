@@ -31,27 +31,28 @@ const (
 )
 
 var rgxCountry = regexp.MustCompile(`^[A-Z]{2}$`)
+var rgxNow = regexp.MustCompile(`\bnow\s*\(`)
 
 type filterValidator struct {
 	nodes int
 }
 
-func (v *filterValidator) validate(f *riskv1.EventFilter, depth int) error {
+func (v *filterValidator) validate(f *riskv1.DetectionRule_Spec_Condition, depth int) error {
 	if f == nil {
-		return errors.Errorf("The filter must be set")
+		return errors.Errorf("The condition must be set")
 	}
 	if depth > MaxFilterDepth {
-		return errors.Errorf("The filter nesting must not exceed %d", MaxFilterDepth)
+		return errors.Errorf("The condition nesting must not exceed %d", MaxFilterDepth)
 	}
 
 	v.nodes++
 	if v.nodes > MaxFilterNodes {
-		return errors.Errorf("The filters of a DetectionRule must not exceed %d conditions", MaxFilterNodes)
+		return errors.Errorf("The conditions of a DetectionRule must not exceed %d", MaxFilterNodes)
 	}
 
-	validateChildren := func(name string, children []*riskv1.EventFilter) error {
+	validateChildren := func(name string, children []*riskv1.DetectionRule_Spec_Condition) error {
 		if len(children) == 0 {
-			return errors.Errorf("Empty %s filter", name)
+			return errors.Errorf("Empty %s condition", name)
 		}
 		for _, child := range children {
 			if err := v.validate(child, depth+1); err != nil {
@@ -62,70 +63,73 @@ func (v *filterValidator) validate(f *riskv1.EventFilter, depth int) error {
 	}
 
 	switch f.Type.(type) {
-	case *riskv1.EventFilter_All_:
+	case *riskv1.DetectionRule_Spec_Condition_All_:
 		return validateChildren("all", f.GetAll().GetOf())
-	case *riskv1.EventFilter_Any_:
+	case *riskv1.DetectionRule_Spec_Condition_Any_:
 		return validateChildren("any", f.GetAny().GetOf())
-	case *riskv1.EventFilter_Not:
+	case *riskv1.DetectionRule_Spec_Condition_Not:
 		return v.validate(f.GetNot(), depth+1)
-	case *riskv1.EventFilter_Kind:
+	case *riskv1.DetectionRule_Spec_Condition_Kind:
 		return validateEnum("kind", f.GetKind(), riskv1.Event_Kind_name)
-	case *riskv1.EventFilter_Outcome:
+	case *riskv1.DetectionRule_Spec_Condition_Outcome:
 		return validateEnum("outcome", f.GetOutcome(), riskv1.Event_Outcome_name)
-	case *riskv1.EventFilter_Mode:
+	case *riskv1.DetectionRule_Spec_Condition_Mode:
 		return validateEnum("mode", f.GetMode(), corev1.Service_Spec_Mode_name)
-	case *riskv1.EventFilter_Flag:
+	case *riskv1.DetectionRule_Spec_Condition_Flag:
 		return validateEnum("flag", f.GetFlag(), riskv1.Event_Flag_name)
-	case *riskv1.EventFilter_UserType:
+	case *riskv1.DetectionRule_Spec_Condition_UserType:
 		return validateEnum("userType", f.GetUserType(), corev1.User_Spec_Type_name)
-	case *riskv1.EventFilter_Reason:
+	case *riskv1.DetectionRule_Spec_Condition_Reason:
 		return validateStringMatch("reason", f.GetReason())
-	case *riskv1.EventFilter_Code:
+	case *riskv1.DetectionRule_Spec_Condition_Code:
 		if f.GetCode().GetMin() > f.GetCode().GetMax() {
 			return errors.Errorf("The max code must not be lower than the min code")
 		}
 		return nil
-	case *riskv1.EventFilter_UserRef:
+	case *riskv1.DetectionRule_Spec_Condition_UserRef:
 		return ValidateRef("userRef", f.GetUserRef(), ucorev1.KindUser)
-	case *riskv1.EventFilter_GroupRef:
+	case *riskv1.DetectionRule_Spec_Condition_GroupRef:
 		return ValidateRef("groupRef", f.GetGroupRef(), ucorev1.KindGroup)
-	case *riskv1.EventFilter_SessionRef:
+	case *riskv1.DetectionRule_Spec_Condition_SessionRef:
 		return ValidateRef("sessionRef", f.GetSessionRef(), ucorev1.KindSession)
-	case *riskv1.EventFilter_DeviceRef:
+	case *riskv1.DetectionRule_Spec_Condition_DeviceRef:
 		return ValidateRef("deviceRef", f.GetDeviceRef(), ucorev1.KindDevice)
-	case *riskv1.EventFilter_ServiceRef:
+	case *riskv1.DetectionRule_Spec_Condition_ServiceRef:
 		return ValidateRef("serviceRef", f.GetServiceRef(), ucorev1.KindService)
-	case *riskv1.EventFilter_NamespaceRef:
+	case *riskv1.DetectionRule_Spec_Condition_NamespaceRef:
 		return ValidateRef("namespaceRef", f.GetNamespaceRef(), ucorev1.KindNamespace)
-	case *riskv1.EventFilter_SourceNetwork:
+	case *riskv1.DetectionRule_Spec_Condition_SourceNetwork:
 		_, err := ParseNetwork(f.GetSourceNetwork())
 		return err
-	case *riskv1.EventFilter_Country:
+	case *riskv1.DetectionRule_Spec_Condition_Country:
 		if !rgxCountry.MatchString(f.GetCountry()) {
 			return errors.Errorf("Invalid country code: %s", f.GetCountry())
 		}
 		return nil
-	case *riskv1.EventFilter_Asn:
+	case *riskv1.DetectionRule_Spec_Condition_Asn:
 		if f.GetAsn() <= 0 {
 			return errors.Errorf("Invalid asn: %d", f.GetAsn())
 		}
 		return nil
-	case *riskv1.EventFilter_CreatedAt:
+	case *riskv1.DetectionRule_Spec_Condition_CreatedAt:
 		return validateTimeRange(f.GetCreatedAt())
-	case *riskv1.EventFilter_Match:
+	case *riskv1.DetectionRule_Spec_Condition_Match:
 		if strings.TrimSpace(f.GetMatch()) == "" {
 			return errors.Errorf("The match expression must be set")
 		}
 		if len(f.GetMatch()) > maxMatch {
 			return errors.Errorf("The match expression must not exceed %d bytes", maxMatch)
 		}
+		if rgxNow.MatchString(f.GetMatch()) {
+			return errors.Errorf("The match expression must not depend on the current time")
+		}
 		return nil
 	default:
-		return errors.Errorf("The filter type must be set")
+		return errors.Errorf("The condition type must be set")
 	}
 }
 
-func validateTimeRange(arg *riskv1.EventFilter_TimeRange) error {
+func validateTimeRange(arg *riskv1.DetectionRule_Spec_Condition_TimeRange) error {
 	if arg.GetFrom() == nil && arg.GetTo() == nil {
 		return errors.Errorf("Either the from or the to of the createdAt must be set")
 	}
@@ -153,16 +157,16 @@ func validateEnum[T ~int32](name string, arg T, names map[int32]string) error {
 	return nil
 }
 
-func validateStringMatch(name string, arg *riskv1.EventFilter_StringMatch) error {
+func validateStringMatch(name string, arg *riskv1.DetectionRule_Spec_Condition_StringMatch) error {
 	var val string
 	switch arg.GetType().(type) {
-	case *riskv1.EventFilter_StringMatch_Exact:
+	case *riskv1.DetectionRule_Spec_Condition_StringMatch_Exact:
 		val = arg.GetExact()
-	case *riskv1.EventFilter_StringMatch_Prefix:
+	case *riskv1.DetectionRule_Spec_Condition_StringMatch_Prefix:
 		val = arg.GetPrefix()
-	case *riskv1.EventFilter_StringMatch_Suffix:
+	case *riskv1.DetectionRule_Spec_Condition_StringMatch_Suffix:
 		val = arg.GetSuffix()
-	case *riskv1.EventFilter_StringMatch_Contains:
+	case *riskv1.DetectionRule_Spec_Condition_StringMatch_Contains:
 		val = arg.GetContains()
 	}
 
@@ -223,9 +227,9 @@ type filterKinds struct {
 	must kindSet
 }
 
-func getFilterKinds(f *riskv1.EventFilter) filterKinds {
+func getFilterKinds(f *riskv1.DetectionRule_Spec_Condition) filterKinds {
 	switch f.GetType().(type) {
-	case *riskv1.EventFilter_All_:
+	case *riskv1.DetectionRule_Spec_Condition_All_:
 		ret := filterKinds{may: kindSetAll, must: kindSetAll}
 		for _, child := range f.GetAll().GetOf() {
 			cur := getFilterKinds(child)
@@ -233,7 +237,7 @@ func getFilterKinds(f *riskv1.EventFilter) filterKinds {
 			ret.must &= cur.must
 		}
 		return ret
-	case *riskv1.EventFilter_Any_:
+	case *riskv1.DetectionRule_Spec_Condition_Any_:
 		var ret filterKinds
 		for _, child := range f.GetAny().GetOf() {
 			cur := getFilterKinds(child)
@@ -241,13 +245,13 @@ func getFilterKinds(f *riskv1.EventFilter) filterKinds {
 			ret.must |= cur.must
 		}
 		return ret
-	case *riskv1.EventFilter_Not:
+	case *riskv1.DetectionRule_Spec_Condition_Not:
 		cur := getFilterKinds(f.GetNot())
 		return filterKinds{may: kindSetAll &^ cur.must, must: kindSetAll &^ cur.may}
-	case *riskv1.EventFilter_Kind:
+	case *riskv1.DetectionRule_Spec_Condition_Kind:
 		ret := kindSet(1<<f.GetKind()) & kindSetAll
 		return filterKinds{may: ret, must: ret}
-	case *riskv1.EventFilter_Outcome:
+	case *riskv1.DetectionRule_Spec_Condition_Outcome:
 		switch f.GetOutcome() {
 		case riskv1.Event_ALLOWED, riskv1.Event_DENIED:
 			return filterKinds{may: kindSetAccess}
@@ -256,11 +260,11 @@ func getFilterKinds(f *riskv1.EventFilter) filterKinds {
 		default:
 			return filterKinds{may: kindSetAuthentication | kindSetAudit}
 		}
-	case *riskv1.EventFilter_Mode, *riskv1.EventFilter_Code, *riskv1.EventFilter_Flag,
-		*riskv1.EventFilter_ServiceRef, *riskv1.EventFilter_NamespaceRef:
+	case *riskv1.DetectionRule_Spec_Condition_Mode, *riskv1.DetectionRule_Spec_Condition_Code, *riskv1.DetectionRule_Spec_Condition_Flag,
+		*riskv1.DetectionRule_Spec_Condition_ServiceRef, *riskv1.DetectionRule_Spec_Condition_NamespaceRef:
 		return filterKinds{may: kindSetAccess}
-	case *riskv1.EventFilter_Reason, *riskv1.EventFilter_SourceNetwork,
-		*riskv1.EventFilter_Country, *riskv1.EventFilter_Asn:
+	case *riskv1.DetectionRule_Spec_Condition_Reason, *riskv1.DetectionRule_Spec_Condition_SourceNetwork,
+		*riskv1.DetectionRule_Spec_Condition_Country, *riskv1.DetectionRule_Spec_Condition_Asn:
 		return filterKinds{may: kindSetAccess | kindSetAuthentication}
 	default:
 		return filterKinds{may: kindSetAll}
@@ -280,8 +284,8 @@ func getFieldKinds(field riskv1.Event_Field) kindSet {
 
 func getRuleKinds(spec *riskv1.DetectionRule_Spec) kindSet {
 	ret := kindSetAll
-	if spec.Filter != nil {
-		ret = getFilterKinds(spec.Filter).may
+	if spec.Condition != nil {
+		ret = getFilterKinds(spec.Condition).may
 	}
 
 	for _, field := range GetGroupBy(spec) {
@@ -317,23 +321,23 @@ func GetKinds(spec *riskv1.DetectionRule_Spec) []riskv1.Event_Kind {
 	return ret
 }
 
-func listFilterMatches(f *riskv1.EventFilter) []string {
+func listFilterMatches(f *riskv1.DetectionRule_Spec_Condition) []string {
 	switch f.GetType().(type) {
-	case *riskv1.EventFilter_Match:
+	case *riskv1.DetectionRule_Spec_Condition_Match:
 		return []string{f.GetMatch()}
-	case *riskv1.EventFilter_All_:
+	case *riskv1.DetectionRule_Spec_Condition_All_:
 		var ret []string
 		for _, child := range f.GetAll().GetOf() {
 			ret = append(ret, listFilterMatches(child)...)
 		}
 		return ret
-	case *riskv1.EventFilter_Any_:
+	case *riskv1.DetectionRule_Spec_Condition_Any_:
 		var ret []string
 		for _, child := range f.GetAny().GetOf() {
 			ret = append(ret, listFilterMatches(child)...)
 		}
 		return ret
-	case *riskv1.EventFilter_Not:
+	case *riskv1.DetectionRule_Spec_Condition_Not:
 		return listFilterMatches(f.GetNot())
 	default:
 		return nil
@@ -341,30 +345,30 @@ func listFilterMatches(f *riskv1.EventFilter) []string {
 }
 
 func GetMatches(spec *riskv1.DetectionRule_Spec) []string {
-	ret := slices.Concat(listFilterMatches(spec.GetFilter()),
+	ret := slices.Concat(listFilterMatches(spec.GetCondition()),
 		listFilterMatches(spec.GetSequence().GetFirst()), listFilterMatches(spec.GetSequence().GetLast()))
 	slices.Sort(ret)
 
 	return slices.Compact(ret)
 }
 
-func HasUserCondition(f *riskv1.EventFilter) bool {
+func HasUserCondition(f *riskv1.DetectionRule_Spec_Condition) bool {
 	switch f.GetType().(type) {
-	case *riskv1.EventFilter_GroupRef, *riskv1.EventFilter_UserType:
+	case *riskv1.DetectionRule_Spec_Condition_GroupRef, *riskv1.DetectionRule_Spec_Condition_UserType:
 		return true
-	case *riskv1.EventFilter_All_:
+	case *riskv1.DetectionRule_Spec_Condition_All_:
 		for _, child := range f.GetAll().GetOf() {
 			if HasUserCondition(child) {
 				return true
 			}
 		}
-	case *riskv1.EventFilter_Any_:
+	case *riskv1.DetectionRule_Spec_Condition_Any_:
 		for _, child := range f.GetAny().GetOf() {
 			if HasUserCondition(child) {
 				return true
 			}
 		}
-	case *riskv1.EventFilter_Not:
+	case *riskv1.DetectionRule_Spec_Condition_Not:
 		return HasUserCondition(f.GetNot())
 	}
 

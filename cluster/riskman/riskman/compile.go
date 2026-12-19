@@ -13,14 +13,17 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/pkg/errors"
+	"google.golang.org/protobuf/proto"
 )
 
 type fieldCol struct {
@@ -88,6 +91,41 @@ type match struct {
 	eventIDs  []string
 	isPartial bool
 	status    *riskv1.Detection_Status
+}
+
+var fieldKinds = map[riskv1.Event_Field]string{
+	riskv1.Event_USER:      ucorev1.KindUser,
+	riskv1.Event_SESSION:   ucorev1.KindSession,
+	riskv1.Event_DEVICE:    ucorev1.KindDevice,
+	riskv1.Event_SERVICE:   ucorev1.KindService,
+	riskv1.Event_NAMESPACE: ucorev1.KindNamespace,
+}
+
+func getGroupFields(spec *riskv1.DetectionRule_Spec) []riskv1.Event_Field {
+	ret := slices.Clone(riskutils.GetGroupBy(spec))
+	slices.Sort(ret)
+	return slices.Compact(ret)
+}
+
+func (r *matchRefs) mask(fields []riskv1.Event_Field) {
+	ret := matchRefs{}
+	if slices.Contains(fields, riskv1.Event_USER) || slices.Contains(fields, riskv1.Event_SESSION) {
+		ret.userUID, ret.userName = r.userUID, r.userName
+	}
+	if slices.Contains(fields, riskv1.Event_SESSION) {
+		ret.sessionUID, ret.sessionName = r.sessionUID, r.sessionName
+	}
+	if slices.Contains(fields, riskv1.Event_DEVICE) {
+		ret.deviceUID, ret.deviceName = r.deviceUID, r.deviceName
+	}
+	if slices.Contains(fields, riskv1.Event_SERVICE) {
+		ret.serviceUID, ret.serviceName = r.serviceUID, r.serviceName
+	}
+	if slices.Contains(fields, riskv1.Event_SOURCE_IP) {
+		ret.sourceIP = r.sourceIP
+	}
+
+	*r = ret
 }
 
 type compiled struct {
@@ -179,6 +217,10 @@ func getGroupKey(vals []*fieldValue) string {
 		items = append(items, val.value.String)
 	}
 
+	return getGroupKeyFromValues(items)
+}
+
+func getGroupKeyFromValues(items []string) string {
 	ret, _ := json.Marshal(items)
 	return string(ret)
 }
@@ -197,10 +239,15 @@ func toFieldValues(vals []*fieldValue) []*riskv1.Detection_Status_FieldValue {
 			value = val.value.String
 		}
 
-		ret = append(ret, &riskv1.Detection_Status_FieldValue{
+		item := &riskv1.Detection_Status_FieldValue{
 			Field: val.field,
 			Value: value,
-		})
+		}
+		if kind, ok := fieldKinds[val.field]; ok {
+			item.Ref = getRef(kind, val.value.String, val.name.String)
+		}
+
+		ret = append(ret, item)
 	}
 
 	return ret
@@ -308,8 +355,9 @@ func compile(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*
 func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	threshold := spec.GetThreshold()
 	window := riskutils.GetWindow(spec)
+	groupBy := getGroupFields(spec)
 
-	q, err := newRuleQuery(spec, mc, lo, hi, window, threshold.GroupBy)
+	q, err := newRuleQuery(spec, mc, lo, hi, window, groupBy)
 	if err != nil {
 		return nil, err
 	}
@@ -329,12 +377,12 @@ w AS (
 	WINDOW win AS (PARTITION BY %s ORDER BY ts RANGE BETWEEN %s PRECEDING AND CURRENT ROW)
 )
 SELECT %s FROM w WHERE %s ORDER BY ts, id`,
-		joinCols([]string{"e.id", "e.ts"}, selectFields("g", threshold.GroupBy), selectRefs(), fields),
+		joinCols([]string{"e.id", "e.ts"}, selectFields("g", groupBy), selectRefs(), fields),
 		q.from(), q.where,
 		joinCols([]string{"*", "COUNT(*) OVER win AS c", "MIN(ts) OVER win AS first_at"}, counts),
-		strings.Join(fieldKeys("g", len(threshold.GroupBy)), ", "),
+		strings.Join(fieldKeys("g", len(groupBy)), ", "),
 		intervalLiteral(window-time.Microsecond),
-		joinCols([]string{"ts", "first_at", "c"}, countNames, fieldNames("g", threshold.GroupBy), refCols),
+		joinCols([]string{"id", "ts", "first_at", "c"}, countNames, fieldNames("g", groupBy), refCols),
 		strings.Join(conds, " AND "))
 
 	return &compiled{
@@ -342,7 +390,7 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 		args:  q.args,
 		scan: func(rows *sql.Rows) (*match, error) {
 			ret := &match{}
-			groupBy := newFieldValues(threshold.GroupBy)
+			vals := newFieldValues(groupBy)
 			res := &riskv1.Detection_Status_Threshold{}
 			for _, item := range threshold.DistinctCounts {
 				res.DistinctCounts = append(res.DistinctCounts, &riskv1.Detection_Status_Threshold_DistinctCount{
@@ -352,11 +400,12 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 
 			refDests, setRefs := scanRefs(&ret.refs)
 
-			dests := []any{&ret.at, &ret.firstAt, &res.Count}
+			var id string
+			dests := []any{&id, &ret.at, &ret.firstAt, &res.Count}
 			for _, item := range res.DistinctCounts {
 				dests = append(dests, &item.Count)
 			}
-			dests = append(dests, getFieldDests(groupBy)...)
+			dests = append(dests, getFieldDests(vals)...)
 			dests = append(dests, refDests...)
 
 			if err := rows.Scan(dests...); err != nil {
@@ -364,9 +413,12 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 			}
 
 			setRefs()
-			ret.groupKey = getGroupKey(groupBy)
+			ret.refs.mask(groupBy)
+			ret.eventIDs = []string{id}
+			ret.groupKey = getGroupKey(vals)
+			res.WindowStartAt = pbutils.Timestamp(ret.firstAt)
 			ret.status = &riskv1.Detection_Status{
-				GroupBy: toFieldValues(groupBy),
+				GroupBy: toFieldValues(vals),
 				Type: &riskv1.Detection_Status_Threshold_{
 					Threshold: res,
 				},
@@ -380,10 +432,11 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	nv := spec.GetNewValue()
 	learningPeriod := riskutils.GetLearningPeriod(nv)
-	nGroup, nValue := len(nv.GroupBy), len(nv.Fields)
+	groupBy := getGroupFields(spec)
+	nGroup, nValue := len(groupBy), len(nv.Fields)
 
 	q, err := newRuleQuery(spec, mc, lo, hi, learningPeriod,
-		append(append([]riskv1.Event_Field{}, nv.GroupBy...), nv.Fields...))
+		append(append([]riskv1.Event_Field{}, groupBy...), nv.Fields...))
 	if err != nil {
 		return nil, err
 	}
@@ -392,7 +445,7 @@ func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 	keys := append(fieldKeys("g", nGroup), fieldKeys("v", nValue)...)
 
 	var histSel []string
-	for i, field := range nv.GroupBy {
+	for i, field := range groupBy {
 		histSel = append(histSel, fmt.Sprintf("CAST(e.%s AS VARCHAR) AS g%d", fieldCols[field].col, i))
 	}
 	for i, field := range nv.Fields {
@@ -415,12 +468,12 @@ SELECT %s FROM cur
 WHERE NOT EXISTS (SELECT 1 FROM hist WHERE %s AND %s AND hist.prev_mx >= %s)
 AND (SELECT COUNT(*) FROM days WHERE %s AND days.mx >= %s AND days.mn < cur.ts) >= %d
 ORDER BY cur.ts, cur.id`,
-		joinCols([]string{"e.id", "e.ts"}, selectFields("g", nv.GroupBy), selectFields("v", nv.Fields), selectRefs()),
+		joinCols([]string{"e.id", "e.ts"}, selectFields("g", groupBy), selectFields("v", nv.Fields), selectRefs()),
 		from, q.where, q.lo, strings.Join(keys, ", "),
 		strings.Join(histSel, ", "), q.lo, from, q.where,
 		strings.Join(fieldKeys("g", nGroup), ", "), strings.Join(fieldKeys("g", nGroup), ", "),
 		strings.Join(fieldKeys("g", nGroup), ", "),
-		joinCols([]string{"id", "ts"}, fieldNames("g", nv.GroupBy), fieldNames("v", nv.Fields), refCols),
+		joinCols([]string{"id", "ts"}, fieldNames("g", groupBy), fieldNames("v", nv.Fields), refCols),
 		joinKeys("hist", "cur", "g", nGroup), joinKeys("hist", "cur", "v", nValue), learningStart,
 		joinKeys("days", "cur", "g", nGroup), learningStart, riskutils.GetMinActiveDays(nv))
 
@@ -429,14 +482,14 @@ ORDER BY cur.ts, cur.id`,
 		args:  q.args,
 		scan: func(rows *sql.Rows) (*match, error) {
 			ret := &match{}
-			groupBy := newFieldValues(nv.GroupBy)
+			vals := newFieldValues(groupBy)
 			values := newFieldValues(nv.Fields)
 			var id string
 
 			refDests, setRefs := scanRefs(&ret.refs)
 
 			dests := []any{&id, &ret.at}
-			dests = append(dests, getFieldDests(groupBy)...)
+			dests = append(dests, getFieldDests(vals)...)
 			dests = append(dests, getFieldDests(values)...)
 			dests = append(dests, refDests...)
 
@@ -445,16 +498,18 @@ ORDER BY cur.ts, cur.id`,
 			}
 
 			setRefs()
+			ret.refs.mask(groupBy)
 			ret.firstAt = ret.at
 			ret.eventIDs = []string{id}
-			ret.groupKey = getGroupKey(groupBy)
+			ret.groupKey = getGroupKey(vals)
 			ret.status = &riskv1.Detection_Status{
-				GroupBy: toFieldValues(groupBy),
+				GroupBy: toFieldValues(vals),
 				Type: &riskv1.Detection_Status_NewValue_{
 					NewValue: &riskv1.Detection_Status_NewValue{
 						Values: []*riskv1.Detection_Status_NewValue_Value{
 							{
 								Fields: toFieldValues(values),
+								SeenAt: pbutils.Timestamp(ret.at),
 							},
 						},
 					},
@@ -473,8 +528,9 @@ func intervalLiteral(d time.Duration) string {
 func compileSequence(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	seq := spec.GetSequence()
 	window := riskutils.GetWindow(spec)
+	groupBy := getGroupFields(spec)
 
-	q, err := newRuleQuery(spec, mc, lo, hi, window, seq.GroupBy)
+	q, err := newRuleQuery(spec, mc, lo, hi, window, groupBy)
 	if err != nil {
 		return nil, err
 	}
@@ -488,27 +544,35 @@ func compileSequence(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 		return nil, err
 	}
 
-	groupBy := strings.Join(fieldKeys("g", len(seq.GroupBy)), ", ")
+	keys := strings.Join(fieldKeys("g", len(groupBy)), ", ")
 
-	query := fmt.Sprintf(`WITH s AS (
-	SELECT %s FROM %s WHERE %s AND (%s OR %s)
+	query := fmt.Sprintf(`WITH m AS (
+	SELECT %s FROM %s WHERE %s
+), s AS (
+	SELECT *, is_first AND NOT is_last AS is_step, CASE WHEN is_first AND NOT is_last THEN ts END AS step_ts
+	FROM m WHERE is_first OR is_last
+), t AS (
+	SELECT *, count_if(is_last) OVER (PARTITION BY %s ORDER BY ts
+			RANGE BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) AS nle,
+		count_if(is_last) OVER (PARTITION BY %s, ts) AS ties
+	FROM s
 ), seg AS (
-	SELECT *, count_if(is_last) OVER (PARTITION BY %s ORDER BY ts, id
-		ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW) - CAST(is_last AS INTEGER) AS n FROM s
+	SELECT *, CASE WHEN is_last THEN nle - ties ELSE nle END AS n, is_step AND ties = 0 AS is_counted FROM t
 ), w AS (
-	SELECT *, count_if(is_first) OVER win AS c, MIN(first_ts) OVER win AS first_at FROM seg
-	WINDOW win AS (PARTITION BY %s, n ORDER BY ts RANGE BETWEEN %s PRECEDING AND CURRENT ROW)
+	SELECT *, COALESCE(count_if(is_counted) OVER win, 0) AS c,
+		MIN(CASE WHEN is_counted THEN step_ts END) OVER win AS first_at FROM seg
+	WINDOW win AS (PARTITION BY %s, n ORDER BY ts
+		RANGE BETWEEN %s PRECEDING AND INTERVAL '1 microsecond' PRECEDING)
 )
 SELECT %s FROM w WHERE is_last AND ts >= %s AND c >= %d ORDER BY ts, id`,
 		joinCols([]string{
 			"e.id", "e.ts",
 			fmt.Sprintf("COALESCE(%s, false) AS is_last", last),
-			fmt.Sprintf("COALESCE(%s, false) AND NOT is_last AS is_first", first),
-			"CASE WHEN is_first THEN e.ts END AS first_ts",
-		}, selectFields("g", seq.GroupBy), selectRefs()),
-		q.from(), q.where, first, last,
-		groupBy, groupBy, intervalLiteral(window),
-		joinCols([]string{"ts", "first_at", "c"}, fieldNames("g", seq.GroupBy), refCols),
+			fmt.Sprintf("COALESCE(%s, false) AS is_first", first),
+		}, selectFields("g", groupBy), selectRefs()),
+		q.from(), q.where,
+		keys, keys, keys, intervalLiteral(window),
+		joinCols([]string{"id", "ts", "first_at", "c"}, fieldNames("g", groupBy), refCols),
 		q.lo, riskutils.GetMinFirstCount(seq))
 
 	return &compiled{
@@ -516,13 +580,14 @@ SELECT %s FROM w WHERE is_last AND ts >= %s AND c >= %d ORDER BY ts, id`,
 		args:  q.args,
 		scan: func(rows *sql.Rows) (*match, error) {
 			ret := &match{}
-			groupBy := newFieldValues(seq.GroupBy)
+			vals := newFieldValues(groupBy)
 			res := &riskv1.Detection_Status_Sequence{}
 
 			refDests, setRefs := scanRefs(&ret.refs)
 
-			dests := []any{&ret.at, &ret.firstAt, &res.FirstCount}
-			dests = append(dests, getFieldDests(groupBy)...)
+			var id string
+			dests := []any{&id, &ret.at, &ret.firstAt, &res.FirstCount}
+			dests = append(dests, getFieldDests(vals)...)
 			dests = append(dests, refDests...)
 
 			if err := rows.Scan(dests...); err != nil {
@@ -530,9 +595,12 @@ SELECT %s FROM w WHERE is_last AND ts >= %s AND c >= %d ORDER BY ts, id`,
 			}
 
 			setRefs()
-			ret.groupKey = getGroupKey(groupBy)
+			ret.refs.mask(groupBy)
+			ret.eventIDs = []string{id}
+			ret.groupKey = getGroupKey(vals)
+			res.FirstAt = pbutils.Timestamp(ret.firstAt)
 			ret.status = &riskv1.Detection_Status{
-				GroupBy: toFieldValues(groupBy),
+				GroupBy: toFieldValues(vals),
 				Type: &riskv1.Detection_Status_Sequence_{
 					Sequence: res,
 				},
@@ -543,15 +611,20 @@ SELECT %s FROM w WHERE is_last AND ts >= %s AND c >= %d ORDER BY ts, id`,
 	}, nil
 }
 
+func getTravelConds() []string {
+	return []string{
+		fmt.Sprintf("e.kind = %d", riskv1.Event_AUTHENTICATION),
+		fmt.Sprintf("e.outcome = %d", riskv1.Event_SUCCESS),
+		"e.lat IS NOT NULL", "e.lon IS NOT NULL",
+	}
+}
+
 func compileImpossibleTravel(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
 	travel := spec.GetImpossibleTravel()
 	lookback := riskutils.GetTravelLookback(travel)
-	fields := riskutils.GetGroupBy(spec)
+	fields := getGroupFields(spec)
 
-	q, err := newRuleQuery(spec, mc, lo, hi, lookback, []riskv1.Event_Field{riskv1.Event_USER},
-		fmt.Sprintf("e.kind = %d", riskv1.Event_AUTHENTICATION),
-		fmt.Sprintf("e.outcome = %d", riskv1.Event_SUCCESS),
-		"e.lat IS NOT NULL", "e.lon IS NOT NULL")
+	q, err := newRuleQuery(spec, mc, lo, hi, lookback, fields, getTravelConds()...)
 	if err != nil {
 		return nil, err
 	}
@@ -612,6 +685,7 @@ ORDER BY ts, id`,
 			}
 
 			setRefs()
+			ret.refs.mask(fields)
 			ret.at, ret.firstAt = to.ts, from.ts
 			ret.eventIDs = []string{prevID, id}
 			ret.groupKey = getGroupKey(groupBy)
@@ -622,7 +696,7 @@ ORDER BY ts, id`,
 				DistanceKm: uint32(math.Round(dist)),
 			}
 			if secs > 0 {
-				res.SpeedKmh = uint32(min(math.Round(dist*3600/secs), math.MaxUint32))
+				res.SpeedKmh = proto.Uint32(uint32(min(math.Round(dist*3600/secs), math.MaxUint32)))
 			}
 			ret.status = &riskv1.Detection_Status{
 				GroupBy: toFieldValues(groupBy),

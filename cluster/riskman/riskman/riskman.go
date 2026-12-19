@@ -54,17 +54,20 @@ type Server struct {
 
 	dbMu sync.Mutex
 
-	exprMu     sync.Mutex
-	exprs      map[string]*matchExpr
-	lastExprID uint32
+	exprMu         sync.Mutex
+	exprs          map[string]*matchExpr
+	lastExprID     uint32
+	lastIngestedAt time.Time
 
-	mu           sync.Mutex
-	sourceErrors map[riskv1.Event_Kind]string
-	policyErrors map[string]string
-	attempts     map[string]*ruleAttempt
-	usersSynced  bool
-	sweeps       map[riskv1.Event_Kind]*sweep
-	feedCh       chan struct{}
+	mu            sync.Mutex
+	sourceErrors  map[riskv1.Event_Kind]string
+	policyErrors  map[string]string
+	attempts      map[string]*ruleAttempt
+	usersSynced   bool
+	responseRunAt time.Time
+	responseError string
+	sweeps        map[riskv1.Event_Kind]*sweep
+	feedCh        chan struct{}
 
 	feedEpoch string
 	celEngine *celengine.CELEngine
@@ -147,7 +150,7 @@ func Run(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	for _, fn := range []func(ctx context.Context){
-		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runRisk,
+		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runResponses,
 	} {
 		wg.Go(func() {
 			fn(ctx)

@@ -168,7 +168,7 @@
                 "publication": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ClusterConfig.Spec.Publication",
                     "additionalProperties": false,
-                    "description": "Publication sets the publication of the risk levels."
+                    "description": "Publication sets the publication of the risk."
                 },
                 "response": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ClusterConfig.Spec.Response",
@@ -185,19 +185,19 @@
             "properties": {
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled stops publishing the risk levels. The published risk levels are removed."
+                    "description": "IsDisabled stops publishing the risk. The published risk is removed."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Publication",
-            "description": "Publication sets the publication of the risk levels to the `status.risk` field of the Users and the Sessions where the Policies can use them (e.g. `ctx.user.status.risk.level in [\"HIGH\", \"CRITICAL\"]`)"
+            "description": "Publication sets the publication of the risk to the `status.risk` field of the Users and the Sessions where the Policies can use it (e.g. `ctx.user.status.risk.score \u003e= 70` or `ctx.user.status.risk.level in [\"HIGH\", \"CRITICAL\"]`). The published risk expires 10 minutes after the ScoreExpiresAt of the EntityRisk, or at its ExpiresAt if it is earlier, so that a delayed publication keeps a higher score only briefly and never removes a risk too early."
         },
         "octelium.api.main.risk.v1.ClusterConfig.Spec.Response": {
             "properties": {
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. The ResponseActions that they have already created cannot be approved and they are CANCELLED instead of being applied. The ResponseActions that are already applied and the ones that are created by the Users are not affected."
+                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. Once it is unset, the ResponsePolicies still never respond to the Detections that became ACTIVE before. The ResponseActions that they have already created cannot be approved and they are CANCELLED instead of being applied, even after it is unset. The ResponseActions whose effect has already made a change and the ones that are created by the Users are not affected."
                 },
                 "protectedUserRefs": {
                     "items": {
@@ -222,6 +222,13 @@
             "description": "Response sets the Cluster-wide options of the ResponsePolicies and the ResponseActions"
         },
         "octelium.api.main.risk.v1.ClusterConfig.Status": {
+            "properties": {
+                "responseEnabledAt": {
+                    "type": "string",
+                    "description": "ResponseEnabledAt is the time at which the ResponsePolicies were last enabled, if they were ever disabled. The ResponsePolicies never respond to the Detections that became ACTIVE before it, and the ResponseActions of the ResponsePolicies that were created before it are CANCELLED instead of being applied.",
+                    "format": "date-time"
+                }
+            },
             "additionalProperties": false,
             "type": "object",
             "title": "Status",

@@ -12,11 +12,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -31,33 +31,106 @@ import (
 const (
 	maxDetectionEvents     = 20
 	maxDetectionValues     = 20
-	maxDetectionNamePrefix = 31
-	detectionNameRandom    = 8
+	maxDetectionNamePrefix = 27
+	detectionNameRandom    = 12
 	maxRuleDetections      = 500
 	ruleDetectionsPeriod   = time.Hour
 	detectionEventsBatch   = 100
 	detectionSaveBatch     = 50
 	maxPreviewDetections   = 100000
+	manualDetectionPrefix  = "manual"
+)
+
+const (
+	originRule   = 1
+	originManual = 2
+)
+
+const (
+	evidenceComplete  = 1
+	evidencePartial   = 2
+	evidenceRetracted = 3
 )
 
 type detection struct {
-	item         *riskv1.Detection
-	revision     string
-	groupKey     string
-	firstMatchAt time.Time
-	lastMatchAt  time.Time
-	riskDuration time.Duration
-	eventCount   int
+	item          *riskv1.Detection
+	revision      string
+	groupKey      string
+	anchorAt      time.Time
+	duration      time.Duration
+	decayInterval time.Duration
+	isRetracted   bool
+	respondedAt   time.Time
+	dispatchedAt  time.Time
+	actions       []*riskv1.ResponseAction
+	events        []*riskv1.Event
 
-	eventIDs  []string
 	oldItem   *riskv1.Detection
+	rangeEnd  time.Time
+	lastMatch *match
+	eventIDs  []string
 	isNew     bool
-	isMatched bool
-	isChanged bool
+	isRebuilt bool
 }
 
-func (d *detection) isFinal() bool {
-	return riskutils.IsReviewFinal(d.item.Status.Review.State)
+func (d *detection) isManual() bool {
+	return d.item.Status.GetManual() != nil
+}
+
+func (d *detection) isSealed() bool {
+	return d.item.Status.ClosedAt != nil
+}
+
+func (d *detection) isRetired() bool {
+	return d.item.Status.Retirement != nil
+}
+
+func (d *detection) getState(now time.Time) riskv1.Detection_Status_State {
+	status := d.item.Status
+
+	switch {
+	case d.isRetracted:
+		return riskv1.Detection_Status_RETRACTED
+	case status.Triage.GetStatus() == riskv1.Detection_Status_Triage_CLOSED:
+		return riskv1.Detection_Status_CLOSED
+	case status.Retirement != nil:
+		return riskv1.Detection_Status_RETIRED
+	case !now.Before(status.ExpiresAt.AsTime()):
+		return riskv1.Detection_Status_EXPIRED
+	case status.IsPartial:
+		return riskv1.Detection_Status_PARTIAL
+	default:
+		return riskv1.Detection_Status_ACTIVE
+	}
+}
+
+func (d *detection) setComputed(now time.Time) {
+	status := d.item.Status
+	status.State = d.getState(now)
+	status.Score = 0
+	status.Level = 0
+	status.ScoreExpiresAt = nil
+
+	if status.State != riskv1.Detection_Status_ACTIVE {
+		return
+	}
+
+	lastMatchAt := status.LastMatchAt.AsTime()
+	status.Score = riskutils.GetScore(status.BaseScore, lastMatchAt, d.decayInterval, now)
+	status.Level = riskutils.GetScoreLevel(status.Score)
+	status.ScoreExpiresAt = pbutils.Timestamp(riskutils.GetScoreExpiresAt(status.BaseScore, lastMatchAt,
+		d.decayInterval, status.ExpiresAt.AsTime(), now))
+}
+
+func (d *detection) getProto(now time.Time) *riskv1.Detection {
+	d.setComputed(now)
+	return d.item
+}
+
+func (d *detection) setActive(now time.Time) {
+	if d.item.Status.ActiveAt == nil && d.getState(now) == riskv1.Detection_Status_ACTIVE {
+		d.item.Status.ActiveAt = pbutils.Timestamp(now)
+	}
 }
 
 func getRiskRef(kind, uid, name string) *metav1.ObjectReference {
@@ -82,284 +155,72 @@ func getRef(kind, uid, name string) *metav1.ObjectReference {
 	}
 }
 
-func getEntityRef(kind riskv1.EntityRisk_Kind, uid, name string) *metav1.ObjectReference {
-	if kind == riskv1.EntityRisk_SESSION {
-		return getRef(ucorev1.KindSession, uid, name)
-	}
-
-	return getRef(ucorev1.KindUser, uid, name)
-}
-
-func getDetectionName(ruleName string) string {
-	prefix := ruleName
-	if len(prefix) > maxDetectionNamePrefix {
-		prefix = strings.TrimRight(prefix[:maxDetectionNamePrefix], "-")
+func getRandomName(prefix string, maxPrefix int) string {
+	if len(prefix) > maxPrefix {
+		prefix = strings.TrimRight(prefix[:maxPrefix], "-")
 	}
 
 	return fmt.Sprintf("%s-%s", prefix, utilrand.GetRandomStringLowercase(detectionNameRandom))
 }
 
-type merger struct {
-	rule        *riskv1.DetectionRule
-	revision    string
-	mergePeriod time.Duration
-	groups      map[string][]*detection
-	changed     []*detection
-	limit       int
-	dropped     int
+func getDetectionName(ruleName string) string {
+	return getRandomName(ruleName, maxDetectionNamePrefix)
 }
 
-func newMerger(rule *riskv1.DetectionRule, revision string, limit int, detections []*detection) *merger {
-	ret := &merger{
-		rule:        rule,
-		revision:    revision,
-		mergePeriod: riskutils.GetMergePeriod(rule.Spec),
-		groups:      make(map[string][]*detection),
-		limit:       limit,
-	}
-
-	slices.SortStableFunc(detections, func(a, b *detection) int {
-		return a.firstMatchAt.Compare(b.firstMatchAt)
-	})
-	for _, det := range detections {
-		ret.groups[det.groupKey] = append(ret.groups[det.groupKey], det)
-	}
-
-	return ret
-}
-
-func (m *merger) find(arg *match) (*detection, bool) {
-	group := m.groups[arg.groupKey]
-
-	for _, det := range slices.Backward(group) {
-		if arg.at.Before(det.firstMatchAt) {
-			continue
-		}
-
-		isSeen := !arg.at.After(det.lastMatchAt)
-		isWithin := det.item.Status.Severity == m.rule.Spec.Severity &&
-			arg.at.Sub(det.firstMatchAt) < m.mergePeriod
-		switch {
-		case det.isFinal() && isSeen:
-			return nil, true
-		case !det.isFinal() && (isSeen || isWithin):
-			return det, true
-		}
-		break
-	}
-
-	for _, det := range group {
-		if !arg.at.Before(det.firstMatchAt) {
-			continue
-		}
-
-		if det.item.Status.Severity == m.rule.Spec.Severity && det.firstMatchAt.Sub(arg.at) < m.mergePeriod {
-			if det.isFinal() {
-				return nil, true
-			}
-			return det, true
-		}
-		break
-	}
-
-	return nil, false
-}
-
-func (m *merger) add(arg *match) {
-	det, isFound := m.find(arg)
-	switch {
-	case det != nil:
-		m.merge(det, arg)
-	case isFound:
-	case m.limit <= 0:
-		m.dropped++
+func getEntityRef(status *riskv1.Detection_Status, kind riskv1.EntityRisk_Kind) *metav1.ObjectReference {
+	switch kind {
+	case riskv1.EntityRisk_USER:
+		return status.UserRef
+	case riskv1.EntityRisk_SESSION:
+		return status.SessionRef
 	default:
-		m.limit--
-		m.raise(arg)
+		return nil
 	}
 }
 
-func (m *merger) raise(arg *match) {
-	spec := m.rule.Spec
-	status := arg.status
-
-	status.DetectionRuleRef = getRiskRef(uriskv1.KindDetectionRule, m.rule.Metadata.Uid, m.rule.Metadata.Name)
-	status.DetectionRuleRef.ResourceVersion = m.rule.Metadata.ResourceVersion
-	status.Severity = spec.Severity
-	status.MitreTechniqueIDs = spec.MitreTechniqueIDs
-	status.SessionRef = getRef(ucorev1.KindSession, arg.refs.sessionUID, arg.refs.sessionName)
-	status.DeviceRef = getRef(ucorev1.KindDevice, arg.refs.deviceUID, arg.refs.deviceName)
-	status.ServiceRef = getRef(ucorev1.KindService, arg.refs.serviceUID, arg.refs.serviceName)
-	status.SourceIP = arg.refs.sourceIP
-	status.FirstEventAt = pbutils.Timestamp(arg.firstAt)
-	status.LastEventAt = pbutils.Timestamp(arg.at)
-	status.IsPartial = arg.isPartial
-	status.Review = &riskv1.Detection_Status_Review{
-		State: riskv1.Detection_Status_Review_OPEN,
-	}
-
-	if riskutils.HasUser(spec) {
-		status.UserRef = getRef(ucorev1.KindUser, arg.refs.userUID, arg.refs.userName)
-	}
-
-	riskDuration := riskutils.GetRiskDuration(spec)
-	if spec.Risk != nil {
-		ref := status.UserRef
-		if spec.Risk.Target == riskv1.EntityRisk_SESSION {
-			ref = status.SessionRef
+func getGroupColumn(status *riskv1.Detection_Status, field riskv1.Event_Field) (string, string) {
+	for _, item := range status.GroupBy {
+		if item.Field != field {
+			continue
 		}
-		if ref != nil {
-			status.Risk = &riskv1.Detection_Status_Risk{
-				EntityRef: ref,
-				ExpiresAt: pbutils.Timestamp(arg.at.Add(riskDuration)),
-			}
+		if item.Ref != nil {
+			return item.Ref.Uid, item.Ref.Name
 		}
+		return item.Value, ""
 	}
 
-	det := &detection{
-		item: &riskv1.Detection{
-			ApiVersion: uriskv1.APIVersion,
-			Kind:       uriskv1.KindDetection,
-			Metadata: &metav1.Metadata{
-				Uid:  uuid.New().String(),
-				Name: getDetectionName(m.rule.Metadata.Name),
-			},
-			Spec:   &riskv1.Detection_Spec{},
-			Status: status,
-		},
-		revision:     m.revision,
-		groupKey:     arg.groupKey,
-		firstMatchAt: arg.at,
-		lastMatchAt:  arg.at,
-		riskDuration: riskDuration,
-		eventIDs:     arg.eventIDs,
-		isNew:        true,
-		isChanged:    true,
-	}
-
-	group := m.groups[arg.groupKey]
-	idx, _ := slices.BinarySearchFunc(group, arg.at, func(det *detection, at time.Time) int {
-		if det.firstMatchAt.After(at) {
-			return 1
-		}
-		return -1
-	})
-	m.groups[arg.groupKey] = slices.Insert(group, idx, det)
-	m.changed = append(m.changed, det)
+	return "", ""
 }
 
-func (m *merger) getUnmatched(lo, hi time.Time) []*detection {
-	var ret []*detection
-	for _, group := range m.groups {
-		for _, det := range group {
-			if !det.isNew && !det.isMatched && !det.isFinal() &&
-				!det.firstMatchAt.Before(lo) && det.lastMatchAt.Before(hi) {
-				ret = append(ret, det)
-			}
-		}
-	}
+const detectionCols = `uid, name, resource_version, last_resource_version, actor_ref, actor_operation,
+	created_at, updated_at, origin, rule_uid, rule_name, rule_version, revision, group_key,
+	user_uid, user_name, session_uid, session_name, service_uid, service_name, source_ip,
+	severity, base_score, confidence, entity_kind, mitre_techniques,
+	anchor_at, first_match_at, last_match_at, match_count, active_at, expires_at, decay_interval_us,
+	merge_expires_at, evidence, retired_reason, retired_at,
+	triage_status, triage_verdict, triage_assignee_uid, triage_assignee_name, triage_reason,
+	triage_user_uid, triage_user_name, triage_updated_at, closed_at, responded_at, dispatched_at,
+	responses, actions, body, events`
 
-	return ret
+var detectionUpdateCols = []string{
+	"resource_version", "last_resource_version", "actor_ref", "actor_operation", "updated_at",
+	"first_match_at", "last_match_at", "match_count", "active_at", "expires_at", "evidence",
+	"retired_reason", "retired_at", "triage_status", "triage_verdict", "triage_assignee_uid",
+	"triage_assignee_name", "triage_reason", "triage_user_uid", "triage_user_name", "triage_updated_at",
+	"closed_at", "responded_at", "dispatched_at", "responses", "actions", "body", "events",
 }
 
-func (m *merger) retract(det *detection) {
-	det.oldItem = pbutils.Clone(det.item).(*riskv1.Detection)
-	det.item.Status.IsRetracted = true
-	det.isChanged = true
-	m.changed = append(m.changed, det)
-}
+var detectionUpsert = func() string {
+	cols := strings.Split(strings.NewReplacer("\n", "", "\t", "", " ", "").Replace(detectionCols), ",")
 
-func (m *merger) merge(det *detection, arg *match) {
-	det.isMatched = true
-	status := det.item.Status
-	isChanged := mergeResult(status, arg.status)
-
-	if arg.firstAt.Before(status.FirstEventAt.AsTime()) {
-		status.FirstEventAt = pbutils.Timestamp(arg.firstAt)
-		det.eventCount = 0
-		isChanged = true
-	}
-	if arg.at.After(status.LastEventAt.AsTime()) {
-		status.LastEventAt = pbutils.Timestamp(arg.at)
-		isChanged = true
-	}
-	if arg.at.After(det.lastMatchAt) {
-		det.lastMatchAt = arg.at
-		isChanged = true
-	}
-	expiresAt := arg.at.Add(det.riskDuration)
-	if status.IsPartial && !arg.isPartial {
-		status.IsPartial = false
-		if status.Risk != nil {
-			status.Risk.ExpiresAt = pbutils.Timestamp(expiresAt)
-		}
-		isChanged = true
-	}
-	if status.Risk != nil && status.IsPartial == arg.isPartial {
-		if expiresAt.After(status.Risk.ExpiresAt.AsTime()) {
-			status.Risk.ExpiresAt = pbutils.Timestamp(expiresAt)
-			isChanged = true
-		}
+	sets := make([]string, 0, len(detectionUpdateCols))
+	for _, col := range detectionUpdateCols {
+		sets = append(sets, fmt.Sprintf("%s = excluded.%s", col, col))
 	}
 
-	if !isChanged {
-		return
-	}
-
-	for _, id := range arg.eventIDs {
-		if len(det.eventIDs) < maxDetectionEvents && !slices.Contains(det.eventIDs, id) {
-			det.eventIDs = append(det.eventIDs, id)
-		}
-	}
-	if !det.isChanged {
-		det.isChanged = true
-		m.changed = append(m.changed, det)
-	}
-}
-
-func mergeResult(status, arg *riskv1.Detection_Status) bool {
-	ret := false
-	setMax := func(dst *uint32, val uint32) {
-		if val > *dst {
-			*dst = val
-			ret = true
-		}
-	}
-
-	switch status.Type.(type) {
-	case *riskv1.Detection_Status_Threshold_:
-		threshold := status.GetThreshold()
-		setMax(&threshold.Count, arg.GetThreshold().GetCount())
-		for i, item := range arg.GetThreshold().GetDistinctCounts() {
-			if i < len(threshold.DistinctCounts) {
-				setMax(&threshold.DistinctCounts[i].Count, item.Count)
-			}
-		}
-	case *riskv1.Detection_Status_Sequence_:
-		setMax(&status.GetSequence().FirstCount, arg.GetSequence().GetFirstCount())
-	case *riskv1.Detection_Status_NewValue_:
-		newValue := status.GetNewValue()
-		for _, item := range arg.GetNewValue().GetValues() {
-			if len(newValue.Values) >= maxDetectionValues ||
-				slices.ContainsFunc(newValue.Values, func(o *riskv1.Detection_Status_NewValue_Value) bool {
-					return pbutils.IsEqual(o, item)
-				}) {
-				continue
-			}
-			newValue.Values = append(newValue.Values, item)
-			ret = true
-		}
-	}
-
-	return ret
-}
-
-const detectionCols = `uid, name, resource_version, last_resource_version, created_at, updated_at,
-	actor_ref, actor_operation, rule_uid, rule_name, rule_version, revision, group_key, severity, mitre_techniques,
-	user_uid, user_name, session_uid, session_name, device_uid, device_name, service_uid, service_name, source_ip,
-	first_event_at, last_event_at, first_match_at, last_match_at, is_partial, is_retracted,
-	risk_kind, risk_uid, risk_name, risk_expires_at, risk_duration_ms,
-	review_state, review_reason, review_user_uid, review_user_name, review_updated_at, body, event_count`
+	return fmt.Sprintf(`INSERT INTO detection (%s) VALUES %%s ON CONFLICT (uid) DO UPDATE SET %s`,
+		strings.Join(cols, ", "), strings.Join(sets, ", "))
+}()
 
 func toTimestamp(arg sql.NullTime) *timestamppb.Timestamp {
 	if !arg.Valid {
@@ -373,32 +234,32 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	ret := &detection{}
 	md := &metav1.Metadata{}
 	status := &riskv1.Detection_Status{}
+	triage := &riskv1.Detection_Status_Triage{}
 
-	var createdAt, firstEventAt, lastEventAt time.Time
-	var updatedAt, riskExpiresAt, reviewUpdatedAt sql.NullTime
-	var lastVersion, actorRef, actorOperation, ruleVersion sql.NullString
-	var riskUID, riskName, reviewReason, reviewUserUID, reviewUserName sql.NullString
-	var ruleUID, ruleName string
-	var severity, reviewState int32
-	var riskKind sql.NullInt32
-	var riskDurationMs sql.NullInt64
-	var isPartial, isRetracted bool
-	var refs matchRefs
+	var createdAt, anchorAt, firstMatchAt, lastMatchAt, expiresAt, mergeExpiresAt time.Time
+	var updatedAt, activeAt, retiredAt, triageUpdatedAt, closedAt, respondedAt, dispatchedAt sql.NullTime
+	var lastVersion, actorRef, actorOperation sql.NullString
+	var ruleUID, ruleName, ruleVersion, revision, groupKey sql.NullString
+	var userUID, userName, sessionUID, sessionName, serviceUID, serviceName, sourceIP sql.NullString
+	var assigneeUID, assigneeName, triageReason, triageUserUID, triageUserName sql.NullString
+	var origin, severity, baseScore, evidence, triageStatus int32
+	var confidence, entityKind, retiredReason, triageVerdict sql.NullInt32
+	var decayIntervalUs sql.NullInt64
+	var matchCount uint32
 	var mitreTechniques any
-	var body []byte
-
-	refDests, setRefs := scanRefs(&refs)
+	var responses, actions, body, events []byte
 
 	all := []any{
-		&md.Uid, &md.Name, &md.ResourceVersion, &lastVersion, &createdAt, &updatedAt,
-		&actorRef, &actorOperation, &ruleUID, &ruleName, &ruleVersion, &ret.revision, &ret.groupKey,
-		&severity, &mitreTechniques,
+		&md.Uid, &md.Name, &md.ResourceVersion, &lastVersion, &actorRef, &actorOperation,
+		&createdAt, &updatedAt, &origin, &ruleUID, &ruleName, &ruleVersion, &revision, &groupKey,
+		&userUID, &userName, &sessionUID, &sessionName, &serviceUID, &serviceName, &sourceIP,
+		&severity, &baseScore, &confidence, &entityKind, &mitreTechniques,
+		&anchorAt, &firstMatchAt, &lastMatchAt, &matchCount, &activeAt, &expiresAt, &decayIntervalUs,
+		&mergeExpiresAt, &evidence, &retiredReason, &retiredAt,
+		&triageStatus, &triageVerdict, &assigneeUID, &assigneeName, &triageReason,
+		&triageUserUID, &triageUserName, &triageUpdatedAt, &closedAt, &respondedAt, &dispatchedAt,
+		&responses, &actions, &body, &events,
 	}
-	all = append(all, refDests...)
-	all = append(all,
-		&firstEventAt, &lastEventAt, &ret.firstMatchAt, &ret.lastMatchAt, &isPartial, &isRetracted,
-		&riskKind, &riskUID, &riskName, &riskExpiresAt, &riskDurationMs,
-		&reviewState, &reviewReason, &reviewUserUID, &reviewUserName, &reviewUpdatedAt, &body, &ret.eventCount)
 	all = append(all, dests...)
 
 	if err := row.Scan(all...); err != nil {
@@ -409,7 +270,32 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		return nil, err
 	}
 
-	setRefs()
+	if len(responses) > 0 {
+		res := &riskv1.Detection_Status{}
+		if err := pbutils.Unmarshal(responses, res); err != nil {
+			return nil, err
+		}
+		status.Responses = res.Responses
+	}
+
+	if len(actions) > 0 {
+		res := &riskv1.ResponseActionList{}
+		if err := pbutils.Unmarshal(actions, res); err != nil {
+			return nil, err
+		}
+		ret.actions = res.Items
+	}
+
+	if len(events) > 0 {
+		res := &riskv1.EventList{}
+		if err := pbutils.Unmarshal(events, res); err != nil {
+			return nil, err
+		}
+		ret.events = res.Items
+		for _, ev := range ret.events {
+			ret.eventIDs = append(ret.eventIDs, ev.Id)
+		}
+	}
 
 	md.CreatedAt = pbutils.Timestamp(createdAt)
 	md.UpdatedAt = toTimestamp(updatedAt)
@@ -422,35 +308,50 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		}
 	}
 
-	status.DetectionRuleRef = getRiskRef(uriskv1.KindDetectionRule, ruleUID, ruleName)
-	status.DetectionRuleRef.ResourceVersion = ruleVersion.String
+	if origin == originRule {
+		status.DetectionRuleRef = getRiskRef(uriskv1.KindDetectionRule, ruleUID.String, ruleName.String)
+		status.DetectionRuleRef.ResourceVersion = ruleVersion.String
+	}
+
 	status.Severity = riskv1.Severity(severity)
+	status.BaseScore = uint32(baseScore)
+	status.Confidence = uint32(confidence.Int32)
 	status.MitreTechniqueIDs = toStrings(mitreTechniques)
-	status.UserRef = getRef(ucorev1.KindUser, refs.userUID, refs.userName)
-	status.SessionRef = getRef(ucorev1.KindSession, refs.sessionUID, refs.sessionName)
-	status.DeviceRef = getRef(ucorev1.KindDevice, refs.deviceUID, refs.deviceName)
-	status.ServiceRef = getRef(ucorev1.KindService, refs.serviceUID, refs.serviceName)
-	status.SourceIP = refs.sourceIP
-	status.FirstEventAt = pbutils.Timestamp(firstEventAt)
-	status.LastEventAt = pbutils.Timestamp(lastEventAt)
-	status.IsPartial = isPartial
-	status.IsRetracted = isRetracted
-	status.Review = &riskv1.Detection_Status_Review{
-		State:     riskv1.Detection_Status_Review_State(reviewState),
-		Reason:    reviewReason.String,
-		UserRef:   getRef(ucorev1.KindUser, reviewUserUID.String, reviewUserName.String),
-		UpdatedAt: toTimestamp(reviewUpdatedAt),
-	}
-	if riskKind.Valid {
-		status.Risk = &riskv1.Detection_Status_Risk{
-			EntityRef: getEntityRef(riskv1.EntityRisk_Kind(riskKind.Int32), riskUID.String, riskName.String),
-			ExpiresAt: toTimestamp(riskExpiresAt),
-		}
-		ret.riskDuration = riskExpiresAt.Time.Sub(ret.lastMatchAt)
-		if riskDurationMs.Valid {
-			ret.riskDuration = time.Duration(riskDurationMs.Int64) * time.Millisecond
+	status.UserRef = getRef(ucorev1.KindUser, userUID.String, userName.String)
+	status.SessionRef = getRef(ucorev1.KindSession, sessionUID.String, sessionName.String)
+	status.EntityRef = getEntityRef(status, riskv1.EntityRisk_Kind(entityKind.Int32))
+	status.FirstMatchAt = pbutils.Timestamp(firstMatchAt)
+	status.LastMatchAt = pbutils.Timestamp(lastMatchAt)
+	status.MatchCount = matchCount
+	status.ActiveAt = toTimestamp(activeAt)
+	status.ExpiresAt = pbutils.Timestamp(expiresAt)
+	status.MergeExpiresAt = pbutils.Timestamp(mergeExpiresAt)
+	status.IsPartial = evidence == evidencePartial
+	status.ClosedAt = toTimestamp(closedAt)
+
+	if retiredReason.Valid {
+		status.Retirement = &riskv1.Detection_Status_Retirement{
+			Reason:    riskv1.Detection_Status_Retirement_Reason(retiredReason.Int32),
+			CreatedAt: toTimestamp(retiredAt),
 		}
 	}
+
+	triage.Status = riskv1.Detection_Status_Triage_Status(triageStatus)
+	triage.Verdict = riskv1.Detection_Status_Triage_Verdict(triageVerdict.Int32)
+	triage.AssigneeRef = getRef(ucorev1.KindUser, assigneeUID.String, assigneeName.String)
+	triage.Reason = triageReason.String
+	triage.UserRef = getRef(ucorev1.KindUser, triageUserUID.String, triageUserName.String)
+	triage.UpdatedAt = toTimestamp(triageUpdatedAt)
+	status.Triage = triage
+
+	ret.revision = revision.String
+	ret.groupKey = groupKey.String
+	ret.anchorAt = anchorAt
+	ret.duration = expiresAt.Sub(lastMatchAt)
+	ret.decayInterval = time.Duration(decayIntervalUs.Int64) * time.Microsecond
+	ret.isRetracted = evidence == evidenceRetracted
+	ret.respondedAt = respondedAt.Time
+	ret.dispatchedAt = dispatchedAt.Time
 
 	ret.item = &riskv1.Detection{
 		ApiVersion: uriskv1.APIVersion,
@@ -478,25 +379,6 @@ func listDetections(ctx context.Context, q queryer, cond string, args []any) ([]
 	return ret, err
 }
 
-var detectionUpsert = func() string {
-	cols := strings.Split(strings.NewReplacer("\n", "", "\t", "", " ", "").Replace(detectionCols), ",")
-	cols = append(cols, "events")
-
-	var sets []string
-	for _, col := range []string{
-		"resource_version", "last_resource_version", "updated_at", "actor_ref", "actor_operation",
-		"first_event_at", "last_event_at", "last_match_at", "is_partial", "is_retracted", "risk_expires_at",
-		"review_state", "review_reason", "review_user_uid", "review_user_name", "review_updated_at",
-		"body", "event_count",
-	} {
-		sets = append(sets, fmt.Sprintf("%s = excluded.%s", col, col))
-	}
-	sets = append(sets, "events = COALESCE(excluded.events, detection.events)")
-
-	return fmt.Sprintf(`INSERT INTO detection (%s) VALUES %%s ON CONFLICT (uid) DO UPDATE SET %s`,
-		strings.Join(cols, ", "), strings.Join(sets, ", "))
-}()
-
 func (d *detection) touch(now time.Time, actorRef *metav1.ObjectReference, operation string) {
 	md := d.item.Metadata
 	if d.isNew {
@@ -511,6 +393,41 @@ func (d *detection) touch(now time.Time, actorRef *metav1.ObjectReference, opera
 	md.ActorOperation = operation
 }
 
+func getTimeValue(arg *timestamppb.Timestamp) any {
+	if arg == nil {
+		return nil
+	}
+
+	return arg.AsTime()
+}
+
+func nullZeroTime(arg time.Time) any {
+	if arg.IsZero() {
+		return nil
+	}
+
+	return arg.UTC()
+}
+
+func nullUint(arg uint32) any {
+	if arg == 0 {
+		return nil
+	}
+
+	return arg
+}
+
+func (d *detection) getEvidence() int32 {
+	switch {
+	case d.isRetracted:
+		return evidenceRetracted
+	case d.item.Status.IsPartial:
+		return evidencePartial
+	default:
+		return evidenceComplete
+	}
+}
+
 func (d *detection) values() ([]any, error) {
 	md, status := d.item.Metadata, d.item.Status
 
@@ -522,15 +439,21 @@ func (d *detection) values() ([]any, error) {
 		return nil, err
 	}
 
-	var events any
-	if len(status.Events) > 0 {
-		eventsBytes, err := pbutils.Marshal(&riskv1.Detection_Status{
-			Events: status.Events,
-		})
-		if err != nil {
+	var responses, actions, events any
+	if len(status.Responses) > 0 {
+		if responses, err = pbutils.Marshal(&riskv1.Detection_Status{Responses: status.Responses}); err != nil {
 			return nil, err
 		}
-		events = eventsBytes
+	}
+	if len(d.actions) > 0 {
+		if actions, err = pbutils.Marshal(&riskv1.ResponseActionList{Items: d.actions}); err != nil {
+			return nil, err
+		}
+	}
+	if len(d.events) > 0 {
+		if events, err = pbutils.Marshal(&riskv1.EventList{Items: d.events}); err != nil {
+			return nil, err
+		}
 	}
 
 	var actorRef any
@@ -542,50 +465,108 @@ func (d *detection) values() ([]any, error) {
 		actorRef = string(actorRefBytes)
 	}
 
-	getTime := func(arg *timestamppb.Timestamp) any {
-		if arg == nil {
-			return nil
-		}
-		return arg.AsTime()
-	}
-	getRefValues := func(ref *metav1.ObjectReference) []any {
-		return []any{nullStr(ref.GetUid()), nullStr(ref.GetName())}
-	}
-
-	ret := []any{
-		md.Uid, md.Name, md.ResourceVersion, nullStr(md.LastResourceVersion),
-		md.CreatedAt.AsTime(), getTime(md.UpdatedAt), actorRef, nullStr(md.ActorOperation),
-		status.DetectionRuleRef.Uid, status.DetectionRuleRef.Name, nullStr(status.DetectionRuleRef.ResourceVersion),
-		d.revision, d.groupKey, int32(status.Severity), status.MitreTechniqueIDs,
-	}
-	for _, ref := range []*metav1.ObjectReference{
-		status.UserRef, status.SessionRef, status.DeviceRef, status.ServiceRef,
-	} {
-		ret = append(ret, getRefValues(ref)...)
-	}
-	ret = append(ret, nullStr(status.SourceIP),
-		status.FirstEventAt.AsTime(), status.LastEventAt.AsTime(), d.firstMatchAt.UTC(), d.lastMatchAt.UTC(),
-		status.IsPartial, status.IsRetracted)
-
-	if risk := status.Risk; risk != nil {
-		ret = append(ret, int32(riskutils.GetEntityKind(risk.EntityRef)),
-			risk.EntityRef.Uid, risk.EntityRef.Name, risk.ExpiresAt.AsTime(), d.riskDuration.Milliseconds())
+	origin := originRule
+	var ruleUID, ruleName, ruleVersion, revision, groupKey any
+	if d.isManual() {
+		origin = originManual
 	} else {
-		ret = append(ret, nil, nil, nil, nil, nil)
+		ruleUID, ruleName = status.DetectionRuleRef.Uid, status.DetectionRuleRef.Name
+		ruleVersion = nullStr(status.DetectionRuleRef.ResourceVersion)
+		revision, groupKey = d.revision, d.groupKey
 	}
 
-	ret = append(ret, int32(status.Review.State), nullStr(status.Review.Reason))
-	ret = append(ret, getRefValues(status.Review.UserRef)...)
+	var entityKind any
+	if status.EntityRef != nil {
+		entityKind = int32(riskutils.GetEntityKind(status.EntityRef))
+	}
 
-	return append(ret, getTime(status.Review.UpdatedAt), body, d.eventCount, events), nil
+	var decayInterval any
+	if d.decayInterval > 0 {
+		decayInterval = d.decayInterval.Microseconds()
+	}
+
+	var retiredReason, retiredAt any
+	if retirement := status.Retirement; retirement != nil {
+		retiredReason, retiredAt = int32(retirement.Reason), retirement.CreatedAt.AsTime()
+	}
+
+	serviceUID, serviceName := getGroupColumn(status, riskv1.Event_SERVICE)
+	sourceIP, _ := getGroupColumn(status, riskv1.Event_SOURCE_IP)
+
+	triage := status.Triage
+	var triageVerdict any
+	if triage.Verdict != riskv1.Detection_Status_Triage_VERDICT_UNSET {
+		triageVerdict = int32(triage.Verdict)
+	}
+
+	return []any{
+		md.Uid, md.Name, md.ResourceVersion, nullStr(md.LastResourceVersion), actorRef, nullStr(md.ActorOperation),
+		md.CreatedAt.AsTime(), getTimeValue(md.UpdatedAt), origin, ruleUID, ruleName, ruleVersion, revision, groupKey,
+		nullStr(status.UserRef.GetUid()), nullStr(status.UserRef.GetName()),
+		nullStr(status.SessionRef.GetUid()), nullStr(status.SessionRef.GetName()),
+		nullStr(serviceUID), nullStr(serviceName), nullStr(sourceIP),
+		int32(status.Severity), status.BaseScore, nullUint(status.Confidence), entityKind, status.MitreTechniqueIDs,
+		d.anchorAt.UTC(), status.FirstMatchAt.AsTime(), status.LastMatchAt.AsTime(),
+		max(status.MatchCount, 1), getTimeValue(status.ActiveAt), status.ExpiresAt.AsTime(), decayInterval,
+		status.MergeExpiresAt.AsTime(), d.getEvidence(), retiredReason, retiredAt,
+		int32(triage.Status), triageVerdict,
+		nullStr(triage.AssigneeRef.GetUid()), nullStr(triage.AssigneeRef.GetName()), nullStr(triage.Reason),
+		nullStr(triage.UserRef.GetUid()), nullStr(triage.UserRef.GetName()), getTimeValue(triage.UpdatedAt),
+		getTimeValue(status.ClosedAt), nullZeroTime(d.respondedAt), nullZeroTime(d.dispatchedAt),
+		responses, actions, body, events,
+	}, nil
 }
 
-func (s *Server) saveDetections(ctx context.Context, tx *sql.Tx, detections []*detection) error {
-	for batch := range slices.Chunk(detections, detectionSaveBatch) {
+func addMatchCount(count uint32) uint32 {
+	if count == math.MaxUint32 {
+		return count
+	}
+
+	return count + 1
+}
+
+type savedDetection struct {
+	det       *detection
+	actorRef  *metav1.ObjectReference
+	operation string
+}
+
+func (s *Server) saveDetections(ctx context.Context, tx *sql.Tx, items []*savedDetection, now time.Time) error {
+	feed := make([][]byte, 0, len(items))
+	for _, item := range items {
+		det := item.det
+		var oldItem *riskv1.Detection
+		if !det.isNew {
+			oldItem = det.oldItem
+			if oldItem == nil {
+				oldItem = pbutils.Clone(det.getProto(now)).(*riskv1.Detection)
+			}
+		}
+
+		det.touch(now, item.actorRef, item.operation)
+
+		var event []byte
+		var err error
+		if oldItem == nil {
+			event, err = getFeedCreate(det.getProto(now))
+		} else {
+			event, err = getFeedUpdate(det.getProto(now), oldItem)
+		}
+		if err != nil {
+			return err
+		}
+		feed = append(feed, event)
+	}
+
+	if err := insertFeed(ctx, tx, feed, now); err != nil {
+		return err
+	}
+
+	for batch := range slices.Chunk(items, detectionSaveBatch) {
 		var args []any
 		rows := make([]string, 0, len(batch))
-		for _, det := range batch {
-			vals, err := det.values()
+		for _, item := range batch {
+			vals, err := item.det.values()
 			if err != nil {
 				return err
 			}
@@ -598,185 +579,27 @@ func (s *Server) saveDetections(ctx context.Context, tx *sql.Tx, detections []*d
 		}
 	}
 
-	return nil
-}
-
-func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
-	mc *matchCtx, detections []*detection) error {
-	var items []*detection
-	for _, det := range detections {
-		if det.eventCount < maxDetectionEvents {
-			items = append(items, det)
-		}
-	}
-
-	fn := s.setEventsByRange
-	if spec.GetNewValue() != nil || spec.GetImpossibleTravel() != nil {
-		fn = s.setEventsByID
-	}
-
-	for batch := range slices.Chunk(items, detectionEventsBatch) {
-		if err := fn(ctx, q, spec, mc, batch); err != nil {
-			return err
-		}
+	for _, item := range items {
+		item.det.isNew = false
+		item.det.oldItem = nil
 	}
 
 	return nil
 }
 
-func (s *Server) setEventsByRange(ctx context.Context, q queryer,
-	spec *riskv1.DetectionRule_Spec, mc *matchCtx, detections []*detection) error {
-	from := detections[0].item.Status.FirstEventAt.AsTime()
-	to := detections[0].item.Status.LastEventAt.AsTime()
-	for _, det := range detections[1:] {
-		if t := det.item.Status.FirstEventAt.AsTime(); t.Before(from) {
-			from = t
-		}
-		if t := det.item.Status.LastEventAt.AsTime(); t.After(to) {
-			to = t
-		}
-	}
-
-	groupBy := riskutils.GetGroupBy(spec)
-
-	rq, err := newRuleQuery(spec, mc, from, to.Add(time.Microsecond), 0, groupBy)
-	if err != nil {
-		return err
-	}
-
-	where := rq.where
-	if seq := spec.GetSequence(); seq != nil {
-		first, err := rq.filter(seq.First)
-		if err != nil {
-			return err
-		}
-		last, err := rq.filter(seq.Last)
-		if err != nil {
-			return err
-		}
-		where = fmt.Sprintf("%s AND (%s OR %s)", where, first, last)
-	}
-
-	var rows []string
-	for i, det := range detections {
-		vals := []string{
-			fmt.Sprintf("%d", i),
-			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(det.item.Status.FirstEventAt.AsTime())),
-			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(det.item.Status.LastEventAt.AsTime())),
-		}
-		for _, val := range getGroupValues(det.groupKey) {
-			vals = append(vals, fmt.Sprintf("CAST(%s AS VARCHAR)", rq.p(val)))
-		}
-		rows = append(rows, "("+strings.Join(vals, ", ")+")")
-	}
-
-	conds := []string{fmt.Sprintf("e.ts >= %s", rq.lo), "e.ts >= d.first_at", "e.ts <= d.last_at"}
-	for i, field := range groupBy {
-		conds = append(conds, fmt.Sprintf("CAST(e.%s AS VARCHAR) = d.g%d", fieldCols[field].col, i))
-	}
-
-	query := fmt.Sprintf(`SELECT %s, idx FROM (
-	SELECT e.*, d.idx FROM %s JOIN (VALUES %s) d(%s) ON %s WHERE %s
-	QUALIFY row_number() OVER (PARTITION BY d.idx ORDER BY e.ts, e.id) <= %d
-) ORDER BY idx, ts, id`, eventCols, rq.from(),
-		strings.Join(rows, ", "), joinCols([]string{"idx", "first_at", "last_at"}, fieldKeys("g", len(groupBy))),
-		strings.Join(conds, " AND "), where, maxDetectionEvents)
-
-	for _, det := range detections {
-		det.item.Status.Events = nil
-	}
-
-	if err := queryRows(ctx, q, query, rq.args, func(row rowScanner) error {
-		var idx int
-		ev, err := scanEvent(row, &idx)
-		if err != nil {
-			return err
-		}
-		detections[idx].item.Status.Events = append(detections[idx].item.Status.Events, ev)
-		return nil
-	}); err != nil {
-		return err
-	}
-
-	for _, det := range detections {
-		det.eventCount = len(det.item.Status.Events)
-	}
-
-	return nil
+func (s *Server) saveDetection(ctx context.Context, tx *sql.Tx,
+	det *detection, actorRef *metav1.ObjectReference, operation string, now time.Time) error {
+	return s.saveDetections(ctx, tx, []*savedDetection{
+		{
+			det:       det,
+			actorRef:  actorRef,
+			operation: operation,
+		},
+	}, now)
 }
 
-func (s *Server) setEventsByID(ctx context.Context, q queryer,
-	_ *riskv1.DetectionRule_Spec, _ *matchCtx, detections []*detection) error {
-	var ids, uids []any
-	byUID := make(map[string]*detection)
-	for _, det := range detections {
-		for _, id := range det.eventIDs {
-			ids = append(ids, id)
-		}
-		if !det.isNew {
-			uids = append(uids, det.item.Metadata.Uid)
-			byUID[det.item.Metadata.Uid] = det
-		}
+func (d *detection) snapshot(now time.Time) {
+	if d.oldItem == nil && !d.isNew {
+		d.oldItem = pbutils.Clone(d.getProto(now)).(*riskv1.Detection)
 	}
-
-	if len(uids) > 0 {
-		if err := queryRows(ctx, q, fmt.Sprintf(`SELECT uid, events FROM detection WHERE uid IN (%s)`,
-			placeholders(len(uids))), uids, func(row rowScanner) error {
-			var uid string
-			var events []byte
-			if err := row.Scan(&uid, &events); err != nil {
-				return err
-			}
-			return byUID[uid].setStoredEvents(events)
-		}); err != nil {
-			return err
-		}
-	}
-
-	events := make(map[string]*riskv1.Event)
-	if len(ids) > 0 {
-		if err := queryRows(ctx, q, fmt.Sprintf(`SELECT %s FROM event WHERE id IN (%s)`,
-			eventCols, placeholders(len(ids))), ids, func(row rowScanner) error {
-			ev, err := scanEvent(row)
-			if err != nil {
-				return err
-			}
-			events[ev.Id] = ev
-			return nil
-		}); err != nil {
-			return err
-		}
-	}
-
-	for _, det := range detections {
-		status := det.item.Status
-		for _, id := range det.eventIDs {
-			if ev, ok := events[id]; ok && !slices.ContainsFunc(status.Events, func(o *riskv1.Event) bool {
-				return o.Id == id
-			}) {
-				status.Events = append(status.Events, ev)
-			}
-		}
-
-		slices.SortStableFunc(status.Events, func(a, b *riskv1.Event) int {
-			return a.CreatedAt.AsTime().Compare(b.CreatedAt.AsTime())
-		})
-		if len(status.Events) > maxDetectionEvents {
-			status.Events = status.Events[:maxDetectionEvents]
-		}
-		det.eventCount = len(status.Events)
-	}
-
-	return nil
-}
-
-func (d *detection) setStoredEvents(arg []byte) error {
-	ret := &riskv1.Detection_Status{}
-	if err := pbutils.Unmarshal(arg, ret); err != nil {
-		return err
-	}
-
-	d.item.Status.Events = ret.Events
-
-	return nil
 }

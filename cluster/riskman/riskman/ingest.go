@@ -242,7 +242,7 @@ func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 		return err
 	}
 
-	if err := s.insertEvents(ctx, conn, records, s.lastExprID); err != nil {
+	if err := s.insertEvents(ctx, conn, records, s.lastExprID, s.getIngestedAtLocked()); err != nil {
 		return err
 	}
 
@@ -401,12 +401,21 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 	return nil
 }
 
-func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*eventRecord, exprThrough uint32) error {
+func (s *Server) getIngestedAtLocked() time.Time {
+	ret := time.Now().UTC().Truncate(time.Microsecond)
+	if !ret.After(s.lastIngestedAt) {
+		ret = s.lastIngestedAt.Add(time.Microsecond)
+	}
+	s.lastIngestedAt = ret
+
+	return ret
+}
+
+func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn,
+	records []*eventRecord, exprThrough uint32, ingestedAt time.Time) error {
 	if len(records) == 0 {
 		return nil
 	}
-
-	now := time.Now().UTC()
 
 	return conn.Raw(func(driverConn any) error {
 		appender, err := duckdb.NewAppenderFromConn(driverConn.(driver.Conn), "", "event")
@@ -423,7 +432,7 @@ func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn, records []*ev
 			}
 
 			if err := appender.AppendRow(
-				ev.Id, uint8(ev.Kind), ev.CreatedAt.AsTime().UTC(), now, uint8(ev.Outcome),
+				ev.Id, uint8(ev.Kind), ev.CreatedAt.AsTime().UTC(), ingestedAt, uint8(ev.Outcome),
 				nullStr(ev.Reason), uint8(ev.Mode), nullCode(ev.Code),
 				nullStr(ev.GetUserRef().GetUid()), nullStr(ev.GetUserRef().GetName()),
 				nullStr(ev.GetSessionRef().GetUid()), nullStr(ev.GetSessionRef().GetName()),

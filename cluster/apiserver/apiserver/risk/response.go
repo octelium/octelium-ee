@@ -59,7 +59,7 @@ func (s *Server) CreateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	if err := validateTriggerMatches(ctx, req.Spec.Trigger); err != nil {
+	if err := validateMatches(ctx, listConditionMatches(req.Spec.Condition)); err != nil {
 		return nil, err
 	}
 
@@ -151,7 +151,7 @@ func (s *Server) UpdateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 		return nil, err
 	}
 
-	if err := validateTriggerMatches(ctx, req.Spec.Trigger); err != nil {
+	if err := validateMatches(ctx, listConditionMatches(req.Spec.Condition)); err != nil {
 		return nil, err
 	}
 
@@ -279,6 +279,15 @@ func (s *Server) ListResponseAction(ctx context.Context, req *riskv1.ListRespons
 		filters = append(filters, filter)
 	}
 
+	if req.DetectionRef != nil {
+		filter, err := getRefFilter("detectionRef", "spec.detectionRef",
+			req.DetectionRef, uriskv1.KindDetection)
+		if err != nil {
+			return nil, err
+		}
+		filters = append(filters, filter)
+	}
+
 	itemList, err := s.octeliumC.RiskC().ListResponseAction(ctx, urscsrv.GetPublicListOptions(req, filters...))
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
@@ -287,21 +296,71 @@ func (s *Server) ListResponseAction(ctx context.Context, req *riskv1.ListRespons
 	return itemList, nil
 }
 
+func (s *Server) checkPolicyAction(ctx context.Context, item *riskv1.ResponseAction) error {
+	cc, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+	if err != nil {
+		return serr.InternalWithErr(err)
+	}
+	if cc.Spec.GetResponse().GetIsDisabled() {
+		return status.Error(codes.FailedPrecondition, "The ResponsePolicies are disabled in the ClusterConfig")
+	}
+	if enabledAt := cc.Status.GetResponseEnabledAt(); enabledAt != nil &&
+		item.Metadata.CreatedAt.AsTime().Before(enabledAt.AsTime()) {
+		return status.Error(codes.FailedPrecondition,
+			"The ResponseAction was created before the ResponsePolicies were last enabled")
+	}
+
+	policyRef := item.Status.ResponsePolicyRef
+	policy, err := s.octeliumC.RiskC().GetResponsePolicy(ctx, &rmetav1.GetOptions{Uid: policyRef.Uid})
+	switch {
+	case grpcerr.IsNotFound(err):
+		return status.Error(codes.FailedPrecondition, "The ResponsePolicy no longer exists")
+	case err != nil:
+		return serr.InternalWithErr(err)
+	case policy.Spec.IsDisabled:
+		return status.Error(codes.FailedPrecondition, "The ResponsePolicy is disabled")
+	case policy.Metadata.ResourceVersion != policyRef.ResourceVersion:
+		return status.Error(codes.FailedPrecondition, "The ResponsePolicy has been updated")
+	}
+
+	if item.Spec.DetectionRef == nil {
+		return nil
+	}
+
+	det, err := s.c.GetDetection(ctx, &metav1.GetOptions{Uid: item.Spec.DetectionRef.Uid})
+	switch {
+	case grpcerr.IsNotFound(err):
+		return status.Error(codes.FailedPrecondition, "The Detection no longer exists")
+	case err != nil:
+		return serr.InternalWithErr(err)
+	case det.Status.State != riskv1.Detection_Status_ACTIVE || det.Status.ClosedAt != nil:
+		return status.Error(codes.FailedPrecondition, "The Detection is no longer ACTIVE")
+	}
+
+	return nil
+}
+
 func (s *Server) decideResponseAction(ctx context.Context, ref *metav1.ObjectReference, reason string,
 	from riskv1.ResponseAction_Status_State, to riskv1.ResponseAction_Status_State) (*riskv1.ResponseAction, error) {
 	if err := riskutils.ValidateRef("responseActionRef", ref, uriskv1.KindResponseAction); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
+	if ref.Uid == "" || ref.ResourceVersion == "" {
+		return nil, grpcutils.InvalidArg("The uid and the resourceVersion of the ResponseAction must be set")
+	}
 	if err := riskutils.ValidateReason(reason, false); err != nil {
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	opts := &rmetav1.GetOptions{Uid: ref.Uid}
-	if ref.Uid == "" {
-		opts.Name = ref.Name
+	userRef, err := riskutils.GetActorUserRef(ctx, s.octeliumC.CoreC())
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+	if userRef == nil {
+		return nil, status.Error(codes.PermissionDenied, "The decision requires an authenticated User")
 	}
 
-	item, err := s.octeliumC.RiskC().GetResponseAction(ctx, opts)
+	item, err := s.octeliumC.RiskC().GetResponseAction(ctx, &rmetav1.GetOptions{Uid: ref.Uid})
 	if err != nil {
 		return nil, serr.K8sNotFoundOrInternalWithErr(err)
 	}
@@ -318,24 +377,15 @@ func (s *Server) decideResponseAction(ctx context.Context, ref *metav1.ObjectRef
 		return nil, grpcutils.InvalidArg("The ResponseAction must be in the %s state", from)
 	}
 
-	if to == riskv1.ResponseAction_Status_APPROVED &&
-		(item.Status.ApprovalExpiresAt == nil || !time.Now().Before(item.Status.ApprovalExpiresAt.AsTime())) {
-		return nil, status.Error(codes.FailedPrecondition, "The approval of the ResponseAction has expired")
-	}
-
-	if to == riskv1.ResponseAction_Status_APPROVED && item.Status.ResponsePolicyRef != nil {
-		cc, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
-		if err != nil {
-			return nil, serr.InternalWithErr(err)
+	if to == riskv1.ResponseAction_Status_APPROVED {
+		if item.Status.ApprovalExpiresAt == nil || !time.Now().Before(item.Status.ApprovalExpiresAt.AsTime()) {
+			return nil, status.Error(codes.FailedPrecondition, "The approval of the ResponseAction has expired")
 		}
-		if cc.Spec.GetResponse().GetIsDisabled() {
-			return nil, status.Error(codes.FailedPrecondition, "The ResponsePolicies are disabled in the ClusterConfig")
+		if item.Status.ResponsePolicyRef != nil {
+			if err := s.checkPolicyAction(ctx, item); err != nil {
+				return nil, err
+			}
 		}
-	}
-
-	userRef, err := riskutils.GetActorUserRef(ctx, s.octeliumC.CoreC())
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
 	}
 
 	decision := &riskv1.ResponseAction_Status_Decision{
@@ -411,6 +461,13 @@ func (s *Server) UpdateClusterConfig(ctx context.Context, req *riskv1.ClusterCon
 
 	if err := s.resolveRefs(ctx, req.Spec, cc.Spec); err != nil {
 		return nil, err
+	}
+
+	if cc.Spec.GetResponse().GetIsDisabled() && !req.Spec.GetResponse().GetIsDisabled() {
+		if cc.Status == nil {
+			cc.Status = &riskv1.ClusterConfig_Status{}
+		}
+		cc.Status.ResponseEnabledAt = pbutils.Now()
 	}
 
 	apisrvcommon.MetadataUpdate(cc.Metadata, req.Metadata)

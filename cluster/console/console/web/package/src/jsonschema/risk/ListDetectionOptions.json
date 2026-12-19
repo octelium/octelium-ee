@@ -17,21 +17,42 @@
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef filters by the User."
+                    "description": "UserRef filters by the User of the Detections."
                 },
                 "sessionRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "SessionRef filters by the Session."
+                    "description": "SessionRef filters by the Session of the Detections."
+                },
+                "entityRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "EntityRef filters the Detections that raise the risk of a User or a Session. Unlike UserRef, it excludes the Detections of a User that raise the risk of one of its Sessions or of nobody."
                 },
                 "serviceRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "ServiceRef filters by the Service."
+                    "description": "ServiceRef filters by the Service of the group."
                 },
                 "sourceIP": {
                     "type": "string",
-                    "description": "SourceIP filters by the downstream IP address."
+                    "description": "SourceIP filters by the downstream IP address of the group."
+                },
+                "states": {
+                    "items": {
+                        "enum": [
+                            "STATE_UNSET",
+                            "ACTIVE",
+                            "PARTIAL",
+                            "EXPIRED",
+                            "CLOSED",
+                            "RETRACTED",
+                            "RETIRED"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "State",
+                    "description": "State is the current state of a Detection. It is computed from the evidence, the triage, the retirement and the expiration of the Detection, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE."
                 },
                 "severities": {
                     "items": {
@@ -45,7 +66,7 @@
                     },
                     "type": "array",
                     "title": "Severity",
-                    "description": "Severity is the impact of a Detection if it is a real threat"
+                    "description": "Severity is the impact of a Detection if it is a real threat. It also sets the range and the default value of the base score of the Detection."
                 },
                 "mitreTechniqueIDs": {
                     "items": {
@@ -54,29 +75,46 @@
                     "type": "array",
                     "description": "MitreTechniqueIDs filters by the IDs of the MITRE ATT\u0026CK techniques. The Detections that have at least one of the techniques, or one of their sub-techniques (e.g. `T1110.003` for `T1110`), are listed."
                 },
-                "reviewStates": {
+                "triageStatuses": {
                     "items": {
                         "enum": [
-                            "STATE_UNSET",
+                            "STATUS_UNSET",
                             "OPEN",
-                            "ACKNOWLEDGED",
-                            "TRUE_POSITIVE",
-                            "BENIGN_POSITIVE",
-                            "FALSE_POSITIVE"
+                            "INVESTIGATING",
+                            "CLOSED"
                         ]
                     },
                     "type": "array",
-                    "title": "State",
-                    "description": "State is the state of the review"
+                    "title": "Status",
+                    "description": "Status is the status of an investigation"
+                },
+                "verdicts": {
+                    "items": {
+                        "enum": [
+                            "VERDICT_UNSET",
+                            "TRUE_POSITIVE",
+                            "BENIGN_POSITIVE",
+                            "FALSE_POSITIVE",
+                            "UNDETERMINED"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Verdict",
+                    "description": "Verdict is the conclusion of an investigation"
+                },
+                "assigneeRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "AssigneeRef filters by the assignee of the triage."
                 },
                 "from": {
                     "type": "string",
-                    "description": "From filters the Detections that were created at or after this time.",
+                    "description": "From filters the Detections that were first matched at or after this time.",
                     "format": "date-time"
                 },
                 "to": {
                     "type": "string",
-                    "description": "To filters the Detections that were created before this time.",
+                    "description": "To filters the Detections that were first matched before this time.",
                     "format": "date-time"
                 }
             },

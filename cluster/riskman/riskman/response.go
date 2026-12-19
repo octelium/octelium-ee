@@ -22,96 +22,78 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
-	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/cluster/common/vutils"
-	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
-	"github.com/octelium/octelium/pkg/utils/utilrand"
+	"github.com/pkg/errors"
 	"go.uber.org/zap"
-	"google.golang.org/protobuf/proto"
 )
 
 const (
-	riskInterval            = 15 * time.Second
-	approvalTimeout         = 24 * time.Hour
-	detectionTriggerHorizon = time.Hour
-	maxActionPrefix         = 29
-	actionPrefixRandom      = 8
+	responseInterval = 15 * time.Second
+	responseBudget   = 10 * time.Second
+	responseBatch    = 500
+	responseHorizon  = time.Hour
+	approvalTimeout  = 24 * time.Hour
+	maxActionPrefix  = 23
+	actionHashLength = 16
 )
 
-type responseEntity struct {
-	key       string
-	usr       *dimUser
-	userRef   *metav1.ObjectReference
-	sessRef   *metav1.ObjectReference
-	risk      *entityRisk
-	detection *riskv1.Detection
+type responseCtx struct {
+	cfg      *riskv1.ClusterConfig
+	policies []*riskv1.ResponsePolicy
+	rules    map[string]*riskv1.DetectionRule
+	counts   map[string]int
+	errs     map[string]string
+	now      time.Time
 }
 
-type responseEpisode struct {
-	key         string
-	prefix      string
-	userRef     *metav1.ObjectReference
-	sessRef     *metav1.ObjectReference
-	actionState riskv1.ResponseAction_Status_State
-	effectMask  uint32
+type decision struct {
+	responses []*riskv1.Detection_Status_Response
+	actions   []*riskv1.ResponseAction
 }
 
-type dimUser struct {
-	name   string
-	typ    corev1.User_Spec_Type
-	groups []string
-}
-
-func (s *Server) runRisk(ctx context.Context) {
-	runLoop(ctx, riskInterval, func(ctx context.Context) {
-		now := time.Now().UTC()
-		if err := s.withTx(ctx, func(tx *sql.Tx) error {
-			return s.refreshEntityRisks(ctx, tx, now)
-		}); err != nil {
-			zap.L().Warn("Could not refresh entity risks", zap.Error(err))
-			return
-		}
-		if err := s.syncResponses(ctx, now); err != nil {
-			zap.L().Warn("Could not sync ResponsePolicies", zap.Error(err))
+func (s *Server) runResponses(ctx context.Context) {
+	runLoop(ctx, responseInterval, func(ctx context.Context) {
+		if err := s.respond(ctx, time.Now().UTC()); err != nil && ctx.Err() == nil {
+			zap.L().Warn("Could not evaluate the ResponsePolicies", zap.Error(err))
 		}
 	})
 }
 
-func (s *Server) getDimUsers(ctx context.Context) (map[string]*dimUser, error) {
-	ret := make(map[string]*dimUser)
-	if err := queryRows(ctx, s.db, `SELECT uid, name, type, groups FROM dim_user`, nil, func(row rowScanner) error {
-		var uid string
-		var name sql.NullString
-		var typ sql.NullInt32
-		var groups any
-		if err := row.Scan(&uid, &name, &typ, &groups); err != nil {
-			return err
-		}
-		ret[uid] = &dimUser{
-			name:   name.String,
-			typ:    corev1.User_Spec_Type(typ.Int32),
-			groups: toStrings(groups),
-		}
-		return nil
+func (s *Server) setResponseRun(now time.Time, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.responseRunAt = now
+	s.responseError = ""
+	if err != nil {
+		s.responseError = err.Error()
+	}
+}
+
+func (s *Server) getResponseState(ctx context.Context, q queryer) (*riskv1.GetStatusResponse_ResponseState, error) {
+	now := time.Now().UTC()
+	ret := &riskv1.GetStatusResponse_ResponseState{}
+
+	s.mu.Lock()
+	if !s.responseRunAt.IsZero() {
+		ret.LastRunAt = pbutils.Timestamp(s.responseRunAt)
+	}
+	ret.LastError = s.responseError
+	s.mu.Unlock()
+
+	b := &builder{}
+	var oldest sql.NullTime
+	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT COUNT(*), MIN(active_at) FROM detection WHERE %s`,
+		getCandidateCond(b, now)), b.args, func(row rowScanner) error {
+		return row.Scan(&ret.PendingCount, &oldest)
 	}); err != nil {
 		return nil, err
 	}
+	ret.OldestPendingAt = toTimestamp(oldest)
 
 	return ret, nil
-}
-
-func isProtectedUser(cfg *riskv1.ClusterConfig_Spec, uid string, usr *dimUser) bool {
-	return slices.ContainsFunc(cfg.GetResponse().GetProtectedUserRefs(), func(ref *metav1.ObjectReference) bool {
-		return ref.Uid == uid
-	}) || slices.ContainsFunc(cfg.GetResponse().GetProtectedGroupRefs(), func(ref *metav1.ObjectReference) bool {
-		return slices.Contains(usr.groups, ref.Name)
-	})
-}
-
-func getEntityKey(kind, uid string) string {
-	return kind + ":" + uid
 }
 
 func (s *Server) getPolicyError(uid string) string {
@@ -128,487 +110,539 @@ func (s *Server) setPolicyErrors(errs map[string]string) {
 	s.policyErrors = errs
 }
 
-func getDetectionSession(det *riskv1.Detection) *metav1.ObjectReference {
-	if det.Status.GetThreshold() != nil &&
-		!slices.ContainsFunc(det.Status.GroupBy, func(itm *riskv1.Detection_Status_FieldValue) bool {
-			return itm.Field == riskv1.Event_SESSION
-		}) {
-		return nil
-	}
-
-	return det.Status.SessionRef
+func getCandidateCond(b *builder, now time.Time) string {
+	return fmt.Sprintf(`origin = %d AND responded_at IS NULL AND closed_at IS NULL AND active_at >= %s AND %s = %d`,
+		originRule, b.p(now.Add(-responseHorizon)), stateExpr(b, now), riskv1.Detection_Status_ACTIVE)
 }
 
-func (s *Server) getTriggerDetections(ctx context.Context,
-	policies []*riskv1.ResponsePolicy, now time.Time) ([]*detection, error) {
-	if !slices.ContainsFunc(policies, func(policy *riskv1.ResponsePolicy) bool {
-		return policy.Spec.GetTrigger().GetDetection() != nil
-	}) {
-		return nil, nil
+func getPolicyTime(md *metav1.Metadata) time.Time {
+	ret := md.GetCreatedAt().AsTime()
+	if md.GetUpdatedAt() != nil && md.UpdatedAt.AsTime().After(ret) {
+		ret = md.UpdatedAt.AsTime()
 	}
 
-	b := &builder{}
-	conds := []string{
-		fmt.Sprintf("created_at >= %s", b.p(now.Add(-detectionTriggerHorizon))),
-		"NOT is_partial", "NOT is_retracted", "user_uid IS NOT NULL", "rule_uid IN (SELECT uid FROM rule_state)",
-		fmt.Sprintf("review_state NOT IN (%d, %d)",
-			riskv1.Detection_Status_Review_BENIGN_POSITIVE, riskv1.Detection_Status_Review_FALSE_POSITIVE),
-	}
-
-	return listDetections(ctx, s.db, strings.Join(conds, " AND ")+" ORDER BY created_at, uid", b.args)
+	return ret
 }
 
-func (s *Server) getPolicyEntities(ctx context.Context,
-	policy *riskv1.ResponsePolicy, detections []*detection, now time.Time) ([]*responseEntity, error) {
-	if riskLevel := policy.Spec.Trigger.GetRiskLevel(); riskLevel != nil {
-		items, err := listEntityRisks(ctx, s.db, `kind = $1 AND level >= $2 AND expires_at > $3`,
-			[]any{int32(riskLevel.Kind), int32(riskLevel.MinLevel), now})
-		if err != nil {
-			return nil, err
-		}
-
-		ret := make([]*responseEntity, 0, len(items))
-		for _, item := range items {
-			ref := item.entityRef()
-			ent := &responseEntity{
-				key:     getEntityKey(ref.Kind, ref.Uid),
-				userRef: item.userRef(),
-				risk:    item,
-			}
-			if item.kind == riskv1.EntityRisk_SESSION {
-				ent.sessRef = ref
-			}
-			ret = append(ret, ent)
-		}
-
-		return ret, nil
-	}
-
-	createdAt := policy.Metadata.CreatedAt.AsTime().Truncate(time.Microsecond)
-	ret := make([]*responseEntity, 0, len(detections))
-	for _, det := range detections {
-		if det.item.Metadata.CreatedAt.AsTime().Before(createdAt) {
-			continue
-		}
-		ret = append(ret, &responseEntity{
-			key:       getEntityKey(uriskv1.KindDetection, det.item.Metadata.Uid),
-			userRef:   det.item.Status.UserRef,
-			sessRef:   getDetectionSession(det.item),
-			detection: det.item,
-		})
-	}
-
-	return ret, nil
-}
-
-func getActionState(mode riskv1.ResponsePolicy_Spec_Mode, isRateLimited bool) riskv1.ResponseAction_Status_State {
-	switch {
-	case mode == riskv1.ResponsePolicy_Spec_REPORT_ONLY:
-		return riskv1.ResponseAction_Status_SIMULATED
-	case mode == riskv1.ResponsePolicy_Spec_AUTOMATIC && !isRateLimited:
-		return riskv1.ResponseAction_Status_APPROVED
-	default:
-		return riskv1.ResponseAction_Status_PENDING_APPROVAL
-	}
-}
-
-func getActionPrefix(policyName string) string {
+func getActionName(policyName, detectionUID, policyUID, effectKind string) string {
 	prefix := policyName
 	if len(prefix) > maxActionPrefix {
 		prefix = strings.TrimRight(prefix[:maxActionPrefix], "-")
 	}
 
-	return fmt.Sprintf("%s-%s", prefix, utilrand.GetRandomStringLowercase(actionPrefixRandom))
+	return fmt.Sprintf("%s-%s", prefix,
+		vutils.Sha256SumHex([]byte(detectionUID + "/" + policyUID + "/" + effectKind))[:actionHashLength])
 }
 
-func getPolicyRevision(spec *riskv1.ResponsePolicy_Spec) string {
-	specBytes, _ := proto.MarshalOptions{Deterministic: true}.Marshal(spec)
-
-	return vutils.Sha256SumHex(specBytes)[:32]
-}
-
-func getTargetRef(policy *riskv1.ResponsePolicy, userRef, sessRef *metav1.ObjectReference) *metav1.ObjectReference {
-	if policy.Spec.Target == riskv1.EntityRisk_SESSION {
-		return sessRef
-	}
-
-	return userRef
-}
-
-func (s *Server) syncResponses(ctx context.Context, now time.Time) error {
-	if !s.isUsersSynced() {
-		return nil
-	}
-
-	cfg, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
-	if err != nil {
-		return err
-	}
-
-	policyList, err := s.octeliumC.RiskC().ListResponsePolicy(ctx, &rmetav1.ListOptions{})
-	if err != nil {
-		return err
-	}
-
-	var policies []*riskv1.ResponsePolicy
-	active := make(map[string]bool)
-	for _, policy := range policyList.Items {
-		if policy.Spec == nil || policy.Spec.IsDisabled {
-			continue
+func getActionState(policy *riskv1.ResponsePolicy, rule *riskv1.DetectionRule) riskv1.ResponseAction_Status_State {
+	switch policy.Spec.Mode {
+	case riskv1.ResponsePolicy_Spec_REPORT_ONLY:
+		return riskv1.ResponseAction_Status_SIMULATED
+	case riskv1.ResponsePolicy_Spec_AUTOMATIC:
+		if rule != nil && !getPolicyTime(rule.Metadata).After(getPolicyTime(policy.Metadata)) {
+			return riskv1.ResponseAction_Status_APPROVED
 		}
-		policies = append(policies, policy)
-		active[policy.Metadata.Uid] = true
-	}
-
-	if err := s.endStaleEpisodes(ctx, active, now); err != nil {
-		return err
-	}
-
-	if len(policies) == 0 {
-		s.setPolicyErrors(nil)
-		return nil
-	}
-
-	if _, err := s.listActiveRules(ctx, now); err != nil {
-		return err
-	}
-
-	users, err := s.getDimUsers(ctx)
-	if err != nil {
-		return err
-	}
-
-	detections, err := s.getTriggerDetections(ctx, policies, now)
-	if err != nil {
-		return err
-	}
-
-	errs := make(map[string]string)
-	for _, policy := range policies {
-		if err := s.syncResponsePolicy(ctx, policy, cfg.Spec, users, detections, now); err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
-			zap.L().Warn("Could not sync ResponsePolicy",
-				zap.String("name", policy.Metadata.Name), zap.Error(err))
-			errs[policy.Metadata.Uid] = err.Error()
-		}
-	}
-	s.setPolicyErrors(errs)
-
-	return nil
-}
-
-func (s *Server) endStaleEpisodes(ctx context.Context, active map[string]bool, now time.Time) error {
-	var stale []string
-	if err := queryRows(ctx, s.db, `SELECT DISTINCT policy_uid FROM response_episode WHERE ended_at IS NULL`, nil,
-		func(row rowScanner) error {
-			var uid string
-			if err := row.Scan(&uid); err != nil {
-				return err
-			}
-			if !active[uid] {
-				stale = append(stale, uid)
-			}
-			return nil
-		}); err != nil {
-		return err
-	}
-
-	for _, uid := range stale {
-		if err := s.execTx(ctx,
-			`UPDATE response_episode SET ended_at = ? WHERE policy_uid = ? AND ended_at IS NULL`, now, uid); err != nil {
-			return err
-		}
-	}
-
-	return nil
-}
-
-func (s *Server) syncResponsePolicy(ctx context.Context, policy *riskv1.ResponsePolicy,
-	cfg *riskv1.ClusterConfig_Spec, users map[string]*dimUser, detections []*detection, now time.Time) error {
-	if err := riskutils.ValidateResponsePolicySpec(policy.Spec); err != nil {
-		return err
-	}
-
-	uid := policy.Metadata.Uid
-	revision := getPolicyRevision(policy.Spec)
-
-	if err := s.execTx(ctx, `
-DELETE FROM response_episode
-WHERE policy_uid = ? AND ended_at IS NULL AND policy_revision <> ? AND (NOT is_done OR action_state = 0)`,
-		uid, revision); err != nil {
-		return err
-	}
-
-	items, err := s.getPolicyEntities(ctx, policy, detections, now)
-	if err != nil {
-		return err
-	}
-
-	entities := make(map[string]*responseEntity)
-	var keys []string
-	for _, ent := range items {
-		usr := users[ent.userRef.GetUid()]
-		if usr == nil || isProtectedUser(cfg, ent.userRef.Uid, usr) ||
-			getTargetRef(policy, ent.userRef, ent.sessRef) == nil {
-			continue
-		}
-		ent.usr = usr
-		entities[ent.key] = ent
-		keys = append(keys, ent.key)
-	}
-
-	seen := make(map[string]bool)
-	if err := queryRows(ctx, s.db, `SELECT entity_key, ended_at IS NULL FROM response_episode WHERE policy_uid = $1`,
-		[]any{uid}, func(row rowScanner) error {
-			var key string
-			var isActive bool
-			if err := row.Scan(&key, &isActive); err != nil {
-				return err
-			}
-			if isActive || strings.HasPrefix(key, uriskv1.KindDetection+":") {
-				seen[key] = isActive
-			}
-			return nil
-		}); err != nil {
-		return err
-	}
-
-	for key, isActive := range seen {
-		if !isActive || entities[key] != nil {
-			continue
-		}
-		if err := s.execTx(ctx,
-			`UPDATE response_episode SET ended_at = ? WHERE policy_uid = ? AND entity_key = ? AND ended_at IS NULL`,
-			now, uid, key); err != nil {
-			return err
-		}
-	}
-
-	if cfg.GetResponse().GetIsDisabled() {
-		return nil
-	}
-
-	var retErr error
-	for _, key := range keys {
-		if _, ok := seen[key]; ok || !canMatchTrigger(policy, entities[key]) {
-			continue
-		}
-		if err := s.startEpisode(ctx, policy, revision, entities[key], now); err != nil {
-			retErr = err
-		}
-	}
-
-	if err := s.createEpisodeActions(ctx, policy, entities, now); err != nil {
-		retErr = err
-	}
-
-	return retErr
-}
-
-func (s *Server) execTx(ctx context.Context, query string, args ...any) error {
-	return s.withTx(ctx, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, query, args...)
-		return err
-	})
-}
-
-func isActiveAction(state riskv1.ResponseAction_Status_State) bool {
-	switch state {
-	case riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED,
-		riskv1.ResponseAction_Status_APPLIED:
-		return true
+		return riskv1.ResponseAction_Status_PENDING_APPROVAL
 	default:
-		return false
+		return riskv1.ResponseAction_Status_PENDING_APPROVAL
 	}
 }
 
-func (s *Server) getPolicyEffects(ctx context.Context, policy *riskv1.ResponsePolicy,
-	targetRef *metav1.ObjectReference, prefix string) ([]int, error) {
-	actionList, err := s.octeliumC.RiskC().ListResponseAction(ctx, &rmetav1.ListOptions{
-		Filters: []*rmetav1.ListOptions_Filter{
-			urscsrv.FilterFieldEQValStr("spec.entityRef.uid", targetRef.Uid),
-			urscsrv.FilterFieldEQValStr("status.responsePolicyRef.uid", policy.Metadata.Uid),
-		},
+func isProtected(cfg *riskv1.ClusterConfig, usr *corev1.User) bool {
+	response := cfg.GetSpec().GetResponse()
+
+	return slices.ContainsFunc(response.GetProtectedUserRefs(), func(ref *metav1.ObjectReference) bool {
+		return ref.Uid == usr.Metadata.Uid
+	}) || slices.ContainsFunc(response.GetProtectedGroupRefs(), func(ref *metav1.ObjectReference) bool {
+		return slices.Contains(usr.GetSpec().GetGroups(), ref.Name)
 	})
+}
+
+func isResponseDisabled(cfg *riskv1.ClusterConfig, at time.Time) bool {
+	enabledAt := cfg.GetStatus().GetResponseEnabledAt()
+
+	return cfg.GetSpec().GetResponse().GetIsDisabled() || (enabledAt != nil && at.Before(enabledAt.AsTime()))
+}
+
+func (s *Server) getResponseCtx(ctx context.Context, now time.Time) (*responseCtx, error) {
+	cfg, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
 	if err != nil {
 		return nil, err
 	}
 
-	var ret []int
-	for idx, effect := range policy.Spec.Effects {
-		if !slices.ContainsFunc(actionList.Items, func(action *riskv1.ResponseAction) bool {
-			return isActiveAction(action.GetStatus().GetState()) && pbutils.IsEqual(action.Spec.Effect, effect) &&
-				(prefix == "" || !strings.HasPrefix(action.Metadata.Name, prefix+"-"))
-		}) {
-			ret = append(ret, idx)
+	policyList, err := s.octeliumC.RiskC().ListResponsePolicy(ctx, &rmetav1.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+
+	rules, err := s.listRules(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	ret := &responseCtx{
+		cfg:   cfg,
+		rules: make(map[string]*riskv1.DetectionRule),
+		errs:  make(map[string]string),
+		now:   now,
+	}
+
+	for _, rule := range rules {
+		ret.rules[rule.Metadata.Uid] = rule
+	}
+
+	for _, policy := range policyList.Items {
+		if policy.Spec == nil || policy.Spec.IsDisabled {
+			continue
+		}
+		if err := riskutils.ValidateResponsePolicySpec(policy.Spec); err != nil {
+			ret.errs[policy.Metadata.Uid] = err.Error()
+			continue
+		}
+		ret.policies = append(ret.policies, policy)
+	}
+
+	slices.SortStableFunc(ret.policies, func(a, b *riskv1.ResponsePolicy) int {
+		return strings.Compare(a.Metadata.Name, b.Metadata.Name)
+	})
+
+	return ret, nil
+}
+
+func (s *Server) respond(ctx context.Context, now time.Time) error {
+	if !s.isUsersSynced() {
+		return nil
+	}
+
+	err := s.doRespond(ctx, now)
+	s.setResponseRun(now, err)
+
+	return err
+}
+
+func (s *Server) doRespond(ctx context.Context, now time.Time) error {
+	rc, err := s.getResponseCtx(ctx, now)
+	if err != nil {
+		return err
+	}
+	defer s.setPolicyErrors(rc.errs)
+
+	if err := s.dispatchPending(ctx, rc); err != nil {
+		return err
+	}
+
+	startedAt := time.Now()
+	for {
+		isFull, err := s.respondBatch(ctx, rc)
+		if err != nil {
+			return err
+		}
+		if !isFull || time.Since(startedAt) > responseBudget {
+			return nil
+		}
+	}
+}
+
+func (s *Server) getPolicyCounts(ctx context.Context, since time.Time) (map[string]int, error) {
+	ret := make(map[string]int)
+	err := queryRows(ctx, s.db, `SELECT responses FROM detection WHERE responded_at >= ? AND responses IS NOT NULL`,
+		[]any{since}, func(row rowScanner) error {
+			var responses []byte
+			if err := row.Scan(&responses); err != nil {
+				return err
+			}
+			status := &riskv1.Detection_Status{}
+			if err := pbutils.Unmarshal(responses, status); err != nil {
+				return err
+			}
+			for _, response := range status.Responses {
+				if !response.CreatedAt.AsTime().Before(since) {
+					ret[response.ResponsePolicyRef.GetUid()] += len(response.ResponseActionRefs)
+				}
+			}
+			return nil
+		})
+
+	return ret, err
+}
+
+func (s *Server) respondBatch(ctx context.Context, rc *responseCtx) (bool, error) {
+	b := &builder{}
+	candidates, err := listDetections(ctx, s.db, fmt.Sprintf(`%s ORDER BY active_at, uid LIMIT %d`,
+		getCandidateCond(b, rc.now), responseBatch), b.args)
+	if err != nil {
+		return false, err
+	}
+
+	if len(candidates) == 0 {
+		return false, nil
+	}
+
+	rc.counts, err = s.getPolicyCounts(ctx, rc.now.Add(-time.Hour))
+	if err != nil {
+		return false, err
+	}
+
+	progress := false
+	var retErr error
+	for _, det := range candidates {
+		dec, err := s.decide(ctx, rc, det)
+		if err != nil {
+			if ctx.Err() != nil {
+				return false, ctx.Err()
+			}
+			retErr = err
+			continue
+		}
+
+		isWritten, err := s.saveDecision(ctx, det, dec, rc.now)
+		if err != nil {
+			return false, err
+		}
+		if !isWritten {
+			continue
+		}
+		progress = true
+
+		for _, action := range dec.actions {
+			rc.counts[action.Status.ResponsePolicyRef.Uid]++
+		}
+
+		if len(dec.actions) > 0 {
+			if err := s.dispatchDetection(ctx, rc, det.item.Metadata.Uid); err != nil {
+				retErr = err
+			}
+		}
+	}
+
+	if retErr != nil {
+		return false, retErr
+	}
+
+	return progress && len(candidates) == responseBatch, nil
+}
+
+func (s *Server) getCondInput(ctx context.Context, det *detection, now time.Time) (*condInput, error) {
+	ret := &condInput{
+		det: det.getProto(now),
+		now: now,
+	}
+
+	status := det.item.Status
+	if uid := status.UserRef.GetUid(); uid != "" {
+		usr, err := s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Uid: uid})
+		switch {
+		case err == nil:
+			ret.usr = usr
+		case !grpcerr.IsNotFound(err):
+			return nil, err
+		}
+	}
+
+	if uid := status.SessionRef.GetUid(); uid != "" {
+		sess, err := s.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: uid})
+		switch {
+		case err == nil:
+			ret.sess = sess
+		case !grpcerr.IsNotFound(err):
+			return nil, err
 		}
 	}
 
 	return ret, nil
 }
 
-func (s *Server) startEpisode(ctx context.Context, policy *riskv1.ResponsePolicy,
-	revision string, ent *responseEntity, now time.Time) error {
-	isMatched, err := s.matchesTrigger(ctx, policy, ent, now)
-	if err != nil {
-		return err
+func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*decision, error) {
+	ret := &decision{}
+	activeAt := det.item.Status.ActiveAt.AsTime()
+
+	var in *condInput
+	for _, policy := range rc.policies {
+		if getPolicyTime(policy.Metadata).After(activeAt) {
+			continue
+		}
+
+		if in == nil {
+			var err error
+			in, err = s.getCondInput(ctx, det, rc.now)
+			if err != nil {
+				return nil, err
+			}
+		}
+
+		isMatched, err := s.matchCondition(ctx, policy.Spec.Condition, in)
+		if err != nil {
+			rc.errs[policy.Metadata.Uid] = err.Error()
+		}
+		if !isMatched {
+			continue
+		}
+
+		response := &riskv1.Detection_Status_Response{
+			ResponsePolicyRef: &metav1.ObjectReference{
+				ApiVersion:      uriskv1.APIVersion,
+				Kind:            uriskv1.KindResponsePolicy,
+				Uid:             policy.Metadata.Uid,
+				Name:            policy.Metadata.Name,
+				ResourceVersion: policy.Metadata.ResourceVersion,
+			},
+			CreatedAt: pbutils.Timestamp(rc.now),
+		}
+		ret.responses = append(ret.responses, response)
+
+		targetRef, isTargetFound := getTarget(policy, in)
+		switch {
+		case isResponseDisabled(rc.cfg, activeAt):
+			response.SkipReason = riskv1.Detection_Status_Response_DISABLED
+		case !isTargetFound:
+			response.SkipReason = riskv1.Detection_Status_Response_NO_TARGET
+		case isProtected(rc.cfg, in.usr):
+			response.SkipReason = riskv1.Detection_Status_Response_PROTECTED
+		case rc.counts[policy.Metadata.Uid]+len(policy.Spec.Effects) > riskutils.GetMaxActionsPerHour(policy.Spec):
+			response.SkipReason = riskv1.Detection_Status_Response_RATE_LIMITED
+		default:
+			state := getActionState(policy, rc.rules[det.item.Status.DetectionRuleRef.GetUid()])
+			for _, effect := range policy.Spec.Effects {
+				action := newAction(policy, det, effect, state, targetRef, in.usr, rc.now)
+				response.ResponseActionRefs = append(response.ResponseActionRefs, &metav1.ObjectReference{
+					ApiVersion: uriskv1.APIVersion,
+					Kind:       uriskv1.KindResponseAction,
+					Name:       action.Metadata.Name,
+				})
+				ret.actions = append(ret.actions, action)
+			}
+		}
 	}
 
-	var state riskv1.ResponseAction_Status_State
-	var count int
-	var effectMask uint32
-	if isMatched {
-		effects, err := s.getPolicyEffects(ctx, policy, getTargetRef(policy, ent.userRef, ent.sessRef), "")
+	return ret, nil
+}
+
+func getTarget(policy *riskv1.ResponsePolicy, in *condInput) (*metav1.ObjectReference, bool) {
+	if in.usr == nil {
+		return nil, false
+	}
+
+	switch policy.Spec.Target {
+	case riskv1.EntityRisk_SESSION:
+		if in.sess == nil || in.sess.GetStatus().GetUserRef().GetUid() != in.usr.Metadata.Uid {
+			return nil, false
+		}
+		return getRef(in.det.Status.SessionRef.Kind, in.sess.Metadata.Uid, in.sess.Metadata.Name), true
+	default:
+		return getRef(in.det.Status.UserRef.Kind, in.usr.Metadata.Uid, in.usr.Metadata.Name), true
+	}
+}
+
+func newAction(policy *riskv1.ResponsePolicy, det *detection, effect *riskv1.ResponseAction_Spec_Effect,
+	state riskv1.ResponseAction_Status_State, targetRef *metav1.ObjectReference,
+	usr *corev1.User, now time.Time) *riskv1.ResponseAction {
+	md := det.item.Metadata
+
+	ret := &riskv1.ResponseAction{
+		ApiVersion: uriskv1.APIVersion,
+		Kind:       uriskv1.KindResponseAction,
+		Metadata: &metav1.Metadata{
+			Name: getActionName(policy.Metadata.Name, md.Uid, policy.Metadata.Uid, riskutils.GetEffectKind(effect)),
+		},
+		Spec: &riskv1.ResponseAction_Spec{
+			EntityRef: targetRef,
+			Effect:    pbutils.Clone(effect).(*riskv1.ResponseAction_Spec_Effect),
+			Reason: fmt.Sprintf("The %s Detection %s matched the ResponsePolicy %s",
+				det.item.Status.Severity, md.Name, policy.Metadata.Name),
+			DetectionRef: getRiskRef(uriskv1.KindDetection, md.Uid, md.Name),
+		},
+		Status: &riskv1.ResponseAction_Status{
+			State:   state,
+			UserRef: getRef(det.item.Status.UserRef.Kind, usr.Metadata.Uid, usr.Metadata.Name),
+			ResponsePolicyRef: &metav1.ObjectReference{
+				ApiVersion:      uriskv1.APIVersion,
+				Kind:            uriskv1.KindResponsePolicy,
+				Uid:             policy.Metadata.Uid,
+				Name:            policy.Metadata.Name,
+				ResourceVersion: policy.Metadata.ResourceVersion,
+			},
+		},
+	}
+
+	if state == riskv1.ResponseAction_Status_PENDING_APPROVAL {
+		ret.Status.ApprovalExpiresAt = pbutils.Timestamp(now.Add(approvalTimeout))
+	}
+
+	return ret
+}
+
+func (s *Server) saveDecision(ctx context.Context, det *detection, dec *decision, now time.Time) (bool, error) {
+	isWritten := false
+	err := s.withTx(ctx, func(tx *sql.Tx) error {
+		items, err := listDetections(ctx, tx, `uid = ?`, []any{det.item.Metadata.Uid})
 		if err != nil {
 			return err
 		}
-		count = len(effects)
-		for _, idx := range effects {
-			effectMask |= 1 << idx
-		}
-	}
-
-	return s.withTx(ctx, func(tx *sql.Tx) error {
-		if count > 0 {
-			var recentCount int
-			if err := tx.QueryRowContext(ctx, `
-SELECT COALESCE(SUM(action_count), 0) FROM response_episode
-WHERE policy_uid = ? AND started_at > ? AND action_state = ?`,
-				policy.Metadata.Uid, now.Add(-time.Hour),
-				int32(riskv1.ResponseAction_Status_APPROVED)).Scan(&recentCount); err != nil {
-				return err
-			}
-
-			state = getActionState(policy.Spec.Mode,
-				recentCount+count > riskutils.GetMaxActionsPerHour(policy.Spec))
+		if len(items) == 0 {
+			return nil
 		}
 
-		_, err := tx.ExecContext(ctx, `
-INSERT INTO response_episode (policy_uid, policy_revision, entity_key, prefix,
-	user_uid, user_name, session_uid, session_name, action_state, action_count, effect_mask, started_at, is_done)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-			policy.Metadata.Uid, revision, ent.key, getActionPrefix(policy.Metadata.Name),
-			nullStr(ent.userRef.GetUid()), nullStr(ent.userRef.GetName()),
-			nullStr(ent.sessRef.GetUid()), nullStr(ent.sessRef.GetName()),
-			int32(state), count, effectMask, now, count == 0)
-		return err
+		cur := items[0]
+		if cur.item.Metadata.ResourceVersion != det.item.Metadata.ResourceVersion || !cur.respondedAt.IsZero() {
+			return nil
+		}
+		isWritten = true
+
+		if len(dec.responses) == 0 {
+			_, err := tx.ExecContext(ctx, `UPDATE detection SET responded_at = ?, dispatched_at = ? WHERE uid = ?`,
+				now, now, cur.item.Metadata.Uid)
+			return err
+		}
+
+		cur.snapshot(now)
+		cur.item.Status.Responses = append(cur.item.Status.Responses, dec.responses...)
+		cur.actions = append(cur.actions, dec.actions...)
+		cur.respondedAt = now
+		if len(dec.actions) == 0 {
+			cur.dispatchedAt = now
+		}
+
+		return s.saveDetection(ctx, tx, cur, nil, "", now)
 	})
+
+	return isWritten, err
 }
 
-func (s *Server) createEpisodeActions(ctx context.Context, policy *riskv1.ResponsePolicy,
-	entities map[string]*responseEntity, now time.Time) error {
-	var episodes []*responseEpisode
-	if err := queryRows(ctx, s.db, `
-SELECT entity_key, prefix, user_uid, user_name, session_uid, session_name, action_state, COALESCE(effect_mask, 255)
-FROM response_episode WHERE policy_uid = $1 AND ended_at IS NULL AND NOT is_done ORDER BY started_at`,
-		[]any{policy.Metadata.Uid}, func(row rowScanner) error {
-			ep := &responseEpisode{}
-			var userUID, userName, sessionUID, sessionName sql.NullString
-			if err := row.Scan(&ep.key, &ep.prefix,
-				&userUID, &userName, &sessionUID, &sessionName, &ep.actionState, &ep.effectMask); err != nil {
+func (s *Server) dispatchPending(ctx context.Context, rc *responseCtx) error {
+	var uids []string
+	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT uid FROM detection
+WHERE responded_at IS NOT NULL AND dispatched_at IS NULL ORDER BY responded_at, uid LIMIT %d`, responseBatch), nil,
+		func(row rowScanner) error {
+			var uid string
+			if err := row.Scan(&uid); err != nil {
 				return err
 			}
-			ep.userRef = getRef(ucorev1.KindUser, userUID.String, userName.String)
-			ep.sessRef = getRef(ucorev1.KindSession, sessionUID.String, sessionName.String)
-			episodes = append(episodes, ep)
+			uids = append(uids, uid)
 			return nil
 		}); err != nil {
 		return err
 	}
 
 	var retErr error
-	for _, ep := range episodes {
-		ent, ok := entities[ep.key]
-		if !ok {
-			continue
-		}
-
-		if err := s.createActions(ctx, policy, ep, ent, now); err != nil {
+	for _, uid := range uids {
+		if err := s.dispatchDetection(ctx, rc, uid); err != nil {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
 			retErr = err
-			continue
-		}
-
-		if err := s.execTx(ctx,
-			`UPDATE response_episode SET is_done = true WHERE policy_uid = ? AND entity_key = ? AND ended_at IS NULL`,
-			policy.Metadata.Uid, ep.key); err != nil {
-			return err
 		}
 	}
 
 	return retErr
 }
 
-func (s *Server) createActions(ctx context.Context, policy *riskv1.ResponsePolicy,
-	ep *responseEpisode, ent *responseEntity, now time.Time) error {
-	effects, err := s.getPolicyEffects(ctx, policy, getTargetRef(policy, ep.userRef, ep.sessRef), ep.prefix)
-	if err != nil {
-		return err
-	}
-
-	var detectionRefs []*metav1.ObjectReference
-	var triggerRef *metav1.ObjectReference
-	var reason string
-	switch {
-	case ent.detection != nil:
-		triggerRef = getRiskRef(uriskv1.KindDetection, ent.detection.Metadata.Uid, ent.detection.Metadata.Name)
-		detectionRefs = append(detectionRefs, triggerRef)
-		reason = fmt.Sprintf("The %s Detection %s has been raised",
-			ent.detection.Status.Severity, ent.detection.Metadata.Name)
-	case ent.risk != nil:
-		risks, err := getEntityRisksProto(ctx, s.db, []*entityRisk{ent.risk}, now)
-		if err != nil {
-			return err
-		}
-		triggerRef = risks[0].EntityRef
-		for _, contribution := range risks[0].Contributions {
-			detectionRefs = append(detectionRefs, contribution.DetectionRef)
-		}
-		reason = fmt.Sprintf("The risk of the %s %s has reached %s",
-			risks[0].EntityRef.Kind, risks[0].EntityRef.Name, risks[0].Level)
-	}
-
-	for _, idx := range effects {
-		if ep.effectMask&(1<<idx) == 0 {
-			continue
-		}
-
-		action := newEpisodeAction(policy, ep, idx, now)
-		action.Spec.Reason = reason
-		action.Spec.DetectionRefs = detectionRefs
-		action.Status.TriggerRef = triggerRef
-		if _, err := s.octeliumC.RiskC().CreateResponseAction(ctx, action); err != nil && !grpcerr.AlreadyExists(err) {
-			return err
+func getActionResponse(det *detection, action *riskv1.ResponseAction) *riskv1.Detection_Status_Response {
+	for _, response := range det.item.Status.Responses {
+		if slices.ContainsFunc(response.ResponseActionRefs, func(ref *metav1.ObjectReference) bool {
+			return ref.Name == action.Metadata.Name
+		}) {
+			return response
 		}
 	}
 
 	return nil
 }
 
-func newEpisodeAction(policy *riskv1.ResponsePolicy, ep *responseEpisode, idx int, now time.Time) *riskv1.ResponseAction {
-	ret := &riskv1.ResponseAction{
-		ApiVersion: uriskv1.APIVersion,
-		Kind:       uriskv1.KindResponseAction,
-		Metadata: &metav1.Metadata{
-			Name: fmt.Sprintf("%s-%d", ep.prefix, idx),
-		},
-		Spec: &riskv1.ResponseAction_Spec{
-			EntityRef: getTargetRef(policy, ep.userRef, ep.sessRef),
-			Effect:    pbutils.Clone(policy.Spec.Effects[idx]).(*riskv1.ResponseAction_Spec_Effect),
-		},
-		Status: &riskv1.ResponseAction_Status{
-			State:             ep.actionState,
-			UserRef:           ep.userRef,
-			ResponsePolicyRef: getRiskRef(uriskv1.KindResponsePolicy, policy.Metadata.Uid, policy.Metadata.Name),
-		},
+func (s *Server) createAction(ctx context.Context, action *riskv1.ResponseAction) (string, error) {
+	created, err := s.octeliumC.RiskC().CreateResponseAction(ctx, action)
+	if err == nil {
+		return created.Metadata.Uid, nil
+	}
+	if !grpcerr.AlreadyExists(err) {
+		return "", err
 	}
 
-	ret.Status.ResponsePolicyRef.ResourceVersion = policy.Metadata.ResourceVersion
-
-	if ep.actionState == riskv1.ResponseAction_Status_PENDING_APPROVAL {
-		ret.Status.ApprovalExpiresAt = pbutils.Timestamp(now.Add(approvalTimeout))
+	existing, err := s.octeliumC.RiskC().GetResponseAction(ctx, &rmetav1.GetOptions{Name: action.Metadata.Name})
+	if err != nil {
+		return "", err
 	}
 
-	return ret
+	if existing.GetStatus().GetResponsePolicyRef().GetUid() != action.Status.ResponsePolicyRef.Uid ||
+		!pbutils.IsEqual(existing.Spec, action.Spec) {
+		return "", errActionConflict
+	}
+
+	return existing.Metadata.Uid, nil
+}
+
+var errActionConflict = errors.New("A different ResponseAction with the same name already exists")
+
+func (s *Server) dispatchDetection(ctx context.Context, rc *responseCtx, uid string) error {
+	items, err := listDetections(ctx, s.db, `uid = ?`, []any{uid})
+	if err != nil || len(items) == 0 {
+		return err
+	}
+	det := items[0]
+
+	var retErr error
+	isDone := true
+	actions := make([]*riskv1.ResponseAction, 0, len(det.actions))
+	for _, action := range det.actions {
+		response := getActionResponse(det, action)
+		if action.Metadata.Uid != "" || response == nil {
+			actions = append(actions, action)
+			continue
+		}
+
+		if isResponseDisabled(rc.cfg, response.CreatedAt.AsTime()) {
+			response.ResponseActionRefs = slices.DeleteFunc(response.ResponseActionRefs,
+				func(ref *metav1.ObjectReference) bool {
+					return ref.Name == action.Metadata.Name
+				})
+			if len(response.ResponseActionRefs) == 0 {
+				response.SkipReason = riskv1.Detection_Status_Response_DISABLED
+			}
+			continue
+		}
+
+		actions = append(actions, action)
+
+		actionUID, err := s.createAction(ctx, action)
+		switch {
+		case err == nil:
+			action.Metadata.Uid = actionUID
+			for _, ref := range response.ResponseActionRefs {
+				if ref.Name == action.Metadata.Name {
+					ref.Uid = actionUID
+				}
+			}
+		case errors.Is(err, errActionConflict):
+			rc.errs[action.Status.ResponsePolicyRef.Uid] = fmt.Sprintf("%s: %s", err.Error(), action.Metadata.Name)
+		default:
+			isDone = false
+			retErr = err
+		}
+	}
+
+	det.actions = actions
+
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
+		items, err := listDetections(ctx, tx, `uid = ?`, []any{uid})
+		if err != nil || len(items) == 0 {
+			return err
+		}
+
+		cur := items[0]
+		if !cur.dispatchedAt.IsZero() {
+			return nil
+		}
+
+		cur.snapshot(rc.now)
+		cur.item.Status.Responses = det.item.Status.Responses
+		cur.actions = det.actions
+		if isDone {
+			cur.dispatchedAt = rc.now
+		}
+
+		return s.saveDetection(ctx, tx, cur, nil, "", rc.now)
+	}); err != nil {
+		return err
+	}
+
+	return retErr
 }

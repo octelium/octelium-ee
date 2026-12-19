@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -33,6 +34,8 @@ const (
 	feedPageSize  = 500
 	feedInterval  = 10 * time.Second
 	feedLastID    = "$"
+
+	feedInsertBatch = 200
 )
 
 type srvDetectionWatch struct {
@@ -45,11 +48,8 @@ func (s *srvDetectionWatch) WatchDetection(req *rmetav1.WatchOptions,
 	return s.s.watchDetection(req, stream)
 }
 
-func (s *Server) addFeedCreate(ctx context.Context, tx *sql.Tx, item *riskv1.Detection, now time.Time) error {
-	item = pbutils.Clone(item).(*riskv1.Detection)
-	item.Status.Events = nil
-
-	return s.addFeedEvent(ctx, tx, &rmetav1.WatchEvent_Event{
+func getFeedCreate(item *riskv1.Detection) ([]byte, error) {
+	return pbutils.Marshal(&rmetav1.WatchEvent_Event{
 		ApiVersion: uriskv1.APIVersion,
 		Kind:       uriskv1.KindDetection,
 		Type: &rmetav1.WatchEvent_Event_Create_{
@@ -57,14 +57,11 @@ func (s *Server) addFeedCreate(ctx context.Context, tx *sql.Tx, item *riskv1.Det
 				Item: pbutils.MessageToAnyMust(item),
 			},
 		},
-	}, now)
+	})
 }
 
-func (s *Server) addFeedUpdate(ctx context.Context, tx *sql.Tx, newItem, oldItem *riskv1.Detection, now time.Time) error {
-	newItem = pbutils.Clone(newItem).(*riskv1.Detection)
-	newItem.Status.Events = nil
-
-	return s.addFeedEvent(ctx, tx, &rmetav1.WatchEvent_Event{
+func getFeedUpdate(newItem, oldItem *riskv1.Detection) ([]byte, error) {
+	return pbutils.Marshal(&rmetav1.WatchEvent_Event{
 		ApiVersion: uriskv1.APIVersion,
 		Kind:       uriskv1.KindDetection,
 		Type: &rmetav1.WatchEvent_Event_Update_{
@@ -73,20 +70,35 @@ func (s *Server) addFeedUpdate(ctx context.Context, tx *sql.Tx, newItem, oldItem
 				OldItem: pbutils.MessageToAnyMust(oldItem),
 			},
 		},
-	}, now)
+	})
 }
 
-func (s *Server) addFeedEvent(ctx context.Context, tx *sql.Tx, event *rmetav1.WatchEvent_Event, now time.Time) error {
-	eventBytes, err := pbutils.Marshal(event)
-	if err != nil {
+func insertFeed(ctx context.Context, tx *sql.Tx, events [][]byte, now time.Time) error {
+	if len(events) == 0 {
+		return nil
+	}
+
+	var seq uint64
+	if err := tx.QueryRowContext(ctx, `SELECT COALESCE(MAX(seq), 0) FROM detection_feed`).Scan(&seq); err != nil {
 		return err
 	}
 
-	_, err = tx.ExecContext(ctx, `
-INSERT INTO detection_feed (seq, created_at, event)
-SELECT COALESCE(MAX(seq), 0) + 1, ?, ? FROM detection_feed`, now, eventBytes)
+	for batch := range slices.Chunk(events, feedInsertBatch) {
+		rows := make([]string, 0, len(batch))
+		args := make([]any, 0, 3*len(batch))
+		for _, event := range batch {
+			seq++
+			rows = append(rows, "(?, ?, ?)")
+			args = append(args, seq, now, event)
+		}
 
-	return err
+		if _, err := tx.ExecContext(ctx, `INSERT INTO detection_feed (seq, created_at, event) VALUES `+
+			strings.Join(rows, ", "), args...); err != nil {
+			return err
+		}
+	}
+
+	return nil
 }
 
 func (s *Server) getFeedID(seq uint64) string {

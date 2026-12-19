@@ -37,12 +37,12 @@ const (
 	MainService_PreviewDetectionRule_FullMethodName      = "/octelium.api.main.risk.v1.MainService/PreviewDetectionRule"
 	MainService_GetDetection_FullMethodName              = "/octelium.api.main.risk.v1.MainService/GetDetection"
 	MainService_ListDetection_FullMethodName             = "/octelium.api.main.risk.v1.MainService/ListDetection"
+	MainService_ListDetectionEvent_FullMethodName        = "/octelium.api.main.risk.v1.MainService/ListDetectionEvent"
 	MainService_GetDetectionSummary_FullMethodName       = "/octelium.api.main.risk.v1.MainService/GetDetectionSummary"
-	MainService_ReviewDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/ReviewDetection"
+	MainService_TriageDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/TriageDetection"
+	MainService_CreateDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/CreateDetection"
 	MainService_GetEntityRisk_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetEntityRisk"
 	MainService_ListEntityRisk_FullMethodName            = "/octelium.api.main.risk.v1.MainService/ListEntityRisk"
-	MainService_SetRiskOverride_FullMethodName           = "/octelium.api.main.risk.v1.MainService/SetRiskOverride"
-	MainService_ClearRiskOverride_FullMethodName         = "/octelium.api.main.risk.v1.MainService/ClearRiskOverride"
 	MainService_CreateResponsePolicy_FullMethodName      = "/octelium.api.main.risk.v1.MainService/CreateResponsePolicy"
 	MainService_GetResponsePolicy_FullMethodName         = "/octelium.api.main.risk.v1.MainService/GetResponsePolicy"
 	MainService_UpdateResponsePolicy_FullMethodName      = "/octelium.api.main.risk.v1.MainService/UpdateResponsePolicy"
@@ -65,19 +65,21 @@ const (
 //
 // MainService is the management API of the Octelium risk API. It provides the
 // CRUD operations over the DetectionRules, which continuously evaluate the
-// Cluster's access, authentication and audit logs, and over the
-// ResponsePolicies, which respond to what is detected. It also provides the
-// access to the Detections, to the risk of the Users and the Sessions and to
-// the ResponseActions.
+// Cluster's access, authentication and audit logs and create Detections, and
+// over the ResponsePolicies, which respond to the Detections with
+// ResponseActions. It also provides the access to the Detections, to the risk
+// of the Users and the Sessions and to the ResponseActions.
 type MainServiceClient interface {
 	// CreateDetectionRule creates a DetectionRule
 	CreateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error)
 	// GetDetectionRule retrieves a specific DetectionRule
 	GetDetectionRule(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*DetectionRule, error)
-	// UpdateDetectionRule updates a DetectionRule
+	// UpdateDetectionRule updates a DetectionRule. Its Detections that have not
+	// expired yet are RETIRED if the update changes its revision.
 	UpdateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error)
-	// DeleteDetectionRule deletes a DetectionRule. The Detections that it has
-	// already raised are kept but they no longer contribute to any risk.
+	// DeleteDetectionRule deletes a DetectionRule. Its Detections that have not
+	// expired yet are RETIRED and all its Detections are kept until they are
+	// removed by the retention.
 	DeleteDetectionRule(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error)
 	// ListDetectionRule lists DetectionRules
 	ListDetectionRule(ctx context.Context, in *ListDetectionRuleOptions, opts ...grpc.CallOption) (*DetectionRuleList, error)
@@ -85,39 +87,45 @@ type MainServiceClient interface {
 	// create DetectionRules
 	ListDetectionRuleTemplate(ctx context.Context, in *ListDetectionRuleTemplateOptions, opts ...grpc.CallOption) (*DetectionRuleTemplateList, error)
 	// PreviewDetectionRule evaluates a DetectionRule specification over a past
-	// time range exactly like the Cluster evaluates a DetectionRule, without
-	// storing anything, and returns the Detections that it would have raised
+	// time range as if the DetectionRule had been created at the start of the
+	// time range, without storing anything, and returns the Detections that it
+	// would have created
 	PreviewDetectionRule(ctx context.Context, in *PreviewDetectionRuleRequest, opts ...grpc.CallOption) (*PreviewDetectionRuleResponse, error)
-	// GetDetection retrieves a specific Detection together with its Events
+	// GetDetection retrieves a specific Detection
 	GetDetection(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Detection, error)
-	// ListDetection lists Detections, most recent first
+	// ListDetection lists Detections, most recently matched first
 	ListDetection(ctx context.Context, in *ListDetectionOptions, opts ...grpc.CallOption) (*DetectionList, error)
-	// GetDetectionSummary returns aggregated statistics about the Detections of
-	// a time range
+	// ListDetectionEvent lists the Events of a Detection together with their
+	// logs
+	ListDetectionEvent(ctx context.Context, in *ListDetectionEventOptions, opts ...grpc.CallOption) (*EventList, error)
+	// GetDetectionSummary returns aggregated statistics about the Detections
+	// that were first matched within a time range
 	GetDetectionSummary(ctx context.Context, in *GetDetectionSummaryRequest, opts ...grpc.CallOption) (*GetDetectionSummaryResponse, error)
-	// ReviewDetection sets the review of one or more Detections. Either all of
-	// the Detections are updated or none of them.
-	ReviewDetection(ctx context.Context, in *ReviewDetectionRequest, opts ...grpc.CallOption) (*DetectionList, error)
-	// GetEntityRisk retrieves the current risk of a User or a Session. Its level
-	// is unset if the User or the Session currently has no risk.
+	// TriageDetection updates the triage of one or more Detections. Either all
+	// of the Detections are updated or none of them.
+	TriageDetection(ctx context.Context, in *TriageDetectionRequest, opts ...grpc.CallOption) (*TriageDetectionResponse, error)
+	// CreateDetection manually creates a Detection for a User or a Session (e.g.
+	// a User that is known to be compromised). The Detection raises the risk of
+	// the User or the Session until it expires or until its triage is CLOSED.
+	// The ResponsePolicies never respond to it.
+	CreateDetection(ctx context.Context, in *CreateDetectionRequest, opts ...grpc.CallOption) (*Detection, error)
+	// GetEntityRisk retrieves the current risk of a User or a Session. Its score
+	// is 0 and its level is unset if the User or the Session currently has no
+	// risk.
 	GetEntityRisk(ctx context.Context, in *GetEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error)
 	// ListEntityRisk lists the Users and the Sessions that currently have a
-	// risk, highest risk first
+	// risk, highest score first
 	ListEntityRisk(ctx context.Context, in *ListEntityRiskOptions, opts ...grpc.CallOption) (*EntityRiskList, error)
-	// SetRiskOverride manually sets the risk level of a User or a Session until
-	// it expires. It only replaces the current Override, if any, if the request
-	// has its resource version.
-	SetRiskOverride(ctx context.Context, in *SetRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error)
-	// ClearRiskOverride removes the Override of a User or a Session, if any
-	ClearRiskOverride(ctx context.Context, in *ClearRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error)
 	// CreateResponsePolicy creates a ResponsePolicy
 	CreateResponsePolicy(ctx context.Context, in *ResponsePolicy, opts ...grpc.CallOption) (*ResponsePolicy, error)
 	// GetResponsePolicy retrieves a specific ResponsePolicy
 	GetResponsePolicy(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*ResponsePolicy, error)
-	// UpdateResponsePolicy updates a ResponsePolicy
+	// UpdateResponsePolicy updates a ResponsePolicy. Its ResponseActions that
+	// have not started to be applied are CANCELLED.
 	UpdateResponsePolicy(ctx context.Context, in *ResponsePolicy, opts ...grpc.CallOption) (*ResponsePolicy, error)
 	// DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
-	// has already created are kept.
+	// has already created are kept. The ones that have not started to be
+	// applied are CANCELLED.
 	DeleteResponsePolicy(ctx context.Context, in *metav1.DeleteOptions, opts ...grpc.CallOption) (*metav1.OperationResult, error)
 	// ListResponsePolicy lists ResponsePolicies
 	ListResponsePolicy(ctx context.Context, in *ListResponsePolicyOptions, opts ...grpc.CallOption) (*ResponsePolicyList, error)
@@ -242,6 +250,16 @@ func (c *mainServiceClient) ListDetection(ctx context.Context, in *ListDetection
 	return out, nil
 }
 
+func (c *mainServiceClient) ListDetectionEvent(ctx context.Context, in *ListDetectionEventOptions, opts ...grpc.CallOption) (*EventList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(EventList)
+	err := c.cc.Invoke(ctx, MainService_ListDetectionEvent_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 func (c *mainServiceClient) GetDetectionSummary(ctx context.Context, in *GetDetectionSummaryRequest, opts ...grpc.CallOption) (*GetDetectionSummaryResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(GetDetectionSummaryResponse)
@@ -252,10 +270,20 @@ func (c *mainServiceClient) GetDetectionSummary(ctx context.Context, in *GetDete
 	return out, nil
 }
 
-func (c *mainServiceClient) ReviewDetection(ctx context.Context, in *ReviewDetectionRequest, opts ...grpc.CallOption) (*DetectionList, error) {
+func (c *mainServiceClient) TriageDetection(ctx context.Context, in *TriageDetectionRequest, opts ...grpc.CallOption) (*TriageDetectionResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(DetectionList)
-	err := c.cc.Invoke(ctx, MainService_ReviewDetection_FullMethodName, in, out, cOpts...)
+	out := new(TriageDetectionResponse)
+	err := c.cc.Invoke(ctx, MainService_TriageDetection_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) CreateDetection(ctx context.Context, in *CreateDetectionRequest, opts ...grpc.CallOption) (*Detection, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(Detection)
+	err := c.cc.Invoke(ctx, MainService_CreateDetection_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -276,26 +304,6 @@ func (c *mainServiceClient) ListEntityRisk(ctx context.Context, in *ListEntityRi
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EntityRiskList)
 	err := c.cc.Invoke(ctx, MainService_ListEntityRisk_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) SetRiskOverride(ctx context.Context, in *SetRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(EntityRisk)
-	err := c.cc.Invoke(ctx, MainService_SetRiskOverride_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) ClearRiskOverride(ctx context.Context, in *ClearRiskOverrideRequest, opts ...grpc.CallOption) (*EntityRisk, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(EntityRisk)
-	err := c.cc.Invoke(ctx, MainService_ClearRiskOverride_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -448,19 +456,21 @@ func (c *mainServiceClient) UpdateClusterConfig(ctx context.Context, in *Cluster
 //
 // MainService is the management API of the Octelium risk API. It provides the
 // CRUD operations over the DetectionRules, which continuously evaluate the
-// Cluster's access, authentication and audit logs, and over the
-// ResponsePolicies, which respond to what is detected. It also provides the
-// access to the Detections, to the risk of the Users and the Sessions and to
-// the ResponseActions.
+// Cluster's access, authentication and audit logs and create Detections, and
+// over the ResponsePolicies, which respond to the Detections with
+// ResponseActions. It also provides the access to the Detections, to the risk
+// of the Users and the Sessions and to the ResponseActions.
 type MainServiceServer interface {
 	// CreateDetectionRule creates a DetectionRule
 	CreateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error)
 	// GetDetectionRule retrieves a specific DetectionRule
 	GetDetectionRule(context.Context, *metav1.GetOptions) (*DetectionRule, error)
-	// UpdateDetectionRule updates a DetectionRule
+	// UpdateDetectionRule updates a DetectionRule. Its Detections that have not
+	// expired yet are RETIRED if the update changes its revision.
 	UpdateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error)
-	// DeleteDetectionRule deletes a DetectionRule. The Detections that it has
-	// already raised are kept but they no longer contribute to any risk.
+	// DeleteDetectionRule deletes a DetectionRule. Its Detections that have not
+	// expired yet are RETIRED and all its Detections are kept until they are
+	// removed by the retention.
 	DeleteDetectionRule(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error)
 	// ListDetectionRule lists DetectionRules
 	ListDetectionRule(context.Context, *ListDetectionRuleOptions) (*DetectionRuleList, error)
@@ -468,39 +478,45 @@ type MainServiceServer interface {
 	// create DetectionRules
 	ListDetectionRuleTemplate(context.Context, *ListDetectionRuleTemplateOptions) (*DetectionRuleTemplateList, error)
 	// PreviewDetectionRule evaluates a DetectionRule specification over a past
-	// time range exactly like the Cluster evaluates a DetectionRule, without
-	// storing anything, and returns the Detections that it would have raised
+	// time range as if the DetectionRule had been created at the start of the
+	// time range, without storing anything, and returns the Detections that it
+	// would have created
 	PreviewDetectionRule(context.Context, *PreviewDetectionRuleRequest) (*PreviewDetectionRuleResponse, error)
-	// GetDetection retrieves a specific Detection together with its Events
+	// GetDetection retrieves a specific Detection
 	GetDetection(context.Context, *metav1.GetOptions) (*Detection, error)
-	// ListDetection lists Detections, most recent first
+	// ListDetection lists Detections, most recently matched first
 	ListDetection(context.Context, *ListDetectionOptions) (*DetectionList, error)
-	// GetDetectionSummary returns aggregated statistics about the Detections of
-	// a time range
+	// ListDetectionEvent lists the Events of a Detection together with their
+	// logs
+	ListDetectionEvent(context.Context, *ListDetectionEventOptions) (*EventList, error)
+	// GetDetectionSummary returns aggregated statistics about the Detections
+	// that were first matched within a time range
 	GetDetectionSummary(context.Context, *GetDetectionSummaryRequest) (*GetDetectionSummaryResponse, error)
-	// ReviewDetection sets the review of one or more Detections. Either all of
-	// the Detections are updated or none of them.
-	ReviewDetection(context.Context, *ReviewDetectionRequest) (*DetectionList, error)
-	// GetEntityRisk retrieves the current risk of a User or a Session. Its level
-	// is unset if the User or the Session currently has no risk.
+	// TriageDetection updates the triage of one or more Detections. Either all
+	// of the Detections are updated or none of them.
+	TriageDetection(context.Context, *TriageDetectionRequest) (*TriageDetectionResponse, error)
+	// CreateDetection manually creates a Detection for a User or a Session (e.g.
+	// a User that is known to be compromised). The Detection raises the risk of
+	// the User or the Session until it expires or until its triage is CLOSED.
+	// The ResponsePolicies never respond to it.
+	CreateDetection(context.Context, *CreateDetectionRequest) (*Detection, error)
+	// GetEntityRisk retrieves the current risk of a User or a Session. Its score
+	// is 0 and its level is unset if the User or the Session currently has no
+	// risk.
 	GetEntityRisk(context.Context, *GetEntityRiskRequest) (*EntityRisk, error)
 	// ListEntityRisk lists the Users and the Sessions that currently have a
-	// risk, highest risk first
+	// risk, highest score first
 	ListEntityRisk(context.Context, *ListEntityRiskOptions) (*EntityRiskList, error)
-	// SetRiskOverride manually sets the risk level of a User or a Session until
-	// it expires. It only replaces the current Override, if any, if the request
-	// has its resource version.
-	SetRiskOverride(context.Context, *SetRiskOverrideRequest) (*EntityRisk, error)
-	// ClearRiskOverride removes the Override of a User or a Session, if any
-	ClearRiskOverride(context.Context, *ClearRiskOverrideRequest) (*EntityRisk, error)
 	// CreateResponsePolicy creates a ResponsePolicy
 	CreateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error)
 	// GetResponsePolicy retrieves a specific ResponsePolicy
 	GetResponsePolicy(context.Context, *metav1.GetOptions) (*ResponsePolicy, error)
-	// UpdateResponsePolicy updates a ResponsePolicy
+	// UpdateResponsePolicy updates a ResponsePolicy. Its ResponseActions that
+	// have not started to be applied are CANCELLED.
 	UpdateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error)
 	// DeleteResponsePolicy deletes a ResponsePolicy. The ResponseActions that it
-	// has already created are kept.
+	// has already created are kept. The ones that have not started to be
+	// applied are CANCELLED.
 	DeleteResponsePolicy(context.Context, *metav1.DeleteOptions) (*metav1.OperationResult, error)
 	// ListResponsePolicy lists ResponsePolicies
 	ListResponsePolicy(context.Context, *ListResponsePolicyOptions) (*ResponsePolicyList, error)
@@ -562,23 +578,23 @@ func (UnimplementedMainServiceServer) GetDetection(context.Context, *metav1.GetO
 func (UnimplementedMainServiceServer) ListDetection(context.Context, *ListDetectionOptions) (*DetectionList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListDetection not implemented")
 }
+func (UnimplementedMainServiceServer) ListDetectionEvent(context.Context, *ListDetectionEventOptions) (*EventList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionEvent not implemented")
+}
 func (UnimplementedMainServiceServer) GetDetectionSummary(context.Context, *GetDetectionSummaryRequest) (*GetDetectionSummaryResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetDetectionSummary not implemented")
 }
-func (UnimplementedMainServiceServer) ReviewDetection(context.Context, *ReviewDetectionRequest) (*DetectionList, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ReviewDetection not implemented")
+func (UnimplementedMainServiceServer) TriageDetection(context.Context, *TriageDetectionRequest) (*TriageDetectionResponse, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method TriageDetection not implemented")
+}
+func (UnimplementedMainServiceServer) CreateDetection(context.Context, *CreateDetectionRequest) (*Detection, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateDetection not implemented")
 }
 func (UnimplementedMainServiceServer) GetEntityRisk(context.Context, *GetEntityRiskRequest) (*EntityRisk, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetEntityRisk not implemented")
 }
 func (UnimplementedMainServiceServer) ListEntityRisk(context.Context, *ListEntityRiskOptions) (*EntityRiskList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListEntityRisk not implemented")
-}
-func (UnimplementedMainServiceServer) SetRiskOverride(context.Context, *SetRiskOverrideRequest) (*EntityRisk, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method SetRiskOverride not implemented")
-}
-func (UnimplementedMainServiceServer) ClearRiskOverride(context.Context, *ClearRiskOverrideRequest) (*EntityRisk, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method ClearRiskOverride not implemented")
 }
 func (UnimplementedMainServiceServer) CreateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateResponsePolicy not implemented")
@@ -805,6 +821,24 @@ func _MainService_ListDetection_Handler(srv interface{}, ctx context.Context, de
 	return interceptor(ctx, in, info, handler)
 }
 
+func _MainService_ListDetectionEvent_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDetectionEventOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListDetectionEvent(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListDetectionEvent_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListDetectionEvent(ctx, req.(*ListDetectionEventOptions))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _MainService_GetDetectionSummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(GetDetectionSummaryRequest)
 	if err := dec(in); err != nil {
@@ -823,20 +857,38 @@ func _MainService_GetDetectionSummary_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
-func _MainService_ReviewDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ReviewDetectionRequest)
+func _MainService_TriageDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(TriageDetectionRequest)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
 	if interceptor == nil {
-		return srv.(MainServiceServer).ReviewDetection(ctx, in)
+		return srv.(MainServiceServer).TriageDetection(ctx, in)
 	}
 	info := &grpc.UnaryServerInfo{
 		Server:     srv,
-		FullMethod: MainService_ReviewDetection_FullMethodName,
+		FullMethod: MainService_TriageDetection_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ReviewDetection(ctx, req.(*ReviewDetectionRequest))
+		return srv.(MainServiceServer).TriageDetection(ctx, req.(*TriageDetectionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_CreateDetection_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateDetectionRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).CreateDetection(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_CreateDetection_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).CreateDetection(ctx, req.(*CreateDetectionRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -873,42 +925,6 @@ func _MainService_ListEntityRisk_Handler(srv interface{}, ctx context.Context, d
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MainServiceServer).ListEntityRisk(ctx, req.(*ListEntityRiskOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_SetRiskOverride_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(SetRiskOverrideRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).SetRiskOverride(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_SetRiskOverride_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).SetRiskOverride(ctx, req.(*SetRiskOverrideRequest))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_ClearRiskOverride_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(ClearRiskOverrideRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).ClearRiskOverride(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_ClearRiskOverride_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).ClearRiskOverride(ctx, req.(*ClearRiskOverrideRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1209,12 +1225,20 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 			Handler:    _MainService_ListDetection_Handler,
 		},
 		{
+			MethodName: "ListDetectionEvent",
+			Handler:    _MainService_ListDetectionEvent_Handler,
+		},
+		{
 			MethodName: "GetDetectionSummary",
 			Handler:    _MainService_GetDetectionSummary_Handler,
 		},
 		{
-			MethodName: "ReviewDetection",
-			Handler:    _MainService_ReviewDetection_Handler,
+			MethodName: "TriageDetection",
+			Handler:    _MainService_TriageDetection_Handler,
+		},
+		{
+			MethodName: "CreateDetection",
+			Handler:    _MainService_CreateDetection_Handler,
 		},
 		{
 			MethodName: "GetEntityRisk",
@@ -1223,14 +1247,6 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListEntityRisk",
 			Handler:    _MainService_ListEntityRisk_Handler,
-		},
-		{
-			MethodName: "SetRiskOverride",
-			Handler:    _MainService_SetRiskOverride_Handler,
-		},
-		{
-			MethodName: "ClearRiskOverride",
-			Handler:    _MainService_ClearRiskOverride_Handler,
 		},
 		{
 			MethodName: "CreateResponsePolicy",

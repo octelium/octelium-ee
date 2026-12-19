@@ -11,6 +11,7 @@ package riskman
 import (
 	"context"
 	"database/sql"
+	"slices"
 	"testing"
 	"time"
 
@@ -24,10 +25,12 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rriskv1"
 	"github.com/octelium/octelium/cluster/common/celengine"
+	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/metadata"
 )
 
 var testBase = time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
@@ -50,12 +53,44 @@ func (c *fakeRiskC) ListResponsePolicy(ctx context.Context,
 
 type fakeCoreC struct {
 	rcorev1.ResourceServiceClient
-	users []*corev1.User
+	users    []*corev1.User
+	actors   []*corev1.User
+	sessions []*corev1.Session
 }
 
 func (c *fakeCoreC) ListUser(ctx context.Context,
 	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*corev1.UserList, error) {
 	return &corev1.UserList{Items: c.users}, nil
+}
+
+func isGetMatched(md *metav1.Metadata, req *rmetav1.GetOptions) bool {
+	if req.Uid != "" {
+		return md.Uid == req.Uid
+	}
+
+	return md.Name == req.Name
+}
+
+func (c *fakeCoreC) GetUser(ctx context.Context,
+	req *rmetav1.GetOptions, opts ...grpc.CallOption) (*corev1.User, error) {
+	for _, usr := range append(slices.Clone(c.users), c.actors...) {
+		if isGetMatched(usr.Metadata, req) {
+			return usr, nil
+		}
+	}
+
+	return nil, grpcutils.NotFound("")
+}
+
+func (c *fakeCoreC) GetSession(ctx context.Context,
+	req *rmetav1.GetOptions, opts ...grpc.CallOption) (*corev1.Session, error) {
+	for _, sess := range c.sessions {
+		if isGetMatched(sess.Metadata, req) {
+			return sess, nil
+		}
+	}
+
+	return nil, grpcutils.NotFound("")
 }
 
 type fakeOcteliumC struct {
@@ -90,11 +125,12 @@ func (c *fakeTailC) GetLogs(ctx context.Context,
 }
 
 type testServer struct {
-	ctx   context.Context
-	srv   *Server
-	riskC *fakeRiskC
-	coreC *fakeCoreC
-	tailC *fakeTailC
+	ctx    context.Context
+	srv    *Server
+	riskC  *fakeRiskC
+	coreC  *fakeCoreC
+	tailC  *fakeTailC
+	events map[*riskv1.Detection][]*riskv1.Event
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -107,10 +143,11 @@ func newTestServer(t *testing.T) *testServer {
 	})
 
 	ret := &testServer{
-		ctx:   context.Background(),
-		riskC: &fakeRiskC{},
-		coreC: &fakeCoreC{},
-		tailC: &fakeTailC{},
+		ctx:    context.Background(),
+		riskC:  &fakeRiskC{},
+		coreC:  &fakeCoreC{},
+		tailC:  &fakeTailC{},
+		events: make(map[*riskv1.Detection][]*riskv1.Event),
 	}
 
 	ret.srv = newServer(&fakeOcteliumC{
@@ -123,6 +160,33 @@ func newTestServer(t *testing.T) *testServer {
 	require.Nil(t, ret.srv.initDB(ret.ctx))
 
 	return ret
+}
+
+func (ts *testServer) newActorCtx(t *testing.T) context.Context {
+	t.Helper()
+
+	usr := &corev1.User{
+		Metadata: &metav1.Metadata{Uid: "uid-actor", Name: "actor"},
+		Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN},
+	}
+	sess := &corev1.Session{
+		Metadata: &metav1.Metadata{Uid: "uid-actor-sess", Name: "actor-sess"},
+		Status: &corev1.Session_Status{
+			UserRef: &metav1.ObjectReference{Uid: usr.Metadata.Uid, Name: usr.Metadata.Name},
+		},
+	}
+
+	if !slices.ContainsFunc(ts.coreC.sessions, func(item *corev1.Session) bool {
+		return item.Metadata.Uid == sess.Metadata.Uid
+	}) {
+		ts.coreC.actors = append(ts.coreC.actors, usr)
+		ts.coreC.sessions = append(ts.coreC.sessions, sess)
+	}
+
+	refBytes, err := pbutils.MarshalJSON(&metav1.ObjectReference{Uid: sess.Metadata.Uid, Name: sess.Metadata.Name}, false)
+	require.Nil(t, err)
+
+	return metadata.NewIncomingContext(ts.ctx, metadata.Pairs("x-octelium-session-ref", string(refBytes)))
 }
 
 func testRef(name string) *metav1.ObjectReference {
@@ -174,7 +238,7 @@ func (ts *testServer) insert(t *testing.T, records ...*eventRecord) {
 
 	tx, err := conn.BeginTx(ts.ctx, nil)
 	require.Nil(t, err)
-	require.Nil(t, ts.srv.insertEvents(ts.ctx, conn, records, ts.srv.lastExprID))
+	require.Nil(t, ts.srv.insertEvents(ts.ctx, conn, records, ts.srv.lastExprID, ts.srv.getIngestedAtLocked()))
 	require.Nil(t, tx.Commit())
 }
 
@@ -206,13 +270,17 @@ func (ts *testServer) evaluate(t *testing.T, spec *riskv1.DetectionRule_Spec, lo
 
 	require.Nil(t, riskutils.ValidateDetectionRuleSpec(spec))
 
-	m := newMerger(newTestRule("rule", spec), "", maxPreviewDetections, nil)
-	require.Nil(t, ts.srv.evaluate(ts.ctx, ts.srv.db, spec, nil, nil, lo, hi, m))
-	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, nil, m.changed))
+	matches, err := ts.srv.evaluate(ts.ctx, ts.srv.db, spec, nil, nil, lo, hi)
+	require.Nil(t, err, "%+v", err)
+
+	sw := newSweeper(newTestRule("rule", spec), "", lo, maxPreviewDetections, hi)
+	sw.run(matches)
+	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, nil, sw.touched))
 
 	var ret []*riskv1.Detection
-	for _, det := range m.changed {
+	for _, det := range sw.touched {
 		ret = append(ret, det.item)
+		ts.events[det.item] = det.events
 	}
 
 	return ret
@@ -224,7 +292,7 @@ func (ts *testServer) activate(t *testing.T, rule *riskv1.DetectionRule, from ti
 	require.Nil(t, ts.srv.withTx(ts.ctx, func(tx *sql.Tx) error {
 		return saveRuleState(ts.ctx, tx, &ruleState{
 			uid:              rule.Metadata.Uid,
-			revision:         getRevision(rule.Spec),
+			revision:         getRuleRevision(rule),
 			activeFrom:       from,
 			evaluatedThrough: from,
 		})
@@ -261,9 +329,37 @@ func getDetectionRef(det *detection) *metav1.ObjectReference {
 	}
 }
 
-func getEventIDs(det *riskv1.Detection) []string {
+func (ts *testServer) getEventIDs(det *riskv1.Detection) []string {
 	var ret []string
-	for _, ev := range det.Status.Events {
+	for _, ev := range ts.events[det] {
+		ret = append(ret, ev.Id)
+	}
+
+	return ret
+}
+
+func (ts *testServer) listEvents(t *testing.T, uid string) []*riskv1.Event {
+	t.Helper()
+
+	ret, err := ts.srv.listDetectionEvent(ts.ctx, &riskv1.ListDetectionEventOptions{
+		DetectionRef: &metav1.ObjectReference{Uid: uid},
+	})
+	require.Nil(t, err)
+	return ret.Items
+}
+
+func getIDs(events []*riskv1.Event) []string {
+	var ret []string
+	for _, ev := range events {
+		ret = append(ret, ev.Id)
+	}
+
+	return ret
+}
+
+func getRowEventIDs(det *detection) []string {
+	var ret []string
+	for _, ev := range det.events {
 		ret = append(ret, ev.Id)
 	}
 
@@ -315,59 +411,59 @@ func newTestRule(name string, spec *riskv1.DetectionRule_Spec) *riskv1.Detection
 	}
 }
 
-func allOf(items ...*riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_All_{
-			All: &riskv1.EventFilter_All{Of: items},
+func allOf(items ...*riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_All_{
+			All: &riskv1.DetectionRule_Spec_Condition_All{Of: items},
 		},
 	}
 }
 
-func anyOf(items ...*riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Any_{
-			Any: &riskv1.EventFilter_Any{Of: items},
+func anyOf(items ...*riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Any_{
+			Any: &riskv1.DetectionRule_Spec_Condition_Any{Of: items},
 		},
 	}
 }
 
-func notOf(item *riskv1.EventFilter) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Not{Not: item},
+func notOf(item *riskv1.DetectionRule_Spec_Condition) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Not{Not: item},
 	}
 }
 
-func kindOf(arg riskv1.Event_Kind) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Kind{Kind: arg},
+func kindOf(arg riskv1.Event_Kind) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Kind{Kind: arg},
 	}
 }
 
-func outcomeOf(arg riskv1.Event_Outcome) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_Outcome{Outcome: arg},
+func outcomeOf(arg riskv1.Event_Outcome) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_Outcome{Outcome: arg},
 	}
 }
 
-func networkOf(arg string) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_SourceNetwork{SourceNetwork: arg},
+func networkOf(arg string) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_SourceNetwork{SourceNetwork: arg},
 	}
 }
 
-func userOf(name string) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_UserRef{UserRef: testRef(name)},
+func userOf(name string) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_UserRef{UserRef: testRef(name)},
 	}
 }
 
-func groupOf(name string) *riskv1.EventFilter {
-	return &riskv1.EventFilter{
-		Type: &riskv1.EventFilter_GroupRef{GroupRef: testRef(name)},
+func groupOf(name string) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_GroupRef{GroupRef: testRef(name)},
 	}
 }
 
-func newAuthFilter(outcome riskv1.Event_Outcome) *riskv1.EventFilter {
+func newAuthFilter(outcome riskv1.Event_Outcome) *riskv1.DetectionRule_Spec_Condition {
 	return allOf(kindOf(riskv1.Event_AUTHENTICATION), outcomeOf(outcome))
 }
 
@@ -375,7 +471,7 @@ func newFailureThresholdSpec(min uint32) *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
 		Severity:          riskv1.Severity_HIGH,
 		MitreTechniqueIDs: []string{"T1110.001"},
-		Filter:            newAuthFilter(riskv1.Event_FAILURE),
+		Condition:         newAuthFilter(riskv1.Event_FAILURE),
 		Type: &riskv1.DetectionRule_Spec_Threshold_{
 			Threshold: &riskv1.DetectionRule_Spec_Threshold{
 				GroupBy:  []riskv1.Event_Field{riskv1.Event_USER},

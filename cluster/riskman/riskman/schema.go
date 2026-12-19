@@ -17,13 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "2"
-
-const refColumns = `user_uid VARCHAR, user_name VARCHAR,
-	session_uid VARCHAR, session_name VARCHAR,
-	device_uid VARCHAR, device_name VARCHAR,
-	service_uid VARCHAR, service_name VARCHAR,
-	source_ip VARCHAR`
+const schemaVersion = "3"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -87,96 +81,73 @@ var schemaQueries = []string{
 	scanned_through TIMESTAMP,
 	last_run_at TIMESTAMP,
 	last_run_duration_ms UINTEGER,
-	last_error VARCHAR
+	last_error VARCHAR,
+	match_id UINTEGER,
+	match_from TIMESTAMP,
+	dropped_count UBIGINT NOT NULL DEFAULT 0,
+	last_dropped_at TIMESTAMP
 )`,
 	`CREATE TABLE IF NOT EXISTS detection (
 	uid VARCHAR PRIMARY KEY,
-	name VARCHAR NOT NULL,
+	name VARCHAR NOT NULL UNIQUE,
 	resource_version VARCHAR NOT NULL,
 	last_resource_version VARCHAR,
-	created_at TIMESTAMP NOT NULL,
-	updated_at TIMESTAMP,
 	actor_ref VARCHAR,
 	actor_operation VARCHAR,
-	rule_uid VARCHAR NOT NULL,
-	rule_name VARCHAR NOT NULL,
+	created_at TIMESTAMP NOT NULL,
+	updated_at TIMESTAMP,
+	origin UTINYINT NOT NULL CHECK (origin IN (1, 2)),
+	rule_uid VARCHAR,
+	rule_name VARCHAR,
 	rule_version VARCHAR,
-	revision VARCHAR NOT NULL,
-	group_key VARCHAR NOT NULL,
-	severity UTINYINT NOT NULL,
+	revision VARCHAR,
+	group_key VARCHAR,
+	user_uid VARCHAR, user_name VARCHAR,
+	session_uid VARCHAR, session_name VARCHAR,
+	service_uid VARCHAR, service_name VARCHAR,
+	source_ip VARCHAR,
+	severity UTINYINT NOT NULL CHECK (severity BETWEEN 1 AND 4),
+	base_score UTINYINT NOT NULL CHECK (base_score BETWEEN 1 AND 100),
+	confidence UTINYINT CHECK (confidence BETWEEN 1 AND 100),
+	entity_kind UTINYINT CHECK (entity_kind IN (1, 2)),
 	mitre_techniques VARCHAR[],
-	` + refColumns + `,
-	first_event_at TIMESTAMP NOT NULL,
-	last_event_at TIMESTAMP NOT NULL,
+	anchor_at TIMESTAMP NOT NULL,
 	first_match_at TIMESTAMP NOT NULL,
 	last_match_at TIMESTAMP NOT NULL,
-	is_partial BOOLEAN NOT NULL,
-	risk_kind UTINYINT,
-	risk_uid VARCHAR,
-	risk_name VARCHAR,
-	risk_expires_at TIMESTAMP,
-	review_state UTINYINT NOT NULL,
-	review_reason VARCHAR,
-	review_user_uid VARCHAR,
-	review_user_name VARCHAR,
-	review_updated_at TIMESTAMP,
+	match_count UINTEGER NOT NULL CHECK (match_count > 0),
+	active_at TIMESTAMP,
+	expires_at TIMESTAMP NOT NULL,
+	decay_interval_us UBIGINT CHECK (decay_interval_us > 0),
+	merge_expires_at TIMESTAMP NOT NULL,
+	evidence UTINYINT NOT NULL CHECK (evidence IN (1, 2, 3)),
+	retired_reason UTINYINT CHECK (retired_reason IN (1, 2, 3)),
+	retired_at TIMESTAMP,
+	triage_status UTINYINT NOT NULL CHECK (triage_status IN (1, 2, 3)),
+	triage_verdict UTINYINT CHECK (triage_verdict IN (1, 2, 3, 4)),
+	triage_assignee_uid VARCHAR, triage_assignee_name VARCHAR,
+	triage_reason VARCHAR,
+	triage_user_uid VARCHAR, triage_user_name VARCHAR,
+	triage_updated_at TIMESTAMP,
+	closed_at TIMESTAMP,
+	responded_at TIMESTAMP,
+	dispatched_at TIMESTAMP,
+	responses BLOB,
+	actions BLOB,
 	body BLOB NOT NULL,
 	events BLOB,
-	event_count UTINYINT NOT NULL
+	CHECK ((retired_reason IS NULL) = (retired_at IS NULL)),
+	CHECK (origin = 2 OR (rule_uid IS NOT NULL AND revision IS NOT NULL AND group_key IS NOT NULL)),
+	CHECK (origin = 1 OR (rule_uid IS NULL AND entity_kind IS NOT NULL)),
+	CHECK (first_match_at <= last_match_at),
+	CHECK (expires_at > last_match_at),
+	CHECK (entity_kind IS NULL OR (entity_kind = 1 AND user_uid IS NOT NULL) OR
+		(entity_kind = 2 AND session_uid IS NOT NULL))
 )`,
 	`CREATE TABLE IF NOT EXISTS detection_feed (
 	seq UBIGINT PRIMARY KEY,
 	created_at TIMESTAMP NOT NULL,
 	event BLOB NOT NULL
 )`,
-	`CREATE TABLE IF NOT EXISTS entity_risk (
-	kind UTINYINT NOT NULL,
-	uid VARCHAR NOT NULL,
-	name VARCHAR,
-	user_uid VARCHAR, user_name VARCHAR,
-	level UTINYINT NOT NULL,
-	computed_level UTINYINT NOT NULL,
-	expires_at TIMESTAMP NOT NULL,
-	updated_at TIMESTAMP NOT NULL,
-	PRIMARY KEY (kind, uid)
-)`,
-	`CREATE TABLE IF NOT EXISTS risk_override (
-	kind UTINYINT NOT NULL,
-	uid VARCHAR NOT NULL,
-	name VARCHAR,
-	user_uid VARCHAR, user_name VARCHAR,
-	level UTINYINT NOT NULL,
-	reason VARCHAR NOT NULL,
-	actor_uid VARCHAR, actor_name VARCHAR,
-	created_at TIMESTAMP NOT NULL,
-	expires_at TIMESTAMP NOT NULL,
-	PRIMARY KEY (kind, uid)
-)`,
-	`CREATE TABLE IF NOT EXISTS response_episode (
-	policy_uid VARCHAR NOT NULL,
-	policy_revision VARCHAR NOT NULL,
-	entity_key VARCHAR NOT NULL,
-	prefix VARCHAR NOT NULL,
-	user_uid VARCHAR, user_name VARCHAR,
-	session_uid VARCHAR, session_name VARCHAR,
-	action_state UTINYINT NOT NULL,
-	action_count UINTEGER NOT NULL,
-	started_at TIMESTAMP NOT NULL,
-	ended_at TIMESTAMP,
-	is_done BOOLEAN NOT NULL
-)`,
-	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS risk_duration_ms UBIGINT`,
-	`ALTER TABLE response_episode ADD COLUMN IF NOT EXISTS effect_mask UTINYINT`,
-	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS is_retracted BOOLEAN DEFAULT false`,
-	`ALTER TABLE risk_override ADD COLUMN IF NOT EXISTS resource_version VARCHAR DEFAULT '0'`,
-	`ALTER TABLE detection ADD COLUMN IF NOT EXISTS mitre_techniques VARCHAR[]`,
-	`ALTER TABLE detection DROP COLUMN IF EXISTS category`,
-	`ALTER TABLE event DROP COLUMN IF EXISTS action`,
-	`ALTER TABLE event DROP COLUMN IF EXISTS target`,
-	`ALTER TABLE event ADD COLUMN IF NOT EXISTS seq UBIGINT`,
-	`ALTER TABLE event ADD COLUMN IF NOT EXISTS expr_through UINTEGER`,
-	`ALTER TABLE rule_state ADD COLUMN IF NOT EXISTS match_id UINTEGER`,
-	`ALTER TABLE rule_state ADD COLUMN IF NOT EXISTS match_from TIMESTAMP`,
 	`CREATE TABLE IF NOT EXISTS match_expr (
 	id UINTEGER PRIMARY KEY,
 	expression VARCHAR NOT NULL,
@@ -187,14 +158,35 @@ var schemaQueries = []string{
 	ts TIMESTAMP NOT NULL,
 	expr UINTEGER NOT NULL
 )`,
+	`CREATE OR REPLACE MACRO detection_state(evidence, triage_status, retired_reason, expires_at, now) AS
+	CASE
+		WHEN evidence = 3 THEN 5
+		WHEN triage_status = 3 THEN 4
+		WHEN retired_reason IS NOT NULL THEN 6
+		WHEN now >= expires_at THEN 3
+		WHEN evidence = 2 THEN 2
+		ELSE 1
+	END`,
+	`CREATE OR REPLACE MACRO decay_steps(last_match_at, decay_interval_us, now) AS
+	CASE WHEN decay_interval_us IS NULL THEN 0
+	ELSE greatest(0, epoch_us(now) - epoch_us(last_match_at)) // CAST(decay_interval_us AS BIGINT) END`,
+	`CREATE OR REPLACE MACRO detection_score(base_score, last_match_at, decay_interval_us, now) AS
+	greatest(1, CAST(base_score AS BIGINT) - 25 * decay_steps(last_match_at, decay_interval_us, now))`,
+	`CREATE OR REPLACE MACRO detection_score_expires_at(base_score, last_match_at, decay_interval_us, expires_at, now) AS
+	CASE
+		WHEN decay_interval_us IS NULL OR detection_score(base_score, last_match_at, decay_interval_us, now) <= 1
+		THEN expires_at
+		ELSE least(expires_at, make_timestamp(CAST(epoch_us(last_match_at) +
+			CAST(decay_interval_us AS BIGINT) * (decay_steps(last_match_at, decay_interval_us, now) + 1) AS BIGINT)))
+	END`,
 }
 
 var schemaTables = []string{
 	"event", "source_state", "coverage_gap", "session_location", "dim_user", "rule_state", "detection",
-	"detection_feed", "entity_risk", "risk_override", "response_episode", "match_expr", "event_match",
+	"detection_feed", "match_expr", "event_match",
 }
 
-var legacyTables = []string{"detection_state", "match", "signal"}
+var legacyTables = []string{"detection_state", "match", "signal", "entity_risk", "risk_override", "response_episode"}
 
 func (s *Server) initDB(ctx context.Context) error {
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -215,7 +207,18 @@ func (s *Server) initDB(ctx context.Context) error {
 
 	switch version {
 	case schemaVersion:
-	case "", "1":
+	case "":
+		hasTables, err := hasSchemaTables(ctx, tx)
+		if err != nil {
+			return err
+		}
+		if hasTables {
+			return errors.Errorf("The RiskMan database has tables but no schema version")
+		}
+		if err := resetDB(ctx, tx); err != nil {
+			return err
+		}
+	case "1", "2":
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}
@@ -234,12 +237,30 @@ func (s *Server) initDB(ctx context.Context) error {
 		return err
 	}
 
+	var lastIngestedAt sql.NullTime
+	if err := tx.QueryRowContext(ctx, `SELECT MAX(ingested_at) FROM event`).Scan(&lastIngestedAt); err != nil {
+		return err
+	}
+
 	if err := tx.Commit(); err != nil {
 		return err
 	}
 	s.feedEpoch = feedEpoch
 
+	s.exprMu.Lock()
+	s.lastIngestedAt = lastIngestedAt.Time
+	s.exprMu.Unlock()
+
 	return s.loadExprs(ctx)
+}
+
+func hasSchemaTables(ctx context.Context, tx *sql.Tx) (bool, error) {
+	var ret bool
+	err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) > 0 FROM duckdb_tables() WHERE schema_name = 'main' AND list_contains(?, table_name)`,
+		slices.Concat(schemaTables, legacyTables)).Scan(&ret)
+
+	return ret, err
 }
 
 func resetDB(ctx context.Context, tx *sql.Tx) error {

@@ -32,7 +32,7 @@ func TestRunRule(t *testing.T) {
 	state := ts.getRuleState(t, uid)
 	assert.Equal(t, testBase, state.evaluatedThrough)
 	assert.Equal(t, testBase, state.activeFrom)
-	assert.Equal(t, getRevision(rule.Spec), state.revision)
+	assert.Equal(t, getRuleRevision(rule), state.revision)
 
 	for i := range 3 {
 		ts.insert(t, newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
@@ -51,11 +51,13 @@ func TestRunRule(t *testing.T) {
 	detections := ts.getDetections(t, uid)
 	require.Len(t, detections, 1)
 	det := detections[0].item
-	assert.Equal(t, getRevision(rule.Spec), detections[0].revision)
+	assert.Equal(t, getRuleRevision(rule), detections[0].revision)
 	assert.Equal(t, uint32(3), det.Status.GetThreshold().Count)
-	assert.Equal(t, testBase, det.Status.FirstEventAt.AsTime())
-	assert.Equal(t, testBase.Add(7*time.Minute), det.Status.LastEventAt.AsTime())
-	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, det.Status.Review.State)
+	assert.Equal(t, testBase.Add(2*time.Minute), det.Status.FirstMatchAt.AsTime())
+	assert.Equal(t, testBase.Add(7*time.Minute), det.Status.LastMatchAt.AsTime())
+	assert.Equal(t, testBase.Add(5*time.Minute), det.Status.GetThreshold().WindowStartAt.AsTime())
+	assert.Equal(t, uint32(4), det.Status.MatchCount)
+	assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, det.Status.Triage.Status)
 	assert.Equal(t, rule.Metadata.ResourceVersion, det.Status.DetectionRuleRef.ResourceVersion)
 	assert.Equal(t, now, det.Metadata.CreatedAt.AsTime())
 	assert.Nil(t, det.Metadata.UpdatedAt)
@@ -71,12 +73,13 @@ func TestRunRule(t *testing.T) {
 	ts.run(t, rule, now.Add(2*time.Minute))
 	detections = ts.getDetections(t, uid)
 	require.Len(t, detections, 1)
-	assert.Equal(t, uint32(4), detections[0].item.Status.GetThreshold().Count)
+	assert.Equal(t, uint32(3), detections[0].item.Status.GetThreshold().Count)
+	assert.Equal(t, uint32(5), detections[0].item.Status.MatchCount)
+	assert.Equal(t, testBase.Add(90*time.Second), detections[0].item.Status.FirstMatchAt.AsTime())
+	assert.Equal(t, testBase.Add(2*time.Minute), detections[0].anchorAt)
 	assert.Equal(t, det.Metadata.ResourceVersion, detections[0].item.Metadata.LastResourceVersion)
 	assert.NotNil(t, detections[0].item.Metadata.UpdatedAt)
-	full, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: det.Metadata.Uid})
-	require.Nil(t, err)
-	assert.Len(t, full.Status.Events, 7)
+	assert.Len(t, ts.listEvents(t, det.Metadata.Uid), 3)
 
 	for i := range 3 {
 		ts.insert(t, newTestAuth(testBase.Add(3*time.Hour+time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
@@ -107,7 +110,7 @@ func TestRunRuleOngoing(t *testing.T) {
 	detections := ts.getDetections(t, uid)
 	require.Len(t, detections, 3)
 	for i, det := range detections {
-		assert.Equal(t, testBase.Add(time.Duration(2+60*i)*time.Minute), det.firstMatchAt)
+		assert.Equal(t, testBase.Add(time.Duration(2+60*i)*time.Minute), det.item.Status.FirstMatchAt.AsTime())
 	}
 }
 
@@ -144,40 +147,22 @@ func TestRunRuleActivation(t *testing.T) {
 	assert.Len(t, ts.getDetections(t, uid), 1)
 }
 
-func TestGetRevision(t *testing.T) {
-	spec := newFailureThresholdSpec(3)
-	revision := getRevision(spec)
+func TestGetRuleRevision(t *testing.T) {
+	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	assert.Equal(t, rule.Metadata.Uid, getRuleRevision(rule))
 
-	spec.Severity = riskv1.Severity_LOW
-	spec.MitreTechniqueIDs = []string{"T1078"}
-	spec.IsDisabled = true
-	spec.Risk = &riskv1.DetectionRule_Spec_Risk{}
-	spec.MergePeriod = minutes(10)
-	assert.Equal(t, revision, getRevision(spec))
+	rule.Status = &riskv1.DetectionRule_Status{}
+	assert.Equal(t, rule.Metadata.Uid, getRuleRevision(rule))
 
-	filter := spec.Filter
-	spec.Filter = allOf(filter, &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: "true"}})
-	withMatch := getRevision(spec)
-	assert.NotEqual(t, revision, withMatch)
-	spec.Filter.GetAll().Of[1] = &riskv1.EventFilter{Type: &riskv1.EventFilter_Match{Match: "false"}}
-	assert.NotEqual(t, withMatch, getRevision(spec))
-
-	spec.Filter = filter
-	assert.Equal(t, revision, getRevision(spec))
-	spec.GetThreshold().MinCount = 4
-	assert.NotEqual(t, revision, getRevision(spec))
-
-	travel := newTravelSpec()
-	revision = getRevision(travel)
-	travel.Risk = &riskv1.DetectionRule_Spec_Risk{Target: riskv1.EntityRisk_SESSION}
-	assert.NotEqual(t, revision, getRevision(travel))
+	rule.Status.Revision = "rev-2"
+	assert.Equal(t, "rev-2", getRuleRevision(rule))
 }
 
 func TestRunRuleRevision(t *testing.T) {
 	ts := newTestServer(t)
 	rule := newTestRule("failures", newFailureThresholdSpec(2))
 	uid := rule.Metadata.Uid
-	oldRevision := getRevision(rule.Spec)
+	oldRevision := getRuleRevision(rule)
 
 	ts.activate(t, rule, testBase)
 	for _, offset := range []time.Duration{1, 6, 7} {
@@ -190,7 +175,8 @@ func TestRunRuleRevision(t *testing.T) {
 
 	rule.Spec.Severity = riskv1.Severity_CRITICAL
 	rule.Spec.GetThreshold().Window = minutes(10)
-	newRevision := getRevision(rule.Spec)
+	rule.Status = &riskv1.DetectionRule_Status{Revision: "rev-2"}
+	newRevision := getRuleRevision(rule)
 
 	ts.setWatermarks(t, testBase.Add(21*time.Minute))
 	ts.run(t, rule, testBase.Add(21*time.Minute))
@@ -273,7 +259,7 @@ func TestRunRuleWatermark(t *testing.T) {
 	ts := newTestServer(t)
 	auth := newTestRule("auth", newFailureThresholdSpec(1))
 	mixed := newTestRule("mixed", newFailureThresholdSpec(1))
-	mixed.Spec.Filter = nil
+	mixed.Spec.Condition = nil
 
 	for _, rule := range []*riskv1.DetectionRule{auth, mixed} {
 		ts.activate(t, rule, testBase)
@@ -346,7 +332,7 @@ func TestSchedule(t *testing.T) {
 	assert.NotEmpty(t, state.lastError)
 	assert.True(t, state.evaluatedThrough.IsZero())
 
-	revision := getRevision(invalid.Spec)
+	revision := getRuleRevision(invalid)
 	assert.Equal(t, 1, ts.srv.attempts[invalid.Metadata.Uid].failures)
 	assert.False(t, ts.srv.isDue(invalid.Metadata.Uid, revision, now))
 	assert.True(t, ts.srv.isDue(invalid.Metadata.Uid, revision, now.Add(time.Hour)))
@@ -396,14 +382,14 @@ func TestScheduleCatchUp(t *testing.T) {
 		assert.Equal(t, testBase.Add(time.Duration(day+1)*24*time.Hour), ts.getRuleState(t, rule.Metadata.Uid).evaluatedThrough)
 		assert.Len(t, ts.getDetections(t, rule.Metadata.Uid), day+1)
 	}
-	assert.False(t, ts.srv.isDue(rule.Metadata.Uid, getRevision(rule.Spec), now))
+	assert.False(t, ts.srv.isDue(rule.Metadata.Uid, getRuleRevision(rule), now))
 }
 
 func TestRunRuleUsers(t *testing.T) {
 	ts := newTestServer(t)
 
 	spec := newFailureThresholdSpec(1)
-	spec.Filter = groupOf("admins")
+	spec.Condition = groupOf("admins")
 	rule := newTestRule("admins", spec)
 
 	ts.run(t, rule, testBase)
@@ -434,7 +420,7 @@ func TestCleanup(t *testing.T) {
 	}
 
 	rule := newTestRule("failures", newFailureThresholdSpec(1))
-	for _, at := range []time.Time{now.Add(-91 * 24 * time.Hour), now.Add(-89 * 24 * time.Hour)} {
+	for _, at := range []time.Time{now.Add(-92 * 24 * time.Hour), now.Add(-89 * 24 * time.Hour)} {
 		ts.activate(t, rule, at.Add(-time.Minute))
 		ts.insert(t, newTestAuth(at, "bob", riskv1.Event_FAILURE, ""))
 		ts.setWatermarks(t, at.Add(time.Minute))
@@ -527,32 +513,41 @@ func TestRunRuleReviewed(t *testing.T) {
 		ts.run(t, rule, now)
 	}
 
-	review := func(det *detection, state riskv1.Detection_Status_Review_State) {
-		_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
-			DetectionRefs: []*metav1.ObjectReference{getDetectionRef(det)},
-			State:         state,
-		}, testBase.Add(5*time.Minute))
+	triage := func(det *detection, req *riskv1.TriageDetectionRequest) {
+		req.DetectionRefs = []*metav1.ObjectReference{getDetectionRef(det)}
+		_, err := ts.srv.triageDetection(ts.newActorCtx(t), req, testBase.Add(5*time.Minute))
 		require.Nil(t, err)
 	}
 
 	run(0)
 	detections := ts.getDetections(t, uid)
 	require.Len(t, detections, 1)
-	review(detections[0], riskv1.Detection_Status_Review_FALSE_POSITIVE)
+	triage(detections[0], &riskv1.TriageDetectionRequest{
+		Status:  riskv1.Detection_Status_Triage_CLOSED,
+		Verdict: riskv1.Detection_Status_Triage_FALSE_POSITIVE,
+		Reason:  "test",
+	})
 
 	run(10 * time.Minute)
 	detections = ts.getDetections(t, uid)
 	require.Len(t, detections, 2)
-	assert.Equal(t, riskv1.Detection_Status_Review_FALSE_POSITIVE, detections[0].item.Status.Review.State)
-	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, detections[1].item.Status.Review.State)
-	review(detections[1], riskv1.Detection_Status_Review_ACKNOWLEDGED)
+	assert.Equal(t, riskv1.Detection_Status_Triage_FALSE_POSITIVE, detections[0].item.Status.Triage.Verdict)
+	assert.Equal(t, riskv1.Detection_Status_CLOSED, detections[0].getState(testBase.Add(15*time.Minute)))
+	assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, detections[1].item.Status.Triage.Status)
+	triage(detections[1], &riskv1.TriageDetectionRequest{
+		Status: riskv1.Detection_Status_Triage_INVESTIGATING,
+	})
 
 	run(20 * time.Minute)
-	require.Len(t, ts.getDetections(t, uid), 2)
+	detections = ts.getDetections(t, uid)
+	require.Len(t, detections, 2)
+	assert.Equal(t, uint32(2), detections[1].item.Status.MatchCount)
 
 	ts.insert(t, newTestAuth(testBase.Add(90*time.Second), "alice", riskv1.Event_FAILURE, ""))
 	ts.run(t, rule, testBase.Add(25*time.Minute))
-	assert.Len(t, ts.getDetections(t, uid), 2)
+	detections = ts.getDetections(t, uid)
+	assert.Len(t, detections, 2)
+	assert.Equal(t, uint32(1), detections[0].item.Status.MatchCount)
 }
 
 func TestRunRuleReactivation(t *testing.T) {
@@ -572,7 +567,7 @@ func TestRunRuleReactivation(t *testing.T) {
 	ts.run(t, rule, testBase.Add(5*time.Minute))
 	require.Len(t, ts.getDetections(t, uid), 1)
 
-	require.Nil(t, ts.srv.cleanupRuleStates(ts.ctx, map[string]bool{}, testBase.Add(5*time.Minute)))
+	require.Nil(t, ts.srv.cleanupRuleStates(ts.ctx, nil))
 	insert(30 * time.Minute)
 	ts.run(t, rule, testBase.Add(90*time.Minute).Add(ts.srv.lateness))
 
@@ -581,7 +576,7 @@ func TestRunRuleReactivation(t *testing.T) {
 	ts.run(t, rule, testBase.Add(95*time.Minute))
 	detections := ts.getDetections(t, uid)
 	require.Len(t, detections, 2)
-	assert.Equal(t, testBase.Add(92*time.Minute), detections[1].firstMatchAt)
+	assert.Equal(t, testBase.Add(92*time.Minute), detections[1].item.Status.FirstMatchAt.AsTime())
 }
 
 func TestRunRuleRiskEdited(t *testing.T) {
@@ -590,7 +585,7 @@ func TestRunRuleRiskEdited(t *testing.T) {
 	spec := newFailureThresholdSpec(3)
 	spec.Risk = &riskv1.DetectionRule_Spec_Risk{
 		Target:   riskv1.EntityRisk_USER,
-		Duration: minutes(5),
+		Duration: minutes(15),
 	}
 	rule := newTestRule("failures", spec)
 	ts.activate(t, rule, testBase)
@@ -603,7 +598,7 @@ func TestRunRuleRiskEdited(t *testing.T) {
 
 	detections := ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 1)
-	assert.Equal(t, testBase.Add(8*time.Minute), detections[0].item.Status.Risk.ExpiresAt.AsTime())
+	assert.Equal(t, testBase.Add(18*time.Minute), detections[0].item.Status.ExpiresAt.AsTime())
 
 	rule.Spec.Risk = nil
 	ts.insert(t, newTestAuth(testBase.Add(5*time.Minute), "alice", riskv1.Event_FAILURE, ""))
@@ -612,8 +607,8 @@ func TestRunRuleRiskEdited(t *testing.T) {
 
 	detections = ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 1)
-	assert.Equal(t, testBase.Add(5*time.Minute), detections[0].item.Status.LastEventAt.AsTime())
-	assert.Equal(t, testBase.Add(10*time.Minute), detections[0].item.Status.Risk.ExpiresAt.AsTime())
+	assert.Equal(t, testBase.Add(5*time.Minute), detections[0].item.Status.LastMatchAt.AsTime())
+	assert.Equal(t, testBase.Add(20*time.Minute), detections[0].item.Status.ExpiresAt.AsTime())
 }
 
 func TestRunRuleLimitWarning(t *testing.T) {
@@ -654,11 +649,14 @@ func TestSyncUsersMany(t *testing.T) {
 	}
 	require.Nil(t, ts.srv.syncUsers(ts.ctx))
 
-	users, err := ts.srv.getDimUsers(ts.ctx)
-	require.Nil(t, err)
-	for _, usr := range users {
-		delete(names, usr.name)
-	}
+	require.Nil(t, queryRows(ts.ctx, ts.srv.db, `SELECT name FROM dim_user`, nil, func(row rowScanner) error {
+		var name string
+		if err := row.Scan(&name); err != nil {
+			return err
+		}
+		delete(names, name)
+		return nil
+	}))
 	assert.Len(t, names, 0)
 }
 
@@ -681,13 +679,13 @@ func TestRunRuleRetracted(t *testing.T) {
 		ts.run(t, rule, testBase.Add(offset*time.Minute))
 	}
 	getRisks := func(offset time.Duration) []string {
-		risks, err := listEntityRisks(ts.ctx, ts.srv.db, `expires_at > $1 ORDER BY uid`,
-			[]any{testBase.Add(offset * time.Minute)})
+		risks, err := ts.srv.listEntityRisk(ts.ctx, &riskv1.ListEntityRiskOptions{}, testBase.Add(offset*time.Minute))
 		require.Nil(t, err)
 		var ret []string
-		for _, risk := range risks {
-			ret = append(ret, risk.uid)
+		for _, risk := range risks.Items {
+			ret = append(ret, risk.EntityRef.Uid)
 		}
+		slices.Sort(ret)
 		return ret
 	}
 
@@ -708,9 +706,11 @@ func TestRunRuleRetracted(t *testing.T) {
 		}
 		return ret
 	}
-	_, err := ts.srv.reviewDetection(ts.ctx, &riskv1.ReviewDetectionRequest{
+	_, err := ts.srv.triageDetection(ts.newActorCtx(t), &riskv1.TriageDetectionRequest{
 		DetectionRefs: []*metav1.ObjectReference{getDetectionRef(byUser()["carol"])},
-		State:         riskv1.Detection_Status_Review_TRUE_POSITIVE,
+		Status:        riskv1.Detection_Status_Triage_CLOSED,
+		Verdict:       riskv1.Detection_Status_Triage_TRUE_POSITIVE,
+		Reason:        "test",
 	}, testBase.Add(6*time.Minute))
 	require.Nil(t, err)
 	before := byUser()
@@ -723,13 +723,15 @@ func TestRunRuleRetracted(t *testing.T) {
 	after := byUser()
 	require.Len(t, after, 4)
 	for _, user := range users {
-		assert.Equal(t, user == "alice", after[user].item.Status.IsRetracted, user)
+		assert.Equal(t, user == "alice", after[user].isRetracted, user)
 		assert.Equal(t, before[user].item.Metadata.Uid, after[user].item.Metadata.Uid)
 	}
+	assert.Equal(t, riskv1.Detection_Status_RETRACTED, after["alice"].getState(testBase.Add(7*time.Minute)))
 	assert.NotEqual(t, before["alice"].item.Metadata.ResourceVersion, after["alice"].item.Metadata.ResourceVersion)
-	assert.Equal(t, riskv1.Detection_Status_Review_OPEN, after["alice"].item.Status.Review.State)
+	assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, after["alice"].item.Status.Triage.Status)
+	assert.True(t, pbutils.IsEqual(before["carol"].item, after["carol"].item))
 	assert.True(t, pbutils.IsEqual(before["dave"].item, after["dave"].item))
-	assert.Equal(t, []string{"uid-bob", "uid-carol", "uid-dave"}, getRisks(7))
+	assert.Equal(t, []string{"uid-bob", "uid-dave"}, getRisks(7))
 
 	var eventBytes []byte
 	require.Nil(t, ts.srv.db.QueryRow(`SELECT event FROM detection_feed ORDER BY seq DESC LIMIT 1`).Scan(&eventBytes))
@@ -738,27 +740,28 @@ func TestRunRuleRetracted(t *testing.T) {
 	newItem, oldItem := &riskv1.Detection{}, &riskv1.Detection{}
 	require.Nil(t, event.GetUpdate().NewItem.UnmarshalTo(newItem))
 	require.Nil(t, event.GetUpdate().OldItem.UnmarshalTo(oldItem))
-	assert.True(t, pbutils.IsEqual(after["alice"].item, newItem))
-	assert.True(t, pbutils.IsEqual(before["alice"].item, oldItem))
+	assert.True(t, pbutils.IsEqual(after["alice"].getProto(testBase.Add(7*time.Minute)), newItem))
+	assert.True(t, pbutils.IsEqual(before["alice"].getProto(testBase.Add(7*time.Minute)), oldItem))
 
 	insert("alice", riskv1.Event_FAILURE, 8, 9, 10)
 	insert("alice", riskv1.Event_SUCCESS, 11)
 	run(12)
 	detections = ts.getDetections(t, uid)
 	require.Len(t, detections, 5)
-	assert.True(t, pbutils.IsEqual(after["alice"].item, detections[slices.IndexFunc(detections, func(det *detection) bool {
-		return det.item.Metadata.Uid == after["alice"].item.Metadata.Uid
-	})].item))
-	assert.Equal(t, testBase.Add(11*time.Minute), detections[4].firstMatchAt)
-	assert.False(t, detections[4].item.Status.IsRetracted)
-	assert.Len(t, getRisks(12), 4)
+	assert.True(t, pbutils.IsEqual(after["alice"].getProto(testBase.Add(12*time.Minute)),
+		detections[slices.IndexFunc(detections, func(det *detection) bool {
+			return det.item.Metadata.Uid == after["alice"].item.Metadata.Uid
+		})].getProto(testBase.Add(12*time.Minute))))
+	assert.Equal(t, testBase.Add(11*time.Minute), detections[4].item.Status.FirstMatchAt.AsTime())
+	assert.False(t, detections[4].isRetracted)
+	assert.Equal(t, []string{"uid-alice", "uid-bob", "uid-dave"}, getRisks(12))
 }
 
 func TestRunRuleRetractedUsers(t *testing.T) {
 	ts := newTestServer(t)
 
 	spec := newBruteForceSpec()
-	spec.Filter = groupOf("admins")
+	spec.Condition = groupOf("admins")
 	rule := newTestRule("brute-force", spec)
 	ts.activate(t, rule, testBase)
 
@@ -784,5 +787,5 @@ func TestRunRuleRetractedUsers(t *testing.T) {
 
 	detections := ts.getDetections(t, rule.Metadata.Uid)
 	require.Len(t, detections, 1)
-	assert.False(t, detections[0].item.Status.IsRetracted)
+	assert.False(t, detections[0].isRetracted)
 }
