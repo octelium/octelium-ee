@@ -15,16 +15,16 @@ require (
 	github.com/go-resty/resty/v2 v2.17.2
 	github.com/golang-jwt/jwt/v5 v5.3.0
 	github.com/octelium/octelium/apis v0.55.0
-	github.com/octelium/octelium/cluster/common v0.0.0-20261215082145-ee5cee762a0d
-	github.com/octelium/octelium/cluster/e2e v0.0.0-20261215082145-ee5cee762a0d
-	github.com/octelium/octelium/octelium-go v0.55.1-0.20261215082145-ee5cee762a0d
-	github.com/octelium/octelium/pkg v0.0.0-20261215082145-ee5cee762a0d
+	github.com/octelium/octelium/cluster/common v0.0.0-20261219125202-9ff49facec42
+	github.com/octelium/octelium/cluster/e2e v0.0.0-20261219125202-9ff49facec42
+	github.com/octelium/octelium/octelium-go v0.55.1-0.20261219125202-9ff49facec42
+	github.com/octelium/octelium/pkg v0.0.0-20261219125202-9ff49facec42
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/pdata v1.71.0
 	go.uber.org/zap v1.28.0
 	google.golang.org/api v0.278.0
-	google.golang.org/grpc v1.85.0
+	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	k8s.io/api v0.37.2
 	k8s.io/apimachinery v0.37.2
@@ -35,7 +35,7 @@ require (
 	cloud.google.com/go v0.123.0 // indirect
 	cloud.google.com/go/auth v0.20.0 // indirect
 	cloud.google.com/go/auth/oauth2adapt v0.2.8 // indirect
-	cloud.google.com/go/compute/metadata v0.9.0 // indirect
+	cloud.google.com/go/compute/metadata v0.10.0 // indirect
 	cloud.google.com/go/iam v1.7.0 // indirect
 	cloud.google.com/go/longrunning v0.9.0 // indirect
 	filippo.io/edwards25519 v1.1.1 // indirect
@@ -122,8 +122,8 @@ require (
 	github.com/nats-io/nats.go v1.46.1 // indirect
 	github.com/nats-io/nkeys v0.4.11 // indirect
 	github.com/nats-io/nuid v1.0.1 // indirect
-	github.com/octelium/octelium/client/common v0.0.0-20261215082145-ee5cee762a0d // indirect
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261215082145-ee5cee762a0d // indirect
+	github.com/octelium/octelium/client/common v0.0.0-20261219125202-9ff49facec42 // indirect
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261219125202-9ff49facec42 // indirect
 	github.com/openai/openai-go/v3 v3.2.0 // indirect
 	github.com/paulmach/orb v0.11.1 // indirect
 	github.com/philhofer/fwd v1.2.0 // indirect
@@ -164,14 +164,14 @@ require (
 	go.uber.org/multierr v1.11.0 // indirect
 	go.yaml.in/yaml/v2 v2.4.4 // indirect
 	go.yaml.in/yaml/v3 v3.0.6 // indirect
-	golang.org/x/crypto v0.59.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/exp v0.0.0-20250711185948-6ae5c78190dc // indirect
-	golang.org/x/net v0.62.0 // indirect
+	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
 	golang.org/x/sync v0.25.0 // indirect
-	golang.org/x/sys v0.50.0 // indirect
-	golang.org/x/term v0.48.0 // indirect
-	golang.org/x/text v0.44.0 // indirect
+	golang.org/x/sys v0.51.0 // indirect
+	golang.org/x/term v0.49.0 // indirect
+	golang.org/x/text v0.45.0 // indirect
 	golang.org/x/time v0.16.0 // indirect
 	golang.zx2c4.com/wintun v0.0.0-20230126152724-0fa3db229ce2 // indirect
 	golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee // indirect
