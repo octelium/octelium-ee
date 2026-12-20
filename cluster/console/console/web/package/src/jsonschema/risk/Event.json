@@ -122,6 +122,17 @@
                     "title": "Flag",
                     "description": "Flag is a mode-specific property of the logged operation"
                 },
+                "serviceCriticality": {
+                    "enum": [
+                        "CRITICALITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Criticality"
+                },
                 "accessLog": {
                     "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog",
                     "additionalProperties": false,
@@ -337,6 +348,17 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream",
                     "additionalProperties": false,
                     "description": "Upstream is the upstream information of the request. It is currently only set for the HTTP-based requests whose Config has a Failover."
+                },
+                "serviceCriticality": {
+                    "enum": [
+                        "CRITICALITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Criticality"
                 }
             },
             "additionalProperties": false,

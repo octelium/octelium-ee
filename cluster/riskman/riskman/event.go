@@ -73,6 +73,10 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		SourceIP:     common.GetNetwork().GetForwardedClientIP(),
 	}
 
+	if _, ok := corev1.Service_Spec_Criticality_name[int32(common.ServiceCriticality)]; ok {
+		ev.ServiceCriticality = common.ServiceCriticality
+	}
+
 	if ev.SourceIP == "" {
 		ev.SourceIP = common.GetNetwork().GetDownstream().GetIp()
 	}

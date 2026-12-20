@@ -2807,6 +2807,17 @@
                 "region": {
                     "type": "string",
                     "description": "Region explicitly sets the Region name in which the Service is deployed. By default, a Service is deployed in the \"default\" Region."
+                },
+                "criticality": {
+                    "enum": [
+                        "CRITICALITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Criticality"
                 }
             },
             "additionalProperties": false,
@@ -7220,6 +7231,16 @@
                 "disableQuery": {
                     "type": "boolean",
                     "description": "DisableQuery disables recording the statement text of the query and prepare statement commands in the access logs. The access log entries themselves are still recorded without the statement text. This is recommended for databases whose statements routinely embed credentials or other sensitive values."
+                },
+                "statementMode": {
+                    "enum": [
+                        "STATEMENT_MODE_UNSET",
+                        "ENABLED",
+                        "DISABLED"
+                    ],
+                    "type": "string",
+                    "title": "Statement Mode",
+                    "description": "StatementMode sets whether the SQL statements of the query and prepare statement commands are parsed to record their information (i.e. their verb, tables and whether they have a WHERE clause) in the access logs"
                 }
             },
             "additionalProperties": false,
@@ -7362,6 +7383,16 @@
                 "disableQuery": {
                     "type": "boolean",
                     "description": "DisableQuery disables recording the statement text of the query and parse messages in the access logs. The access log entries themselves are still recorded without the statement text. This is recommended for databases whose statements routinely embed credentials or other sensitive values."
+                },
+                "statementMode": {
+                    "enum": [
+                        "STATEMENT_MODE_UNSET",
+                        "ENABLED",
+                        "DISABLED"
+                    ],
+                    "type": "string",
+                    "title": "Statement Mode",
+                    "description": "StatementMode sets whether the SQL statements of the query and parse messages are parsed to record their information (i.e. their verb, tables and whether they have a WHERE clause) in the access logs"
                 }
             },
             "additionalProperties": false,

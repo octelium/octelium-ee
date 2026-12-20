@@ -182,14 +182,14 @@ export interface InlinePolicy {
     spec?: Policy_Spec;
 }
 /**
- * RiskState is the risk level of a User or a Session as assessed by the
- * Cluster. It is only used, for example by the Policies, until it expires.
+ * RiskState is the risk score and level of a User or a Session as assessed by
+ * the Cluster. It is only used, for example by the Policies, until it expires.
  *
  * @generated from protobuf message octelium.api.main.core.v1.RiskState
  */
 export interface RiskState {
     /**
-     * Level is the risk level.
+     * Level is the risk level. It is the level of the Score.
      *
      * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 1
      */
@@ -207,6 +207,13 @@ export interface RiskState {
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 3
      */
     expiresAt?: Timestamp;
+    /**
+     * Score is the risk score, from 1 to 100. Its level is LOW from 1 to 25,
+     * MEDIUM from 26 to 50, HIGH from 51 to 75 and CRITICAL from 76 to 100.
+     *
+     * @generated from protobuf field: uint32 score = 4
+     */
+    score: number;
 }
 /**
  * Level is a risk level
@@ -742,6 +749,10 @@ export interface Service_Spec {
      * @generated from protobuf field: string region = 13
      */
     region: string;
+    /**
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality criticality = 14
+     */
+    criticality: Service_Spec_Criticality;
 }
 /**
  * Authorization sets the Policies that are applied to the Service
@@ -6718,6 +6729,41 @@ export interface Service_Spec_Config_Postgres_Visibility {
      * @generated from protobuf field: bool disableQuery = 1
      */
     disableQuery: boolean;
+    /**
+     * StatementMode sets whether the information of the SQL statements
+     * is recorded in the access logs
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.Postgres.Visibility.StatementMode statementMode = 2
+     */
+    statementMode: Service_Spec_Config_Postgres_Visibility_StatementMode;
+}
+/**
+ * StatementMode sets whether the SQL statements of the query and parse
+ * messages are parsed to record their information (i.e. their verb,
+ * tables and whether they have a WHERE clause) in the access logs
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.Service.Spec.Config.Postgres.Visibility.StatementMode
+ */
+export enum Service_Spec_Config_Postgres_Visibility_StatementMode {
+    /**
+     * STATEMENT_MODE_UNSET falls back to the default behavior, which
+     * is currently ENABLED
+     *
+     * @generated from protobuf enum value: STATEMENT_MODE_UNSET = 0;
+     */
+    STATEMENT_MODE_UNSET = 0,
+    /**
+     * ENABLED records the information of the SQL statements
+     *
+     * @generated from protobuf enum value: ENABLED = 1;
+     */
+    ENABLED = 1,
+    /**
+     * DISABLED does not parse the SQL statements
+     *
+     * @generated from protobuf enum value: DISABLED = 2;
+     */
+    DISABLED = 2
 }
 /**
  * SSLMode is the PostgreSQL SSL mode used to connect to the upstream
@@ -6919,6 +6965,42 @@ export interface Service_Spec_Config_MySQL_Visibility {
      * @generated from protobuf field: bool disableQuery = 1
      */
     disableQuery: boolean;
+    /**
+     * StatementMode sets whether the information of the SQL statements
+     * is recorded in the access logs
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Config.MySQL.Visibility.StatementMode statementMode = 2
+     */
+    statementMode: Service_Spec_Config_MySQL_Visibility_StatementMode;
+}
+/**
+ * StatementMode sets whether the SQL statements of the query and
+ * prepare statement commands are parsed to record their information
+ * (i.e. their verb, tables and whether they have a WHERE clause) in
+ * the access logs
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.Service.Spec.Config.MySQL.Visibility.StatementMode
+ */
+export enum Service_Spec_Config_MySQL_Visibility_StatementMode {
+    /**
+     * STATEMENT_MODE_UNSET falls back to the default behavior, which
+     * is currently ENABLED
+     *
+     * @generated from protobuf enum value: STATEMENT_MODE_UNSET = 0;
+     */
+    STATEMENT_MODE_UNSET = 0,
+    /**
+     * ENABLED records the information of the SQL statements
+     *
+     * @generated from protobuf enum value: ENABLED = 1;
+     */
+    ENABLED = 1,
+    /**
+     * DISABLED does not parse the SQL statements
+     *
+     * @generated from protobuf enum value: DISABLED = 2;
+     */
+    DISABLED = 2
 }
 /**
  * ClientCertificate sets the x509 client certificate used to
@@ -8164,6 +8246,31 @@ export enum Service_Spec_Mode {
      * @generated from protobuf enum value: RDP = 15;
      */
     RDP = 15
+}
+/**
+ * @generated from protobuf enum octelium.api.main.core.v1.Service.Spec.Criticality
+ */
+export enum Service_Spec_Criticality {
+    /**
+     * @generated from protobuf enum value: CRITICALITY_UNSET = 0;
+     */
+    CRITICALITY_UNSET = 0,
+    /**
+     * @generated from protobuf enum value: LOW = 1;
+     */
+    LOW = 1,
+    /**
+     * @generated from protobuf enum value: MEDIUM = 2;
+     */
+    MEDIUM = 2,
+    /**
+     * @generated from protobuf enum value: HIGH = 3;
+     */
+    HIGH = 3,
+    /**
+     * @generated from protobuf enum value: CRITICAL = 4;
+     */
+    CRITICAL = 4
 }
 /**
  * Status is the current status of the Service
@@ -12746,6 +12853,19 @@ export interface AccessLog_Entry_Info_SSH {
     } | {
         oneofKind: undefined;
     };
+    /**
+     * Program is the base name of the program of the command of a
+     * SESSION_REQUEST_EXEC entry (e.g. `curl` for `/usr/bin/curl -s ...`).
+     * The arguments of the command are never logged. The leading variable
+     * assignments of the command, such as `TOKEN=x` of `TOKEN=x curl`,
+     * are skipped, and Program is empty when the first remaining word
+     * contains a `=`. Only the first program of the command is set (e.g.
+     * `sh` for `sh -c "..."` and `cd` for `cd /tmp && ./run.sh`), and the
+     * commands typed in an interactive shell are not covered
+     *
+     * @generated from protobuf field: string program = 7
+     */
+    program: string;
 }
 /**
  * Start is the details of a new SSH connection
@@ -12857,6 +12977,14 @@ export interface AccessLog_Entry_Info_SSH_DirectTCPIPStart {
      * @generated from protobuf field: int32 port = 2
      */
     port: number;
+    /**
+     * IsFailed is set when the connection to the destination of the
+     * "direct-tcpip" channel failed. No DIRECT_TCPIP_END entry follows
+     * a failed DIRECT_TCPIP_START entry
+     *
+     * @generated from protobuf field: bool isFailed = 3
+     */
+    isFailed: boolean;
 }
 /**
  * Type is the SSH-specific type of the entry
@@ -13020,6 +13148,17 @@ export interface AccessLog_Entry_Info_Postgres {
      * @generated from protobuf field: bool isTruncated = 5
      */
     isTruncated: boolean;
+    /**
+     * Statements is the list of the SQL statements that are parsed from the
+     * query of a QUERY or a PARSE entry. A data-modifying statement inside
+     * a `WITH` clause is listed as a separate statement. The list is empty
+     * when the query cannot be parsed or exceeds the maximum parsed length,
+     * and it has a maximum number of entries. It is not affected by
+     * the Visibility's `disableQuery` but by its `statementMode`
+     *
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement statements = 6
+     */
+    statements: AccessLog_Entry_Info_Postgres_Statement[];
 }
 /**
  * Start is the details of the start of a PostgreSQL connection
@@ -13097,6 +13236,132 @@ export interface AccessLog_Entry_Info_Postgres_Parse {
      * @generated from protobuf field: string query = 2
      */
     query: string;
+}
+/**
+ * Statement is the information of a SQL statement that is obtained
+ * by parsing the query
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement
+ */
+export interface AccessLog_Entry_Info_Postgres_Statement {
+    /**
+     * Verb is the kind of the statement
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement.Verb verb = 1
+     */
+    verb: AccessLog_Entry_Info_Postgres_Statement_Verb;
+    /**
+     * Tables is the list of the distinct tables, views and other
+     * relations that are referenced by the statement, qualified by their
+     * schema if the statement does (e.g. `public.users`). The list has a
+     * maximum number of entries
+     *
+     * @generated from protobuf field: repeated string tables = 2
+     */
+    tables: string[];
+    /**
+     * HasWhere shows whether a SELECT, UPDATE or DELETE statement has a
+     * WHERE clause
+     *
+     * @generated from protobuf field: bool hasWhere = 3
+     */
+    hasWhere: boolean;
+}
+/**
+ * Verb is the kind of a SQL statement
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement.Verb
+ */
+export enum AccessLog_Entry_Info_Postgres_Statement_Verb {
+    /**
+     * VERB_UNKNOWN is not used
+     *
+     * @generated from protobuf enum value: VERB_UNKNOWN = 0;
+     */
+    VERB_UNKNOWN = 0,
+    /**
+     * SELECT is a statement that reads rows (e.g. `SELECT`, `UNION`,
+     * `VALUES`)
+     *
+     * @generated from protobuf enum value: SELECT = 1;
+     */
+    SELECT = 1,
+    /**
+     * INSERT is an `INSERT` statement
+     *
+     * @generated from protobuf enum value: INSERT = 2;
+     */
+    INSERT = 2,
+    /**
+     * UPDATE is an `UPDATE` statement
+     *
+     * @generated from protobuf enum value: UPDATE = 3;
+     */
+    UPDATE = 3,
+    /**
+     * DELETE is a `DELETE` statement
+     *
+     * @generated from protobuf enum value: DELETE = 4;
+     */
+    DELETE = 4,
+    /**
+     * MERGE is a `MERGE` statement
+     *
+     * @generated from protobuf enum value: MERGE = 5;
+     */
+    MERGE = 5,
+    /**
+     * TRUNCATE is a `TRUNCATE` statement
+     *
+     * @generated from protobuf enum value: TRUNCATE = 6;
+     */
+    TRUNCATE = 6,
+    /**
+     * DROP is a statement that drops an object (e.g. `DROP TABLE`,
+     * `DROP DATABASE`, `DROP ROLE`, `DROP OWNED`)
+     *
+     * @generated from protobuf enum value: DROP = 7;
+     */
+    DROP = 7,
+    /**
+     * ALTER is a statement that alters or renames an object (e.g.
+     * `ALTER TABLE`, `ALTER ROLE`, `ALTER SYSTEM`)
+     *
+     * @generated from protobuf enum value: ALTER = 8;
+     */
+    ALTER = 8,
+    /**
+     * CREATE is a statement that creates an object (e.g.
+     * `CREATE TABLE`, `CREATE INDEX`, `SELECT INTO`)
+     *
+     * @generated from protobuf enum value: CREATE = 9;
+     */
+    CREATE = 9,
+    /**
+     * GRANT is a statement that grants privileges or roles
+     *
+     * @generated from protobuf enum value: GRANT = 10;
+     */
+    GRANT = 10,
+    /**
+     * REVOKE is a statement that revokes privileges or roles
+     *
+     * @generated from protobuf enum value: REVOKE = 11;
+     */
+    REVOKE = 11,
+    /**
+     * COPY is a `COPY` statement
+     *
+     * @generated from protobuf enum value: COPY = 12;
+     */
+    COPY = 12,
+    /**
+     * OTHER is any other statement (e.g. `SET`, `BEGIN`, `EXPLAIN`,
+     * `DO`, `CALL`)
+     *
+     * @generated from protobuf enum value: OTHER = 13;
+     */
+    OTHER = 13
 }
 /**
  * Type is the PostgreSQL-specific type of the entry
@@ -13228,6 +13493,16 @@ export interface AccessLog_Entry_Info_MySQL {
      * @generated from protobuf field: bool isTruncated = 7
      */
     isTruncated: boolean;
+    /**
+     * Statements is the list of the SQL statements that are parsed from the
+     * query of a QUERY or a PREPARE_STATEMENT entry. The list is empty when
+     * the query cannot be parsed or exceeds the maximum parsed length, and
+     * it has a maximum number of entries. It is not affected by the
+     * Visibility's `disableQuery` but by its `statementMode`
+     *
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement statements = 8
+     */
+    statements: AccessLog_Entry_Info_MySQL_Statement[];
 }
 /**
  * Query is the details of a query command
@@ -13294,6 +13569,132 @@ export interface AccessLog_Entry_Info_MySQL_PrepareStatement {
      * @generated from protobuf field: string query = 1
      */
     query: string;
+}
+/**
+ * Statement is the information of a SQL statement that is obtained
+ * by parsing the query
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement
+ */
+export interface AccessLog_Entry_Info_MySQL_Statement {
+    /**
+     * Verb is the kind of the statement
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement.Verb verb = 1
+     */
+    verb: AccessLog_Entry_Info_MySQL_Statement_Verb;
+    /**
+     * Tables is the list of the distinct tables and views that are
+     * referenced by the statement, qualified by their database if the
+     * statement does (e.g. `db.users`). The list has a maximum number of
+     * entries
+     *
+     * @generated from protobuf field: repeated string tables = 2
+     */
+    tables: string[];
+    /**
+     * HasWhere shows whether a SELECT, UPDATE or DELETE statement has a
+     * WHERE clause
+     *
+     * @generated from protobuf field: bool hasWhere = 3
+     */
+    hasWhere: boolean;
+}
+/**
+ * Verb is the kind of a SQL statement
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement.Verb
+ */
+export enum AccessLog_Entry_Info_MySQL_Statement_Verb {
+    /**
+     * VERB_UNKNOWN is not used
+     *
+     * @generated from protobuf enum value: VERB_UNKNOWN = 0;
+     */
+    VERB_UNKNOWN = 0,
+    /**
+     * SELECT is a statement that reads rows (e.g. `SELECT`, `UNION`)
+     *
+     * @generated from protobuf enum value: SELECT = 1;
+     */
+    SELECT = 1,
+    /**
+     * INSERT is an `INSERT` statement
+     *
+     * @generated from protobuf enum value: INSERT = 2;
+     */
+    INSERT = 2,
+    /**
+     * REPLACE is a `REPLACE` statement
+     *
+     * @generated from protobuf enum value: REPLACE = 3;
+     */
+    REPLACE = 3,
+    /**
+     * UPDATE is an `UPDATE` statement
+     *
+     * @generated from protobuf enum value: UPDATE = 4;
+     */
+    UPDATE = 4,
+    /**
+     * DELETE is a `DELETE` statement
+     *
+     * @generated from protobuf enum value: DELETE = 5;
+     */
+    DELETE = 5,
+    /**
+     * TRUNCATE is a `TRUNCATE` statement
+     *
+     * @generated from protobuf enum value: TRUNCATE = 6;
+     */
+    TRUNCATE = 6,
+    /**
+     * DROP is a statement that drops an object (e.g. `DROP TABLE`,
+     * `DROP DATABASE`, `DROP USER`)
+     *
+     * @generated from protobuf enum value: DROP = 7;
+     */
+    DROP = 7,
+    /**
+     * ALTER is a statement that alters or renames an object (e.g.
+     * `ALTER TABLE`, `ALTER USER`, `RENAME TABLE`)
+     *
+     * @generated from protobuf enum value: ALTER = 8;
+     */
+    ALTER = 8,
+    /**
+     * CREATE is a statement that creates an object (e.g.
+     * `CREATE TABLE`, `CREATE USER`, `CREATE PROCEDURE`)
+     *
+     * @generated from protobuf enum value: CREATE = 9;
+     */
+    CREATE = 9,
+    /**
+     * GRANT is a statement that grants privileges, roles or proxy
+     * privileges
+     *
+     * @generated from protobuf enum value: GRANT = 10;
+     */
+    GRANT = 10,
+    /**
+     * REVOKE is a statement that revokes privileges or roles
+     *
+     * @generated from protobuf enum value: REVOKE = 11;
+     */
+    REVOKE = 11,
+    /**
+     * LOAD_DATA is a `LOAD DATA` statement
+     *
+     * @generated from protobuf enum value: LOAD_DATA = 12;
+     */
+    LOAD_DATA = 12,
+    /**
+     * OTHER is any other statement (e.g. `SET`, `BEGIN`, `SHOW`,
+     * `CALL`)
+     *
+     * @generated from protobuf enum value: OTHER = 13;
+     */
+    OTHER = 13
 }
 /**
  * Type is the MySQL-specific type of the entry
@@ -13454,6 +13855,68 @@ export interface AccessLog_Entry_Info_Kubernetes {
      * @generated from protobuf field: string name = 9
      */
     name: string;
+    /**
+     * Type is the Kubernetes-specific log entry type
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes.Type type = 10
+     */
+    type: AccessLog_Entry_Info_Kubernetes_Type;
+    /**
+     * Container is the container requested by an `exec`, `attach` or
+     * `log` request to a Pod. It is empty when the request does not set
+     * it, in which case Kubernetes uses the default container of the Pod
+     *
+     * @generated from protobuf field: string container = 11
+     */
+    container: string;
+    /**
+     * Program is the base name of the program that an `exec` request to
+     * a Pod executes (e.g. `curl` for `/usr/bin/curl -s ...`). The
+     * arguments of the command are never logged. The leading variable
+     * assignments of the command, such as `TOKEN=x` of `TOKEN=x curl`,
+     * are skipped, and Program is empty when the first remaining word
+     * contains a `=`
+     *
+     * @generated from protobuf field: string program = 12
+     */
+    program: string;
+}
+/**
+ * Type is the Kubernetes-specific type of the entry
+ *
+ * @generated from protobuf enum octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes.Type
+ */
+export enum AccessLog_Entry_Info_Kubernetes_Type {
+    /**
+     * TYPE_UNSET is not used
+     *
+     * @generated from protobuf enum value: TYPE_UNSET = 0;
+     */
+    TYPE_UNSET = 0,
+    /**
+     * COMPLETE is a request that received a finite response. It is also
+     * used for an upgrade request (e.g. `exec`, `attach`, `portforward`)
+     * whose connection was never upgraded (e.g. a denied request)
+     *
+     * @generated from protobuf enum value: COMPLETE = 1;
+     */
+    COMPLETE = 1,
+    /**
+     * STREAM_START is the beginning of a streamed response (e.g. `log`)
+     * or of an upgraded connection (e.g. `exec`, `attach`,
+     * `portforward`). An upgraded connection is logged as soon as the
+     * upstream accepts the upgrade
+     *
+     * @generated from protobuf enum value: STREAM_START = 2;
+     */
+    STREAM_START = 2,
+    /**
+     * STREAM_END is the end of a streamed response or of an upgraded
+     * connection
+     *
+     * @generated from protobuf enum value: STREAM_END = 3;
+     */
+    STREAM_END = 3
 }
 /**
  * GRPC is the gRPC-specific information
@@ -14973,6 +15436,10 @@ export interface AccessLog_Entry_Common {
      * @generated from protobuf field: octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream upstream = 18
      */
     upstream?: AccessLog_Entry_Common_Upstream;
+    /**
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 19
+     */
+    serviceCriticality: Service_Spec_Criticality;
 }
 /**
  * @generated from protobuf message octelium.api.main.core.v1.AccessLog.Entry.Common.Network
@@ -20926,12 +21393,14 @@ class RiskState$Type extends MessageType<RiskState> {
         super("octelium.api.main.core.v1.RiskState", [
             { no: 1, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
             { no: 2, name: "updatedAt", kind: "message", T: () => Timestamp },
-            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp }
+            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp },
+            { no: 4, name: "score", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
         ]);
     }
     create(value?: PartialMessage<RiskState>): RiskState {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.level = 0;
+        message.score = 0;
         if (value !== undefined)
             reflectionMergePartial<RiskState>(this, message, value);
         return message;
@@ -20949,6 +21418,9 @@ class RiskState$Type extends MessageType<RiskState> {
                     break;
                 case /* google.protobuf.Timestamp expiresAt */ 3:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                case /* uint32 score */ 4:
+                    message.score = reader.uint32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -20971,6 +21443,9 @@ class RiskState$Type extends MessageType<RiskState> {
         /* google.protobuf.Timestamp expiresAt = 3; */
         if (message.expiresAt)
             Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 score = 4; */
+        if (message.score !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.score);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -21756,7 +22231,8 @@ class Service_Spec$Type extends MessageType<Service_Spec> {
             { no: 9, name: "deployment", kind: "message", T: () => Service_Spec_Deployment },
             { no: 10, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 12, name: "attrs", kind: "message", T: () => Struct },
-            { no: 13, name: "region", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 13, name: "region", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 14, name: "criticality", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] }
         ]);
     }
     create(value?: PartialMessage<Service_Spec>): Service_Spec {
@@ -21768,6 +22244,7 @@ class Service_Spec$Type extends MessageType<Service_Spec> {
         message.isAnonymous = false;
         message.isDisabled = false;
         message.region = "";
+        message.criticality = 0;
         if (value !== undefined)
             reflectionMergePartial<Service_Spec>(this, message, value);
         return message;
@@ -21812,6 +22289,9 @@ class Service_Spec$Type extends MessageType<Service_Spec> {
                     break;
                 case /* string region */ 13:
                     message.region = reader.string();
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Criticality criticality */ 14:
+                    message.criticality = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -21861,6 +22341,9 @@ class Service_Spec$Type extends MessageType<Service_Spec> {
         /* string region = 13; */
         if (message.region !== "")
             writer.tag(13, WireType.LengthDelimited).string(message.region);
+        /* octelium.api.main.core.v1.Service.Spec.Criticality criticality = 14; */
+        if (message.criticality !== 0)
+            writer.tag(14, WireType.Varint).int32(message.criticality);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -28735,12 +29218,14 @@ export const Service_Spec_Config_Postgres_Authorization = new Service_Spec_Confi
 class Service_Spec_Config_Postgres_Visibility$Type extends MessageType<Service_Spec_Config_Postgres_Visibility> {
     constructor() {
         super("octelium.api.main.core.v1.Service.Spec.Config.Postgres.Visibility", [
-            { no: 1, name: "disableQuery", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 1, name: "disableQuery", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "statementMode", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Config.Postgres.Visibility.StatementMode", Service_Spec_Config_Postgres_Visibility_StatementMode] }
         ]);
     }
     create(value?: PartialMessage<Service_Spec_Config_Postgres_Visibility>): Service_Spec_Config_Postgres_Visibility {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.disableQuery = false;
+        message.statementMode = 0;
         if (value !== undefined)
             reflectionMergePartial<Service_Spec_Config_Postgres_Visibility>(this, message, value);
         return message;
@@ -28752,6 +29237,9 @@ class Service_Spec_Config_Postgres_Visibility$Type extends MessageType<Service_S
             switch (fieldNo) {
                 case /* bool disableQuery */ 1:
                     message.disableQuery = reader.bool();
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.Postgres.Visibility.StatementMode statementMode */ 2:
+                    message.statementMode = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -28768,6 +29256,9 @@ class Service_Spec_Config_Postgres_Visibility$Type extends MessageType<Service_S
         /* bool disableQuery = 1; */
         if (message.disableQuery !== false)
             writer.tag(1, WireType.Varint).bool(message.disableQuery);
+        /* octelium.api.main.core.v1.Service.Spec.Config.Postgres.Visibility.StatementMode statementMode = 2; */
+        if (message.statementMode !== 0)
+            writer.tag(2, WireType.Varint).int32(message.statementMode);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -29013,12 +29504,14 @@ export const Service_Spec_Config_MySQL_Authorization = new Service_Spec_Config_M
 class Service_Spec_Config_MySQL_Visibility$Type extends MessageType<Service_Spec_Config_MySQL_Visibility> {
     constructor() {
         super("octelium.api.main.core.v1.Service.Spec.Config.MySQL.Visibility", [
-            { no: 1, name: "disableQuery", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 1, name: "disableQuery", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 2, name: "statementMode", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Config.MySQL.Visibility.StatementMode", Service_Spec_Config_MySQL_Visibility_StatementMode] }
         ]);
     }
     create(value?: PartialMessage<Service_Spec_Config_MySQL_Visibility>): Service_Spec_Config_MySQL_Visibility {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.disableQuery = false;
+        message.statementMode = 0;
         if (value !== undefined)
             reflectionMergePartial<Service_Spec_Config_MySQL_Visibility>(this, message, value);
         return message;
@@ -29030,6 +29523,9 @@ class Service_Spec_Config_MySQL_Visibility$Type extends MessageType<Service_Spec
             switch (fieldNo) {
                 case /* bool disableQuery */ 1:
                     message.disableQuery = reader.bool();
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Config.MySQL.Visibility.StatementMode statementMode */ 2:
+                    message.statementMode = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -29046,6 +29542,9 @@ class Service_Spec_Config_MySQL_Visibility$Type extends MessageType<Service_Spec
         /* bool disableQuery = 1; */
         if (message.disableQuery !== false)
             writer.tag(1, WireType.Varint).bool(message.disableQuery);
+        /* octelium.api.main.core.v1.Service.Spec.Config.MySQL.Visibility.StatementMode statementMode = 2; */
+        if (message.statementMode !== 0)
+            writer.tag(2, WireType.Varint).int32(message.statementMode);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -38606,13 +39105,15 @@ class AccessLog_Entry_Info_SSH$Type extends MessageType<AccessLog_Entry_Info_SSH
             { no: 3, name: "directTCPIPStart", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_SSH_DirectTCPIPStart },
             { no: 4, name: "sessionRecording", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_SSH_SessionRecording },
             { no: 5, name: "sessionRequestExec", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_SSH_SessionRequestExec },
-            { no: 6, name: "sessionRequestSubsystem", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_SSH_SessionRequestSubsystem }
+            { no: 6, name: "sessionRequestSubsystem", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_SSH_SessionRequestSubsystem },
+            { no: 7, name: "program", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Info_SSH>): AccessLog_Entry_Info_SSH {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.type = 0;
         message.details = { oneofKind: undefined };
+        message.program = "";
         if (value !== undefined)
             reflectionMergePartial<AccessLog_Entry_Info_SSH>(this, message, value);
         return message;
@@ -38655,6 +39156,9 @@ class AccessLog_Entry_Info_SSH$Type extends MessageType<AccessLog_Entry_Info_SSH
                         sessionRequestSubsystem: AccessLog_Entry_Info_SSH_SessionRequestSubsystem.internalBinaryRead(reader, reader.uint32(), options, (message.details as any).sessionRequestSubsystem)
                     };
                     break;
+                case /* string program */ 7:
+                    message.program = reader.string();
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -38685,6 +39189,9 @@ class AccessLog_Entry_Info_SSH$Type extends MessageType<AccessLog_Entry_Info_SSH
         /* octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRequestSubsystem sessionRequestSubsystem = 6; */
         if (message.details.oneofKind === "sessionRequestSubsystem")
             AccessLog_Entry_Info_SSH_SessionRequestSubsystem.internalBinaryWrite(message.details.sessionRequestSubsystem, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
+        /* string program = 7; */
+        if (message.program !== "")
+            writer.tag(7, WireType.LengthDelimited).string(message.program);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -38904,13 +39411,15 @@ class AccessLog_Entry_Info_SSH_DirectTCPIPStart$Type extends MessageType<AccessL
     constructor() {
         super("octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.DirectTCPIPStart", [
             { no: 1, name: "host", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "port", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+            { no: 2, name: "port", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 3, name: "isFailed", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Info_SSH_DirectTCPIPStart>): AccessLog_Entry_Info_SSH_DirectTCPIPStart {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.host = "";
         message.port = 0;
+        message.isFailed = false;
         if (value !== undefined)
             reflectionMergePartial<AccessLog_Entry_Info_SSH_DirectTCPIPStart>(this, message, value);
         return message;
@@ -38925,6 +39434,9 @@ class AccessLog_Entry_Info_SSH_DirectTCPIPStart$Type extends MessageType<AccessL
                     break;
                 case /* int32 port */ 2:
                     message.port = reader.int32();
+                    break;
+                case /* bool isFailed */ 3:
+                    message.isFailed = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -38944,6 +39456,9 @@ class AccessLog_Entry_Info_SSH_DirectTCPIPStart$Type extends MessageType<AccessL
         /* int32 port = 2; */
         if (message.port !== 0)
             writer.tag(2, WireType.Varint).int32(message.port);
+        /* bool isFailed = 3; */
+        if (message.isFailed !== false)
+            writer.tag(3, WireType.Varint).bool(message.isFailed);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -39009,7 +39524,8 @@ class AccessLog_Entry_Info_Postgres$Type extends MessageType<AccessLog_Entry_Inf
             { no: 2, name: "start", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_Postgres_Start },
             { no: 3, name: "query", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_Postgres_Query },
             { no: 4, name: "parse", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_Postgres_Parse },
-            { no: 5, name: "isTruncated", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 5, name: "isTruncated", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 6, name: "statements", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => AccessLog_Entry_Info_Postgres_Statement }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Info_Postgres>): AccessLog_Entry_Info_Postgres {
@@ -39017,6 +39533,7 @@ class AccessLog_Entry_Info_Postgres$Type extends MessageType<AccessLog_Entry_Inf
         message.type = 0;
         message.details = { oneofKind: undefined };
         message.isTruncated = false;
+        message.statements = [];
         if (value !== undefined)
             reflectionMergePartial<AccessLog_Entry_Info_Postgres>(this, message, value);
         return message;
@@ -39050,6 +39567,9 @@ class AccessLog_Entry_Info_Postgres$Type extends MessageType<AccessLog_Entry_Inf
                 case /* bool isTruncated */ 5:
                     message.isTruncated = reader.bool();
                     break;
+                case /* repeated octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement statements */ 6:
+                    message.statements.push(AccessLog_Entry_Info_Postgres_Statement.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -39077,6 +39597,9 @@ class AccessLog_Entry_Info_Postgres$Type extends MessageType<AccessLog_Entry_Inf
         /* bool isTruncated = 5; */
         if (message.isTruncated !== false)
             writer.tag(5, WireType.Varint).bool(message.isTruncated);
+        /* repeated octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement statements = 6; */
+        for (let i = 0; i < message.statements.length; i++)
+            AccessLog_Entry_Info_Postgres_Statement.internalBinaryWrite(message.statements[i], writer.tag(6, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -39277,6 +39800,69 @@ class AccessLog_Entry_Info_Postgres_Parse$Type extends MessageType<AccessLog_Ent
  */
 export const AccessLog_Entry_Info_Postgres_Parse = new AccessLog_Entry_Info_Postgres_Parse$Type();
 // @generated message type with reflection information, may provide speed optimized methods
+class AccessLog_Entry_Info_Postgres_Statement$Type extends MessageType<AccessLog_Entry_Info_Postgres_Statement> {
+    constructor() {
+        super("octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement", [
+            { no: 1, name: "verb", kind: "enum", T: () => ["octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement.Verb", AccessLog_Entry_Info_Postgres_Statement_Verb] },
+            { no: 2, name: "tables", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "hasWhere", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<AccessLog_Entry_Info_Postgres_Statement>): AccessLog_Entry_Info_Postgres_Statement {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.verb = 0;
+        message.tables = [];
+        message.hasWhere = false;
+        if (value !== undefined)
+            reflectionMergePartial<AccessLog_Entry_Info_Postgres_Statement>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: AccessLog_Entry_Info_Postgres_Statement): AccessLog_Entry_Info_Postgres_Statement {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement.Verb verb */ 1:
+                    message.verb = reader.int32();
+                    break;
+                case /* repeated string tables */ 2:
+                    message.tables.push(reader.string());
+                    break;
+                case /* bool hasWhere */ 3:
+                    message.hasWhere = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: AccessLog_Entry_Info_Postgres_Statement, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement.Verb verb = 1; */
+        if (message.verb !== 0)
+            writer.tag(1, WireType.Varint).int32(message.verb);
+        /* repeated string tables = 2; */
+        for (let i = 0; i < message.tables.length; i++)
+            writer.tag(2, WireType.LengthDelimited).string(message.tables[i]);
+        /* bool hasWhere = 3; */
+        if (message.hasWhere !== false)
+            writer.tag(3, WireType.Varint).bool(message.hasWhere);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement
+ */
+export const AccessLog_Entry_Info_Postgres_Statement = new AccessLog_Entry_Info_Postgres_Statement$Type();
+// @generated message type with reflection information, may provide speed optimized methods
 class AccessLog_Entry_Info_MySQL$Type extends MessageType<AccessLog_Entry_Info_MySQL> {
     constructor() {
         super("octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL", [
@@ -39286,7 +39872,8 @@ class AccessLog_Entry_Info_MySQL$Type extends MessageType<AccessLog_Entry_Info_M
             { no: 4, name: "createDB", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_MySQL_CreateDB },
             { no: 5, name: "dropDB", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_MySQL_DropDB },
             { no: 6, name: "prepareStatement", kind: "message", oneof: "details", T: () => AccessLog_Entry_Info_MySQL_PrepareStatement },
-            { no: 7, name: "isTruncated", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 7, name: "isTruncated", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 8, name: "statements", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => AccessLog_Entry_Info_MySQL_Statement }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Info_MySQL>): AccessLog_Entry_Info_MySQL {
@@ -39294,6 +39881,7 @@ class AccessLog_Entry_Info_MySQL$Type extends MessageType<AccessLog_Entry_Info_M
         message.type = 0;
         message.details = { oneofKind: undefined };
         message.isTruncated = false;
+        message.statements = [];
         if (value !== undefined)
             reflectionMergePartial<AccessLog_Entry_Info_MySQL>(this, message, value);
         return message;
@@ -39339,6 +39927,9 @@ class AccessLog_Entry_Info_MySQL$Type extends MessageType<AccessLog_Entry_Info_M
                 case /* bool isTruncated */ 7:
                     message.isTruncated = reader.bool();
                     break;
+                case /* repeated octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement statements */ 8:
+                    message.statements.push(AccessLog_Entry_Info_MySQL_Statement.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -39372,6 +39963,9 @@ class AccessLog_Entry_Info_MySQL$Type extends MessageType<AccessLog_Entry_Info_M
         /* bool isTruncated = 7; */
         if (message.isTruncated !== false)
             writer.tag(7, WireType.Varint).bool(message.isTruncated);
+        /* repeated octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement statements = 8; */
+        for (let i = 0; i < message.statements.length; i++)
+            AccessLog_Entry_Info_MySQL_Statement.internalBinaryWrite(message.statements[i], writer.tag(8, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -39618,6 +40212,69 @@ class AccessLog_Entry_Info_MySQL_PrepareStatement$Type extends MessageType<Acces
  */
 export const AccessLog_Entry_Info_MySQL_PrepareStatement = new AccessLog_Entry_Info_MySQL_PrepareStatement$Type();
 // @generated message type with reflection information, may provide speed optimized methods
+class AccessLog_Entry_Info_MySQL_Statement$Type extends MessageType<AccessLog_Entry_Info_MySQL_Statement> {
+    constructor() {
+        super("octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement", [
+            { no: 1, name: "verb", kind: "enum", T: () => ["octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement.Verb", AccessLog_Entry_Info_MySQL_Statement_Verb] },
+            { no: 2, name: "tables", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "hasWhere", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<AccessLog_Entry_Info_MySQL_Statement>): AccessLog_Entry_Info_MySQL_Statement {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.verb = 0;
+        message.tables = [];
+        message.hasWhere = false;
+        if (value !== undefined)
+            reflectionMergePartial<AccessLog_Entry_Info_MySQL_Statement>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: AccessLog_Entry_Info_MySQL_Statement): AccessLog_Entry_Info_MySQL_Statement {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement.Verb verb */ 1:
+                    message.verb = reader.int32();
+                    break;
+                case /* repeated string tables */ 2:
+                    message.tables.push(reader.string());
+                    break;
+                case /* bool hasWhere */ 3:
+                    message.hasWhere = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: AccessLog_Entry_Info_MySQL_Statement, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement.Verb verb = 1; */
+        if (message.verb !== 0)
+            writer.tag(1, WireType.Varint).int32(message.verb);
+        /* repeated string tables = 2; */
+        for (let i = 0; i < message.tables.length; i++)
+            writer.tag(2, WireType.LengthDelimited).string(message.tables[i]);
+        /* bool hasWhere = 3; */
+        if (message.hasWhere !== false)
+            writer.tag(3, WireType.Varint).bool(message.hasWhere);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement
+ */
+export const AccessLog_Entry_Info_MySQL_Statement = new AccessLog_Entry_Info_MySQL_Statement$Type();
+// @generated message type with reflection information, may provide speed optimized methods
 class AccessLog_Entry_Info_Kubernetes$Type extends MessageType<AccessLog_Entry_Info_Kubernetes> {
     constructor() {
         super("octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes", [
@@ -39629,7 +40286,10 @@ class AccessLog_Entry_Info_Kubernetes$Type extends MessageType<AccessLog_Entry_I
             { no: 6, name: "namespace", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 7, name: "resource", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 8, name: "subresource", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 9, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 9, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 10, name: "type", kind: "enum", T: () => ["octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes.Type", AccessLog_Entry_Info_Kubernetes_Type] },
+            { no: 11, name: "container", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 12, name: "program", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Info_Kubernetes>): AccessLog_Entry_Info_Kubernetes {
@@ -39642,6 +40302,9 @@ class AccessLog_Entry_Info_Kubernetes$Type extends MessageType<AccessLog_Entry_I
         message.resource = "";
         message.subresource = "";
         message.name = "";
+        message.type = 0;
+        message.container = "";
+        message.program = "";
         if (value !== undefined)
             reflectionMergePartial<AccessLog_Entry_Info_Kubernetes>(this, message, value);
         return message;
@@ -39677,6 +40340,15 @@ class AccessLog_Entry_Info_Kubernetes$Type extends MessageType<AccessLog_Entry_I
                     break;
                 case /* string name */ 9:
                     message.name = reader.string();
+                    break;
+                case /* octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes.Type type */ 10:
+                    message.type = reader.int32();
+                    break;
+                case /* string container */ 11:
+                    message.container = reader.string();
+                    break;
+                case /* string program */ 12:
+                    message.program = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -39717,6 +40389,15 @@ class AccessLog_Entry_Info_Kubernetes$Type extends MessageType<AccessLog_Entry_I
         /* string name = 9; */
         if (message.name !== "")
             writer.tag(9, WireType.LengthDelimited).string(message.name);
+        /* octelium.api.main.core.v1.AccessLog.Entry.Info.Kubernetes.Type type = 10; */
+        if (message.type !== 0)
+            writer.tag(10, WireType.Varint).int32(message.type);
+        /* string container = 11; */
+        if (message.container !== "")
+            writer.tag(11, WireType.LengthDelimited).string(message.container);
+        /* string program = 12; */
+        if (message.program !== "")
+            writer.tag(12, WireType.LengthDelimited).string(message.program);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -41184,7 +41865,8 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
             { no: 15, name: "isPublic", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 16, name: "isAnonymous", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 17, name: "network", kind: "message", T: () => AccessLog_Entry_Common_Network },
-            { no: 18, name: "upstream", kind: "message", T: () => AccessLog_Entry_Common_Upstream }
+            { no: 18, name: "upstream", kind: "message", T: () => AccessLog_Entry_Common_Upstream },
+            { no: 19, name: "serviceCriticality", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Common>): AccessLog_Entry_Common {
@@ -41196,6 +41878,7 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
         message.sequence = 0;
         message.isPublic = false;
         message.isAnonymous = false;
+        message.serviceCriticality = 0;
         if (value !== undefined)
             reflectionMergePartial<AccessLog_Entry_Common>(this, message, value);
         return message;
@@ -41258,6 +41941,9 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
                     break;
                 case /* octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream upstream */ 18:
                     message.upstream = AccessLog_Entry_Common_Upstream.internalBinaryRead(reader, reader.uint32(), options, message.upstream);
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality */ 19:
+                    message.serviceCriticality = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -41325,6 +42011,9 @@ class AccessLog_Entry_Common$Type extends MessageType<AccessLog_Entry_Common> {
         /* octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream upstream = 18; */
         if (message.upstream)
             AccessLog_Entry_Common_Upstream.internalBinaryWrite(message.upstream, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 19; */
+        if (message.serviceCriticality !== 0)
+            writer.tag(19, WireType.Varint).int32(message.serviceCriticality);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

@@ -23,7 +23,7 @@ import {
   getServicePrivateFQDN,
   getServicePublicFQDN,
 } from "@/utils/octelium";
-import { getResourceRef, printServiceMode } from "@/utils/pb";
+import { getResourceRef, printServiceCriticality, printServiceMode } from "@/utils/pb";
 import {
   ArrowLeftRight,
   Ban,
@@ -355,6 +355,12 @@ export const MainInfo = (props: { item: CoreC.Service }): ResourceMainInfo => {
         primary: true,
         icon: ModeIcon,
         value: <Label>{printServiceMode(spec?.mode ?? Mode.MODE_UNSET)}</Label>,
+      },
+      {
+        label: "Criticality",
+        primary: true,
+        icon: ShieldCheck,
+        value: printServiceCriticality(spec?.criticality),
       },
       {
         label: "Access",

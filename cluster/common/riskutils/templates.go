@@ -68,6 +68,14 @@ func matchMode(arg corev1.Service_Spec_Mode) *riskv1.DetectionRule_Spec_Conditio
 	}
 }
 
+func matchServiceCriticality(arg corev1.Service_Spec_Criticality) *riskv1.DetectionRule_Spec_Condition {
+	return &riskv1.DetectionRule_Spec_Condition{
+		Type: &riskv1.DetectionRule_Spec_Condition_ServiceCriticality{
+			ServiceCriticality: arg,
+		},
+	}
+}
+
 func matchFlag(arg riskv1.Event_Flag) *riskv1.DetectionRule_Spec_Condition {
 	return &riskv1.DetectionRule_Spec_Condition{
 		Type: &riskv1.DetectionRule_Spec_Condition_Flag{
@@ -358,6 +366,36 @@ var templates = []*riskv1.DetectionRuleTemplate{
 			Condition:         matchDeniedByPolicy(),
 			Risk:              userRisk(),
 			Type:              countEvents(50, 10, riskv1.Event_USER, riskv1.Event_SERVICE),
+		},
+	},
+	{
+		Name:        "critical-service-fan-out",
+		DisplayName: "Access to multiple critical Services",
+		Category:    riskv1.DetectionRuleTemplate_ACCESS,
+		Description: "A User accesses at least 3 distinct CRITICAL Services within 10 minutes. It can be a compromised account moving between Services. An administrator or a deployment job can also match.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity: riskv1.Severity_HIGH,
+			Condition: matchAll(
+				matchOutcome(riskv1.Event_ALLOWED),
+				matchServiceCriticality(corev1.Service_Spec_CRITICAL),
+			),
+			Risk: userRisk(),
+			Type: countDistinct(riskv1.Event_SERVICE, 3, 10, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "critical-service-denied-request-burst",
+		DisplayName: "Burst of denied requests to a critical Service",
+		Category:    riskv1.DetectionRuleTemplate_ACCESS,
+		Description: "The Policies or the scopes deny at least 10 requests of a User to the same CRITICAL Service within 5 minutes. A client that keeps retrying a denied request also matches.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Severity: riskv1.Severity_MEDIUM,
+			Condition: matchAll(
+				matchDeniedByPolicy(),
+				matchServiceCriticality(corev1.Service_Spec_CRITICAL),
+			),
+			Risk: userRisk(),
+			Type: countEvents(10, 5, riskv1.Event_USER, riskv1.Event_SERVICE),
 		},
 	},
 	{

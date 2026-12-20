@@ -33,7 +33,7 @@ import {
   getServicePrivateFQDN,
   getServicePublicFQDN,
 } from "@/utils/octelium";
-import { getResourcePath, printServiceMode } from "@/utils/pb";
+import { getResourcePath, printServiceCriticality, printServiceMode } from "@/utils/pb";
 import {
   Boxes,
   Ban,
@@ -165,6 +165,9 @@ export const LabelComponent = (props: { item: Service }) => {
         })}
       >
         {getType(item)}
+      </ResourceListLabel>
+      <ResourceListLabel label="Criticality">
+        {printServiceCriticality(item.spec?.criticality)}
       </ResourceListLabel>
       {item.status?.namespaceRef && (
         <ResourceListLabel

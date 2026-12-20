@@ -529,10 +529,39 @@ func TestGetStatusActivation(t *testing.T) {
 	assert.Nil(t, resp.DetectionRules[0].LastRunAt)
 }
 
+func TestServiceCriticalityMigration(t *testing.T) {
+	ts := newTestServer(t)
+	log := newTestAccessLog(nil)
+	ts.insert(t, getAccessEvent(log))
+	epoch := ts.srv.feedEpoch
+
+	_, err := ts.srv.db.Exec(`ALTER TABLE event DROP COLUMN service_criticality`)
+	require.Nil(t, err)
+	_, err = ts.srv.db.Exec(`UPDATE schema_meta SET value = '3' WHERE key = 'version'`)
+	require.Nil(t, err)
+	require.Nil(t, ts.srv.initDB(ts.ctx))
+	assert.Equal(t, epoch, ts.srv.feedEpoch)
+
+	log.Metadata.Id = "access-2"
+	log.Entry.Common.ServiceCriticality = corev1.Service_Spec_CRITICAL
+	ts.insert(t, getAccessEvent(log))
+	require.Nil(t, ts.srv.initDB(ts.ctx))
+	assert.Equal(t, 2, ts.countEvents(t))
+
+	for id, expected := range map[string]corev1.Service_Spec_Criticality{
+		"access-1": corev1.Service_Spec_CRITICALITY_UNSET,
+		"access-2": corev1.Service_Spec_CRITICAL,
+	} {
+		ev, err := scanEvent(ts.srv.db.QueryRow(`SELECT `+eventCols+` FROM event WHERE id = ?`, id))
+		require.Nil(t, err)
+		assert.Equal(t, expected, ev.ServiceCriticality)
+	}
+}
+
 func TestInitDBUnknownVersion(t *testing.T) {
 	ts := newTestServer(t)
 	ts.insert(t, newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
-	_, err := ts.srv.db.Exec(`UPDATE schema_meta SET value = '4' WHERE key = 'version'`)
+	_, err := ts.srv.db.Exec(`UPDATE schema_meta SET value = '999' WHERE key = 'version'`)
 	require.Nil(t, err)
 
 	assert.NotNil(t, ts.srv.initDB(ts.ctx))

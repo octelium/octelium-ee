@@ -4,7 +4,7 @@ import { CELEditor } from "@/components/Condition/CELEditor";
 import { looksComplete } from "@/components/Condition/cel";
 import SelectCountry from "@/components/SelectCountry";
 import TimestampPicker from "@/components/TimestampPicker";
-import { printServiceMode } from "@/utils/pb";
+import { printServiceMode, SERVICE_CRITICALITIES } from "@/utils/pb";
 import { MultiSelect, NumberInput, Select, TagsInput } from "@mantine/core";
 import * as React from "react";
 import {
@@ -219,6 +219,16 @@ const ConditionInput = (props: {
             value: type as number,
             label: USER_TYPE_LABEL[type],
           }))}
+          onChange={setNumbers}
+        />
+      );
+    case "serviceCriticality":
+      return (
+        <ChipToggles
+          label="Service criticality"
+          hideLabel
+          value={numbers}
+          options={SERVICE_CRITICALITIES}
           onChange={setNumbers}
         />
       );

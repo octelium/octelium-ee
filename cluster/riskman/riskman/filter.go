@@ -88,6 +88,8 @@ func getEquality(f *riskv1.DetectionRule_Spec_Condition) (string, any, bool) {
 		return "e.outcome", int32(f.GetOutcome()), true
 	case *riskv1.DetectionRule_Spec_Condition_Mode:
 		return "e.mode", int32(f.GetMode()), true
+	case *riskv1.DetectionRule_Spec_Condition_ServiceCriticality:
+		return "e.service_criticality", int32(f.GetServiceCriticality()), true
 	case *riskv1.DetectionRule_Spec_Condition_Reason:
 		return exact("e.reason", f.GetReason())
 	case *riskv1.DetectionRule_Spec_Condition_UserRef:

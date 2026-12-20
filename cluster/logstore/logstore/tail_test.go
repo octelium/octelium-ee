@@ -88,6 +88,16 @@ func TestInitLogSequences(t *testing.T) {
 	assert.Contains(t, query, "nextval('audit_logs_seq')")
 }
 
+func TestTailServiceCriticality(t *testing.T) {
+	item, err := getTailLogItem(criskv1.ReadLogsRequest_ACCESS, 1, map[string]any{
+		"entry": map[string]any{
+			"common": map[string]any{"serviceCriticality": "HIGH"},
+		},
+	})
+	assert.Nil(t, err)
+	assert.Equal(t, corev1.Service_Spec_HIGH, item.GetAccessLog().GetEntry().GetCommon().GetServiceCriticality())
+}
+
 func TestReadLogs(t *testing.T) {
 	ts := newTestServer(t)
 	if ts == nil {

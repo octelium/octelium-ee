@@ -49,6 +49,16 @@ func newTestAccessLog(info *corev1.AccessLog_Entry_Info) *corev1.AccessLog {
 	}
 }
 
+func TestAccessEventServiceCriticality(t *testing.T) {
+	log := newTestAccessLog(nil)
+	assert.Equal(t, corev1.Service_Spec_CRITICALITY_UNSET, getAccessEvent(log).ev.ServiceCriticality)
+	log.Entry.Common.ServiceCriticality = corev1.Service_Spec_HIGH
+	ev := getAccessEvent(log).ev
+	log.Entry.Common.ServiceCriticality = 260
+	assert.Equal(t, corev1.Service_Spec_HIGH, ev.ServiceCriticality)
+	assert.Equal(t, corev1.Service_Spec_CRITICALITY_UNSET, getAccessEvent(log).ev.ServiceCriticality)
+}
+
 func TestGetAccessEvent(t *testing.T) {
 	{
 		log := newTestAccessLog(&corev1.AccessLog_Entry_Info{

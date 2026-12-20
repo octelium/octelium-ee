@@ -160,6 +160,11 @@ func newAccessLog(user, svc string, mode corev1.Service_Spec_Mode) *templateLog 
 	}
 }
 
+func (l *templateLog) critical() *templateLog {
+	l.access.Common.ServiceCriticality = corev1.Service_Spec_CRITICAL
+	return l
+}
+
 func newHTTPInfo(path string, code uint32, size uint64) *corev1.AccessLog_Entry_Info_HTTP {
 	return &corev1.AccessLog_Entry_Info_HTTP{
 		Request: &corev1.AccessLog_Entry_Info_HTTP_Request{
@@ -508,6 +513,39 @@ func TestTemplates(t *testing.T) {
 			unmatched: [][]*templateLog{
 				repeatLog(60, time.Second, func(_ int) *templateLog {
 					return newPostgresLog("alice", "psql").denied(tokenExpired)
+				}),
+			},
+		},
+		"critical-service-fan-out": {
+			matched: [][]*templateLog{
+				repeatLog(3, time.Minute, func(i int) *templateLog {
+					return newAccessLog("alice", fmt.Sprintf("svc-%d", i), corev1.Service_Spec_HTTP).critical()
+				}),
+			},
+			unmatched: [][]*templateLog{
+				repeatLog(3, time.Minute, func(_ int) *templateLog {
+					return newAccessLog("alice", "svc", corev1.Service_Spec_HTTP).critical()
+				}),
+				{
+					newAccessLog("alice", "one", corev1.Service_Spec_HTTP).critical(),
+					newAccessLog("alice", "two", corev1.Service_Spec_HTTP).critical(),
+					newAccessLog("alice", "three", corev1.Service_Spec_HTTP),
+					newAccessLog("alice", "four", corev1.Service_Spec_HTTP).critical().denied(noPolicyMatch),
+				},
+			},
+		},
+		"critical-service-denied-request-burst": {
+			matched: [][]*templateLog{
+				repeatLog(10, time.Second, func(_ int) *templateLog {
+					return newPostgresLog("alice", "psql").critical().denied(policyMatch)
+				}),
+			},
+			unmatched: [][]*templateLog{
+				repeatLog(10, time.Second, func(_ int) *templateLog {
+					return newPostgresLog("alice", "psql").denied(policyMatch)
+				}),
+				repeatLog(10, time.Second, func(_ int) *templateLog {
+					return newPostgresLog("alice", "psql").critical().denied(tokenExpired)
 				}),
 			},
 		},

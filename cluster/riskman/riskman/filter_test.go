@@ -74,6 +74,8 @@ func matchFilter(f *riskv1.DetectionRule_Spec_Condition, ev *riskv1.Event, users
 		return matchString(f.GetReason(), ev.Reason)
 	case *riskv1.DetectionRule_Spec_Condition_Mode:
 		return ev.Mode == f.GetMode()
+	case *riskv1.DetectionRule_Spec_Condition_ServiceCriticality:
+		return ev.ServiceCriticality == f.GetServiceCriticality()
 	case *riskv1.DetectionRule_Spec_Condition_CreatedAt:
 		ts := ev.CreatedAt.AsTime()
 		from, to := f.GetCreatedAt().From, f.GetCreatedAt().To
@@ -133,7 +135,7 @@ func (r *randomFilter) stringMatch(items ...string) *riskv1.DetectionRule_Spec_C
 }
 
 func (r *randomFilter) leaf() *riskv1.DetectionRule_Spec_Condition {
-	switch r.Intn(18) {
+	switch r.Intn(19) {
 	case 0:
 		return kindOf(pick(r, riskv1.Event_ACCESS, riskv1.Event_AUTHENTICATION, riskv1.Event_AUDIT))
 	case 1:
@@ -179,6 +181,10 @@ func (r *randomFilter) leaf() *riskv1.DetectionRule_Spec_Condition {
 		return networkOf(pick(r, "203.0.113.0/24", "198.51.100.0/24", "2001:db8::/32", "::/0"))
 	case 16:
 		return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Country{Country: pick(r, "FR", "US")}}
+	case 17:
+		return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_ServiceCriticality{
+			ServiceCriticality: pick(r, corev1.Service_Spec_HIGH, corev1.Service_Spec_CRITICAL),
+		}}
 	default:
 		return &riskv1.DetectionRule_Spec_Condition{Type: &riskv1.DetectionRule_Spec_Condition_Asn{Asn: pick(r, int64(64500), int64(64501))}}
 	}
@@ -235,6 +241,7 @@ func (r *randomFilter) event(idx int) *eventRecord {
 	ev.Outcome = pick(r, riskv1.Event_ALLOWED, riskv1.Event_DENIED)
 	ev.Reason = pick(r, "", "POLICY_MATCH", "SESSION_EXPIRED")
 	ev.Mode = pick(r, corev1.Service_Spec_HTTP, corev1.Service_Spec_LLM)
+	ev.ServiceCriticality = pick(r, corev1.Service_Spec_CRITICALITY_UNSET, corev1.Service_Spec_HIGH, corev1.Service_Spec_CRITICAL)
 	ev.ServiceRef = testRef(pick(r, "svc-0", "svc-1"))
 	ev.NamespaceRef = testRef(pick(r, "ns-0", "ns-1"))
 	if r.Intn(2) == 0 {

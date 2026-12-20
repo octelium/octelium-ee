@@ -423,11 +423,12 @@ const detections: Record<string, RiskP.Detection> = {
           outcome: "DENIED",
           reason: "GUARDRAIL_DENIED",
           mode: "LLM",
+          serviceCriticality: "HIGH",
           code: 403,
           accessLog: {
             metadata: { id: "01JF8Z9LLM0001", createdAt: at(-20 * MINUTE) },
             entry: {
-              common: { status: "DENIED", userRef: userRef("carol") },
+              common: { status: "DENIED", userRef: userRef("carol"), serviceCriticality: "HIGH" },
               info: {
                 llm: { operation: "GENERATE", model: { requested: "gpt-4.1" } },
               },

@@ -607,6 +607,17 @@ export const printUserWithEmail = (arg: CoreP.User): string => {
     : (arg.metadata?.name ?? "");
 };
 
+export const SERVICE_CRITICALITIES = [
+  { value: CoreP.Service_Spec_Criticality.LOW, label: "Low" },
+  { value: CoreP.Service_Spec_Criticality.MEDIUM, label: "Medium" },
+  { value: CoreP.Service_Spec_Criticality.HIGH, label: "High" },
+  { value: CoreP.Service_Spec_Criticality.CRITICAL, label: "Critical" },
+];
+
+export const printServiceCriticality = (value?: CoreP.Service_Spec_Criticality) =>
+  SERVICE_CRITICALITIES.find((item) => item.value === value)?.label ??
+  (value ? "Unknown" : "Unclassified");
+
 export const printServiceMode = (mode: CoreP.Service_Spec_Mode): string =>
   match(mode)
     .with(CoreP.Service_Spec_Mode.GRPC, () => "gRPC")

@@ -1,3 +1,4 @@
+import { printServiceCriticality } from "@/utils/pb";
 import RefreshButton from "@/components/RefreshButton";
 import EmptyState from "@/components/EmptyState";
 import {
@@ -253,6 +254,11 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
         {durationBetween(common?.startedAt, common?.endedAt) && (
           <DetailField label="Duration">
             {durationBetween(common?.startedAt, common?.endedAt)}
+          </DetailField>
+        )}
+        {common && (
+          <DetailField label="Service criticality at access">
+            {printServiceCriticality(common.serviceCriticality)}
           </DetailField>
         )}
         {common && common.sequence > 0 && (

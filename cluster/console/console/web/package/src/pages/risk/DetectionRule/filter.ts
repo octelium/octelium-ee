@@ -3,7 +3,7 @@ import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { looksComplete } from "@/components/Condition/cel";
-import { printServiceMode } from "@/utils/pb";
+import { printServiceCriticality, printServiceMode, SERVICE_CRITICALITIES } from "@/utils/pb";
 import dayjs from "dayjs";
 import { EVENT_KIND_META, FLAG_META, OUTCOME_META } from "../common";
 import {
@@ -53,7 +53,7 @@ export const FIELD_SECTIONS: { title: string; fields: ConditionField[] }[] = [
     title: "Who",
     fields: ["userRef", "groupRef", "userType", "sessionRef", "deviceRef"],
   },
-  { title: "Where", fields: ["serviceRef", "namespaceRef"] },
+  { title: "Where", fields: ["serviceRef", "serviceCriticality", "namespaceRef"] },
   { title: "From", fields: ["sourceNetwork", "country", "asn"] },
   { title: "Advanced", fields: ["match"] },
 ];
@@ -81,6 +81,10 @@ export const FILTER_META: Record<ConditionField, FieldMeta> = {
   sessionRef: { label: "Session", hint: "Specific Sessions" },
   deviceRef: { label: "Device", hint: "Specific Devices" },
   serviceRef: { label: "Service", hint: "Specific Services" },
+  serviceCriticality: {
+    label: "Service criticality",
+    hint: "The criticality recorded at the time of access",
+  },
   namespaceRef: {
     label: "Namespace",
     hint: "The Services of these Namespaces",
@@ -272,6 +276,9 @@ export const filterIssues = (filter?: EventFilter, label = "The filter") => {
       }
     } else if (ref) {
       if (!ref.name && !ref.uid) issues.push(`${label} has an empty ${name}`);
+    } else if (type.oneofKind === "serviceCriticality") {
+      if (!SERVICE_CRITICALITIES.some((item) => item.value === type.serviceCriticality))
+        issues.push(`${label} has an invalid Service criticality`);
     } else if (type.oneofKind === "country") {
       if (!isValidCountry(type.country)) countries.push(type.country);
     } else if (type.oneofKind === "sourceNetwork") {
@@ -363,6 +370,7 @@ const getFilterKindSets = (filter: EventFilter): Kinds => {
           return { may: AUTHENTICATION | AUDIT, must: 0 };
       }
     case "mode":
+    case "serviceCriticality":
     case "code":
     case "flag":
     case "serviceRef":
@@ -408,6 +416,8 @@ export const valueText = (filter: EventFilter): string => {
       return OUTCOME_META[type.outcome]?.label ?? `${type.outcome}`;
     case "mode":
       return printServiceMode(type.mode);
+    case "serviceCriticality":
+      return printServiceCriticality(type.serviceCriticality);
     case "flag":
       return FLAG_META[type.flag] ?? `${type.flag}`;
     case "userType":

@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "3"
+const schemaVersion = "4"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -43,7 +43,8 @@ var schemaQueries = []string{
 	radius DOUBLE,
 	flags UINTEGER NOT NULL,
 	seq UBIGINT,
-	expr_through UINTEGER
+	expr_through UINTEGER,
+	service_criticality UTINYINT DEFAULT 0
 )`,
 	`CREATE TABLE IF NOT EXISTS source_state (
 	kind UTINYINT PRIMARY KEY,
@@ -216,6 +217,13 @@ func (s *Server) initDB(ctx context.Context) error {
 			return errors.Errorf("The RiskMan database has tables but no schema version")
 		}
 		if err := resetDB(ctx, tx); err != nil {
+			return err
+		}
+	case "3":
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE event ADD COLUMN service_criticality UTINYINT DEFAULT 0`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `UPDATE schema_meta SET value = ? WHERE key = 'version'`, schemaVersion); err != nil {
 			return err
 		}
 	case "1", "2":

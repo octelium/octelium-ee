@@ -203,13 +203,13 @@ func (s *Server) listDetectionEvent(ctx context.Context, req *riskv1.ListDetecti
 	}, nil
 }
 
-const eventCols = `id, kind, ts, outcome, reason, mode, code,
+const eventCols = `id, kind, ts, outcome, reason, mode, service_criticality, code,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name,
 	service_uid, service_name, namespace_uid, namespace_name, source_ip, country, asn, flags`
 
 func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	var id string
-	var kind, outcome, mode int32
+	var kind, outcome, mode, serviceCriticality int32
 	var ts time.Time
 	var reason, sourceIP, country sql.NullString
 	var code sql.NullInt32
@@ -217,7 +217,7 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	var flags uint32
 	refs := make([]sql.NullString, 10)
 
-	dests := []any{&id, &kind, &ts, &outcome, &reason, &mode, &code}
+	dests := []any{&id, &kind, &ts, &outcome, &reason, &mode, &serviceCriticality, &code}
 	for i := range refs {
 		dests = append(dests, &refs[i])
 	}
@@ -229,21 +229,22 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	}
 
 	ret := &riskv1.Event{
-		Kind:         riskv1.Event_Kind(kind),
-		Id:           id,
-		CreatedAt:    pbutils.Timestamp(ts),
-		Outcome:      riskv1.Event_Outcome(outcome),
-		Reason:       reason.String,
-		Mode:         corev1.Service_Spec_Mode(mode),
-		UserRef:      getRef(ucorev1.KindUser, refs[0].String, refs[1].String),
-		SessionRef:   getRef(ucorev1.KindSession, refs[2].String, refs[3].String),
-		DeviceRef:    getRef(ucorev1.KindDevice, refs[4].String, refs[5].String),
-		ServiceRef:   getRef(ucorev1.KindService, refs[6].String, refs[7].String),
-		NamespaceRef: getRef(ucorev1.KindNamespace, refs[8].String, refs[9].String),
-		SourceIP:     sourceIP.String,
-		Country:      country.String,
-		Asn:          asn.Int64,
-		Flags:        getFlagsFromMask(flags),
+		Kind:               riskv1.Event_Kind(kind),
+		Id:                 id,
+		CreatedAt:          pbutils.Timestamp(ts),
+		Outcome:            riskv1.Event_Outcome(outcome),
+		Reason:             reason.String,
+		Mode:               corev1.Service_Spec_Mode(mode),
+		ServiceCriticality: corev1.Service_Spec_Criticality(serviceCriticality),
+		UserRef:            getRef(ucorev1.KindUser, refs[0].String, refs[1].String),
+		SessionRef:         getRef(ucorev1.KindSession, refs[2].String, refs[3].String),
+		DeviceRef:          getRef(ucorev1.KindDevice, refs[4].String, refs[5].String),
+		ServiceRef:         getRef(ucorev1.KindService, refs[6].String, refs[7].String),
+		NamespaceRef:       getRef(ucorev1.KindNamespace, refs[8].String, refs[9].String),
+		SourceIP:           sourceIP.String,
+		Country:            country.String,
+		Asn:                asn.Int64,
+		Flags:              getFlagsFromMask(flags),
 	}
 	if code.Valid {
 		ret.Code = &code.Int32

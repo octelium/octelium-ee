@@ -154,6 +154,17 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Upstream",
                     "additionalProperties": false,
                     "description": "Upstream is the upstream information of the request. It is currently only set for the HTTP-based requests whose Config has a Failover."
+                },
+                "serviceCriticality": {
+                    "enum": [
+                        "CRITICALITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Criticality"
                 }
             },
             "additionalProperties": false,
@@ -879,6 +890,25 @@
                 "name": {
                     "type": "string",
                     "description": "Name is the resource name if available"
+                },
+                "type": {
+                    "enum": [
+                        "TYPE_UNSET",
+                        "COMPLETE",
+                        "STREAM_START",
+                        "STREAM_END"
+                    ],
+                    "type": "string",
+                    "title": "Type",
+                    "description": "Type is the Kubernetes-specific type of the entry"
+                },
+                "container": {
+                    "type": "string",
+                    "description": "Container is the container requested by an `exec`, `attach` or `log` request to a Pod. It is empty when the request does not set it, in which case Kubernetes uses the default container of the Pod"
+                },
+                "program": {
+                    "type": "string",
+                    "description": "Program is the base name of the program that an `exec` request to a Pod executes (e.g. `curl` for `/usr/bin/curl -s ...`). The arguments of the command are never logged. The leading variable assignments of the command, such as `TOKEN=x` of `TOKEN=x curl`, are skipped, and Program is empty when the first remaining word contains a `=`"
                 }
             },
             "additionalProperties": false,
@@ -1568,6 +1598,14 @@
                 "isTruncated": {
                     "type": "boolean",
                     "description": "IsTruncated shows whether the recorded statement text was truncated since it exceeded the maximum recorded length"
+                },
+                "statements": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Statements is the list of the SQL statements that are parsed from the query of a QUERY or a PREPARE_STATEMENT entry. The list is empty when the query cannot be parsed or exceeds the maximum parsed length, and it has a maximum number of entries. It is not affected by the Visibility's `disableQuery` but by its `statementMode`"
                 }
             },
             "additionalProperties": false,
@@ -1697,6 +1735,46 @@
             "title": "Query",
             "description": "Query is the details of a query command"
         },
+        "octelium.api.main.core.v1.AccessLog.Entry.Info.MySQL.Statement": {
+            "properties": {
+                "verb": {
+                    "enum": [
+                        "VERB_UNKNOWN",
+                        "SELECT",
+                        "INSERT",
+                        "REPLACE",
+                        "UPDATE",
+                        "DELETE",
+                        "TRUNCATE",
+                        "DROP",
+                        "ALTER",
+                        "CREATE",
+                        "GRANT",
+                        "REVOKE",
+                        "LOAD_DATA",
+                        "OTHER"
+                    ],
+                    "type": "string",
+                    "title": "Verb",
+                    "description": "Verb is the kind of a SQL statement"
+                },
+                "tables": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Tables is the list of the distinct tables and views that are referenced by the statement, qualified by their database if the statement does (e.g. `db.users`). The list has a maximum number of entries"
+                },
+                "hasWhere": {
+                    "type": "boolean",
+                    "description": "HasWhere shows whether a SELECT, UPDATE or DELETE statement has a WHERE clause"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Statement",
+            "description": "Statement is the information of a SQL statement that is obtained by parsing the query"
+        },
         "octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres": {
             "properties": {
                 "type": {
@@ -1733,6 +1811,14 @@
                 "isTruncated": {
                     "type": "boolean",
                     "description": "IsTruncated shows whether the recorded statement text was truncated since it exceeded the maximum recorded length"
+                },
+                "statements": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Statements is the list of the SQL statements that are parsed from the query of a QUERY or a PARSE entry. A data-modifying statement inside a `WITH` clause is listed as a separate statement. The list is empty when the query cannot be parsed or exceeds the maximum parsed length, and it has a maximum number of entries. It is not affected by the Visibility's `disableQuery` but by its `statementMode`"
                 }
             },
             "additionalProperties": false,
@@ -1841,6 +1927,46 @@
             "title": "Start",
             "description": "Start is the details of the start of a PostgreSQL connection"
         },
+        "octelium.api.main.core.v1.AccessLog.Entry.Info.Postgres.Statement": {
+            "properties": {
+                "verb": {
+                    "enum": [
+                        "VERB_UNKNOWN",
+                        "SELECT",
+                        "INSERT",
+                        "UPDATE",
+                        "DELETE",
+                        "MERGE",
+                        "TRUNCATE",
+                        "DROP",
+                        "ALTER",
+                        "CREATE",
+                        "GRANT",
+                        "REVOKE",
+                        "COPY",
+                        "OTHER"
+                    ],
+                    "type": "string",
+                    "title": "Verb",
+                    "description": "Verb is the kind of a SQL statement"
+                },
+                "tables": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array",
+                    "description": "Tables is the list of the distinct tables, views and other relations that are referenced by the statement, qualified by their schema if the statement does (e.g. `public.users`). The list has a maximum number of entries"
+                },
+                "hasWhere": {
+                    "type": "boolean",
+                    "description": "HasWhere shows whether a SELECT, UPDATE or DELETE statement has a WHERE clause"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Statement",
+            "description": "Statement is the information of a SQL statement that is obtained by parsing the query"
+        },
         "octelium.api.main.core.v1.AccessLog.Entry.Info.SOCKS5": {
             "properties": {
                 "type": {
@@ -1938,6 +2064,10 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Info.SSH.SessionRequestSubsystem",
                     "additionalProperties": false,
                     "description": "SessionRequestSubsystem shows the details of a session subsystem request"
+                },
+                "program": {
+                    "type": "string",
+                    "description": "Program is the base name of the program of the command of a SESSION_REQUEST_EXEC entry (e.g. `curl` for `/usr/bin/curl -s ...`). The arguments of the command are never logged. The leading variable assignments of the command, such as `TOKEN=x` of `TOKEN=x curl`, are skipped, and Program is empty when the first remaining word contains a `=`. Only the first program of the command is set (e.g. `sh` for `sh -c \"...\"` and `cd` for `cd /tmp \u0026\u0026 ./run.sh`), and the commands typed in an interactive shell are not covered"
                 }
             },
             "additionalProperties": false,
@@ -2016,6 +2146,10 @@
                 "port": {
                     "type": "integer",
                     "description": "Port is the destination port of the \"direct-tcpip\" channel"
+                },
+                "isFailed": {
+                    "type": "boolean",
+                    "description": "IsFailed is set when the connection to the destination of the \"direct-tcpip\" channel failed. No DIRECT_TCPIP_END entry follows a failed DIRECT_TCPIP_START entry"
                 }
             },
             "additionalProperties": false,

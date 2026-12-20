@@ -75,6 +75,8 @@ func (v *filterValidator) validate(f *riskv1.DetectionRule_Spec_Condition, depth
 		return validateEnum("outcome", f.GetOutcome(), riskv1.Event_Outcome_name)
 	case *riskv1.DetectionRule_Spec_Condition_Mode:
 		return validateEnum("mode", f.GetMode(), corev1.Service_Spec_Mode_name)
+	case *riskv1.DetectionRule_Spec_Condition_ServiceCriticality:
+		return validateEnum("serviceCriticality", f.GetServiceCriticality(), corev1.Service_Spec_Criticality_name)
 	case *riskv1.DetectionRule_Spec_Condition_Flag:
 		return validateEnum("flag", f.GetFlag(), riskv1.Event_Flag_name)
 	case *riskv1.DetectionRule_Spec_Condition_UserType:
@@ -261,7 +263,8 @@ func getFilterKinds(f *riskv1.DetectionRule_Spec_Condition) filterKinds {
 			return filterKinds{may: kindSetAuthentication | kindSetAudit}
 		}
 	case *riskv1.DetectionRule_Spec_Condition_Mode, *riskv1.DetectionRule_Spec_Condition_Code, *riskv1.DetectionRule_Spec_Condition_Flag,
-		*riskv1.DetectionRule_Spec_Condition_ServiceRef, *riskv1.DetectionRule_Spec_Condition_NamespaceRef:
+		*riskv1.DetectionRule_Spec_Condition_ServiceCriticality, *riskv1.DetectionRule_Spec_Condition_ServiceRef,
+		*riskv1.DetectionRule_Spec_Condition_NamespaceRef:
 		return filterKinds{may: kindSetAccess}
 	case *riskv1.DetectionRule_Spec_Condition_Reason, *riskv1.DetectionRule_Spec_Condition_SourceNetwork,
 		*riskv1.DetectionRule_Spec_Condition_Country, *riskv1.DetectionRule_Spec_Condition_Asn:

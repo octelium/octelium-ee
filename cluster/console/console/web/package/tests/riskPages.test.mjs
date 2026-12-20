@@ -42,6 +42,14 @@ describe("Risk event filters", () => {
     ]);
   });
 
+  it("keeps the selected Service criticalities in one condition", () => {
+    const json = { any: { of: [{ serviceCriticality: "HIGH" }, { serviceCriticality: "CRITICAL" }] } };
+    const node = parse(json);
+    assert.deepEqual(shape(node), { all: [{ serviceCriticality: ["High", "Critical"] }] });
+    assert.deepEqual(compile(node), json);
+    assert.deepEqual(filters.filterIssues(risk.DetectionRule_Spec_Condition.fromJson(json)), []);
+  });
+
   it("shows the values of the same field as one condition", () => {
     assert.deepEqual(
       shape(
@@ -467,6 +475,10 @@ describe("Risk Detection Rules", () => {
     assert.deepEqual(kinds({ threshold: { groupBy: ["USER"] } }), [ACCESS, AUTHENTICATION, AUDIT]);
     assert.deepEqual(kinds({ threshold: { groupBy: ["SOURCE_IP"] } }), [ACCESS, AUTHENTICATION]);
     assert.deepEqual(kinds({ impossibleTravel: {} }), [AUTHENTICATION]);
+    assert.deepEqual(
+      kinds({ condition: { serviceCriticality: "HIGH" }, threshold: { groupBy: ["USER"] } }),
+      [ACCESS],
+    );
     assert.deepEqual(
       kinds({ condition: { not: { kind: "ACCESS" } }, threshold: { groupBy: ["USER"] } }),
       [AUTHENTICATION, AUDIT],
@@ -1327,6 +1339,7 @@ describe("Risk pages", () => {
     await overview();
     await events();
     await page.getByText("GENERATE gpt-4.1", { exact: true }).waitFor();
+    await page.getByText("High criticality", { exact: true }).waitFor();
   });
 
   it("adds an exception to the rule of a closed Detection", async () => {
@@ -1481,6 +1494,21 @@ describe("Risk pages", () => {
     assert.equal(await radio("Rule", "Sequence").getAttribute("aria-checked"), "true");
     await page.getByText("First these Events").waitFor();
     await page.getByText("Then this Event").waitFor();
+  });
+
+  it("filters access Events by Service criticality", async () => {
+    await open("/risk/rules/llm-guardrail-violations/edit");
+    await page.getByText("What it detects").waitFor();
+    await page.getByRole("button", { name: "Add condition", exact: true }).click();
+    await page.getByRole("menuitem", { name: /^Service criticality/ }).click();
+    const levels = page.getByRole("group", { name: "Service criticality", exact: true });
+    await levels.getByRole("button", { name: "High" }).click();
+    await levels.getByRole("button", { name: "Critical" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.deepEqual(request.spec.condition.all.of.at(-1), {
+      any: { of: [{ serviceCriticality: "HIGH" }, { serviceCriticality: "CRITICAL" }] },
+    });
   });
 
   it("edits the conditions of a filter", async () => {

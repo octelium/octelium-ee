@@ -40,6 +40,7 @@ import { ListResponseMeta } from "../metav1/metav1";
 import { AuditLog } from "../enterprisev1/enterprisev1";
 import { AuthenticationLog } from "../enterprisev1/enterprisev1";
 import { AccessLog } from "../corev1/corev1";
+import { Service_Spec_Criticality } from "../corev1/corev1";
 import { ObjectReference } from "../metav1/metav1";
 import { Service_Spec_Mode } from "../corev1/corev1";
 import { Timestamp } from "../google/protobuf/timestamp";
@@ -151,6 +152,10 @@ export interface Event {
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.Event.Flag flags = 16
      */
     flags: Event_Flag[];
+    /**
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 20
+     */
+    serviceCriticality: Service_Spec_Criticality;
     /**
      * @generated from protobuf oneof: log
      */
@@ -762,6 +767,12 @@ export interface DetectionRule_Spec_Condition {
          * @generated from protobuf field: string match = 21
          */
         match: string;
+    } | {
+        oneofKind: "serviceCriticality";
+        /**
+         * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 22
+         */
+        serviceCriticality: Service_Spec_Criticality;
     } | {
         oneofKind: undefined;
     };
@@ -4106,6 +4117,7 @@ class Event$Type extends MessageType<Event> {
             { no: 14, name: "country", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 15, name: "asn", kind: "scalar", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 16, name: "flags", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Flag", Event_Flag] },
+            { no: 20, name: "serviceCriticality", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] },
             { no: 17, name: "accessLog", kind: "message", oneof: "log", T: () => AccessLog },
             { no: 18, name: "authenticationLog", kind: "message", oneof: "log", T: () => AuthenticationLog },
             { no: 19, name: "auditLog", kind: "message", oneof: "log", T: () => AuditLog }
@@ -4122,6 +4134,7 @@ class Event$Type extends MessageType<Event> {
         message.country = "";
         message.asn = 0;
         message.flags = [];
+        message.serviceCriticality = 0;
         message.log = { oneofKind: undefined };
         if (value !== undefined)
             reflectionMergePartial<Event>(this, message, value);
@@ -4183,6 +4196,9 @@ class Event$Type extends MessageType<Event> {
                             message.flags.push(reader.int32());
                     else
                         message.flags.push(reader.int32());
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality */ 20:
+                    message.serviceCriticality = reader.int32();
                     break;
                 case /* octelium.api.main.core.v1.AccessLog accessLog */ 17:
                     message.log = {
@@ -4275,6 +4291,9 @@ class Event$Type extends MessageType<Event> {
         /* octelium.api.main.enterprise.v1.AuditLog auditLog = 19; */
         if (message.log.oneofKind === "auditLog")
             AuditLog.internalBinaryWrite(message.log.auditLog, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 20; */
+        if (message.serviceCriticality !== 0)
+            writer.tag(20, WireType.Varint).int32(message.serviceCriticality);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4588,7 +4607,8 @@ class DetectionRule_Spec_Condition$Type extends MessageType<DetectionRule_Spec_C
             { no: 18, name: "country", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
             { no: 19, name: "asn", kind: "scalar", oneof: "type", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 20, name: "createdAt", kind: "message", oneof: "type", T: () => DetectionRule_Spec_Condition_TimeRange },
-            { no: 21, name: "match", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+            { no: 21, name: "match", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 22, name: "serviceCriticality", kind: "enum", oneof: "type", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] }
         ]);
     }
     create(value?: PartialMessage<DetectionRule_Spec_Condition>): DetectionRule_Spec_Condition {
@@ -4729,6 +4749,12 @@ class DetectionRule_Spec_Condition$Type extends MessageType<DetectionRule_Spec_C
                         match: reader.string()
                     };
                     break;
+                case /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality */ 22:
+                    message.type = {
+                        oneofKind: "serviceCriticality",
+                        serviceCriticality: reader.int32()
+                    };
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -4804,6 +4830,9 @@ class DetectionRule_Spec_Condition$Type extends MessageType<DetectionRule_Spec_C
         /* string match = 21; */
         if (message.type.oneofKind === "match")
             writer.tag(21, WireType.LengthDelimited).string(message.type.match);
+        /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 22; */
+        if (message.type.oneofKind === "serviceCriticality")
+            writer.tag(22, WireType.Varint).int32(message.type.serviceCriticality);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

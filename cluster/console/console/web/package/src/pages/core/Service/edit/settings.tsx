@@ -6,10 +6,12 @@ import {
   Grid,
   ToggleList,
 } from "@/pages/enterprise/CollectorExporter/fields";
+import { SERVICE_CRITICALITIES } from "@/utils/pb";
 import { Boxes, Braces, Cable, Power } from "lucide-react";
 import * as React from "react";
 import {
   CodeField,
+  EnumField,
   jsonError,
   NumberField,
   Toggle,
@@ -126,8 +128,17 @@ export const SettingsForm = (props: {
       <FormSection
         icon={Braces}
         title="Attributes"
-        description="Custom metadata for your authorization rules."
+        description="Service properties that Policies can use."
       >
+        <EnumField
+          of={spec}
+          name="criticality"
+          label="Criticality"
+          description="The potential impact of unauthorized access to this Service."
+          placeholder="Unclassified"
+          options={SERVICE_CRITICALITIES}
+          update={update}
+        />
         <Attributes spec={spec} update={update} />
       </FormSection>
 

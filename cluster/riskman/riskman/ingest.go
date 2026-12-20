@@ -440,7 +440,7 @@ func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn,
 				nullStr(ev.GetServiceRef().GetUid()), nullStr(ev.GetServiceRef().GetName()),
 				nullStr(ev.GetNamespaceRef().GetUid()), nullStr(ev.GetNamespaceRef().GetName()),
 				nullStr(ev.SourceIP), nullStr(getIPKey(ev.SourceIP)), nullStr(ev.Country), nullInt(ev.Asn),
-				lat, lon, radius, getFlagsMask(ev.Flags), nullSeq(record.seq), exprThrough); err != nil {
+				lat, lon, radius, getFlagsMask(ev.Flags), nullSeq(record.seq), exprThrough, uint8(ev.ServiceCriticality)); err != nil {
 				appender.Close()
 				return err
 			}

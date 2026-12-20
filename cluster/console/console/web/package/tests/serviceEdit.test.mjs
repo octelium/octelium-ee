@@ -91,6 +91,16 @@ describe("Service edit", () => {
     });
   }
 
+  it("sets the criticality of a Service", async () => {
+    await load("/edit-only", { name: "tcp-raw" });
+    await page.getByRole("tab", { name: "Settings" }).click();
+    const criticality = page.getByRole("combobox", { name: "Criticality", exact: true });
+    assert.equal(await criticality.getAttribute("placeholder"), "Unclassified");
+    await criticality.click();
+    await page.getByRole("option", { name: "Critical", exact: true }).click();
+    assert.equal(await page.evaluate(() => window.serviceEdit.value.spec.criticality), "CRITICAL");
+  });
+
   it("offers upstream TLS only in the modes that use it", async () => {
     await load("/edit-only", { name: "prod-ssh" });
     assert.equal(await page.getByText("Upstream TLS").count(), 0);

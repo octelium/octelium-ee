@@ -15,7 +15,7 @@ import RpcErrorView from "@/components/RpcError";
 import { CountryFlag } from "@/components/SelectCountry/CountryFlag";
 import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
-import { getResourceRef, printServiceMode } from "@/utils/pb";
+import { getResourceRef, printServiceCriticality, printServiceMode } from "@/utils/pb";
 import {
   AlertTriangle,
   Archive,
@@ -133,6 +133,11 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
                       {event.mode !== 0 && (
                         <span className="text-micro font-semibold text-slate-500">
                           {printServiceMode(event.mode)}
+                        </span>
+                      )}
+                      {event.kind === RiskP.Event_Kind.ACCESS && (
+                        <span className="text-micro text-slate-500">
+                          {printServiceCriticality(event.serviceCriticality)} criticality
                         </span>
                       )}
                       {log ? (
