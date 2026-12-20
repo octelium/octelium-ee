@@ -329,6 +329,7 @@ export const serviceModeLabel = (mode?: UserP.Service_Spec_Type): string =>
     .with(UserP.Service_Spec_Type.MYSQL, () => "MySQL")
     .with(UserP.Service_Spec_Type.DNS, () => "DNS")
     .with(UserP.Service_Spec_Type.SOCKS5, () => "SOCKS5")
+    .with(UserP.Service_Spec_Type.RDP, () => "RDP")
     .with(UserP.Service_Spec_Type.RDP_WEB, () => "RDP Web")
     .with(UserP.Service_Spec_Type.MCP, () => "MCP")
     .with(UserP.Service_Spec_Type.LLM, () => "LLM")
@@ -373,6 +374,9 @@ export const newRequestHref = (item: AccessP.Request): string => {
   ) {
     const level = item.spec.resource.type.catalog.accessLevel;
     if (level) params.set("accessLevel", level);
+    for (const ref of item.spec.resource.type.catalog.serviceRefs) {
+      if (ref.name) params.append("serviceRefs.name", ref.name);
+    }
   }
   return `/user/new?${params}`;
 };
@@ -385,11 +389,6 @@ export const extendRequestHref = (
   if (item.metadata?.name) params.set("extends", item.metadata.name);
   const subject = requestSubjectName(item);
   if (subject && subject !== viewerName) params.set("subject", subject);
-  if (item.spec?.resource?.type.oneofKind === "catalog") {
-    for (const ref of item.spec.resource.type.catalog.serviceRefs) {
-      if (ref.name) params.append("serviceRefs.name", ref.name);
-    }
-  }
   return `/user/new?${params}`;
 };
 
@@ -412,7 +411,7 @@ export const DURATION_UNIT_OPTIONS = [
   { value: "hours", label: "Hours" },
   { value: "days", label: "Days" },
   { value: "weeks", label: "Weeks" },
-];
+] as const;
 
 const DURATION_UNIT_SECONDS: Record<string, number> = {
   milliseconds: 0.001,

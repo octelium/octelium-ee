@@ -1,7 +1,7 @@
 import Footer from "@/components/Footer";
 import PortalShell from "@/components/SideBar/Shell";
 import TopBar from "@/components/TopBar";
-import { Loading } from "@/ui";
+import { ErrorState, Loading } from "@/ui";
 import { setStatus } from "@/features/settings/slice";
 import { useAppDispatch } from "@/utils/hooks";
 import { getUserMainClient } from "@/utils/client";
@@ -58,7 +58,15 @@ const Root = () => {
 
       <PortalShell header={<TopBar />}>
         <React.Suspense fallback={<Loading label="Loading page…" />}>
-          <Outlet />
+          {(statusQry.isError || statusQry.isSuccess) && !statusQry.data?.user?.metadata?.name ? (
+            <ErrorState
+              title="Could not load your account"
+              error={statusQry.error}
+              onRetry={() => statusQry.refetch()}
+            />
+          ) : (
+            <Outlet />
+          )}
         </React.Suspense>
         <Footer />
       </PortalShell>

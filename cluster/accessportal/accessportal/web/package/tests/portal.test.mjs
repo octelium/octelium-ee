@@ -249,6 +249,155 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await page.waitForFunction(() => document.querySelector('input[aria-label="Urgency"]').value === "Very High");
     });
 
+    it("discovers and connects to catalog services from the landing page", async () => {
+      await load("/", { cordium: "1" });
+      await page.getByRole("heading", { name: "Services", exact: true }).waitFor();
+      const host = new URL(origin).host;
+      const connect = page.getByRole("link", { name: "Connect to db.default in a new tab" });
+      assert.equal(await connect.getAttribute("href"), `https://workspaces.${host}/services/default.database/connect`);
+      assert.equal(await connect.getAttribute("rel"), "noopener noreferrer");
+      const hostname = await page.getByRole("button", { name: "db.default", exact: true }).boundingBox();
+      const action = await connect.boundingBox();
+      assert.ok(hostname.x + hostname.width < action.x);
+      assert.ok(Math.abs(hostname.y - action.y) < 12);
+      const open = page.getByRole("link", { name: "Open dashboard in a new tab" });
+      assert.equal(await open.getAttribute("href"), `https://dashboard.${host}`);
+      assert.equal(await page.getByRole("link", { name: /Open db.default/ }).count(), 0);
+
+      const search = page.getByRole("textbox", { name: "Search services" });
+      await search.fill("customer 5432 10.1");
+      await open.waitFor({ state: "hidden" });
+      await page.getByRole("button", { name: "Show details of db.default" }).click();
+      await page.getByText(`db.default.local.${host}`, { exact: true }).waitFor();
+      await page.getByText("10.1.2.3", { exact: true }).waitFor();
+      await page.getByRole("link", { name: "Request access to db.default" }).click();
+      await page.getByRole("heading", { name: "New Request" }).waitFor();
+      await page.getByText("Customer records", { exact: true }).waitFor();
+      await page.waitForFunction(() => window.calls.some((call) =>
+        call.method === "previewRequest" && call.request.spec?.resource?.type?.serviceRef?.name === "default.database"));
+      const calls = await page.evaluate(() => window.calls);
+      assert.equal(calls.some((call) => call.method.startsWith("userv1.")), false);
+      for (const method of ["listNamespace", "listService"]) {
+        assert.ok(calls.some((call) => call.method === method && call.request.subjectRef?.name === "alice"));
+      }
+    });
+
+    it("searches all result pages and skips terminal links for RDP", async () => {
+      await load("/user/services", { pagedServices: "1", cordium: "1" });
+      await page.getByRole("link", { name: "Request access to app9" }).waitFor();
+      assert.equal(await page.getByRole("link", { name: /Connect to|Open app/ }).count(), 0);
+      await page.getByRole("textbox", { name: "Search services" }).fill("dashboard tls");
+      await page.getByRole("link", { name: "Connect to dashboard in a new tab" }).waitFor();
+      assert.equal(await page.getByRole("link", { name: /Request access to app/ }).count(), 0);
+      assert.ok((await page.evaluate(() => window.calls)).some((call) =>
+        call.method === "listService" && call.request.common.page === 1 && call.request.subjectRef.name === "alice"));
+    });
+
+    it("requires a current preview and shows the effective duration before submitting", async () => {
+      await load("/user/new", { failPreview: "1", cappedPreview: "1" });
+      await page.getByRole("button", { name: /Database/ }).click();
+      const retry = page.getByRole("button", { name: "Retry", exact: true });
+      await retry.waitFor();
+      const submit = page.getByRole("button", { name: "Submit Request", exact: true });
+      assert.equal(await submit.isDisabled(), true);
+      await retry.click();
+      await page.getByText("Goes to review", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "4 hours", exact: true }).click();
+      await page.getByText("If approved, access will last 1 hour.", { exact: true }).waitFor();
+      await submit.click();
+      const dialog = page.getByRole("dialog", { name: "Submit this access request?" });
+      await dialog.getByText("Effective duration", { exact: true }).waitFor();
+      await dialog.getByText("1 hour", { exact: true }).waitFor();
+      await dialog.getByText("4 hours", { exact: true }).waitFor();
+    });
+
+    it("blocks an unavailable resource before requesting a preview", async () => {
+      await load("/user/new?serviceRef.name=missing");
+      await page.getByText("This resource is unavailable to you.", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Submit Request", exact: true }).isDisabled(), true);
+      await page.getByRole("button", { name: "Change resource" }).click();
+      await page.getByRole("button", { name: /Database/ }).waitFor();
+      assert.equal((await page.evaluate(() => window.calls)).some((call) => call.method === "previewRequest"), false);
+    });
+
+    it("filters services through a namespace and a type without Cordium", async () => {
+      await load("/user/namespaces");
+      await page.getByRole("textbox", { name: "Search namespaces" }).fill("this");
+      await page.getByRole("link", { name: /this-namespace.*View Services/ }).click();
+      const namespace = page.getByRole("combobox", { name: "Namespace", exact: true });
+      await page.getByRole("link", { name: "Open dashboard in a new tab" }).waitFor();
+      assert.equal(await namespace.inputValue(), "this-namespace");
+      assert.equal(await page.getByRole("link", { name: /Connect to/ }).count(), 0);
+      await page.getByRole("combobox", { name: "Service type" }).click();
+      await page.getByRole("option", { name: "TCP", exact: true }).click();
+      await page.getByText("No services found", { exact: true }).waitFor();
+      await page.getByRole("button", { name: "Clear filters" }).click();
+      await page.getByText("Customer records", { exact: true }).waitFor();
+    });
+
+    it("drills into a catalog namespace without leaving its scope", async () => {
+      await load("/user/catalogs");
+      await page.getByRole("button", { name: "View the contents of Team namespace" }).click();
+      const drawer = page.getByRole("dialog", { name: "Team namespace" });
+      await drawer.getByText("Dashboard", { exact: true }).waitFor();
+      await drawer.getByText("Namespaces", { exact: true }).click();
+      await drawer.getByRole("button", { name: /this-namespace.*View Services/ }).click();
+      await drawer.getByText("Dashboard", { exact: true }).waitFor();
+      await drawer.getByRole("textbox").fill("database");
+      await drawer.getByText("No matching services", { exact: true }).waitFor();
+      await drawer.getByRole("button", { name: "Select this catalog" }).click();
+      await page.getByRole("heading", { name: "New Request" }).waitFor();
+      await page.getByRole("button", { name: "Change resource" }).waitFor();
+      await page.waitForFunction(() => window.calls.some((call) =>
+        call.method === "previewRequest" && call.request.spec?.resource?.type?.catalog?.catalogRef?.name === "team-namespace"));
+    });
+
+    it("never submits an empty service selection as an entire catalog", async () => {
+      await load("/user/new?catalogRef.name=storage");
+      await page.getByText("Select services", { exact: true }).click();
+      const submit = page.getByRole("button", { name: "Submit Request", exact: true });
+      await page.getByText("Select at least one service or choose the entire catalog").waitFor();
+      assert.equal(await submit.isDisabled(), true);
+      await page.getByPlaceholder("Search or select services").click();
+      await page.getByRole("option", { name: /Database/ }).click();
+      await page.keyboard.press("Escape");
+      await page.getByRole("textbox", { name: /Change ticket/ }).fill("CHG-9000");
+      await submit.click();
+      const dialog = page.getByRole("dialog", { name: "Submit this access request?" });
+      await dialog.getByText("default.database", { exact: true }).waitFor();
+      await dialog.getByRole("button", { name: "Submit request", exact: true }).click();
+      await page.getByText("Access request submitted", { exact: true }).waitFor();
+      const create = (await page.evaluate(() => window.calls)).find((call) => call.method === "createRequest");
+      assert.deepEqual(create.request.spec.resource.type.catalog.serviceRefs.map((ref) => ref.name), ["default.database"]);
+    });
+
+    it("keeps discovery, details and request controls within the viewport", async () => {
+      for (const path of ["/user/services", "/user/namespaces", "/user/catalogs", "/user/new"]) {
+        await load(path, { cordium: "1" });
+        if (path === "/user/services" || path === "/user/new") {
+          await page.getByRole("button", { name: "Show details of db.default" }).click();
+          await page.getByText("10.1.2.3", { exact: true }).waitFor();
+        } else if (path === "/user/catalogs") {
+          await page.getByRole("button", { name: "View the contents of Team namespace" }).click();
+          await page.getByText("Dashboard", { exact: true }).waitFor();
+        } else {
+          await page.getByRole("link", { name: /this-namespace.*View Services/ }).waitFor();
+        }
+        for (const colorScheme of ["dark", "light"]) {
+          await page.emulateMedia({ colorScheme });
+          for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+            await page.setViewportSize({ width, height: 844 });
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+            const overflow = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+            assert.ok(overflow <= 0, `${path} at ${width} in ${colorScheme} overflows by ${overflow}px`);
+            const clipped = await page.locator(".mantine-Button-label:visible").evaluateAll((labels) =>
+              labels.filter((label) => label.scrollWidth > label.clientWidth + 1).map((label) => label.textContent));
+            assert.deepEqual(clipped, [], `${path} at ${width} clips ${clipped.join(", ")}`);
+          }
+        }
+      }
+    });
+
     it("filters services by namespace and combines it with search", async () => {
       await load();
       const namespace = page.getByRole("combobox", { name: "Namespace", exact: true });
@@ -273,6 +422,8 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
     it("discovers services through the access API only", async () => {
       await load("/user/new?serviceRef.name=default.database");
       await page.getByRole("button", { name: "Submit Request", exact: true }).waitFor();
+      await page.getByRole("button", { name: /Database/ }).waitFor();
+      await page.getByRole("button", { name: "Change resource" }).click();
       await page.getByRole("button", { name: /Dashboard/ }).waitFor();
       const methods = (await page.evaluate(() => window.calls)).map((call) => call.method);
       for (const method of ["listService", "listNamespace", "getService"]) {
@@ -457,10 +608,10 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       const custom = page.getByRole("button", { name: "Custom duration", exact: true });
       const dialog = page.getByRole("dialog", { name: "Custom duration", exact: true });
       const amount = dialog.getByRole("textbox", { name: "Duration amount", exact: true });
-      const unit = dialog.getByRole("combobox", { name: "Duration unit", exact: true });
+      const unit = dialog.getByRole("group", { name: "Unit", exact: true });
       await custom.click();
       assert.equal(await amount.inputValue(), "1");
-      assert.equal(await unit.inputValue(), "Hours");
+      assert.equal(await unit.getByRole("radio", { name: "Hours" }).isChecked(), true);
       await amount.fill("3");
       assert.equal(await warnsBeforeUnload(), false);
       await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
@@ -469,8 +620,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await custom.click();
       assert.equal(await amount.inputValue(), "1");
       await amount.fill("90");
-      await unit.click();
-      await page.getByRole("option", { name: "Minutes", exact: true }).click();
+      await unit.getByText("Minutes", { exact: true }).click();
       await dialog.getByText("Access for 90 minutes", { exact: true }).waitFor();
       await dialog.getByRole("button", { name: "Apply duration", exact: true }).click();
       await dialog.waitFor({ state: "hidden" });
@@ -479,7 +629,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       assert.equal(await warnsBeforeUnload(), true);
       await custom.click();
       assert.equal(await amount.inputValue(), "90");
-      assert.equal(await unit.inputValue(), "Minutes");
+      assert.equal(await unit.getByRole("radio", { name: "Minutes" }).isChecked(), true);
       await amount.fill("120");
       await page.keyboard.press("Escape");
       await dialog.waitFor({ state: "hidden" });
@@ -516,18 +666,17 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
         const trigger = page.getByRole("button", { name: "Custom duration", exact: true });
         const dialog = page.getByRole("dialog", { name: "Custom duration", exact: true });
         const amount = dialog.getByRole("textbox", { name: "Duration amount", exact: true });
-        const unit = dialog.getByRole("combobox", { name: "Duration unit", exact: true });
+        const unit = dialog.getByRole("group", { name: "Unit", exact: true });
         await trigger.click();
         await amount.fill("2");
-        await unit.click();
-        await page.getByRole("option", { name: label, exact: true }).click();
+        await unit.getByText(label, { exact: true }).click();
         await dialog.getByText(`Access for 2 ${kind}`, { exact: true }).waitFor();
         await dialog.getByRole("button", { name: "Apply duration", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         await page.getByText(`Custom duration: 2 ${kind}`, { exact: true }).waitFor();
         await trigger.click();
         assert.equal(await amount.inputValue(), "2");
-        assert.equal(await unit.inputValue(), label);
+        assert.equal(await unit.getByRole("radio", { name: label }).isChecked(), true);
         await dialog.getByRole("button", { name: "Cancel", exact: true }).click();
         await dialog.waitFor({ state: "hidden" });
         await page.getByRole("button", { name: "Submit Request", exact: true }).click();
@@ -563,11 +712,9 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       const amount = custom.getByRole("textbox", { name: "Duration amount", exact: true });
       assert.equal(await amount.inputValue(), "2");
       await amount.fill("3");
-      await custom.getByRole("combobox", { name: "Duration unit", exact: true }).click();
-      await page.keyboard.press("Escape");
-      await page.getByRole("listbox").waitFor({ state: "hidden" });
-      assert.equal(await custom.isVisible(), true);
-      await amount.focus();
+      await custom.getByRole("radio", { name: "Hours" }).focus();
+      await page.keyboard.press("ArrowRight");
+      assert.equal(await custom.getByRole("radio", { name: "Days" }).isChecked(), true);
       await page.keyboard.press("Escape");
       await custom.waitFor({ state: "hidden" });
       assert.equal(await edit.isVisible(), true);
@@ -596,6 +743,15 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
         await custom.click();
         const dialog = page.getByRole("dialog", { name: "Custom duration", exact: true });
         await dialog.getByRole("textbox", { name: "Duration amount", exact: true }).waitFor();
+        for (const label of ["Minutes", "Hours", "Days", "Weeks"]) {
+          const unit = dialog.getByText(label, { exact: true });
+          await unit.click();
+          const bounds = await dialog.boundingBox();
+          const rect = await unit.boundingBox();
+          assert.ok(rect.x >= bounds.x && rect.x + rect.width <= bounds.x + bounds.width);
+          assert.ok(rect.y >= bounds.y && rect.y + rect.height <= bounds.y + bounds.height);
+          assert.equal(await dialog.getByRole("radio", { name: label }).isChecked(), true);
+        }
         const bounds = await dialog.boundingBox();
         assert.ok(bounds.x >= 0);
         assert.ok(bounds.x + bounds.width <= 320);
@@ -674,7 +830,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
     });
 
     it("extends an access granted to another user with the same recipient and Services", async () => {
-      await load("/user/requests/behalf-active");
+      await load("/user/requests/behalf-active", { bobStorage: "1" });
       await page.locator("section", { hasText: "Granted access" })
         .getByText("AAL2 or higher", { exact: true }).waitFor();
       const extend = page.getByRole("link", { name: "Extend", exact: true });
@@ -685,6 +841,9 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await extend.click();
       await page.getByRole("heading", { name: "Extend Access", exact: true }).waitFor();
       await page.getByText("Current recipient", { exact: true }).waitFor();
+      const levels = page.getByRole("radiogroup", { name: "Access level", exact: true });
+      assert.equal(await levels.getByRole("radio", { name: "Full access" }).isChecked(), true);
+      assert.equal(await levels.getByRole("radio", { name: "Read only" }).isDisabled(), true);
       await page.waitForFunction(() =>
         window.calls.some((call) => call.method === "previewRequest" &&
           call.request.spec?.subject?.type?.userRef?.name === "bob" &&

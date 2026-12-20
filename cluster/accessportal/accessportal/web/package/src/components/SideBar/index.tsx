@@ -1,7 +1,10 @@
 import {
+  Boxes,
   ClipboardCheck,
   Inbox,
+  Layers,
   ListChecks,
+  PanelTop,
   Plus,
   Settings,
   ShieldCheck,
@@ -26,6 +29,14 @@ type NavItem = {
 
 const NAV_GROUPS: { label: string; items: NavItem[]; isReviewer?: boolean }[] =
   [
+    {
+      label: "Discover",
+      items: [
+        { to: "/user/services", label: "Services", icon: PanelTop },
+        { to: "/user/namespaces", label: "Namespaces", icon: Boxes },
+        { to: "/user/catalogs", label: "Access Catalogs", icon: Layers },
+      ],
+    },
     {
       label: "Requests",
       items: [

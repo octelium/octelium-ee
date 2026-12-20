@@ -58,7 +58,7 @@ describe("Production access portal", () => {
           window.__OCTELIUM_GLOBALS__ = { cluster: { domain: "example.test" } };
           document.cookie = "octelium_domain=namespace.example.test; path=/";
         });
-        await page.goto(`${origin}?path=/user/requests`);
+        await page.goto(`${origin}?path=/user/requests&cordium=1`);
         await page.getByRole("heading", { name: "My Requests", exact: true }).waitFor()
           .catch((error) => assert.fail(`${error.message}\nBrowser errors: ${errors.join("\n")}`));
 
@@ -68,6 +68,9 @@ describe("Production access portal", () => {
         );
 
         const routes = [
+          ["/user/services", "Services", "src/pages/user/Services.tsx"],
+          ["/user/namespaces", "Namespaces", "src/pages/user/Namespaces.tsx"],
+          ["/user/catalogs", "Access Catalogs", "src/pages/user/Catalogs.tsx"],
           ["/user/new", "New Request", "src/pages/user/Request/new.tsx"],
           ["/reviewer/requests", "Review Queue (2)", "src/pages/reviewer/Review/queue.tsx"],
           ["/reviewer/requests/queue-first", "Review Primary storage", "src/pages/reviewer/Review/request.tsx"],
@@ -89,6 +92,16 @@ describe("Production access portal", () => {
           );
           await page.getByRole("heading", { level: 1 }).waitFor();
           assert.equal(requested.has(`/${manifest[source].file}`), true);
+          if (path === "/user/services") {
+            assert.equal(
+              await page.getByRole("link", { name: "Open dashboard in a new tab" }).getAttribute("href"),
+              "https://dashboard.example.test",
+            );
+            assert.equal(
+              await page.getByRole("link", { name: "Connect to db.default in a new tab" }).getAttribute("href"),
+              "https://workspaces.example.test/services/default.database/connect",
+            );
+          }
         }
 
         await page.getByRole("button", { name: "Edit", exact: true }).click();

@@ -99,9 +99,10 @@ export const useNamespaces = (subject = "", enabled = true) =>
     enabled,
   });
 
-export const useCatalogs = (subject = "") =>
+export const useCatalogs = (subject = "", enabled = true) =>
   useQuery({
     queryKey: ["user", "listCatalog", subject],
+    enabled,
     queryFn: ({ signal }) => listAllCatalogs(subject, signal),
     staleTime: 60 * 1000,
   });

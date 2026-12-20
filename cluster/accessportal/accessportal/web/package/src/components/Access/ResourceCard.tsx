@@ -3,26 +3,12 @@ import { Button } from "@mantine/core";
 import { Layers, PanelRightOpen, ServerCog } from "lucide-react";
 import * as React from "react";
 
+import ServiceRow from "@/components/Discovery/ServiceRow";
 import CatalogDetailsDrawer from "@/components/Catalog/CatalogDetailsDrawer";
-import {
-  Badge,
-  Eyebrow,
-  IconTile,
-  InfoGrid,
-  KeyValue,
-  MonoValue,
-  Note,
-  SectionCard,
-} from "@/ui";
-import {
-  namespaceFromName,
-  requestResourceLabel,
-  serviceModeLabel,
-  shortName,
-} from "@/utils";
+import { Badge, Eyebrow, IconTile, MonoValue, Note, SectionCard } from "@/ui";
+import { namespaceFromName, requestResourceLabel, shortName } from "@/utils";
 import { describeRpcError, isNotFoundError } from "@/utils/rpcError";
 
-import { ServiceTypeIcon } from "./icons";
 import { useCatalogs, useRequestServices, useService } from "./hooks";
 
 const MAX_COLLAPSED_SERVICES = 12;
@@ -34,16 +20,18 @@ const ResourceHeading = (props: {
   badges: React.ReactNode;
   action?: React.ReactNode;
 }) => (
-  <div className="flex items-start gap-3">
+  <div className="flex flex-wrap items-start gap-3">
     <IconTile size="lg">{props.icon}</IconTile>
-    <div className="min-w-0 flex-1">
+    <div className="min-w-0 flex-1 basis-36">
       <p className="text-body font-semibold text-slate-900 [overflow-wrap:anywhere]">
         {props.title}
       </p>
       <p className="mt-0.5 font-mono text-xs font-normal text-slate-500 [overflow-wrap:anywhere]">
         {props.name}
       </p>
-      <div className="mt-2 flex flex-wrap items-center gap-1.5">{props.badges}</div>
+      <div className="mt-2 flex flex-wrap items-center gap-1.5">
+        {props.badges}
+      </div>
     </div>
     {props.action}
   </div>
@@ -52,47 +40,23 @@ const ResourceHeading = (props: {
 const ServiceResource = (props: { name: string }) => {
   const query = useService(props.name);
   const service = query.data;
-  const namespace = service?.status?.namespace || namespaceFromName(props.name);
+  if (service && !query.isError) return <ServiceRow service={service} />;
+  const namespace = namespaceFromName(props.name);
 
   return (
     <div className="flex flex-col gap-4">
       <ResourceHeading
-        icon={<ServiceTypeIcon serviceType={service?.spec?.type} size={18} strokeWidth={2} />}
-        title={service?.metadata?.displayName || shortName(props.name)}
+        icon={<ServerCog size={18} />}
+        title={shortName(props.name)}
         name={props.name}
-        badges={
-          <>
-            {service && <Badge>{serviceModeLabel(service.spec?.type)}</Badge>}
-            {namespace && <Badge>Namespace {namespace}</Badge>}
-            {service?.spec?.isTLS && <Badge>TLS</Badge>}
-            {service?.spec?.isPublic && <Badge>Public</Badge>}
-          </>
-        }
+        badges={namespace && <Badge>Namespace {namespace}</Badge>}
       />
 
-      {service ? (
-        <InfoGrid className="border-t border-slate-100 pt-4">
-          <KeyValue label="Primary hostname" mono>
-            {service.status?.primaryHostname || "—"}
-          </KeyValue>
-          <KeyValue label="Port" mono>
-            {service.spec?.port || "—"}
-          </KeyValue>
-          {service.status?.addresses?.length ? (
-            <KeyValue label="Addresses" mono full>
-              {service.status.addresses.join(", ")}
-            </KeyValue>
-          ) : null}
-          {service.metadata?.description && (
-            <KeyValue label="Description" full>
-              <span className="font-normal text-slate-700">
-                {service.metadata.description}
-              </span>
-            </KeyValue>
-          )}
-        </InfoGrid>
-      ) : query.isLoading ? (
-        <div aria-hidden className="flex flex-col gap-2 border-t border-slate-100 pt-4">
+      {query.isLoading ? (
+        <div
+          aria-hidden
+          className="flex flex-col gap-2 border-t border-slate-100 pt-4"
+        >
           <div className="h-3 w-1/3 rounded bg-slate-100 motion-safe:animate-pulse" />
           <div className="h-3 w-1/2 rounded bg-slate-50 motion-safe:animate-pulse" />
         </div>
@@ -104,7 +68,11 @@ const ServiceResource = (props: { name: string }) => {
         <Note tone="amber">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span>{describeRpcError(query.error).message}</span>
-            <Button size="compact-xs" variant="default" onClick={() => query.refetch()}>
+            <Button
+              size="compact-xs"
+              variant="default"
+              onClick={() => query.refetch()}
+            >
               Try again
             </Button>
           </div>
@@ -130,10 +98,9 @@ const CatalogResource = (props: {
   const catalog = query.data?.find(
     (item) => item.metadata?.name === resource.name,
   );
-  const services =
-    servicesQuery.data?.map((item) => item.metadata!.name) ??
-    scope?.serviceRefs.map((ref) => ref.name) ??
-    resource.services;
+  const services = servicesQuery.isSuccess
+    ? servicesQuery.data
+    : (scope?.serviceRefs.map((ref) => ref.name) ?? resource.services);
   const visibleServices = showAllServices
     ? services
     : services.slice(0, MAX_COLLAPSED_SERVICES);
@@ -172,7 +139,7 @@ const CatalogResource = (props: {
               leftSection={<PanelRightOpen size={13} strokeWidth={2.25} />}
               onClick={() => setDrawerOpen(true)}
             >
-              Contents
+              View contents
             </Button>
           )
         }
@@ -200,9 +167,17 @@ const CatalogResource = (props: {
             <div className="flex flex-col gap-1.5">
               <Eyebrow>Services</Eyebrow>
               <div className="flex flex-wrap items-center gap-1.5">
-                {visibleServices.map((item) => (
-                  <MonoValue key={item}>{item}</MonoValue>
-                ))}
+                {visibleServices.map((item) => {
+                  const name =
+                    typeof item === "string" ? item : item.metadata!.name;
+                  return typeof item === "string" || props.reviewer ? (
+                    <MonoValue key={name}>{name}</MonoValue>
+                  ) : (
+                    <div className="w-full min-w-0" key={name}>
+                      <ServiceRow service={item} />
+                    </div>
+                  );
+                })}
                 {services.length > MAX_COLLAPSED_SERVICES && (
                   <Button
                     variant="subtle"
@@ -246,7 +221,10 @@ const CatalogResource = (props: {
   );
 };
 
-const ResourceCard = (props: { request: AccessP.Request; reviewer?: boolean }) => {
+const ResourceCard = (props: {
+  request: AccessP.Request;
+  reviewer?: boolean;
+}) => {
   const resource = requestResourceLabel(props.request);
 
   return (

@@ -7,25 +7,20 @@ import {
   SegmentedControl,
   TextInput,
   Textarea,
-  Tooltip,
 } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   CalendarPlus,
-  Check,
   ChevronDown,
   CircleAlert,
-  CircleCheck,
   Layers,
-  PanelRightOpen,
   Send,
   ServerCog,
   ShieldAlert,
   ShieldCheck,
   UserRound,
-  Workflow,
 } from "lucide-react";
 import * as React from "react";
 import { Link, useNavigate, useSearchParams } from "react-router";
@@ -38,7 +33,8 @@ import {
   useService,
 } from "@/components/Access/hooks";
 import UrgencyPicker from "@/components/Access/UrgencyPicker";
-import CatalogDetailsDrawer from "@/components/Catalog/CatalogDetailsDrawer";
+import CatalogBrowser from "@/components/Catalog/CatalogBrowser";
+import ServiceRow from "@/components/Discovery/ServiceRow";
 import DurationInput from "@/components/DurationInput";
 import TimestampPicker from "@/components/TimestampPicker";
 import UnsavedChangesDialog from "@/components/UnsavedChangesDialog";
@@ -47,15 +43,12 @@ import {
   Badge,
   ConfirmDialog,
   DocumentTitle,
-  EmptyState,
   ErrorState,
-  Eyebrow,
   Field,
   IconTile,
   LengthCounter,
   Note,
   PageHeader,
-  SearchInput,
   SectionCard,
   SkeletonRows,
   SummaryRow,
@@ -63,7 +56,6 @@ import {
 import {
   MAX_JUSTIFICATION_LENGTH,
   MAX_TICKET_LENGTH,
-  Tone,
   durationToSeconds,
   formatDuration,
   minAALLabel,
@@ -79,6 +71,8 @@ import { useAppSelector } from "@/utils/hooks";
 import { useUnsavedChanges } from "@/utils/hooks/useUnsavedChanges";
 import { useNow } from "@/utils/time";
 
+import CatalogScope from "./CatalogScope";
+import RequestPreviewPanel from "./RequestPreviewPanel";
 import ServicePicker from "./ServicePicker";
 import SubjectPicker from "./SubjectPicker";
 
@@ -93,233 +87,6 @@ const StepBadge = (props: { index: number }) => (
   >
     {props.index}
   </span>
-);
-
-const PREVIEW_OUTCOME: Record<
-  AccessP.RequestPreview_Outcome,
-  { label: string; tone: Tone } | undefined
-> = {
-  [AccessP.RequestPreview_Outcome.OUTCOME_UNSET]: undefined,
-  [AccessP.RequestPreview_Outcome.NOT_REQUESTABLE]: {
-    label: "Not requestable",
-    tone: "red",
-  },
-  [AccessP.RequestPreview_Outcome.INCOMPLETE]: {
-    label: "Incomplete",
-    tone: "amber",
-  },
-  [AccessP.RequestPreview_Outcome.DENIED]: {
-    label: "Would be denied",
-    tone: "red",
-  },
-  [AccessP.RequestPreview_Outcome.NO_MATCH]: {
-    label: "No matching rule",
-    tone: "red",
-  },
-  [AccessP.RequestPreview_Outcome.AUTO_APPROVED]: {
-    label: "Approved automatically",
-    tone: "emerald",
-  },
-  [AccessP.RequestPreview_Outcome.REVIEW]: {
-    label: "Goes to review",
-    tone: "amber",
-  },
-};
-
-const RequestPreviewPanel = (props: {
-  preview?: AccessP.RequestPreview;
-  loading: boolean;
-  onPickCatalog: (catalog: AccessP.UserCatalog) => void;
-}) => {
-  const preview = props.preview;
-  const outcome = preview ? PREVIEW_OUTCOME[preview.outcome] : undefined;
-  if (!preview || !outcome) {
-    return props.loading ? (
-      <p className="text-xs font-normal text-slate-500">
-        Checking what happens next…
-      </p>
-    ) : null;
-  }
-
-  const steps = preview.workflow?.steps ?? [];
-  const existing = preview.existingRequests;
-
-  return (
-    <div
-      aria-label="What happens next"
-      className="flex flex-col gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2.5"
-    >
-      <div className="flex flex-wrap items-center gap-1.5">
-        <Eyebrow>What happens next</Eyebrow>
-        <Badge tone={outcome.tone}>{outcome.label}</Badge>
-      </div>
-      {preview.message && (
-        <p className="text-xs font-normal leading-5 text-slate-700">
-          {preview.message}
-        </p>
-      )}
-      {steps.length > 0 && (
-        <ol className="flex flex-col gap-1 text-xs font-normal text-slate-600">
-          {steps.map((step, index) => (
-            <li key={index} className="flex items-center gap-1.5">
-              <Workflow
-                size={11}
-                strokeWidth={2.25}
-                aria-hidden
-                className="text-slate-400"
-              />
-              <span className="font-medium text-slate-700">
-                {step.name || `Step ${index + 1}`}
-              </span>
-              {step.reviewers.length > 0 && (
-                <span className="truncate">
-                  {step.reviewers
-                    .map((reviewer) => reviewer.displayName)
-                    .join(", ")}
-                </span>
-              )}
-            </li>
-          ))}
-        </ol>
-      )}
-      {preview.problems.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {preview.problems.map((problem, index) => (
-            <li
-              key={index}
-              className="flex items-start gap-1.5 text-xs font-normal leading-5 text-amber-800"
-            >
-              <CircleAlert
-                size={12}
-                strokeWidth={2.25}
-                aria-hidden
-                className="mt-[3px] shrink-0"
-              />
-              {problem.message}
-            </li>
-          ))}
-        </ul>
-      )}
-      {preview.candidateCatalogs.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-normal text-slate-600">
-            Request it through one of these Catalogs:
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {preview.candidateCatalogs.map((catalog) => (
-              <Button
-                key={catalog.metadata?.name}
-                size="compact-xs"
-                variant="default"
-                onClick={() => props.onPickCatalog(catalog)}
-              >
-                {catalog.metadata?.displayName || catalog.metadata?.name}
-              </Button>
-            ))}
-          </div>
-        </div>
-      )}
-      {existing.length > 0 && (
-        <ul className="flex flex-col gap-1">
-          {existing.map((item) => (
-            <li
-              key={item.requestRef?.name}
-              className="text-xs font-normal text-slate-600"
-            >
-              <CircleCheck
-                size={11}
-                strokeWidth={2.25}
-                aria-hidden
-                className="mr-1 inline text-slate-400"
-              />
-              You already have{" "}
-              <Link
-                to={`/user/requests/${item.requestRef?.name}`}
-                className="font-medium text-slate-800 underline underline-offset-2"
-              >
-                {item.state === AccessP.Request_Status_State_Status.APPROVED
-                  ? "an active request"
-                  : "a pending request"}
-              </Link>{" "}
-              for this access.
-            </li>
-          ))}
-        </ul>
-      )}
-    </div>
-  );
-};
-
-const CatalogCard = (props: {
-  title: string;
-  subtitle?: string;
-  serviceCount: number;
-  levelCount: number;
-  status?: string;
-  selected: boolean;
-  onClick: () => void;
-  onDetails: () => void;
-}) => (
-  <div
-    className={twMerge(
-      "flex w-full items-center gap-2 rounded-lg border px-3 py-2.5 transition-[border-color,box-shadow,background-color] duration-150",
-      props.selected
-        ? "border-slate-400 bg-slate-50 ring-1 ring-slate-300"
-        : "border-slate-200 bg-white hover:border-slate-300 hover:bg-slate-50",
-    )}
-  >
-    <button
-      type="button"
-      onClick={props.onClick}
-      aria-pressed={props.selected}
-      className="flex min-w-0 flex-1 items-center gap-3 rounded-md text-left outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-    >
-      <div
-        className={twMerge(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg",
-          props.selected ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-500",
-        )}
-      >
-        {props.selected ? (
-          <Check size={16} strokeWidth={2.75} />
-        ) : (
-          <Layers size={16} strokeWidth={2} />
-        )}
-      </div>
-      <div className="min-w-0 flex-1">
-        <div className="truncate text-body font-semibold text-slate-800">
-          {props.title}
-        </div>
-        {props.subtitle && (
-          <div className="truncate font-mono text-xs font-normal text-slate-500">
-            {props.subtitle}
-          </div>
-        )}
-        <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-          {props.serviceCount > 0 && (
-            <Badge>
-              {props.serviceCount} service{props.serviceCount === 1 ? "" : "s"}
-            </Badge>
-          )}
-          {props.levelCount > 1 && (
-            <Badge>{props.levelCount} access levels</Badge>
-          )}
-          {props.status && <Badge tone="emerald">{props.status}</Badge>}
-        </div>
-      </div>
-    </button>
-    <Tooltip label="View the contents of this Catalog">
-      <button
-        type="button"
-        onClick={props.onDetails}
-        aria-label={`View the contents of ${props.title}`}
-        className="flex h-8 shrink-0 items-center gap-1.5 rounded-md border border-slate-200 bg-white px-2.5 text-xs font-medium text-slate-600 outline-none transition-[border-color,background-color,color] hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900 focus-visible:ring-2 focus-visible:ring-slate-400"
-      >
-        <PanelRightOpen size={14} strokeWidth={2.25} />
-        <span className="hidden sm:inline">Contents</span>
-      </button>
-    </Tooltip>
-  </div>
 );
 
 const NewRequest = () => {
@@ -339,22 +106,26 @@ const NewRequest = () => {
   const [extendsSubject] = React.useState(() =>
     extendsName ? (searchParams.get("subject") ?? "") : "",
   );
-  const [extendsServiceRefs] = React.useState(() =>
-    extendsName ? searchParams.getAll("serviceRefs.name") : [],
-  );
+  const [initialSubset] = React.useState(() => {
+    const names = searchParams.getAll("serviceRefs.name").filter(Boolean);
+    return initialSelection?.kind === "catalog" && names.length
+      ? names
+      : undefined;
+  });
   const initialRequestFor = extendsSubject ? "subject" : "self";
-  const [accessLevel, setAccessLevel] = React.useState(
+  const [initialLevel] = React.useState(
     () => searchParams.get("accessLevel") ?? "",
   );
+  const [accessLevel, setAccessLevel] = React.useState(initialLevel);
   const [ticket, setTicket] = React.useState("");
   const [startAt, setStartAt] = React.useState<Timestamp>();
   const [moreOpen, setMoreOpen] = React.useState(false);
   const [tab, setTab] = React.useState<"service" | "catalog">(
     initialSelection?.kind ?? "service",
   );
-  const [catalogQuery, setCatalogQuery] = React.useState("");
-  const [detailsCatalog, setDetailsCatalog] =
-    React.useState<AccessP.UserCatalog>();
+  const [subset, setSubset] = React.useState<string[] | undefined>(
+    initialSubset,
+  );
   const [selection, setSelection] = React.useState(initialSelection);
   const [requestFor, setRequestFor] = React.useState<"self" | "subject">(
     initialRequestFor,
@@ -379,7 +150,7 @@ const NewRequest = () => {
     requestFor === "subject"
       ? (subject?.userRef?.name ?? "")
       : (status?.user?.metadata?.name ?? "");
-  const catalogsQry = useCatalogs(discoverySubject);
+  const catalogsQry = useCatalogs(discoverySubject, !!discoverySubject);
   const catalogs = catalogsQry.data ?? [];
   const inboxQry = useInbox();
   const canRequestOnBehalf = !!inboxQry.data?.canRequestOnBehalf;
@@ -400,8 +171,9 @@ const NewRequest = () => {
         : undefined;
 
   const levels = selectedCatalog?.accessLevels ?? [];
-  const selectedLevel =
-    levels.find((level) => level.name === accessLevel) ?? levels.at(0);
+  const selectedLevel = accessLevel
+    ? levels.find((level) => level.name === accessLevel)
+    : levels.at(0);
   const defaultDuration = selectedLevel?.defaultDuration
     ? normalizeDuration(selectedLevel.defaultDuration)
     : MetaP.Duration.create({ type: { oneofKind: "hours", hours: 1 } });
@@ -410,6 +182,8 @@ const NewRequest = () => {
     selection?.kind !== initialSelection?.kind ||
       selection?.name !== initialSelection?.name ||
       requestFor !== initialRequestFor ||
+      accessLevel !== initialLevel ||
+      subset !== initialSubset ||
       !!deadline ||
       !!startAt ||
       ticket !== "" ||
@@ -418,13 +192,17 @@ const NewRequest = () => {
       durationToSeconds(duration) !== durationToSeconds(defaultDuration),
   );
 
+  const resourceQuery =
+    selection?.kind === "service" ? serviceQry : catalogsQry;
   const selectionError =
-    selection?.kind === "service" && serviceQry.isError
-      ? isNotFoundError(serviceQry.error)
-        ? `The Service ${selection.name} does not exist or is not visible to you`
-        : "The selected Service could not be checked. Try again."
-      : selection?.kind === "catalog" && catalogsQry.isSuccess && !selectedCatalog
-        ? `The Catalog ${selection.name} does not exist or is not visible to you`
+    selection && resourceQuery.isError
+      ? isNotFoundError(resourceQuery.error)
+        ? "This resource is unavailable to you."
+        : "Could not check the selected resource."
+      : selection?.kind === "catalog" &&
+          catalogsQry.isSuccess &&
+          !selectedCatalog
+        ? "This catalog is unavailable for the selected recipient."
         : undefined;
 
   const buildSpec = (): AccessP.Request_Spec | undefined => {
@@ -448,7 +226,7 @@ const NewRequest = () => {
                   name: selection.name,
                 }),
                 accessLevel: selectedLevel?.name ?? "",
-                serviceRefs: extendsServiceRefs.map((name) =>
+                serviceRefs: (subset ?? []).map((name) =>
                   MetaP.ObjectReference.create({ name }),
                 ),
               }),
@@ -481,22 +259,52 @@ const NewRequest = () => {
     });
   };
 
-  const draftSpec = buildSpec();
+  const clearSelection = () => {
+    setSelection(undefined);
+    setAccessLevel("");
+    setSubset(undefined);
+  };
+
+  const selectCatalog = (catalog: AccessP.UserCatalog) => {
+    setTab("catalog");
+    setAccessLevel("");
+    setSubset(
+      catalog.allowPartialRequests && selection?.kind === "service"
+        ? [selection.name]
+        : undefined,
+    );
+    setSelection({
+      kind: "catalog",
+      name: catalog.metadata!.name,
+      label: catalog.metadata!.displayName || catalog.metadata!.name,
+    });
+  };
+
+  const emptySubset = subset?.length === 0;
+  const draftSpec =
+    emptySubset ||
+    selectionError ||
+    resourceQuery.isPending ||
+    !discoverySubject
+      ? undefined
+      : buildSpec();
   const draftJson =
     draftSpec && !(requestFor === "subject" && !subject)
       ? AccessP.Request_Spec.toJsonString(draftSpec)
       : "";
   const [previewJson] = useDebouncedValue(draftJson, 400, { leading: true });
   const previewQry = useRequestPreview(previewJson);
-  const preview = previewQry.data;
-  const requirements = preview?.requirements;
+  const preview = draftJson === previewJson ? previewQry.data : undefined;
+  const requirements =
+    selection &&
+    (selectedCatalog?.requirements ?? previewQry.data?.requirements);
   const ticketRequired = !!requirements?.ticket?.isRequired;
   const justificationRequired = !!requirements?.justification?.isRequired;
   const minJustification = requirements?.justification?.minLength ?? 0;
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      if (!selection) throw new Error("Select a resource to request access to");
+      if (!draftSpec) throw new Error("Select a resource to request access to");
       if (requestFor === "subject" && !subject) {
         throw new Error("Select the user who should receive access");
       }
@@ -505,7 +313,7 @@ const NewRequest = () => {
         apiVersion: "access/v1",
         kind: "Request",
         metadata: {},
-        spec: buildSpec(),
+        spec: draftSpec,
       });
 
       const { response } =
@@ -515,9 +323,13 @@ const NewRequest = () => {
       return response;
     },
     onSuccess: (response) => {
-      notifications.show({ color: "green", message: "Access request submitted" });
+      notifications.show({
+        color: "green",
+        message: "Access request submitted",
+      });
       setSubmitOpen(false);
       queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
+      queryClient.invalidateQueries({ queryKey: ["user", "listCatalog"] });
       queryClient.invalidateQueries({ queryKey: ["user", "getInbox"] });
       unsavedChanges.allowNavigation(() =>
         navigate(`/user/requests/${response.metadata!.name}`),
@@ -531,14 +343,6 @@ const NewRequest = () => {
     },
   });
 
-  const cq = catalogQuery.toLowerCase().trim();
-  const filteredCatalogs = catalogs.filter(
-    (c) =>
-      !cq ||
-      c.metadata?.name.toLowerCase().includes(cq) ||
-      c.metadata?.displayName?.toLowerCase().includes(cq),
-  );
-
   const selfName =
     status?.user?.metadata?.displayName || status?.user?.metadata?.name;
   const recipientLabel =
@@ -549,41 +353,55 @@ const NewRequest = () => {
   const justificationLength = textLength(justification);
   const tooLong = justificationLength > MAX_JUSTIFICATION_LENGTH;
   const ticketTooLong = textLength(ticket) > MAX_TICKET_LENGTH;
-  const deadlinePassed =
-    !!deadline && (tsToMillis(deadline) ?? 0) <= now;
+  const deadlinePassed = !!deadline && (tsToMillis(deadline) ?? 0) <= now;
   const startPassed = !!startAt && (tsToMillis(startAt) ?? 0) <= now;
   const notRequestable =
     preview?.outcome === AccessP.RequestPreview_Outcome.NOT_REQUESTABLE;
   const maxDuration = preview?.maxDuration ?? selectedLevel?.maxDuration;
 
-  const blocker = !selection
-    ? `Select a ${tab === "service" ? "Service" : "Catalog"} to request access to`
-    : selectionError
-      ? selectionError
-      : requestFor === "subject" && !subject
-        ? "Select the user who should receive the access"
-        : tooLong
-          ? "The justification is too long"
-          : ticketTooLong
-            ? "The ticket is too long"
-            : deadlinePassed
-              ? "The deadline is in the past. Choose a later time or clear it."
-              : startPassed
-                ? "The start time is in the past. Choose a later time or clear it."
-                : justificationRequired && !justification.trim()
-                  ? "A justification is required for this access"
-                  : minJustification > 0 &&
-                      justificationLength < minJustification
-                    ? `The justification must be at least ${minJustification} characters`
-                    : ticketRequired && !ticket.trim()
-                      ? `${requirements?.ticket?.label || "A ticket"} is required for this access`
-                      : notRequestable
-                        ? preview?.problems.at(0)?.message ||
-                          preview?.message ||
-                          "This access cannot be requested"
-                        : previewJson !== draftJson || previewQry.isFetching
-                          ? "Checking the request…"
-                          : undefined;
+  const effective = preview?.effectiveDuration;
+  const capped =
+    effective && durationToSeconds(effective) < durationToSeconds(duration);
+
+  const getBlocker = () => {
+    if (requestFor === "subject" && !subject) return "Choose a recipient";
+    if (!selection)
+      return tab === "service" ? "Select a service" : "Select a catalog";
+    if (resourceQuery.isPending) return "Checking the selected resource…";
+    if (selectionError) return selectionError;
+    if (selectedCatalog && accessLevel && !selectedLevel)
+      return "Choose an available access level";
+    if (emptySubset)
+      return "Select at least one service or choose the entire catalog";
+    if (tooLong) return "The justification is too long";
+    if (ticketTooLong) return "The ticket is too long";
+    if (deadlinePassed)
+      return "The deadline is in the past. Choose a later time or clear it.";
+    if (startPassed)
+      return "The start time is in the past. Choose a later time or clear it.";
+    if (justificationRequired && !justification.trim())
+      return "A justification is required for this access";
+    if (minJustification > 0 && justificationLength < minJustification) {
+      return `The justification must be at least ${minJustification} characters`;
+    }
+    if (ticketRequired && !ticket.trim()) {
+      return `${requirements?.ticket?.label || "A ticket"} is required for this access`;
+    }
+    if (previewJson !== draftJson || previewQry.isFetching)
+      return "Checking the request…";
+    if (previewQry.isError) return "Could not check the request.";
+    if (
+      notRequestable ||
+      preview?.outcome === AccessP.RequestPreview_Outcome.INCOMPLETE
+    ) {
+      return (
+        preview?.problems.at(0)?.message ||
+        preview?.message ||
+        "This access cannot be requested"
+      );
+    }
+  };
+  const blocker = getBlocker();
 
   return (
     <div className="w-full min-w-0">
@@ -591,7 +409,7 @@ const NewRequest = () => {
       <UnsavedChangesDialog guard={unsavedChanges} />
       <PageHeader
         title={extendsName ? "Extend Access" : "New Request"}
-        description="Request just-in-time access to a single Service or to an entire Catalog of resources."
+        description="Choose who needs access, what they need and for how long."
       />
 
       {extendsName && (
@@ -611,108 +429,136 @@ const NewRequest = () => {
         </Note>
       )}
 
-      <div className="grid min-w-0 grid-cols-1 items-start gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
+      <div className="grid min-w-0 grid-cols-1 items-start gap-4 min-[900px]:grid-cols-[minmax(0,1fr)_340px] xl:grid-cols-[minmax(0,1fr)_390px]">
         <div className="flex min-w-0 flex-col gap-4">
           <SectionCard
-            title="Who needs the access"
-            description="The user the access is granted to"
+            title="Request access for"
             icon={<UserRound size={14} strokeWidth={2.25} />}
             actions={<StepBadge index={1} />}
           >
-            <div className="flex flex-col gap-3">
-              <SegmentedControl
-                fullWidth
-                aria-label="Request access for"
-                disabled={!!extendsName}
-                value={requestFor}
-                onChange={(value) => {
-                  if (value === "self") {
-                    setRequestFor("self");
-                    setSubject(undefined);
-                  } else {
-                    setRequestFor("subject");
-                  }
-                  setSelection(undefined);
-                }}
-                data={[
-                  { value: "self", label: "Myself" },
-                  {
-                    value: "subject",
-                    label: "Another user",
-                    disabled: !canRequestOnBehalf && !extendsSubject,
-                  },
-                ]}
-              />
-
-              {!canRequestOnBehalf && inboxQry.isSuccess && (
-                <p className="text-xs font-normal text-slate-500">
-                  You can only request access for yourself.
-                </p>
+            <div
+              className={twMerge(
+                "flex min-w-0 flex-col gap-3",
+                requestFor === "self" && "@xl:flex-row @xl:items-center",
               )}
-
-              {requestFor === "self" ? (
-                <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-                  <Avatar
-                    src={status?.user?.metadata?.picURL}
-                    name={selfName}
-                    size="sm"
-                  />
-                  <div className="min-w-0">
-                    <p className="truncate text-body font-semibold text-slate-800">
-                      {selfName || "Your account"}
-                    </p>
-                    <p className="truncate text-xs font-normal text-slate-500">
-                      {status?.user?.spec?.email || "The access is granted to you"}
-                    </p>
-                  </div>
-                  <Badge className="ml-auto">You</Badge>
-                </div>
-              ) : extendsSubject ? (
-                <div className="flex items-center gap-3 rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-                  <Avatar name={shortName(extendsSubject)} size="sm" />
-                  <p className="min-w-0 truncate text-body font-semibold text-slate-800">
-                    {shortName(extendsSubject)}
-                  </p>
-                  <Badge className="ml-auto">Current recipient</Badge>
-                </div>
-              ) : (
-                <SubjectPicker
-                  value={subject}
+            >
+              {(canRequestOnBehalf || extendsSubject) && (
+                <SegmentedControl
+                  className="shrink-0"
+                  aria-label="Request access for"
+                  disabled={!!extendsName}
+                  value={requestFor}
                   onChange={(value) => {
-                    if (value?.userRef?.name !== subject?.userRef?.name) {
-                      setSelection(undefined);
+                    if (value === "self") {
+                      setRequestFor("self");
+                      setSubject(undefined);
+                    } else {
+                      setRequestFor("subject");
                     }
-                    setSubject(value);
+                    clearSelection();
                   }}
+                  data={[
+                    { value: "self", label: "Myself" },
+                    {
+                      value: "subject",
+                      label: "Another user",
+                    },
+                  ]}
                 />
               )}
+              <div className="min-w-0 flex-1">
+                {requestFor === "self" ? (
+                  <div className="flex items-center gap-2.5">
+                    <Avatar
+                      src={status?.user?.metadata?.picURL}
+                      name={selfName}
+                      size="sm"
+                    />
+                    <div className="min-w-0">
+                      <p className="truncate text-body font-semibold text-slate-800">
+                        {selfName || "Your account"}
+                      </p>
+                      <p className="truncate text-xs font-normal text-slate-500">
+                        {status?.user?.spec?.email ||
+                          "The access is granted to you"}
+                      </p>
+                    </div>
+                  </div>
+                ) : extendsSubject ? (
+                  <div className="flex items-center gap-2.5">
+                    <Avatar name={shortName(extendsSubject)} size="sm" />
+                    <p className="min-w-0 truncate text-body font-semibold text-slate-800">
+                      {shortName(extendsSubject)}
+                    </p>
+                    <Badge className="ml-auto">Current recipient</Badge>
+                  </div>
+                ) : (
+                  <SubjectPicker
+                    value={subject}
+                    onChange={(value) => {
+                      if (value?.userRef?.name !== subject?.userRef?.name) {
+                        clearSelection();
+                      }
+                      setSubject(value);
+                    }}
+                  />
+                )}
+              </div>
             </div>
           </SectionCard>
 
           <SectionCard
-            title="What to request"
-            description="Pick a single Service or a whole Catalog"
+            title="Resource"
             icon={<ServerCog size={14} strokeWidth={2.25} />}
-            actions={<StepBadge index={2} />}
+            actions={
+              <>
+                {selection && !extendsName && (
+                  <Button
+                    size="compact-xs"
+                    variant="default"
+                    aria-label="Change resource"
+                    onClick={clearSelection}
+                  >
+                    Change
+                    <span className="hidden sm:inline">&nbsp;resource</span>
+                  </Button>
+                )}
+                <StepBadge index={2} />
+              </>
+            }
           >
             <div className="flex flex-col gap-3">
-              <SegmentedControl
-                fullWidth
-                aria-label="Resource type"
-                value={tab}
-                onChange={(value) => {
-                  setTab(value as "service" | "catalog");
-                  setSelection(undefined);
-                }}
-                data={[
-                  { value: "service", label: "Services" },
-                  { value: "catalog", label: "Catalogs" },
-                ]}
-              />
-
-              {tab === "service" ? (
+              {!selection && (
+                <SegmentedControl
+                  fullWidth
+                  aria-label="Resource type"
+                  value={tab}
+                  onChange={(value) => {
+                    setTab(value as "service" | "catalog");
+                    clearSelection();
+                  }}
+                  data={[
+                    { value: "service", label: "Services" },
+                    { value: "catalog", label: "Catalogs" },
+                  ]}
+                />
+              )}
+              {!discoverySubject ? (
+                <Note>
+                  Choose a recipient to see the resources available to them.
+                </Note>
+              ) : selection && resourceQuery.isPending ? (
+                <SkeletonRows rows={1} />
+              ) : selectionError ? (
+                <ErrorState
+                  title={selectionError}
+                  onRetry={() => resourceQuery.refetch()}
+                />
+              ) : selection?.kind === "service" && serviceQry.data ? (
+                <ServiceRow service={serviceQry.data} selected />
+              ) : tab === "service" ? (
                 <ServicePicker
-                  value={selection?.kind === "service" ? selection.name : undefined}
+                  key={discoverySubject}
                   subject={discoverySubject}
                   onChange={(svc) =>
                     setSelection({
@@ -724,69 +570,23 @@ const NewRequest = () => {
                 />
               ) : (
                 <div className="flex flex-col gap-3">
-                  <SearchInput
-                    value={catalogQuery}
-                    onChange={setCatalogQuery}
-                    placeholder="Search catalogs by name"
-                    ariaLabel="Search catalogs"
-                  />
-
-                  {catalogsQry.isLoading ? (
-                    <SkeletonRows rows={3} />
-                  ) : catalogsQry.isError && !catalogsQry.data ? (
-                    <ErrorState
-                      title="Could not load catalogs"
-                      error={catalogsQry.error}
-                      onRetry={() => catalogsQry.refetch()}
-                    />
-                  ) : filteredCatalogs.length === 0 ? (
-                    <EmptyState
-                      icon={<Layers size={18} strokeWidth={2} />}
-                      title={
-                        catalogs.length ? "No matching catalogs" : "No catalogs available"
-                      }
-                      description={
-                        catalogs.length
-                          ? "Try a different search term."
-                          : "There are no Catalogs you can currently request access to."
-                      }
+                  {selectedCatalog ? (
+                    <CatalogScope
+                      catalog={selectedCatalog}
+                      subject={discoverySubject}
+                      fixed={!!extendsName}
+                      subset={subset}
+                      onChange={setSubset}
                     />
                   ) : (
-                    <div className="flex max-h-[460px] flex-col gap-2 overflow-y-auto overscroll-contain pr-0.5">
-                      {filteredCatalogs.map((c) => (
-                        <CatalogCard
-                          key={c.metadata!.uid || c.metadata!.name}
-                          title={c.metadata!.displayName || c.metadata!.name}
-                          subtitle={c.metadata!.name}
-                          serviceCount={c.totalService}
-                          levelCount={c.accessLevels.length}
-                          status={
-                            c.viewer?.activeRequestRef
-                              ? "Active"
-                              : c.viewer?.pendingRequestRef
-                                ? "Pending"
-                                : undefined
-                          }
-                          selected={
-                            selection?.kind === "catalog" &&
-                            selection.name === c.metadata!.name
-                          }
-                          onClick={() => {
-                            setSelection({
-                              kind: "catalog",
-                              name: c.metadata!.name,
-                              label:
-                                c.metadata!.displayName || c.metadata!.name,
-                            });
-                            setAccessLevel("");
-                          }}
-                          onDetails={() => setDetailsCatalog(c)}
-                        />
-                      ))}
-                    </div>
+                    <CatalogBrowser
+                      key={discoverySubject}
+                      subject={discoverySubject}
+                      onSelect={selectCatalog}
+                    />
                   )}
 
-                  {levels.length > 1 && (
+                  {(levels.length > 1 || (!!accessLevel && !selectedLevel)) && (
                     <Field
                       label="Access level"
                       description={
@@ -797,7 +597,17 @@ const NewRequest = () => {
                       <SegmentedControl
                         fullWidth
                         aria-label="Access level"
+                        disabled={!!extendsName}
                         value={selectedLevel?.name ?? ""}
+                        orientation={
+                          levels.length > 2 ||
+                          levels.some(
+                            (level) =>
+                              (level.displayName || level.name).length > 15,
+                          )
+                            ? "vertical"
+                            : "horizontal"
+                        }
                         onChange={setAccessLevel}
                         data={levels.map((level) => ({
                           value: level.name,
@@ -837,16 +647,14 @@ const NewRequest = () => {
 
         <SectionCard
           title="Access details"
-          description="How long and how urgent"
           icon={<Send size={14} strokeWidth={2.25} />}
           actions={<StepBadge index={3} />}
-          className="lg:sticky lg:top-20"
+          className="min-[900px]:sticky min-[900px]:top-20"
         >
           <div className="flex flex-col gap-4">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2.5">
-              <Eyebrow>Summary</Eyebrow>
               {selection ? (
-                <div className="mt-1.5 flex items-center gap-2">
+                <div className="flex items-center gap-2">
                   <IconTile size="sm" className="bg-white">
                     {selection.kind === "catalog" ? (
                       <Layers size={13} strokeWidth={2.25} />
@@ -859,46 +667,41 @@ const NewRequest = () => {
                   </span>
                 </div>
               ) : (
-                <p className="mt-1.5 text-xs font-normal text-slate-500">
+                <p className="text-xs font-normal text-slate-500">
                   Nothing selected yet
                 </p>
               )}
-              <p className="mt-2 flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-slate-600">
+              <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-slate-600 [overflow-wrap:anywhere]">
                 <UserRound size={11} aria-hidden className="text-slate-500" />
                 {recipientLabel || "No recipient"}
-                <span aria-hidden className="text-slate-300">·</span>
+                <span aria-hidden className="text-slate-300">
+                  ·
+                </span>
                 {formatDuration(duration)}
               </p>
             </div>
 
             <Field
-              label="Urgency"
-              description="Higher urgency helps reviewers triage the queue"
-            >
-              <UrgencyPicker value={urgency} onChange={setUrgency} />
-            </Field>
-
-            <Field
               label="Duration"
-              description={
-                maxDuration
-                  ? `How long the access lasts once it is approved, up to ${formatDuration(maxDuration)}`
-                  : "How long the access lasts once it is approved"
+              hint={
+                maxDuration && (
+                  <span className="text-xs text-slate-500">
+                    Up to {formatDuration(maxDuration)}
+                  </span>
+                )
               }
             >
               <DurationInput value={duration} onChange={setDuration} />
             </Field>
-
-            {ticketRequired && (
-              <TextInput
-                label={requirements?.ticket?.label || "Ticket"}
-                description="Required for this access"
-                withAsterisk
-                value={ticket}
-                error={ticketTooLong ? "The ticket is too long" : undefined}
-                onChange={(event) => setTicket(event.currentTarget.value)}
-              />
+            {capped && (
+              <Note tone="amber">
+                If approved, access will last {formatDuration(effective)}.
+              </Note>
             )}
+
+            <Field label="Urgency">
+              <UrgencyPicker value={urgency} onChange={setUrgency} />
+            </Field>
 
             <Textarea
               label={
@@ -912,12 +715,11 @@ const NewRequest = () => {
                   />
                 </span>
               }
-              description="Reviewers decide faster with a clear reason"
               error={tooLong ? "The justification is too long" : undefined}
               autosize
               minRows={3}
               maxRows={6}
-              placeholder="I need access to ..."
+              placeholder="Explain why you need this access"
               value={justification}
               onChange={(e) => setJustification(e.currentTarget.value)}
               styles={{ label: { display: "flex", width: "100%" } }}
@@ -941,14 +743,7 @@ const NewRequest = () => {
                 />
                 More options
               </button>
-              <Collapse
-                expanded={
-                  moreOpen ||
-                  !!deadline ||
-                  !!startAt ||
-                  (!ticketRequired && !!ticket)
-                }
-              >
+              <Collapse expanded={moreOpen}>
                 <div className="flex flex-col gap-4">
                   <TimestampPicker
                     label="Start at"
@@ -966,39 +761,42 @@ const NewRequest = () => {
                     isFuture
                     onChange={setDeadline}
                   />
-                  {!ticketRequired && (
-                    <TextInput
-                      label="Ticket"
-                      description="Optional. A change ticket or incident reference"
-                      value={ticket}
-                      error={
-                        ticketTooLong ? "The ticket is too long" : undefined
-                      }
-                      onChange={(event) => setTicket(event.currentTarget.value)}
-                    />
-                  )}
                 </div>
               </Collapse>
             </div>
 
+            {(ticketRequired || moreOpen || !!ticket) && (
+              <TextInput
+                label={requirements?.ticket?.label || "Ticket"}
+                description={
+                  ticketRequired
+                    ? "Required for this access"
+                    : "Optional change ticket or incident reference"
+                }
+                withAsterisk={ticketRequired}
+                value={ticket}
+                error={ticketTooLong ? "The ticket is too long" : undefined}
+                onChange={(event) => setTicket(event.currentTarget.value)}
+              />
+            )}
+
             <RequestPreviewPanel
               preview={selection ? preview : undefined}
-              loading={previewQry.isFetching}
-              onPickCatalog={(catalog) => {
-                setTab("catalog");
-                setAccessLevel("");
-                setSelection({
-                  kind: "catalog",
-                  name: catalog.metadata!.name,
-                  label:
-                    catalog.metadata!.displayName || catalog.metadata!.name,
-                });
-              }}
+              onPickCatalog={extendsName ? undefined : selectCatalog}
             />
 
-            {blocker && (
+            {blocker && !selectionError && (
               <Note icon={<CircleAlert size={13} strokeWidth={2.25} />}>
                 {blocker}
+                {previewQry.isError && draftJson && (
+                  <button
+                    type="button"
+                    className="ml-1 underline"
+                    onClick={() => previewQry.refetch()}
+                  >
+                    Retry
+                  </button>
+                )}
               </Note>
             )}
 
@@ -1020,12 +818,15 @@ const NewRequest = () => {
       <ConfirmDialog
         opened={submitOpen}
         onClose={() => setSubmitOpen(false)}
+        confirmDisabled={!!blocker}
         onConfirm={() => createMutation.mutate()}
         title="Submit this access request?"
         description="The Cluster evaluates the access policies and either decides immediately or routes the request to its reviewers."
         details={
           <div className="flex flex-col">
-            <SummaryRow label={selection?.kind === "catalog" ? "Catalog" : "Service"}>
+            <SummaryRow
+              label={selection?.kind === "catalog" ? "Catalog" : "Service"}
+            >
               {selection?.name ?? "—"}
             </SummaryRow>
             {selectedLevel && selection?.kind === "catalog" && (
@@ -1033,9 +834,21 @@ const NewRequest = () => {
                 {selectedLevel.displayName || selectedLevel.name}
               </SummaryRow>
             )}
+            {selection?.kind === "catalog" && (
+              <SummaryRow label="Scope">
+                {subset?.join(", ") || "Entire catalog"}
+              </SummaryRow>
+            )}
+            {capped && (
+              <SummaryRow label="Effective duration">
+                {formatDuration(effective)}
+              </SummaryRow>
+            )}
             <SummaryRow label="For">{recipientLabel ?? "—"}</SummaryRow>
             <SummaryRow label="Duration">{formatDuration(duration)}</SummaryRow>
-            <SummaryRow label="Urgency">{urgencyMeta(urgency).label}</SummaryRow>
+            <SummaryRow label="Urgency">
+              {urgencyMeta(urgency).label}
+            </SummaryRow>
             {startAt && (
               <SummaryRow label="Starts">
                 {Timestamp.toDate(startAt).toLocaleString()}
@@ -1056,12 +869,6 @@ const NewRequest = () => {
         }
         confirmLabel="Submit request"
         loading={createMutation.isPending}
-      />
-
-      <CatalogDetailsDrawer
-        catalog={detailsCatalog}
-        opened={!!detailsCatalog}
-        onClose={() => setDetailsCatalog(undefined)}
       />
     </div>
   );

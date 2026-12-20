@@ -437,9 +437,8 @@ export const MonoValue = (props: {
   </span>
 );
 
-export const CopyValue = (props: {
+export const CopyButton = (props: {
   value: string;
-  label?: string;
   copyLabel?: string;
 }) => {
   const [copied, setCopied] = React.useState(false);
@@ -462,28 +461,36 @@ export const CopyValue = (props: {
   };
 
   return (
-    <div className="flex min-w-0 items-center gap-1">
-      <span className="truncate font-mono text-xs font-medium text-slate-600">
-        {props.label ?? props.value}
-      </span>
-      <Tooltip label={copied ? "Copied" : "Copy"}>
-        <ActionIcon
-          size="sm"
-          variant="subtle"
-          color="gray"
-          aria-label={props.copyLabel ?? "Copy value"}
-          onClick={copy}
-        >
-          {copied ? (
-            <Check size={12} strokeWidth={2.5} className="text-emerald-600" />
-          ) : (
-            <Copy size={12} strokeWidth={2.25} />
-          )}
-        </ActionIcon>
-      </Tooltip>
-    </div>
+    <Tooltip label={copied ? "Copied" : "Copy"}>
+      <ActionIcon
+        size="sm"
+        variant="subtle"
+        color="gray"
+        aria-label={props.copyLabel ?? "Copy value"}
+        onClick={copy}
+      >
+        {copied ? (
+          <Check size={12} strokeWidth={2.5} className="text-emerald-600" />
+        ) : (
+          <Copy size={12} strokeWidth={2.25} />
+        )}
+      </ActionIcon>
+    </Tooltip>
   );
 };
+
+export const CopyValue = (props: {
+  value: string;
+  label?: string;
+  copyLabel?: string;
+}) => (
+  <div className="flex min-w-0 items-center gap-1">
+    <span className="min-w-0 font-mono text-xs font-medium text-slate-600 [overflow-wrap:anywhere]">
+      {props.label ?? props.value}
+    </span>
+    <CopyButton value={props.value} copyLabel={props.copyLabel} />
+  </div>
+);
 
 export const Note = (props: {
   tone?: Tone;

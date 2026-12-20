@@ -21,9 +21,9 @@ const TopBar = () => {
       className="flex h-[60px] w-full min-w-0 items-center gap-3 px-2 sm:px-4"
     >
       <Link
-        to="/user/requests"
+        to="/user/services"
         className="flex flex-none items-center rounded-md outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
-        aria-label="Go to My Requests"
+        aria-label="Go to Services"
       >
         <Logo className="h-auto w-[108px] text-slate-900 sm:w-[152px]" />
       </Link>

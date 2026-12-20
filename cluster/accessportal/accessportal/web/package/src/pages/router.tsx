@@ -18,7 +18,7 @@ const rootRoutes = (): RouteObject => {
         children: [
           {
             index: true,
-            element: <Navigate to="/user/requests" replace />,
+            element: <Navigate to="/user/services" replace />,
           },
           {
             path: "settings",

@@ -102,17 +102,17 @@ button {
   outline-offset: 2px;
 }
 
+.mantine-Select-option[data-combobox-active],
+.mantine-MultiSelect-option[data-combobox-active],
+.mantine-Combobox-option[data-combobox-active] {
+  background-color: var(--color-slate-100);
+}
+
 .mantine-Select-option[data-combobox-selected],
 .mantine-MultiSelect-option[data-combobox-selected],
 .mantine-Combobox-option[data-combobox-selected] {
   background-color: var(--color-slate-900);
   color: var(--color-white);
-}
-
-.mantine-Select-option[data-combobox-active],
-.mantine-MultiSelect-option[data-combobox-active],
-.mantine-Combobox-option[data-combobox-active] {
-  background-color: var(--color-slate-100);
 }
 
 @media (prefers-reduced-motion: reduce) {
