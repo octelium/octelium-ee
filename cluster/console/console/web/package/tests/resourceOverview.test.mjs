@@ -147,6 +147,96 @@ describe("Resource overview details", () => {
     });
   }
 
+  const editIdentityProvider = async () => {
+    await page.goto(`${origin}tests/fixtures/resourceOverview.html?path=/core/identityproviders/github/edit`);
+    const section = (title) =>
+      page.locator("section").filter({ has: page.getByText(title, { exact: true }) }).last();
+    const aal = section("AAL Rules");
+    const post = section("Post-Authentication Rules");
+    await aal.getByText("Rule 1", { exact: true }).waitFor();
+    return { aal, post, save: page.getByRole("button", { name: "Save changes", exact: true }) };
+  };
+
+  const saveIdentityProvider = async (save) => {
+    await save.click();
+    await page.waitForFunction(() => window.overview.calls.some((call) => call.method === "updateIdentityProvider"));
+    return (await calls("updateIdentityProvider"))[0].request.spec;
+  };
+
+  it("preserves IdentityProvider rules when switching provider types", async () => {
+    const { aal, save } = await editIdentityProvider();
+    for (const [provider, field] of [
+      ["OpenID Connect", "Identifier Claim"],
+      ["SAML 2.0", "Metadata URL"],
+      ["OIDC Identity Token", "Issuer URL"],
+    ]) {
+      await page.getByText(provider, { exact: true }).click();
+      await page.getByRole("textbox", { name: field }).first().waitFor();
+      assert.equal(await aal.getByLabel(/^Assurance level/).inputValue(), "AAL2");
+    }
+    await page.getByRole("textbox", { name: "Issuer URL" }).fill("https://issuer.example.com");
+    const spec = await saveIdentityProvider(save);
+    assert.equal(spec.type.oidcIdentityToken.type.issuerURL, "https://issuer.example.com");
+    assert.equal(spec.aalRules[0].condition.type.match, 'ctx.assertionMap.login == "alice"');
+  });
+
+  it("completes IdentityProvider conditions with the inputs of each rule type", async () => {
+    const { aal, post, save } = await editIdentityProvider();
+    await post.getByRole("button", { name: "Add", exact: true }).click();
+    await post.getByLabel(/^Effect/).click();
+    await page.getByRole("option", { name: "Deny", exact: true }).click();
+    const menu = page.locator(".cm-tooltip-autocomplete");
+    for (const [rules, expected, expression] of [
+      [post, ["authenticationInfo", "identityProvider", "user"], 'ctx.authenticationInfo.aal == "AAL1"'],
+      [aal, ["assertion", "assertionMap"], 'ctx.assertionMap.login == "bob"'],
+    ]) {
+      const id = await rules.getByRole("radio", { name: "CEL", exact: true }).getAttribute("id");
+      await page.locator(`label[for="${id}"]`).click();
+      const editor = rules.getByRole("textbox", { name: "Condition as CEL", exact: true });
+      await editor.fill("ctx.");
+      await editor.press("Control+Space");
+      await menu.getByText(expected[0], { exact: true }).waitFor();
+      assert.deepEqual((await menu.locator(".cm-completionLabel").allTextContents()).sort(), expected);
+      assert.equal(await save.isDisabled(), true);
+      await editor.press("Escape");
+      await editor.fill(expression);
+    }
+    const spec = await saveIdentityProvider(save);
+    assert.deepEqual(spec.aalRules, [
+      { aal: 2, condition: { type: { oneofKind: "match", match: 'ctx.assertionMap.login == "bob"' } } },
+    ]);
+    assert.deepEqual(spec.postAuthenticationRules, [
+      { effect: 2, condition: { type: { oneofKind: "match", match: 'ctx.authenticationInfo.aal == "AAL1"' } } },
+    ]);
+    assert.equal(spec.type.github.clientSecret.type.fromSecret, "github-client-secret");
+  });
+
+  it("keeps IdentityProvider conditions with their rules when adding, reordering and removing", async () => {
+    const { aal, post, save } = await editIdentityProvider();
+    const add = async (rules, label, value) => {
+      await rules.getByRole("button", { name: "Add", exact: true }).click();
+      await rules.getByRole("button", { name: "Match every request", exact: true }).click();
+      assert.equal(await save.isDisabled(), true);
+      await rules.getByLabel(label).last().click();
+      await page.getByRole("option", { name: value, exact: true }).click();
+    };
+    await add(aal, /^Assurance level/, "AAL1");
+    await aal.getByRole("button", { name: "Move rule 2 up" }).click();
+    await add(aal, /^Assurance level/, "AAL3");
+    await aal.getByRole("button", { name: "Remove rule 1" }).click();
+    await add(post, /^Effect/, "Allow");
+    await add(post, /^Effect/, "Deny");
+    await post.getByRole("button", { name: "Move rule 1 down" }).click();
+    await post.getByRole("button", { name: "Remove rule 2" }).click();
+    const spec = await saveIdentityProvider(save);
+    const every = { type: { oneofKind: "matchAny", matchAny: true } };
+    assert.deepEqual(spec.aalRules, [
+      { aal: 2, condition: { type: { oneofKind: "match", match: 'ctx.assertionMap.login == "alice"' } } },
+      { aal: 3, condition: every },
+    ]);
+    assert.deepEqual(spec.postAuthenticationRules, [{ effect: 2, condition: every }]);
+  });
+
   const policiesButton = () =>
     page.getByRole("toolbar").getByRole("button", { name: "Policies", exact: true });
 

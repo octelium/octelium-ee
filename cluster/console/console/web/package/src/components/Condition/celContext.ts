@@ -18,6 +18,8 @@ export type CELContext =
   | "service"
   | "authenticatorEnforcement"
   | "authenticatorPostAuthentication"
+  | "identityProviderAAL"
+  | "identityProviderPostAuthentication"
   | "deviceManager"
   | "accessPolicy"
   | "catalogAudience"
@@ -347,6 +349,80 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       },
       { title: "User is in a Group", expr: '"admins" in ctx.user.spec.groups' },
       { title: "Client Sessions", expr: 'ctx.session.status.type == "CLIENT"' },
+    ],
+  },
+  identityProviderAAL: {
+    schema: inputSchema(
+      "Ctx is the input of the IdentityProvider assurance level rules.",
+      {
+        assertionMap: {
+          type: "object",
+          additionalProperties: true,
+          description:
+            "OIDC claims or the GitHub user profile. The available keys depend on the provider.",
+          properties: {
+            acr: { type: "string", description: "OIDC authentication context class reference." },
+            amr: listOf({ type: "string" }, "OIDC authentication methods used."),
+            iss: { type: "string", description: "OIDC issuer." },
+            sub: { type: "string", description: "OIDC subject." },
+            login: { type: "string", description: "GitHub username." },
+          },
+        },
+        assertion: {
+          type: "string",
+          description: "The SAML assertion as XML. Empty for other providers.",
+        },
+      },
+      [],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "OIDC authentication methods",
+        expr: 'has(ctx.assertionMap.amr) && "otp" in ctx.assertionMap.amr',
+      },
+      {
+        title: "OIDC authentication context",
+        expr: 'has(ctx.assertionMap.acr) && ctx.assertionMap.acr == "aal2"',
+      },
+      { title: "GitHub username", expr: 'ctx.assertionMap.login == "alice"' },
+      {
+        title: "SAML authentication context",
+        expr: 'ctx.assertion.contains("urn:oasis:names:tc:SAML:2.0:ac:classes:PasswordProtectedTransport")',
+      },
+    ],
+  },
+  identityProviderPostAuthentication: {
+    schema: inputSchema(
+      "Ctx is the input of the IdentityProvider post-authentication rules.",
+      {
+        user: core("User", "User is the effective User after authentication."),
+        identityProvider: resource(
+          identityProvider,
+          "IdentityProvider is the IdentityProvider that the User authenticated with.",
+        ),
+        authenticationInfo: core(
+          "Session.Status.Authentication.Info",
+          "AuthenticationInfo describes the authentication by this IdentityProvider.",
+        ),
+      },
+      [identityProvider],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "Single-factor authentication",
+        expr: 'ctx.authenticationInfo.aal == "AAL1"',
+      },
+      {
+        title: "Provider account",
+        expr: 'ctx.authenticationInfo.identityProvider.identifier == "alice"',
+      },
+      { title: "User is in a Group", expr: '"admins" in ctx.user.spec.groups' },
+      {
+        title: "IdentityProvider",
+        expr: 'ctx.identityProvider.metadata.name == "github"',
+      },
     ],
   },
   deviceManager: {

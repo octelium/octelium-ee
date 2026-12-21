@@ -6,6 +6,7 @@ import "@fontsource/plus-jakarta-sans/500.css";
 import "@fontsource/plus-jakarta-sans/600.css";
 import "@fontsource/plus-jakarta-sans/700.css";
 import ResourceItemDrawer from "@/components/ResourceLayout/ResourceItemDrawer";
+import ResourceEditPage from "@/components/ResourceLayout/ResourceEdit";
 import ResourceItemMainPage from "@/components/ResourceLayout/ResourceItemMainPage";
 import { getResourceComponentMap } from "@/pages/utils/resourceRegistry";
 import store from "@/store";
@@ -154,6 +155,7 @@ const routes = [...getResourceComponentMap().values()].map((info) => ({
         />
       ),
     },
+    { path: "edit", element: <ResourceEditPage specComponent={info.Item.Edit!} /> },
     { path: "*", element: <div>Tab</div> },
   ],
 }));

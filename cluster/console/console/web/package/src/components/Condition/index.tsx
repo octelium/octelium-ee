@@ -1,4 +1,5 @@
 import { Condition } from "@/apis/corev1/corev1";
+import { useFormIssues } from "@/utils/forms";
 import * as React from "react";
 import ConditionBuilder from "./Builder";
 import { looksComplete } from "./cel";
@@ -51,12 +52,19 @@ const parseItem = (item?: Condition) =>
 const Cond = (props: {
   item?: Condition;
   context: CELContext;
+  requiredFor?: string;
   onChange: (condition: Condition) => void;
 }) => {
   const [node, setNode] = React.useState<ConditionNode | undefined>(() =>
     parseItem(props.item),
   );
   const received = React.useRef(props.item);
+
+  useFormIssues(
+    props.requiredFor
+      ? conditionIssues(node).map((issue) => `${props.requiredFor} · ${issue}`)
+      : [],
+  );
 
   React.useEffect(() => {
     const item = props.item;

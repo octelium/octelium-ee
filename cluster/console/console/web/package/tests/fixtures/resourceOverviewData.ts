@@ -497,7 +497,7 @@ const sources: Record<string, () => Resource> = {
           clientID: "Iv1.8a61f9b3a7aba766",
           clientSecret: { fromSecret: "github-client-secret" },
         },
-        aalRules: [{ aal: "AAL2" }],
+        aalRules: [{ aal: "AAL2", condition: { match: 'ctx.assertionMap.login == "alice"' } }],
       },
       status: { type: "GITHUB" },
     }),

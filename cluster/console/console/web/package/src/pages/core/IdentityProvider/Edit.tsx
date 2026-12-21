@@ -1,13 +1,15 @@
 import * as CoreP from "@/apis/corev1/corev1";
 
 import { IdentityProvider_Spec_OIDCIdentityToken } from "@/apis/corev1/corev1";
+import { RuleList } from "@/components/Condition/RuleList";
 import SelectResource from "@/components/ResourceLayout/SelectResource";
 import TextAreaCustom from "@/components/TextAreaCustom";
 import { getDomain } from "@/utils";
-import { cloneResource } from "@/utils/pb";
+import { useFormIssues } from "@/utils/forms";
 import {
   Group,
   SegmentedControl,
+  Select,
   Switch,
   TagsInput,
   TextInput,
@@ -96,15 +98,41 @@ const Tabs = Object.assign(SegmentedTabsRoot, {
   Panel: SegmentedTabsPanel,
 });
 
+const levels = CoreP.IdentityProvider_Spec_AALRule_AAL;
+const effects = CoreP.IdentityProvider_Spec_PostAuthenticationRule_Effect;
+
 const Edit = (props: {
   item: CoreP.IdentityProvider;
   onUpdate: (item: CoreP.IdentityProvider) => void;
 }) => {
-  let [req, setReq] = React.useState(props.item);
-  let [init, _] = React.useState(cloneResource(req) as CoreP.IdentityProvider);
-  const updateReq = () => {
-    setReq(CoreP.IdentityProvider.clone(req));
-    props.onUpdate(req);
+  const [req, setReq] = React.useState(() => {
+    const item = CoreP.IdentityProvider.clone(props.item);
+    item.spec ??= CoreP.IdentityProvider_Spec.create();
+    return item;
+  });
+  const [init] = React.useState(() => CoreP.IdentityProvider.clone(req));
+  const spec = req.spec!;
+  const issues: string[] = [];
+  if (spec.aalRules.length > 128 || spec.postAuthenticationRules.length > 128) {
+    issues.push("Each IdentityProvider rule list can contain up to 128 rules");
+  }
+  spec.aalRules.forEach((rule, index) => {
+    if (rule.aal === levels.AAL_UNSET) {
+      issues.push(`Choose an assurance level for AAL rule ${index + 1}`);
+    }
+  });
+  spec.postAuthenticationRules.forEach((rule, index) => {
+    if (rule.effect === effects.EFFECT_UNKNOWN) {
+      issues.push(`Choose an effect for post-authentication rule ${index + 1}`);
+    }
+  });
+  useFormIssues(issues);
+
+  const updateReq = (changes?: Partial<CoreP.IdentityProvider_Spec>) => {
+    const next = CoreP.IdentityProvider.clone(req);
+    Object.assign(next.spec!, changes);
+    setReq(next);
+    props.onUpdate(CoreP.IdentityProvider.clone(next));
   };
 
   return (
@@ -114,30 +142,21 @@ const Edit = (props: {
           label="Display Name"
           description="Public name shown to Users on the sign-in screen."
           placeholder="Log in with MyIDP"
-          value={req.spec!.displayName}
-          onChange={(v) => {
-            req.spec!.displayName = v.target.value;
-            updateReq();
-          }}
+          value={spec.displayName}
+          onChange={(v) => updateReq({ displayName: v.target.value })}
         />
 
         <Switch
           label="Disable User Email as identity"
           description="Require an explicit User identity instead of matching the email returned by this provider."
-          checked={req.spec!.disableEmailAsIdentity}
-          onChange={(v) => {
-            req.spec!.disableEmailAsIdentity = v.target.checked;
-            updateReq();
-          }}
+          checked={spec.disableEmailAsIdentity}
+          onChange={(v) => updateReq({ disableEmailAsIdentity: v.target.checked })}
         />
         <Switch
           label="Disabled"
           description="Disable this IdentityProvider so it cannot be used for authentication."
-          checked={req.spec!.isDisabled}
-          onChange={(v) => {
-            req.spec!.isDisabled = v.target.checked;
-            updateReq();
-          }}
+          checked={spec.isDisabled}
+          onChange={(v) => updateReq({ isDisabled: v.target.checked })}
         />
       </Group>
 
@@ -190,12 +209,12 @@ const Edit = (props: {
                 .otherwise(() => {
                   req.spec!.type = {
                     oneofKind: "saml",
-                    saml: {
+                    saml: CoreP.IdentityProvider_Spec_SAML.create({
                       metadataType: {
                         oneofKind: "metadataURL",
                         metadataURL: "",
                       },
-                    } as CoreP.IdentityProvider_Spec_SAML,
+                    }),
                   };
                 });
               updateReq();
@@ -209,7 +228,9 @@ const Edit = (props: {
                   req.spec!.type = {
                     oneofKind: "oidcIdentityToken",
                     oidcIdentityToken:
-                      {} as CoreP.IdentityProvider_Spec_OIDCIdentityToken,
+                      CoreP.IdentityProvider_Spec_OIDCIdentityToken.create({
+                        type: { oneofKind: "issuerURL", issuerURL: "" },
+                      }),
                   };
                 });
               updateReq();
@@ -796,6 +817,67 @@ const Edit = (props: {
           )}
         </Tabs.Panel>
       </Tabs>
+
+      <RuleList
+        title="AAL Rules"
+        description="The first matching rule sets the authenticator assurance level (AAL). Use ctx.assertionMap for OIDC claims or GitHub profile fields and ctx.assertion for SAML XML."
+        context="identityProviderAAL"
+        requireCondition
+        items={spec.aalRules}
+        create={() => CoreP.IdentityProvider_Spec_AALRule.create()}
+        onChange={(aalRules) => updateReq({ aalRules })}
+      >
+        {(rule, onChange) => (
+          <Select
+            label="Assurance level"
+            required
+            allowDeselect={false}
+            placeholder="Select an assurance level"
+            data={["AAL1", "AAL2", "AAL3"]}
+            value={rule.aal ? levels[rule.aal] : null}
+            onChange={(value) => {
+              if (value) {
+                onChange({
+                  ...rule,
+                  aal: levels[value as "AAL1" | "AAL2" | "AAL3"],
+                });
+              }
+            }}
+          />
+        )}
+      </RuleList>
+
+      <RuleList
+        title="Post-Authentication Rules"
+        description="The first matching rule allows or denies the sign-in. If no rule matches, the sign-in is allowed. Conditions can use ctx.user, ctx.identityProvider and ctx.authenticationInfo."
+        context="identityProviderPostAuthentication"
+        requireCondition
+        items={spec.postAuthenticationRules}
+        create={() => CoreP.IdentityProvider_Spec_PostAuthenticationRule.create()}
+        onChange={(postAuthenticationRules) => updateReq({ postAuthenticationRules })}
+      >
+        {(rule, onChange) => (
+          <Select
+            label="Effect"
+            required
+            allowDeselect={false}
+            placeholder="Select an effect"
+            data={[
+              { label: "Allow", value: "ALLOW" },
+              { label: "Deny", value: "DENY" },
+            ]}
+            value={rule.effect ? effects[rule.effect] : null}
+            onChange={(value) => {
+              if (value) {
+                onChange({
+                  ...rule,
+                  effect: effects[value as "ALLOW" | "DENY"],
+                });
+              }
+            }}
+          />
+        )}
+      </RuleList>
     </div>
   );
 };

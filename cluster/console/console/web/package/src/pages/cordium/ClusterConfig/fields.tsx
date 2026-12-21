@@ -1,15 +1,7 @@
 import * as CordiumP from "@/apis/cordiumv1/cordiumv1";
-import Cond from "@/components/Condition";
-import type { CELContext } from "@/components/Condition/celContext";
 import EditItem from "@/components/EditItem";
-import ItemMessage from "@/components/ItemMessage";
 import { strToNum } from "@/utils/convert";
-import { ActionIcon, NumberInput, Tooltip } from "@mantine/core";
-import { ArrowDown, ArrowUp, Trash2 } from "lucide-react";
-import * as React from "react";
-
-const newCondition = () =>
-  CordiumP.Condition.create({ type: { oneofKind: "match", match: "" } });
+import { NumberInput } from "@mantine/core";
 
 export const ComputeLimit = (props: {
   title: string;
@@ -72,74 +64,3 @@ export const ComputeLimit = (props: {
     )}
   </EditItem>
 );
-
-export const RuleList = <T extends { condition?: CordiumP.Condition }>(props: {
-  title: string;
-  description: string;
-  context: CELContext;
-  items: T[];
-  create: () => T;
-  onChange: (items: T[]) => void;
-  children: (item: T, onChange: (item: T) => void) => React.ReactNode;
-}) => {
-  const [ids, setIDs] = React.useState(() => props.items.map(() => crypto.randomUUID()));
-
-  const move = (index: number, direction: number) => {
-    const next = [...props.items];
-    const target = index + direction;
-    [next[index], next[target]] = [next[target], next[index]];
-    const nextIDs = [...ids];
-    [nextIDs[index], nextIDs[target]] = [nextIDs[target], nextIDs[index]];
-    setIDs(nextIDs);
-    props.onChange(next);
-  };
-
-  return (
-    <ItemMessage
-      title={props.title}
-      description={props.description}
-      obj={props.items}
-      isList
-      onAddListItem={() => {
-        setIDs([...ids, crypto.randomUUID()]);
-        props.onChange([...props.items, props.create()]);
-      }}
-    >
-      <div className="space-y-3">
-        {props.items.map((item, index) => {
-          const update = (next: T) =>
-            props.onChange(props.items.map((value, i) => i === index ? next : value));
-          return (
-            <div key={ids[index]} className="min-w-0 rounded-lg border border-slate-200 bg-slate-50/60 p-3 sm:p-4">
-              <div className="mb-3 flex items-center justify-between gap-3">
-                <span className="text-xs font-semibold text-slate-600">Rule {index + 1}</span>
-                <div className="flex items-center gap-1">
-                  <Tooltip label="Move up" withArrow>
-                    <ActionIcon type="button" variant="subtle" color="gray" size="sm" aria-label={`Move rule ${index + 1} up`} disabled={index === 0} onClick={() => move(index, -1)}>
-                      <ArrowUp size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                  <Tooltip label="Move down" withArrow>
-                    <ActionIcon type="button" variant="subtle" color="gray" size="sm" aria-label={`Move rule ${index + 1} down`} disabled={index === props.items.length - 1} onClick={() => move(index, 1)}>
-                      <ArrowDown size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                  <Tooltip label="Remove rule" withArrow>
-                    <ActionIcon type="button" variant="subtle" color="red" size="sm" aria-label={`Remove rule ${index + 1}`} onClick={() => {
-                      setIDs(ids.filter((_, i) => i !== index));
-                      props.onChange(props.items.filter((_, i) => i !== index));
-                    }}>
-                      <Trash2 size={13} />
-                    </ActionIcon>
-                  </Tooltip>
-                </div>
-              </div>
-              {props.children(item, update)}
-              <Cond item={item.condition ?? newCondition()} context={props.context} onChange={(condition) => update({ ...item, condition })} />
-            </div>
-          );
-        })}
-      </div>
-    </ItemMessage>
-  );
-};

@@ -1,11 +1,12 @@
 import * as CordiumP from "@/apis/cordiumv1/cordiumv1";
+import { RuleList } from "@/components/Condition/RuleList";
 import DurationPicker from "@/components/DurationPicker";
 import EditItem from "@/components/EditItem";
 import { strToNum } from "@/utils/convert";
 import { NumberInput, Select, Switch, TagsInput, TextInput } from "@mantine/core";
 import * as React from "react";
 import Agent from "./Agent";
-import { ComputeLimit, RuleList } from "./fields";
+import { ComputeLimit } from "./fields";
 
 const newCondition = () =>
   CordiumP.Condition.create({ type: { oneofKind: "match", match: "" } });
