@@ -6,8 +6,6 @@ import svgr from "vite-plugin-svgr";
 import { createRequire } from "module";
 import { readFile } from "fs/promises";
 
-import { nodePolyfills } from "vite-plugin-node-polyfills";
-
 const require = createRequire(import.meta.url);
 const __dirname = path.resolve();
 
@@ -28,18 +26,7 @@ const mantineShadowDomFix = () => ({
 });
 
 export default defineConfig({
-  plugins: [
-    mantineShadowDomFix(),
-    react(),
-    svgr(),
-    nodePolyfills({
-      globals: {
-        Buffer: true,
-        global: true,
-        process: true,
-      },
-    }),
-  ],
+  plugins: [mantineShadowDomFix(), react(), svgr()],
 
   resolve: {
     alias: {

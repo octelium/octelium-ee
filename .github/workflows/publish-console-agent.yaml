@@ -88,6 +88,8 @@ jobs:
           node --input-type=module <<'NODE'
           import { execFileSync } from "node:child_process";
           import * as fs from "node:fs";
+          import * as os from "node:os";
+          import * as path from "node:path";
 
           const { name } = JSON.parse(fs.readFileSync("package.json", "utf8"));
           const { PACKAGE_VERSION, PACKAGE_TAG, GITHUB_EVENT_NAME } = process.env;
@@ -98,9 +100,19 @@ jobs:
           if (response.ok && GITHUB_EVENT_NAME !== "workflow_dispatch") {
             console.log(`${name}@${PACKAGE_VERSION} is already published; skipping.`);
           } else if (response.ok || response.status === 404) {
-            execFileSync("npm", ["publish", "--access", "public", "--tag", PACKAGE_TAG], {
-              stdio: "inherit",
-            });
+            const directory = fs.mkdtempSync(path.join(os.tmpdir(), "console-agent-publish-"));
+            try {
+              const [packed] = Object.values(JSON.parse(execFileSync(
+                process.execPath,
+                ["scripts/pack.mjs", directory],
+                { encoding: "utf8", timeout: 180000, maxBuffer: 10 * 1024 * 1024 },
+              )));
+              execFileSync("npm", ["publish", path.join(directory, packed.filename), "--access", "public", "--tag", PACKAGE_TAG], {
+                stdio: "inherit",
+              });
+            } finally {
+              fs.rmSync(directory, { recursive: true, force: true });
+            }
           } else {
             throw new Error(`Could not check the npm registry: HTTP ${response.status}`);
           }

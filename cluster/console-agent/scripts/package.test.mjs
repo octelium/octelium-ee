@@ -7,22 +7,42 @@ import { it } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 it(
-  "installs and starts the packed agent with compatible Pi dependencies",
-  { timeout: 180000 },
+  "installs and starts the packed agent with patched and compatible Pi dependencies",
+  { timeout: 300000 },
   async () => {
     const packageDir = fileURLToPath(new URL("..", import.meta.url));
     const dir = fs.mkdtempSync(
       path.join(os.tmpdir(), "console-agent-package-"),
     );
     try {
+      const sourceAudit = JSON.parse(
+        execFileSync("npm", ["audit", "--omit=dev", "--json"], {
+          cwd: packageDir,
+          encoding: "utf8",
+          timeout: 30000,
+        }),
+      );
+      assert.equal(sourceAudit.metadata.vulnerabilities.total, 0);
+      const source = JSON.parse(
+        fs.readFileSync(path.join(packageDir, "package.json"), "utf8"),
+      );
+      const manifests = Object.keys(source.overrides).map((name) =>
+        path.join(packageDir, "node_modules", name, "package.json"),
+      );
+      const contents = manifests.map((file) => fs.readFileSync(file, "utf8"));
       const [packed] = Object.values(
         JSON.parse(
-          execFileSync("npm", ["pack", "--json", "--pack-destination", dir], {
+          execFileSync(process.execPath, ["scripts/pack.mjs", dir], {
             cwd: packageDir,
             encoding: "utf8",
-            timeout: 30000,
+            timeout: 180000,
+            maxBuffer: 10 * 1024 * 1024,
           }),
         ),
+      );
+      assert.deepEqual(
+        manifests.map((file) => fs.readFileSync(file, "utf8")),
+        contents,
       );
       fs.writeFileSync(
         path.join(dir, "package.json"),
@@ -63,6 +83,14 @@ it(
         }
       };
       checkDependencies(tree.dependencies);
+      const audit = JSON.parse(
+        execFileSync("npm", ["audit", "--omit=dev", "--json"], {
+          cwd: dir,
+          encoding: "utf8",
+          timeout: 30000,
+        }),
+      );
+      assert.equal(audit.metadata.vulnerabilities.total, 0);
       assert.equal(
         execFileSync(
           process.execPath,

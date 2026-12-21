@@ -6,10 +6,9 @@ import svgr from "vite-plugin-svgr";
 import { createRequire } from "module";
 import { readFile } from "fs/promises";
 
-import { nodePolyfills } from "vite-plugin-node-polyfills";
-
 const require = createRequire(import.meta.url);
 const __dirname = path.resolve();
+const bufferInject = { Buffer: ["buffer/index.js", "Buffer"] as [string, string] };
 
 const mantineShadowDomFix = () => ({
   name: "mantine-shadow-dom-fix",
@@ -28,19 +27,7 @@ const mantineShadowDomFix = () => ({
 });
 
 export default defineConfig({
-  plugins: [
-    mantineShadowDomFix(),
-    react(),
-    svgr(),
-    nodePolyfills({
-      include: ["buffer"],
-      globals: {
-        Buffer: true,
-        global: false,
-        process: false,
-      },
-    }),
-  ],
+  plugins: [mantineShadowDomFix(), react(), svgr()],
 
   resolve: {
     alias: {
@@ -49,12 +36,16 @@ export default defineConfig({
   },
 
   optimizeDeps: {
-    rolldownOptions: { plugins: [mantineShadowDomFix()] },
+    rolldownOptions: {
+      plugins: [mantineShadowDomFix()],
+      transform: { inject: bufferInject },
+    },
   },
 
   build: {
     manifest: true,
     sourcemap: process.env.OCTELIUM_CONSOLE_SOURCEMAP === "true",
+    rolldownOptions: { transform: { inject: bufferInject } },
     commonjsOptions: {
       defaultIsModuleExports(id) {
         try {

@@ -118,6 +118,7 @@ describe("Production access portal", () => {
         await page.getByRole("dialog", { name: "Discard unsaved changes?", exact: true })
           .getByRole("button", { name: "Keep editing", exact: true }).click();
         assert.equal(await edit.getByRole("textbox", { name: /Justification/ }).inputValue(), "Production draft");
+        assert.deepEqual(await page.evaluate(() => [typeof window.Buffer, typeof window.global, typeof window.process]), ["undefined", "undefined", "undefined"]);
         assert.deepEqual(errors, []);
       } finally {
         await browser.close();

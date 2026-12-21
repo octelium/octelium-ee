@@ -127,7 +127,7 @@ describe("Console performance regressions", () => {
       assert.ok(!files.some((file) => file.endsWith(suffix)), suffix);
     }
     assert.ok(
-      files.some((file) => file.endsWith("shims/buffer/dist/index.js")),
+      files.some((file) => file.endsWith("/buffer/index.js")),
     );
   });
 

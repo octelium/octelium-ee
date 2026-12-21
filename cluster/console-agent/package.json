@@ -34,6 +34,7 @@
     "dev": "node src/cli.ts serve",
     "start": "node dist/cli.js serve",
     "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "pack": "node scripts/pack.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"src/**/*.test.ts\"",
     "test:publish": "node --test scripts/publish-version.test.mjs",
@@ -43,8 +44,8 @@
   },
   "dependencies": {
     "@bufbuild/protobuf": "2.17.0",
-    "@connectrpc/connect": "2.2.0",
-    "@connectrpc/connect-node": "2.2.0",
+    "@connectrpc/connect": "2.4.2",
+    "@connectrpc/connect-node": "2.4.2",
     "@earendil-works/chord": "1.0.2",
     "@earendil-works/pi-agent-core": "1.0.2",
     "@earendil-works/pi-ai": "1.0.2",
@@ -53,17 +54,23 @@
     "@earendil-works/pi-mcp": "1.0.2",
     "@earendil-works/pi-telemetry": "1.0.2",
     "@earendil-works/pi-tui": "1.0.2",
-    "typebox": "1.4.7"
+    "typebox": "1.4.10"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
-    "prettier": "^3.10.1",
+    "@types/node": "^26.6.12",
+    "prettier": "^3.10.3",
     "semver": "7.8.6",
-    "typescript": "~7.0.2"
+    "typescript": "~7.1.2"
   },
   "overrides": {
     "@earendil-works/pi-coding-agent": {
-      "undici": "8.12.4"
+      "cross-spawn": "7.1.2",
+      "minimatch": "11.0.20",
+      "semver": "7.8.6",
+      "undici": "8.14.1"
+    },
+    "@earendil-works/pi-mcp": {
+      "cross-spawn": "7.1.2"
     }
   }
 }
