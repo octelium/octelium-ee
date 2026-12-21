@@ -13,9 +13,7 @@ const SelectPolicies = (props: {
         description="Choose one or more Policies"
         defaultValue={props.policies}
         clearable
-        onChange={(v) => {
-          props.onUpdate(v?.map((x) => x.metadata!.name) ?? undefined);
-        }}
+        onChange={(_, names) => props.onUpdate(names)}
       />
     </div>
   );

@@ -6,15 +6,17 @@ import {
   ResourceMainInfo,
 } from "@/pages/utils/types";
 import { Resource, resourceToYAML } from "@/utils/pb";
-import { Button, CopyButton, SegmentedControl } from "@mantine/core";
+import { Button, Collapse, CopyButton, Loader, SegmentedControl } from "@mantine/core";
 import {
   Braces,
   Check,
+  ChevronDown,
   Copy,
   EyeOff,
   FileCode2,
   Info,
   ShieldAlert,
+  ShieldCheck,
   Tag,
 } from "lucide-react";
 import * as React from "react";
@@ -28,11 +30,12 @@ import { ResourceListLabel } from "../ResourceList";
 import TimeAgo from "../TimeAgo";
 import CloneResource from "./CloneResource";
 import ResourceStatus from "./ResourceStatus";
-import { useContextResource } from "./utils";
+import { canEditAuthorization, useContextResource } from "./utils";
 
 const METADATA_GROUP = "Metadata";
 type OverviewSection = string;
 type YAMLSection = "content" | "schema";
+const ResourceAuthorization = React.lazy(() => import("./ResourceAuthorization"));
 const ResourceSchemaContent = React.lazy(() =>
   import("../ResourceSchema").then((module) => ({
     default: module.ResourceSchemaContent,
@@ -502,6 +505,7 @@ const ResourceMainContent = (props: {
 }) => {
   const render = (info: ResourceMainInfo) => (
     <ResourceOverview
+      key={props.resource.metadata?.uid || props.resource.metadata?.name}
       resource={props.resource}
       info={info}
       mainAction={props.mainAction}
@@ -539,6 +543,9 @@ const ResourceOverview = (props: {
       : "details";
   });
   const [yamlSection, setYAMLSection] = React.useState<YAMLSection>("content");
+  const [policies, setPolicies] = React.useState<"open" | "collapsed">();
+  const panelID = React.useId();
+  const editable = canEditAuthorization(item);
   const activeSection = sections.find((entry) => entry.value === section);
 
   const specificItems = (info.items ?? []).filter(
@@ -638,7 +645,11 @@ const ResourceOverview = (props: {
           </div>
 
           <div
-            className="flex min-w-0 shrink-0 flex-wrap items-center gap-1.5"
+            className={twMerge(
+              "flex min-w-0 shrink-0 flex-wrap items-center gap-1.5",
+              editable && props.cloneable && (info.actions || props.mainAction) &&
+                "@max-sm:grid @max-sm:grid-cols-2",
+            )}
             role="toolbar"
             aria-label={`Actions for ${md.name}`}
           >
@@ -648,11 +659,35 @@ const ResourceOverview = (props: {
                 <props.mainAction item={item} />
               </React.Suspense>
             )}
-            {(!!info.actions || !!props.mainAction) &&
+            {editable && (
+              <Button
+                type="button"
+                variant={policies === "open" ? "filled" : "default"}
+                size="compact-sm"
+                leftSection={<ShieldCheck size={13} strokeWidth={2.25} />}
+                rightSection={
+                  <ChevronDown
+                    size={12}
+                    className={twMerge(
+                      "transition-transform",
+                      policies === "open" && "rotate-180",
+                    )}
+                  />
+                }
+                aria-expanded={policies === "open"}
+                aria-controls={panelID}
+                onClick={() =>
+                  setPolicies(policies === "open" ? "collapsed" : "open")
+                }
+              >
+                Policies
+              </Button>
+            )}
+            {(!!info.actions || !!props.mainAction || editable) &&
               (props.cloneable || (!props.unDeletable && !md.isSystem)) && (
                 <span
                   aria-hidden="true"
-                  className="mx-0.5 h-5 w-px bg-slate-200 first:hidden last:hidden"
+                  className="mx-0.5 hidden h-5 w-px bg-slate-200 first:hidden last:hidden @sm:block"
                 />
               )}
             {props.cloneable && <CloneResource item={item} />}
@@ -667,6 +702,25 @@ const ResourceOverview = (props: {
             )}
           </div>
         </header>
+
+        {editable && (
+          <Collapse
+            id={panelID}
+            expanded={policies === "open"}
+            keepMountedMode="display-none"
+            role="region"
+            aria-label="Edit policies"
+          >
+            {policies && (
+              <React.Suspense fallback={<Loader size="sm" m="md" />}>
+                <ResourceAuthorization
+                  item={item}
+                  onClose={() => setPolicies(undefined)}
+                />
+              </React.Suspense>
+            )}
+          </Collapse>
+        )}
 
         <div className="overflow-x-auto border-b border-slate-200 bg-white p-2">
           <SegmentedControl

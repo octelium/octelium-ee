@@ -8,9 +8,31 @@ import {
   getResourcePB,
   Resource,
 } from "@/utils/pb";
+import { isResourceReadOnly } from "@/pages/utils/resourceRegistry";
+import type { Authorization } from "./AuthorizationFields";
 import { useQuery } from "@tanstack/react-query";
 import { retryQuery } from "@/utils/queryPolicy";
 import { useLocation, useParams } from "react-router";
+
+export type AuthorizedResource = Resource & {
+  spec: { authorization?: Authorization; isAnonymous?: boolean };
+};
+
+const authorizationKinds = new Set([
+  "Service",
+  "Namespace",
+  "Group",
+  "User",
+  "Device",
+  "Session",
+  "Credential",
+]);
+
+export const canEditAuthorization = (item: Resource): item is AuthorizedResource =>
+  item.apiVersion === "core/v1" &&
+  authorizationKinds.has(item.kind) &&
+  !!item.spec &&
+  !isResourceReadOnly(item);
 
 export const useContextResource = () => {
   let { name } = useParams();

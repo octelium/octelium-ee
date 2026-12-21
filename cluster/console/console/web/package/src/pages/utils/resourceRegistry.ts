@@ -89,6 +89,11 @@ export const getResourceComponentInfoFromResource = (
 ): ResourceComponentInfo | undefined =>
   getResourceComponentInfo(getAPI(arg), arg.kind as ResourceName);
 
+export const isResourceReadOnly = (item: Resource) => {
+  const info = getResourceComponentInfoFromResource(item);
+  return !!item.metadata?.isSystem || !!info?.unEditable || !!info?.readOnlyEdit;
+};
+
 export const getResourceComponentInfoFromPath = (
   path: string,
 ): ResourceComponentInfo | undefined => {

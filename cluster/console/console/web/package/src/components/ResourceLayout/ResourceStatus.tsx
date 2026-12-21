@@ -1,5 +1,5 @@
 import * as CoreP from "@/apis/corev1/corev1";
-import { getResourceComponentInfoFromResource } from "@/pages/utils/resourceRegistry";
+import { isResourceReadOnly } from "@/pages/utils/resourceRegistry";
 import { useUpdateResource } from "@/pages/utils/resource";
 import { ResourceStatusInfo, ResourceStatusTone } from "@/pages/utils/types";
 import { cloneResource, Resource } from "@/utils/pb";
@@ -76,19 +76,17 @@ const ResourceStatus = (props: {
 
   if (!status) return null;
 
-  const info = getResourceComponentInfoFromResource(item);
-  const readOnly =
-    !!item.metadata?.isSystem || !!info?.unEditable || !!info?.readOnlyEdit;
-
   const pill = <StatusPill label={status.label} tone={status.tone} />;
 
   let control = status.control;
 
-  if (!control && !readOnly && !props.status) {
+  if (!control && !isResourceReadOnly(item) && !props.status) {
     if (usesState(item)) {
       control = (
         <Select
           size="xs"
+          aria-label="Status"
+          disabled={mutationUpdate.isPending}
           allowDeselect={false}
           data={STATE_OPTIONS}
           value={`${getSpec(item)!.state}`}
@@ -104,7 +102,8 @@ const ResourceStatus = (props: {
       control = (
         <Switch
           size="sm"
-          aria-label="Enabled"
+          disabled={mutationUpdate.isPending}
+          label="Enabled"
           checked={!getSpec(item)!.isDisabled}
           onChange={(event) => {
             const next = cloneResource(item) as Resource & { spec: Spec };

@@ -28,7 +28,7 @@ const SectionTabs = <K extends string>(props: {
     <div
       role="tablist"
       aria-label="Service sections"
-      className="sticky top-0 z-20 -mx-5 flex gap-1 overflow-x-auto border-b border-slate-200 bg-white px-5 [scrollbar-width:none] [#resource-item-drawer_&]:top-[56px]"
+      className="sticky top-0 z-20 -mx-5 flex flex-wrap justify-center gap-x-1 border-b border-slate-200 bg-white px-2 @xl:justify-start @xl:px-5 [#resource-item-drawer_&]:top-[56px]"
     >
       {props.tabs.map((tab, index) => {
         const Icon = tab.icon;
@@ -66,13 +66,13 @@ const SectionTabs = <K extends string>(props: {
               }
             }}
             className={twMerge(
-              "-mb-px flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 py-2.5 text-body font-semibold outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
+              "-mb-px flex shrink-0 cursor-pointer select-none items-center gap-1.5 whitespace-nowrap border-b-2 px-2 py-2 text-xs @xl:px-2.5 @xl:py-2.5 @xl:text-body font-semibold outline-none transition-colors duration-150 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-slate-400",
               active
                 ? "border-slate-800 text-slate-900"
                 : "border-transparent text-slate-500 hover:text-slate-800",
             )}
           >
-            <Icon size={13} strokeWidth={2.25} className="hidden shrink-0 @xl:block" />
+            <Icon size={13} strokeWidth={2.25} className="hidden shrink-0 @2xl:block" />
             {tab.label}
             {!!tab.count && !issues && (
               <span className="rounded-full border border-slate-200 bg-slate-50 px-1.5 py-px text-micro font-medium text-slate-600">

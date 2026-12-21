@@ -77,6 +77,7 @@ type Request = { name?: string; uid?: string } | undefined;
 
 const respond = async (method: Method, request: Request) => {
   calls.push({ method: method.localName, request });
+  if (method.localName.startsWith("update")) return request;
   const api = apiOf(method.O.typeName);
   const get = /^get([A-Z]\w+)$/.exec(method.localName);
   if (get) {

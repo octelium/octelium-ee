@@ -16,7 +16,12 @@ import {
   Update,
   UserField,
 } from "./fields";
-import { Config, parseUpstreamURL, upstreamURLError } from "./model";
+import {
+  canUseKubeconfigServer,
+  Config,
+  parseUpstreamURL,
+  upstreamURLError,
+} from "./model";
 import { ModeInfo } from "./modes";
 
 type Upstream = CoreP.Service_Spec_Config_Upstream;
@@ -127,6 +132,7 @@ export const UpstreamEditor = (props: {
 }) => {
   const { config, info, update, embedded } = props;
   const upstream = config.upstream;
+  const optionalURL = canUseKubeconfigServer(config);
   const memory = React.useRef<Partial<Record<UpstreamKind, Upstream>>>({});
   const kind = embedded?.enabled ? "embedded" : upstream?.type.oneofKind;
 
@@ -166,7 +172,7 @@ export const UpstreamEditor = (props: {
           {
             value: "url",
             label: "URL",
-            hint: "A single address",
+            hint: optionalURL ? "Kubeconfig server or custom URL" : "A single address",
           },
           {
             value: "container",
@@ -187,8 +193,13 @@ export const UpstreamEditor = (props: {
       {upstream?.type.oneofKind === "url" && (
         <Grid>
           <TextInput
-            required
+            required={!optionalURL}
             label="URL"
+            description={
+              optionalURL
+                ? "Leave blank to use the server from the kubeconfig context."
+                : undefined
+            }
             placeholder={info.urlPlaceholder}
             value={upstream.type.url}
             error={upstreamURLError(upstream.type.url)}

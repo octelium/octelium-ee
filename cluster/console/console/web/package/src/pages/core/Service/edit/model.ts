@@ -60,11 +60,24 @@ export const createConfigType = (kind: ConfigKind): Config["type"] => {
   }
 };
 
+const emptyURL = () =>
+  CoreP.Service_Spec_Config_Upstream.create({
+    type: { oneofKind: "url", url: "" },
+  });
+
+export const canUseKubeconfigServer = (config: Config) =>
+  config.type.oneofKind === "kubernetes" &&
+  config.type.kubernetes.type.oneofKind === "kubeconfig" &&
+  !config.upstream?.user;
+
+const usesKubeconfigServer = (config: Config) =>
+  canUseKubeconfigServer(config) &&
+  config.upstream?.type.oneofKind === "url" &&
+  !config.upstream.type.url;
+
 export const createConfig = (info: ModeInfo) => {
   const ret = CoreP.Service_Spec_Config.create({
-    upstream: CoreP.Service_Spec_Config_Upstream.create({
-      type: { oneofKind: "url", url: "" },
-    }),
+    upstream: emptyURL(),
     type: createConfigType(info.config),
   });
   if (ret.type.oneofKind === "ssh") {
@@ -82,6 +95,19 @@ export const cloneForEdit = (item: CoreP.Service) => {
   const kind = getModeInfo(next.spec.mode)?.config;
   if (kind && next.spec.config && next.spec.config.type.oneofKind !== kind) {
     next.spec.config.type = createConfigType(kind);
+  }
+  if (kind === "kubernetes" && next.spec.config && !next.spec.config.upstream) {
+    next.spec.config.upstream = emptyURL();
+  }
+  return next;
+};
+
+export const cloneForSubmit = (item: CoreP.Service) => {
+  const next = CoreP.Service.clone(item);
+  const config = next.spec?.config;
+  if (config && usesKubeconfigServer(config)) config.upstream = undefined;
+  for (const named of next.spec?.dynamicConfig?.configs ?? []) {
+    if (usesKubeconfigServer(named)) named.upstream = undefined;
   }
   return next;
 };
@@ -259,10 +285,10 @@ const secretsMissing = (node: unknown): number => {
   );
 };
 
-const upstreamIssues = (upstream?: Config["upstream"]) => {
+const upstreamIssues = (config: Config) => {
   const ret: string[] = [];
-  const type = upstream?.type;
-  if (!type) return ret;
+  const type = config.upstream?.type;
+  if (!type || usesKubeconfigServer(config)) return ret;
   if (type.oneofKind === "url") {
     if (!type.url) ret.push("Set the upstream URL");
     else if (upstreamURLError(type.url)) ret.push("Fix the upstream URL");
@@ -386,7 +412,7 @@ export const collectIssues = (spec: Spec): Issues => {
     issues.upstream.push("Add a Configuration");
   }
   if (config) {
-    issues.upstream.push(...upstreamIssues(config.upstream));
+    issues.upstream.push(...upstreamIssues(config));
     if (secretsMissing(config.upstream) > 0) {
       issues.upstream.push("Select the missing Secrets");
     }
@@ -402,7 +428,7 @@ export const collectIssues = (spec: Spec): Issues => {
     }
     for (const item of dynamic.configs) {
       issues.dynamic.push(
-        ...upstreamIssues(item.upstream),
+        ...upstreamIssues(item),
         ...protocolIssues(item),
       );
     }

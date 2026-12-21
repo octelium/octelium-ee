@@ -13,6 +13,7 @@ import { ProtocolForm, UpstreamForm } from "./edit/ConfigForms";
 import { DynamicForm } from "./edit/dynamic";
 import {
   cloneForEdit,
+  cloneForSubmit,
   collectIssues,
   createConfig,
   ModeStash,
@@ -32,6 +33,7 @@ const Edit = (props: {
 }) => {
   const { item, onUpdate } = props;
   const [req, setReq] = React.useState(() => cloneForEdit(item));
+  const sections = React.useRef<HTMLDivElement>(null);
   const stash = React.useRef<ModeStash>({});
   const itemKey = item.metadata?.uid || item.apiVersion || item.kind;
   const initialMode = React.useRef(req.spec?.mode);
@@ -39,20 +41,30 @@ const Edit = (props: {
     () => lastSections.get(itemKey) ?? "upstream",
   );
 
+  const previousSection = React.useRef(section);
+
+  React.useLayoutEffect(() => {
+    if (previousSection.current === section) return;
+    previousSection.current = section;
+    sections.current?.scrollIntoView({ block: "start" });
+  }, [section]);
+
   React.useEffect(() => {
     setReq(cloneForEdit(item));
     stash.current = {};
     initialMode.current = item.spec?.mode;
   }, [itemKey]);
 
-  const updateReq = () => {
-    const next = CoreP.Service.clone(req);
-    setReq(next);
-    onUpdate(CoreP.Service.clone(next));
-  };
-
   const spec = req.spec;
   if (!spec) return null;
+
+  const updateSpec = (changes?: Partial<CoreP.Service_Spec>) => {
+    const next = CoreP.Service.clone({ ...req, spec: { ...spec, ...changes } });
+    setReq(next);
+    onUpdate(cloneForSubmit(next));
+  };
+  const updateReq = () => updateSpec();
+
   const info = getModeInfo(spec.mode);
   const config = spec.config;
   const issues = collectIssues(spec);
@@ -79,7 +91,7 @@ const Edit = (props: {
       : []),
     {
       id: "access",
-      label: "Access",
+      label: "Access Control",
       icon: ShieldCheck,
       count:
         (spec.authorization?.policies.length ?? 0) +
@@ -88,7 +100,7 @@ const Edit = (props: {
     },
     {
       id: "dynamic",
-      label: "Dynamic",
+      label: "Dynamic Config",
       icon: Layers,
       count: dynamicCount,
       issues: issues.dynamic,
@@ -136,7 +148,10 @@ const Edit = (props: {
       )}
 
       {info ? (
-        <>
+        <div
+          ref={sections}
+          className="flex min-w-0 flex-col gap-4 [#resource-item-drawer_&]:scroll-mt-14"
+        >
           <SectionTabs tabs={tabs} value={active} onChange={openSection} />
           <div
             key={active}
@@ -176,16 +191,16 @@ const Edit = (props: {
               />
             )}
             {active === "access" && (
-              <AccessForm spec={spec} info={info} update={updateReq} />
+              <AccessForm spec={spec} update={updateSpec} />
             )}
             {active === "dynamic" && (
               <DynamicForm spec={spec} info={info} update={updateReq} />
             )}
             {active === "settings" && (
-              <SettingsForm spec={spec} info={info} update={updateReq} />
+              <SettingsForm spec={spec} info={info} update={updateSpec} />
             )}
           </div>
-        </>
+        </div>
       ) : (
         <div className="rounded-xl border border-dashed border-slate-300 px-6 py-10 text-center text-body font-normal text-slate-600">
           Choose a mode to see the settings that apply to it.

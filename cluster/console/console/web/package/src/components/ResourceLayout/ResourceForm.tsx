@@ -4,6 +4,7 @@ import ResourceEditor from "@/components/ResourceEditor";
 import {
   consumeNavigationApproval,
   FormIssuesContext,
+  useFormIssueTracker,
   useHasDirtyForm,
   useRegisterDirtyForm,
   validateResourceName,
@@ -135,19 +136,7 @@ const ResourceForm = (props: ResourceFormProps) => {
   }>(() => ({ item: cloneResource(props.item), version: 0 }));
 
   const lastItem = React.useRef(resourceFingerprint(props.item));
-  const [specIssues, setSpecIssues] = React.useState<Record<string, string[]>>(
-    {},
-  );
-  const reportIssues = React.useCallback((id: string, issues: string[]) => {
-    setSpecIssues((prev) => {
-      if ((prev[id] ?? []).join("\n") === issues.join("\n")) return prev;
-      const next = { ...prev };
-      if (issues.length > 0) next[id] = issues;
-      else delete next[id];
-      return next;
-    });
-  }, []);
-  const blockingIssues = Object.values(specIssues).flat();
+  const { reportIssues, blockingIssues } = useFormIssueTracker();
 
   const reseed = React.useCallback((item: Resource) => {
     setSource((prev) => ({ item, version: prev.version + 1 }));

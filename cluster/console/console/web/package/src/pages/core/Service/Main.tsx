@@ -23,7 +23,7 @@ import {
   getServicePrivateFQDN,
   getServicePublicFQDN,
 } from "@/utils/octelium";
-import { getResourceRef, printServiceCriticality, printServiceMode } from "@/utils/pb";
+import { getResourceRef, printServiceMode } from "@/utils/pb";
 import {
   ArrowLeftRight,
   Ban,
@@ -39,6 +39,7 @@ import {
   UserRoundX,
 } from "lucide-react";
 import * as React from "react";
+import { ServiceCriticality } from "./Criticality";
 import { getModeIcon as modeIcon } from "./edit/modes";
 
 const Mode = CoreC.Service_Spec_Mode;
@@ -98,6 +99,14 @@ const getUpstream = (item: CoreC.Service) => {
       summary: type.container.image,
       container: type.container,
     };
+  const config = item.spec?.config;
+  if (
+    !upstream &&
+    config?.type.oneofKind === "kubernetes" &&
+    config.type.kubernetes.type.oneofKind === "kubeconfig"
+  ) {
+    return { kind: "Kubeconfig", summary: "the server in the kubeconfig" };
+  }
   if (item.status?.managedService?.image)
     return {
       kind: "Cluster-managed",
@@ -154,7 +163,7 @@ const ServiceHero = (props: { item: CoreC.Service }) => {
           <>
             {upstream.kind === "Load balancer"
               ? "Load-balances "
-              : upstream.kind === "URL"
+              : upstream.kind === "URL" || upstream.kind === "Kubeconfig"
                 ? "Proxies to "
                 : "Runs "}
             <span className="font-semibold text-slate-700">
@@ -190,8 +199,9 @@ const ServiceHero = (props: { item: CoreC.Service }) => {
       )}
       {spec?.isPublic && spec.isAnonymous && (
         <OverviewNotice tone="warning" icon={UserRoundX} title="Anonymous access.">
-          Anyone who can reach the public address can use this Service without
-          authentication or authorization.
+          {spec.authorization?.enableAnonymous
+            ? "Requests skip authentication, but the Service evaluates its Policies."
+            : "Anyone who can reach the public address can use this Service without authentication or authorization."}
         </OverviewNotice>
       )}
     </OverviewHero>
@@ -360,7 +370,7 @@ export const MainInfo = (props: { item: CoreC.Service }): ResourceMainInfo => {
         label: "Criticality",
         primary: true,
         icon: ShieldCheck,
-        value: printServiceCriticality(spec?.criticality),
+        value: <ServiceCriticality item={item} />,
       },
       {
         label: "Access",
@@ -610,7 +620,7 @@ export const MainInfo = (props: { item: CoreC.Service }): ResourceMainInfo => {
       ...(spec?.authorization?.enableAnonymous
         ? [
             {
-              label: "Anonymous access",
+              label: "Evaluate anonymous requests",
               group: "Authorization",
               value: <TonePill tone="warning">Enabled</TonePill>,
             },

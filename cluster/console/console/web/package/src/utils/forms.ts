@@ -42,6 +42,22 @@ export const FormIssuesContext = React.createContext<
   ((id: string, issues: string[]) => void) | undefined
 >(undefined);
 
+export const useFormIssueTracker = () => {
+  const [specIssues, setSpecIssues] = React.useState<Record<string, string[]>>(
+    {},
+  );
+  const reportIssues = React.useCallback((id: string, issues: string[]) => {
+    setSpecIssues((prev) => {
+      if ((prev[id] ?? []).join("\n") === issues.join("\n")) return prev;
+      const next = { ...prev };
+      if (issues.length > 0) next[id] = issues;
+      else delete next[id];
+      return next;
+    });
+  }, []);
+  return { reportIssues, blockingIssues: Object.values(specIssues).flat() };
+};
+
 export const useFormIssues = (issues: string[]) => {
   const report = React.useContext(FormIssuesContext);
   const id = React.useId();

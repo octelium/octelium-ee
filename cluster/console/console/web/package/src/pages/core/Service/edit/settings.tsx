@@ -2,23 +2,28 @@ import { Struct } from "@/apis/google/protobuf/struct";
 import * as CoreP from "@/apis/corev1/corev1";
 import SelectResource from "@/components/ResourceLayout/SelectResource";
 import {
+  Callout,
+  ChoiceGroup,
   FormSection,
   Grid,
   ToggleList,
 } from "@/pages/enterprise/CollectorExporter/fields";
-import { SERVICE_CRITICALITIES } from "@/utils/pb";
-import { Boxes, Braces, Cable, Power } from "lucide-react";
+import { Boxes, Braces, Globe, Settings2 } from "lucide-react";
 import * as React from "react";
+import { CriticalitySelect } from "../Criticality";
 import {
   CodeField,
-  EnumField,
   jsonError,
   NumberField,
   Toggle,
-  Update,
 } from "./fields";
-import { Spec } from "./model";
+import { applyExposure, Spec } from "./model";
 import { ModeInfo } from "./modes";
+
+type Exposure = "private" | "public" | "anonymous";
+
+const exposureOf = (spec: Spec): Exposure =>
+  spec.isAnonymous ? "anonymous" : spec.isPublic ? "public" : "private";
 
 const portHint = (spec: Spec) => {
   const type = spec.config?.upstream?.type;
@@ -29,7 +34,7 @@ const portHint = (spec: Spec) => {
   return "Inferred from the mode";
 };
 
-const Attributes = (props: { spec: Spec; update: Update }) => {
+const Attributes = (props: { spec: Spec; update: (changes?: Partial<Spec>) => void }) => {
   const { spec, update } = props;
   const [text, setText] = React.useState(() =>
     spec.attrs ? JSON.stringify(Struct.toJson(spec.attrs), null, 2) : "",
@@ -45,11 +50,9 @@ const Attributes = (props: { spec: Spec; update: Update }) => {
       onChange={(next) => {
         setText(next);
         if (!next.trim()) {
-          spec.attrs = undefined;
-          update();
+          update({ attrs: undefined });
         } else if (!jsonError(next, { object: true })) {
-          spec.attrs = Struct.fromJson(JSON.parse(next));
-          update();
+          update({ attrs: Struct.fromJson(JSON.parse(next)) });
         }
       }}
     />
@@ -59,26 +62,37 @@ const Attributes = (props: { spec: Spec; update: Update }) => {
 export const SettingsForm = (props: {
   spec: Spec;
   info: ModeInfo;
-  update: Update;
+  update: (changes?: Partial<Spec>) => void;
 }) => {
   const { spec, info, update } = props;
   const deployment = spec.deployment ?? CoreP.Service_Spec_Deployment.create();
 
   return (
     <>
-      <FormSection
-        icon={Cable}
-        title="Listener"
-        description="Where clients connect to this Service."
-      >
-        <NumberField
-          of={spec}
-          name="port"
-          update={update}
-          label="Port"
-          placeholder={portHint(spec)}
-          max={65535}
-        />
+      <FormSection icon={Settings2} title="General">
+        <ToggleList>
+          <Toggle
+            of={spec}
+            name="isDisabled"
+            update={update}
+            label="Disable this Service"
+            description="Stop accepting requests and keep the current configuration."
+          />
+        </ToggleList>
+        <Grid>
+          <NumberField
+            of={spec}
+            name="port"
+            update={update}
+            label="Port"
+            placeholder={portHint(spec)}
+            max={65535}
+          />
+          <CriticalitySelect
+            value={spec.criticality}
+            onChange={(criticality) => update({ criticality })}
+          />
+        </Grid>
         {info.listenerTLS && (
           <ToggleList>
             <Toggle
@@ -91,6 +105,52 @@ export const SettingsForm = (props: {
           </ToggleList>
         )}
       </FormSection>
+
+      {info.isPublic && (
+        <FormSection
+          icon={Globe}
+          title="Exposure"
+          description="Who can reach this Service, and how."
+        >
+          <ChoiceGroup<Exposure>
+            label="Exposure"
+            hideLabel
+            value={exposureOf(spec)}
+            options={[
+              {
+                value: "private",
+                label: "Private",
+                hint: "Through a connected Octelium client",
+              },
+              {
+                value: "public",
+                label: "Public",
+                hint: "Clientless access, with authentication",
+              },
+              ...(info.isAnonymous
+                ? [
+                    {
+                      value: "anonymous" as const,
+                      label: "Anonymous",
+                      hint: "Open to anyone, without authentication",
+                    },
+                  ]
+                : []),
+            ]}
+            onChange={(next) => {
+              applyExposure(spec, next);
+              update();
+            }}
+          />
+          {spec.isAnonymous && (
+            <Callout title="Anyone can reach this Service without logging in">
+              {spec.authorization?.enableAnonymous
+                ? "Access Control evaluates Policies for anonymous requests."
+                : "To evaluate Policies for anonymous requests, enable them in Access Control."}
+            </Callout>
+          )}
+        </FormSection>
+      )}
 
       <FormSection
         icon={Boxes}
@@ -105,18 +165,14 @@ export const SettingsForm = (props: {
             label="Region"
             description="The default Region when not set."
             defaultValue={spec.region || undefined}
-            onChange={(region) => {
-              spec.region = region?.metadata?.name ?? "";
-              update();
-            }}
+            onChange={(region) => update({ region: region?.metadata?.name ?? "" })}
           />
           <NumberField
             of={deployment}
             name="replicas"
-            update={() => {
-              spec.deployment = deployment.replicas ? deployment : undefined;
-              update();
-            }}
+            update={() =>
+              update({ deployment: deployment.replicas ? deployment : undefined })
+            }
             label="Replicas"
             description="How many Service proxies to deploy."
             placeholder="1"
@@ -130,31 +186,7 @@ export const SettingsForm = (props: {
         title="Attributes"
         description="Service properties that Policies can use."
       >
-        <EnumField
-          of={spec}
-          name="criticality"
-          label="Criticality"
-          description="The potential impact of unauthorized access to this Service."
-          placeholder="Unclassified"
-          options={SERVICE_CRITICALITIES}
-          update={update}
-        />
         <Attributes spec={spec} update={update} />
-      </FormSection>
-
-      <FormSection
-        icon={Power}
-        title="Status"
-        description="A disabled Service keeps its configuration but stops accepting requests."
-      >
-        <ToggleList>
-          <Toggle
-            of={spec}
-            name="isDisabled"
-            update={update}
-            label="Disable this Service"
-          />
-        </ToggleList>
       </FormSection>
     </>
   );

@@ -66,7 +66,14 @@ describe("Service edit", () => {
         .filter((el) => {
           const rect = el.getBoundingClientRect();
           if (rect.width === 0 || rect.right <= right + 1) return false;
-          return !el.closest('[role="tablist"]');
+          for (let node = el.parentElement; node && node !== root; node = node.parentElement) {
+            const style = getComputedStyle(node);
+            if (
+              (style.overflowX === "auto" || style.textOverflow === "ellipsis") &&
+              node.getBoundingClientRect().right <= right + 1
+            ) return false;
+          }
+          return true;
         })
         .map((el) => el.tagName);
     });
@@ -84,6 +91,14 @@ describe("Service edit", () => {
         .click();
       await page.getByRole("textbox", { name: "Variable 1 name" }).waitFor();
       assert.deepEqual(await overflow(), []);
+      await page.getByRole("tab", { name: "Settings" }).click();
+      const status = page.getByText("Disable this Service", { exact: true });
+      const criticality = page.getByRole("combobox", { name: "Criticality" });
+      const bar = await page.getByRole("tablist").boundingBox();
+      assert.ok((await status.boundingBox()).y >= bar.y + bar.height);
+      const box = await criticality.boundingBox();
+      assert.ok(box.y + box.height < 900);
+      assert.deepEqual(await overflow(), []);
       assert.equal(
         await page.evaluate(() => document.documentElement.scrollWidth),
         width,
@@ -97,8 +112,85 @@ describe("Service edit", () => {
     const criticality = page.getByRole("combobox", { name: "Criticality", exact: true });
     assert.equal(await criticality.getAttribute("placeholder"), "Unclassified");
     await criticality.click();
-    await page.getByRole("option", { name: "Critical", exact: true }).click();
+    await page.getByRole("option", { name: /^Critical/ }).click();
     assert.equal(await page.evaluate(() => window.serviceEdit.value.spec.criticality), "CRITICAL");
+  });
+
+  it("keeps exposure in Settings and policy evaluation in Access Control", async () => {
+    await load("/edit-only", { name: "anon-docs" });
+    await page.getByRole("tab", { name: "Settings" }).click();
+    await page.getByRole("radio", { name: /^Anonymous/, checked: true }).waitFor();
+    assert.equal(await page.getByText("Authorization", { exact: true }).count(), 0);
+    await page.getByRole("tab", { name: "Access Control" }).click();
+    assert.equal(await page.getByRole("radiogroup", { name: "Exposure" }).count(), 0);
+    await page.getByRole("switch", { name: /^Evaluate Policies/ }).check();
+    await page.getByText("Select one or more Policy resources…").click();
+    await page.getByRole("option", { name: /allow-engineering/ }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    const value = await page.evaluate(() => window.serviceEdit.value);
+    assert.deepEqual(value.spec.authorization, {
+      enableAnonymous: true,
+      policies: ["allow-engineering"],
+    });
+  });
+
+  it("omits a blank upstream when Kubernetes uses a kubeconfig", async () => {
+    await load("/edit-only", { name: "k8s-kubeconfig" });
+    const url = page.getByRole("textbox", { name: /^URL/ });
+    const upstream = page.getByRole("tab", { name: "Upstream" });
+    assert.equal(await url.getAttribute("required"), null);
+    await url.fill("");
+    assert.equal(await upstream.getAttribute("title"), null);
+    const config = await page.evaluate(() => window.serviceEdit.value.spec.config);
+    assert.equal(config.upstream, undefined);
+    assert.deepEqual(config.kubernetes.kubeconfig, {
+      fromSecret: "kubeconfig",
+      context: "admin@cluster",
+    });
+    await url.fill("invalid");
+    assert.equal(await upstream.getAttribute("title"), "Fix the upstream URL");
+    await url.fill("");
+    await page.getByRole("tab", { name: "Kubernetes" }).click();
+    await page.getByRole("radio", { name: /^Bearer token/ }).click();
+    assert.equal(await upstream.getAttribute("title"), "Set the upstream URL");
+    await upstream.click();
+    assert.equal(await url.getAttribute("required"), "");
+  });
+
+  it("saves a Kubernetes Service without an upstream override", async () => {
+    await load("/core/services/k8s-kubeconfig/edit");
+    await page.getByRole("textbox", { name: /^URL/ }).fill("");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForFunction(() =>
+      window.serviceEdit.calls.some((call) => call.method === "updateService"),
+    );
+    const config = await page.evaluate(() =>
+      window.serviceEdit.calls.find((call) => call.method === "updateService")
+        .request.spec.config,
+    );
+    assert.equal(config.upstream, undefined);
+    assert.equal(config.type.kubernetes.type.kubeconfig.type.fromSecret, "kubeconfig");
+  });
+
+  it("starts a Kubernetes Service with only a kubeconfig", async () => {
+    await load("/edit-only");
+    await page.getByRole("button", { name: /Change the mode/ }).click();
+    await page.getByRole("textbox", { name: "Search modes" }).fill("k8s");
+    await page.keyboard.press("Enter");
+    await page.getByRole("tab", { name: "Kubernetes" }).click();
+    await page.getByText("Select a Secret…").click();
+    await page.getByRole("option", { name: /kubeconfig/ }).click();
+    const config = await page.evaluate(() => window.serviceEdit.value.spec.config);
+    assert.equal(config.upstream, undefined);
+    assert.equal(config.kubernetes.kubeconfig.fromSecret, "kubeconfig");
+  });
+
+  it("hides quick edits on a system Service", async () => {
+    await load("/core/services/system-portal");
+    await page.getByText("System", { exact: true }).waitFor();
+    for (const name of ["Edit status", "Edit criticality", "Policies"]) {
+      assert.equal(await page.getByRole("button", { name, exact: true }).count(), 0);
+    }
   });
 
   it("offers upstream TLS only in the modes that use it", async () => {
@@ -116,8 +208,8 @@ describe("Service edit", () => {
     await load("/edit-only", { name: "tcp-raw" });
     assert.deepEqual(await tabs(), [
       "Upstream",
-      "Access",
-      "Dynamic",
+      "Access Control",
+      "Dynamic Config",
       "Settings",
     ]);
     await load("/edit-only", { name: "prod-ssh" });
@@ -253,7 +345,7 @@ describe("Service edit", () => {
 
   it("inherits the host key in new dynamic SSH settings", async () => {
     await load("/edit-only", { name: "prod-ssh" });
-    await page.getByRole("tab", { name: "Dynamic" }).click();
+    await page.getByRole("tab", { name: "Dynamic Config" }).click();
     await page.getByRole("button", { name: "Add Configuration" }).click();
     await page.getByRole("button", { name: "Add SSH settings" }).click();
     const value = await page.evaluate(() => window.serviceEdit.value);
@@ -289,7 +381,7 @@ describe("Service edit", () => {
 
   it("only offers public access without anonymous for Kubernetes", async () => {
     await load("/edit-only", { name: "k8s-cluster" });
-    await page.getByRole("tab", { name: "Access" }).click();
+    await page.getByRole("tab", { name: "Settings" }).click();
     await page.getByRole("radio", { name: /^Public/ }).waitFor();
     assert.equal(await page.getByRole("radio", { name: /^Anonymous/ }).count(), 0);
   });

@@ -147,6 +147,105 @@ describe("Resource overview details", () => {
     });
   }
 
+  const policiesButton = () =>
+    page.getByRole("toolbar").getByRole("button", { name: "Policies", exact: true });
+
+  it("offers policy editing only on core resources with authorization", async () => {
+    for (const path of [
+      "/core/sessions/alice-browser-k3x9",
+      "/core/services/grafana.monitoring",
+      "/core/users/alice",
+      "/core/groups/engineering",
+      "/core/namespaces/default",
+      "/core/credentials/bob-auth-token-w8k2",
+      "/core/devices/alice-macbook",
+    ]) {
+      await load(path);
+      assert.equal(await policiesButton().getAttribute("aria-expanded"), "false", path);
+    }
+    for (const path of ["/core/policies/allow-engineering", "/enterprise/collectorexporters/datadog"]) {
+      await load(path);
+      assert.equal(await policiesButton().count(), 0, path);
+    }
+  });
+
+  it("keeps attached policies outside the picker results and saves inline rules", async () => {
+    await load("/core/namespaces/default");
+    await policiesButton().click();
+    const panel = page.getByRole("region", { name: "Edit policies" });
+    await panel.getByRole("button", { name: /Select one or more Policy/ }).click();
+    await page.getByRole("option", { name: /allow-engineering/ }).click();
+    await page.getByRole("button", { name: "Done" }).click();
+    await policiesButton().click();
+    await panel.waitFor({ state: "hidden" });
+    await policiesButton().click();
+    await panel.getByRole("button", { name: "Remove allow-engineering" }).waitFor();
+    await panel.getByRole("button", { name: /^Inline Policies/ }).click();
+    const save = panel.getByRole("button", { name: "Save policies" });
+    const recipe = panel.getByRole("button", { name: /^Business hours/ }).first();
+    await recipe.waitFor();
+    assert.equal(await save.isDisabled(), true);
+    await recipe.click();
+    await save.click();
+    await panel.waitFor({ state: "hidden" });
+    const [call] = await calls("updateNamespace");
+    assert.deepEqual(call.request.spec.authorization.policies, [
+      "allow-platform",
+      "allow-engineering",
+    ]);
+    const [policy] = call.request.spec.authorization.inlinePolicies;
+    assert.equal(policy.name, "inline-policy-1");
+    assert.equal(policy.spec.rules[0].name, "business-hours");
+  });
+
+  it("discards policy changes on Cancel and preserves the rest of the Service on save", async () => {
+    await load("/core/services/ssh-k8s-2.default");
+    const panel = page.getByRole("region", { name: "Edit policies" });
+    const remove = panel.getByRole("button", { name: "Remove allow-platform" });
+    await policiesButton().click();
+    await remove.click();
+    await panel.getByRole("button", { name: "Cancel" }).click();
+    assert.equal((await calls("updateService")).length, 0);
+    await policiesButton().click();
+    await remove.click();
+    await panel.getByRole("button", { name: /^Remove inline Policy/ }).click();
+    await panel.getByRole("button", { name: "Save policies" }).click();
+    await panel.waitFor({ state: "hidden" });
+    const [call] = await calls("updateService");
+    assert.equal(call.request.spec.authorization, undefined);
+    assert.equal(call.request.spec.port, 22);
+    assert.equal(call.request.spec.config.upstream.type.url, "ssh://10.0.12.4:22");
+  });
+
+  it("shows the status edit button before hover and updates either kind of status", async () => {
+    await load("/enterprise/collectorexporters/datadog");
+    const edit = page.getByRole("button", { name: "Edit status" });
+    assert.equal(await edit.evaluate((el) => getComputedStyle(el).opacity), "1");
+    await edit.getByText("Active").click();
+    await page.getByRole("switch", { name: "Enabled" }).press("Space");
+    await page.getByText("Saved", { exact: true }).waitFor();
+    assert.equal((await calls("updateCollectorExporter"))[0].request.spec.isDisabled, true);
+    await load("/core/sessions/alice-browser-k3x9");
+    await edit.click();
+    await page.getByRole("combobox", { name: "Status" }).click();
+    await page.getByRole("option", { name: "Pending" }).click();
+    await page.getByText("Saved", { exact: true }).waitFor();
+    assert.equal((await calls("updateSession"))[0].request.spec.state, 2);
+  });
+
+  it("edits Service criticality directly in a narrow drawer", async () => {
+    await page.setViewportSize({ width: 390, height: 900 });
+    await load("/core/services/grafana.monitoring");
+    await page.getByRole("button", { name: "Edit criticality" }).click();
+    await page.getByRole("combobox", { name: "Criticality" }).click();
+    await page.getByRole("option", { name: /^High/ }).click();
+    await page.getByText("Saved", { exact: true }).waitFor();
+    const [call] = await calls("updateService");
+    assert.equal(call.request.spec.criticality, 3);
+    assert.equal(call.request.spec.isPublic, true);
+    assert.deepEqual(await overflow(), []);
+  });
+
   it("shows who, where and how a browser Session signed in above the details", async () => {
     await load("/core/sessions/alice-browser-k3x9");
     await page.getByText("Chrome 130 on macOS", { exact: true }).waitFor();

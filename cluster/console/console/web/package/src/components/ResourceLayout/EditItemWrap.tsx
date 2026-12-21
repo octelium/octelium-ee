@@ -16,13 +16,14 @@ const EditItemWrap = (props: {
   };
 }) => {
   const [enabled, setEnabled] = React.useState(false);
+  const valueID = React.useId();
   const errorMessage =
     props.mutation?.error instanceof Error
       ? props.mutation.error.message
       : "The update could not be saved";
 
   return (
-    <div className="flex flex-col items-start gap-1 group/edit">
+    <div className="flex min-w-0 flex-col items-start gap-1">
       <AnimatePresence mode="wait" initial={false}>
         {enabled ? (
           <motion.div
@@ -31,11 +32,11 @@ const EditItemWrap = (props: {
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: -4 }}
             transition={{ duration: 0.15 }}
-            className="flex items-center gap-1.5"
+            className="flex max-w-full items-center gap-1.5"
           >
             <div
               className={twMerge(
-                "flex items-center",
+                "flex min-w-0 items-center",
                 props.mutation?.isPending &&
                   "pointer-events-none opacity-60",
               )}
@@ -58,31 +59,24 @@ const EditItemWrap = (props: {
             </button>
           </motion.div>
         ) : (
-          <motion.div
+          <motion.button
             key="show"
+            type="button"
             initial={{ opacity: 0, x: 4 }}
             animate={{ opacity: 1, x: 0 }}
             exit={{ opacity: 0, x: 4 }}
             transition={{ duration: 0.15 }}
-            className="flex items-center gap-1.5"
+            onClick={() => setEnabled(true)}
+            className="group/edit flex max-w-full cursor-pointer items-center gap-1.5 rounded-md text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500"
+            title={props.label ? `Edit ${props.label}` : "Edit"}
+            aria-label={props.label ? `Edit ${props.label}` : "Edit"}
+            aria-describedby={valueID}
           >
-            {props.showComponent}
-            <button
-              type="button"
-              onClick={() => setEnabled(true)}
-              className={twMerge(
-                "flex items-center justify-center w-5 h-5 rounded cursor-pointer shrink-0",
-                "text-slate-500 hover:text-slate-600 hover:bg-slate-100",
-                "transition-colors duration-150",
-                "opacity-0 group-hover/edit:opacity-100 group-focus-within/edit:opacity-100 focus-visible:opacity-100",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-500",
-              )}
-              title={props.label ? `Edit ${props.label}` : "Edit"}
-              aria-label={props.label ? `Edit ${props.label}` : "Edit"}
-            >
-              <Pencil size={11} strokeWidth={2.5} />
-            </button>
-          </motion.div>
+            <span id={valueID} className="min-w-0">{props.showComponent}</span>
+            <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-slate-200 bg-white text-slate-500 transition-colors group-hover/edit:border-slate-300 group-hover/edit:bg-slate-100 group-hover/edit:text-slate-800">
+              <Pencil size={12} strokeWidth={2.25} />
+            </span>
+          </motion.button>
         )}
       </AnimatePresence>
       {enabled && props.mutation?.isPending && (
