@@ -20,7 +20,7 @@
                 },
                 "type": {
                     "enum": [
-                        "UNSET",
+                        "MODE_UNSET",
                         "TCP",
                         "UDP",
                         "HTTP",
@@ -38,7 +38,8 @@
                         "RDP"
                     ],
                     "type": "string",
-                    "title": "Type"
+                    "title": "Mode",
+                    "description": "Mode is the application-layer protocol understood by the proxy implementing the Service"
                 },
                 "subjectRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",

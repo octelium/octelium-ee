@@ -1,4 +1,5 @@
-import { Service, Service_Spec_Type } from "@/apis/userv1/userv1";
+import { Service } from "@/apis/accessv1/accessv1";
+import { Service_Spec_Mode } from "@/apis/corev1/corev1";
 import { useNamespaces, useServices } from "@/components/Access/hooks";
 import { ServiceTypeIcon } from "@/components/Access/icons";
 import {
@@ -25,12 +26,12 @@ import * as React from "react";
 import Results from "./Results";
 import ServiceRow from "./ServiceRow";
 
-const TYPES = Object.values(Service_Spec_Type)
+const TYPES = Object.values(Service_Spec_Mode)
   .filter(
-    (type): type is Service_Spec_Type => typeof type === "number" && type > 0,
+    (type): type is Service_Spec_Mode => typeof type === "number" && type > 0,
   )
   .map((type) => ({
-    value: Service_Spec_Type[type],
+    value: Service_Spec_Mode[type],
     label: serviceModeLabel(type),
     type,
   }))
@@ -176,7 +177,7 @@ const ServiceBrowser = (props: {
           {(service) => {
             const ns = service.status?.namespace;
             const key =
-              service.spec?.type && Service_Spec_Type[service.spec.type];
+              service.spec?.type && Service_Spec_Mode[service.spec.type];
             return (
               <ServiceRow
                 key={service.metadata?.uid || service.metadata?.name}

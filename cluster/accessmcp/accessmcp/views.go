@@ -15,7 +15,6 @@ import (
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
-	"github.com/octelium/octelium/apis/main/userv1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -102,9 +101,11 @@ type accessLevelView struct {
 	DefaultDurationMinutes uint64 `json:"defaultDurationMinutes,omitempty"`
 	MaxDurationMinutes     uint64 `json:"maxDurationMinutes,omitempty"`
 	MinAAL                 string `json:"minAAL,omitempty"`
+	OverridesGuardrails    bool   `json:"overridesGuardrails,omitempty"`
 }
 
 type catalogView struct {
+	Membership           string            `json:"membership,omitempty"`
 	Name                 string            `json:"name"`
 	DisplayName          string            `json:"displayName,omitempty"`
 	Description          string            `json:"description,omitempty"`
@@ -125,12 +126,17 @@ type catalogListView struct {
 }
 
 type serviceView struct {
-	Name        string `json:"name"`
-	DisplayName string `json:"displayName,omitempty"`
-	Description string `json:"description,omitempty"`
-	Namespace   string `json:"namespace,omitempty"`
-	Type        string `json:"type,omitempty"`
-	Port        uint32 `json:"port,omitempty"`
+	TotalCatalog uint32 `json:"totalCatalog,omitempty"`
+	Active       uint32 `json:"activeRequests,omitempty"`
+	Pending      uint32 `json:"pendingRequests,omitempty"`
+	Scheduled    uint32 `json:"scheduledRequests,omitempty"`
+	Provisioning uint32 `json:"provisioningRequests,omitempty"`
+	Name         string `json:"name"`
+	DisplayName  string `json:"displayName,omitempty"`
+	Description  string `json:"description,omitempty"`
+	Namespace    string `json:"namespace,omitempty"`
+	Type         string `json:"type,omitempty"`
+	Port         uint32 `json:"port,omitempty"`
 }
 
 type serviceListView struct {
@@ -145,10 +151,20 @@ type problemView struct {
 	Message string `json:"message"`
 }
 
+type briefRequestView struct {
+	Name         string   `json:"name"`
+	State        string   `json:"state"`
+	AccessLevel  string   `json:"accessLevel,omitempty"`
+	Services     []string `json:"selectedServices,omitempty"`
+	AccessEndsAt string   `json:"accessEndsAt,omitempty"`
+}
+
 type existingRequestView struct {
-	Name         string `json:"name"`
-	State        string `json:"state"`
-	AccessEndsAt string `json:"accessEndsAt,omitempty"`
+	IsActive             bool   `json:"isActive"`
+	CoversRequestedScope bool   `json:"coversRequestedScope"`
+	Name                 string `json:"name"`
+	State                string `json:"state"`
+	AccessEndsAt         string `json:"accessEndsAt,omitempty"`
 }
 
 type previewView struct {
@@ -191,14 +207,14 @@ type reviewFlagsView struct {
 }
 
 type reviewCaseView struct {
-	Request        requestView           `json:"request"`
-	AllowedActions []string              `json:"allowedActions,omitempty"`
-	MyReview       *reviewView           `json:"myReview,omitempty"`
-	Reviews        []reviewView          `json:"reviews,omitempty"`
-	Flags          reviewFlagsView       `json:"flags"`
-	SubjectGroups  []string              `json:"subjectGroups,omitempty"`
-	ActiveRequests []existingRequestView `json:"activeRequests,omitempty"`
-	RecentRequests []existingRequestView `json:"recentRequests,omitempty"`
+	Request        requestView        `json:"request"`
+	AllowedActions []string           `json:"allowedActions,omitempty"`
+	MyReview       *reviewView        `json:"myReview,omitempty"`
+	Reviews        []reviewView       `json:"reviews,omitempty"`
+	Flags          reviewFlagsView    `json:"flags"`
+	SubjectGroups  []string           `json:"subjectGroups,omitempty"`
+	ActiveRequests []briefRequestView `json:"activeRequests,omitempty"`
+	RecentRequests []briefRequestView `json:"recentRequests,omitempty"`
 }
 
 func toTime(ts *timestamppb.Timestamp) string {
@@ -393,6 +409,7 @@ func toRequestListView(list *accessv1.RequestList) requestListView {
 
 func toCatalogView(catalog *accessv1.UserCatalog) catalogView {
 	ret := catalogView{
+		Membership:           catalog.GetMembership().String(),
 		Name:                 catalog.GetMetadata().GetName(),
 		DisplayName:          catalog.GetMetadata().GetDisplayName(),
 		Description:          catalog.GetMetadata().GetDescription(),
@@ -411,6 +428,7 @@ func toCatalogView(catalog *accessv1.UserCatalog) catalogView {
 			Description:            level.Description,
 			DefaultDurationMinutes: toMinutes(level.DefaultDuration),
 			MaxDurationMinutes:     toMinutes(level.MaxDuration),
+			OverridesGuardrails:    level.OverridesGuardrails,
 		}
 
 		if level.Type != accessv1.UserCatalog_AccessLevel_TYPE_UNSET {
@@ -441,7 +459,7 @@ func toCatalogListView(list *accessv1.UserCatalogList) catalogListView {
 	return ret
 }
 
-func toServiceListView(list *userv1.ServiceList) serviceListView {
+func toServiceListView(list *accessv1.ServiceList) serviceListView {
 	ret := serviceListView{
 		Page:       list.GetListResponseMeta().GetPage(),
 		TotalCount: list.GetListResponseMeta().GetTotalCount(),
@@ -449,15 +467,21 @@ func toServiceListView(list *userv1.ServiceList) serviceListView {
 	}
 
 	for _, itm := range list.GetItems() {
+		viewer := itm.GetStatus().GetViewer()
 		svc := serviceView{
-			Name:        itm.GetMetadata().GetName(),
-			DisplayName: itm.GetMetadata().GetDisplayName(),
-			Description: itm.GetMetadata().GetDescription(),
-			Namespace:   itm.GetStatus().GetNamespace(),
-			Port:        itm.GetSpec().GetPort(),
+			TotalCatalog: itm.GetStatus().GetTotalCatalog(),
+			Active:       viewer.GetTotalActiveRequest(),
+			Pending:      viewer.GetTotalPendingRequest(),
+			Scheduled:    viewer.GetTotalScheduledRequest(),
+			Provisioning: viewer.GetTotalProvisioningRequest(),
+			Name:         itm.GetMetadata().GetName(),
+			DisplayName:  itm.GetMetadata().GetDisplayName(),
+			Description:  itm.GetMetadata().GetDescription(),
+			Namespace:    itm.GetStatus().GetNamespace(),
+			Port:         itm.GetSpec().GetPort(),
 		}
 
-		if typ := itm.GetSpec().GetType(); typ != userv1.Service_Spec_UNSET {
+		if typ := itm.GetSpec().GetType(); typ != corev1.Service_Spec_MODE_UNSET {
 			svc.Type = typ.String()
 		}
 
@@ -502,9 +526,11 @@ func toPreviewView(preview *accessv1.RequestPreview) previewView {
 
 	for _, itm := range preview.GetExistingRequests() {
 		ret.ExistingRequests = append(ret.ExistingRequests, existingRequestView{
-			Name:         itm.RequestRef.GetName(),
-			State:        itm.State.String(),
-			AccessEndsAt: toTime(itm.AccessEndsAt),
+			IsActive:             itm.IsActive,
+			CoversRequestedScope: itm.CoversRequestedScope,
+			Name:                 itm.RequestRef.GetName(),
+			State:                itm.State.String(),
+			AccessEndsAt:         toTime(itm.AccessEndsAt),
 		})
 	}
 
@@ -546,11 +572,13 @@ func toDecision(d accessv1.Review_Spec_Decision) string {
 	}
 }
 
-func toBriefRequestViews(items []*accessv1.Request) []existingRequestView {
-	var ret []existingRequestView
+func toBriefRequestViews(items []*accessv1.Request) []briefRequestView {
+	var ret []briefRequestView
 
 	for _, itm := range items {
-		ret = append(ret, existingRequestView{
+		ret = append(ret, briefRequestView{
+			AccessLevel:  itm.GetSpec().GetResource().GetCatalog().GetAccessLevel(),
+			Services:     toRefNames(itm.GetSpec().GetResource().GetCatalog().GetServiceRefs()),
 			Name:         itm.GetMetadata().GetName(),
 			State:        itm.GetStatus().GetState().GetStatus().String(),
 			AccessEndsAt: toTime(itm.GetStatus().GetAccessEndsAt()),

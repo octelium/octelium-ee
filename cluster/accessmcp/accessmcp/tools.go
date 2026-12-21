@@ -27,8 +27,8 @@ import (
 const instructions = `This server lets you request just-in-time access to the Services of an Octelium Cluster on behalf of the authenticated User, and review the access Requests of other Users when the User is a reviewer.
 
 To request access:
-1. Find the Service that you need with list_services, then request it with service, or request one of its Catalogs when preview_request lists candidate Catalogs. Use list_catalogs and list_catalog_services to request a whole Catalog.
-2. Call preview_request with the arguments that you intend to pass to create_request. Address every reported problem. Do not create the Request if the outcome is DENIED, NO_MATCH or NOT_REQUESTABLE. existingRequests lists your pending and active Requests for the same Catalog and access level: check their services with get_request and reuse one that covers the Services that you need instead of creating a duplicate.
+1. Use list_services to find the Service, then list_catalogs with its exact service name to compare levels and scope. For partial requests, pass catalog, accessLevel and services containing just the selected Service. If a whole Catalog is required, inspect list_catalog_services and ask the User before requesting broader access. Use list_requests with service and forMe to inspect existing grants.
+2. Call preview_request with the arguments that you intend to pass to create_request. Address every reported problem. Do not create the Request if the outcome is DENIED, NO_MATCH or NOT_REQUESTABLE. Check pending Requests before creating duplicates. Reuse an existing grant only if isActive and coversRequestedScope are both true and the access lasts long enough.
 3. Call create_request with a justification that describes the actual task.
 4. Poll get_request, at most every 30 seconds, until its state is no longer PENDING and its grant is no longer SCHEDULED or PROVISIONING (a SCHEDULED grant starts at accessStartsAt). If review.awaitingRequester is true, relay the reviewer's question to the User and answer it with respond_to_request.
 5. The access can be used once the state is APPROVED and grant is ACTIVE, until accessEndsAt. Call end_access once the task is done.
@@ -47,8 +47,9 @@ const (
 var urgencies = []any{"VERY_LOW", "LOW", "NORMAL", "HIGH", "VERY_HIGH", "HIGHEST"}
 
 type listCatalogsInput struct {
-	Query string `json:"query,omitempty" jsonschema:"Only list the Catalogs whose name, display name or description contains this text, or that include a Service whose name or display name contains it"`
-	Page  uint32 `json:"page,omitempty" jsonschema:"The zero-based page number"`
+	Service string `json:"service,omitempty" jsonschema:"Only list Catalogs that include this exact Service name"`
+	Query   string `json:"query,omitempty" jsonschema:"Only list the Catalogs whose name, display name or description contains this text, or that include a Service whose name or display name contains it"`
+	Page    uint32 `json:"page,omitempty" jsonschema:"The zero-based page number"`
 }
 
 type listServicesInput struct {
@@ -79,6 +80,8 @@ type requestNameInput struct {
 }
 
 type listRequestsInput struct {
+	Service  string `json:"service,omitempty" jsonschema:"Only list Requests whose scope includes this Service"`
+	ForMe    bool   `json:"forMe,omitempty" jsonschema:"Only list Requests whose subject is the authenticated User"`
 	State    string `json:"state,omitempty" jsonschema:"Only list the Requests in this state"`
 	IsActive bool   `json:"isActive,omitempty" jsonschema:"Only list the approved Requests whose access is currently granted"`
 	Query    string `json:"query,omitempty" jsonschema:"Only list the Requests whose name, Catalog, justification or ticket contains this text"`
@@ -200,13 +203,13 @@ func getRef(name string) *metav1.ObjectReference {
 func (s *server) addTools() {
 	addTool(s, &mcp.Tool{
 		Name:        "list_catalogs",
-		Description: "List the access Catalogs that you can request. A Catalog groups Services and offers one or more access levels. It also shows your pending Request and your active access for each Catalog.",
+		Description: "List the access Catalogs that you can request. A Catalog groups Services and offers one or more access levels. Catalog-wide Request references may cover other Services. Use list_requests to check coverage.",
 		Annotations: readOnlyAnnotations("List Catalogs"),
 	}, s.listCatalogs)
 
 	addTool(s, &mcp.Tool{
 		Name:        "list_services",
-		Description: "List the Services that you can request access to, across all the Catalogs that you can request.",
+		Description: "List the Services that you can request access to, with counts of matching Catalogs and Requests.",
 		Annotations: readOnlyAnnotations("List Services"),
 	}, s.listServices)
 
@@ -218,7 +221,7 @@ func (s *server) addTools() {
 
 	addTool(s, &mcp.Tool{
 		Name:        "preview_request",
-		Description: "Evaluate an access Request against the access Policies without creating it. It reports whether the Request would be auto-approved, reviewed, denied or rejected, what it lacks (e.g. a required justification or ticket), how long the access would last and your pending or active Requests for the same Catalog and access level.",
+		Description: "Evaluate an access Request against the access Policies without creating it. It reports whether the Request would be auto-approved, reviewed, denied or rejected, what it lacks (e.g. a required justification or ticket), how long the access would last and whether existing Requests cover the selected scope and are active.",
 		InputSchema: newInputSchema[requestInput](map[string][]any{"urgency": urgencies}),
 		Annotations: readOnlyAnnotations("Preview Access Request"),
 	}, s.previewRequest)
@@ -364,10 +367,19 @@ func (in *requestInput) toRequest() (*accessv1.Request, error) {
 }
 
 func (s *server) listCatalogs(ctx context.Context, in *listCatalogsInput) (catalogListView, error) {
-	ret, err := s.userSrv.ListCatalog(ctx, &accessv1.ListUserCatalogOptions{
-		Common: getCommonListOptions(in.Page),
-		Query:  in.Query,
-	})
+	i, err := userctx.GetUserCtx(ctx)
+	if err != nil {
+		return catalogListView{}, err
+	}
+	req := &accessv1.ListUserCatalogOptions{
+		Common:     getCommonListOptions(in.Page),
+		Query:      in.Query,
+		SubjectRef: umetav1.GetObjectReference(i.User),
+	}
+	if in.Service != "" {
+		req.ServiceRef = getRef(in.Service)
+	}
+	ret, err := s.userSrv.ListCatalog(ctx, req)
 	if err != nil {
 		return catalogListView{}, err
 	}
@@ -400,7 +412,12 @@ func (s *server) listServices(ctx context.Context, in *listServicesInput) (servi
 }
 
 func (s *server) listCatalogServices(ctx context.Context, in *listCatalogServicesInput) (serviceListView, error) {
+	i, err := userctx.GetUserCtx(ctx)
+	if err != nil {
+		return serviceListView{}, err
+	}
 	ret, err := s.userSrv.ListCatalogService(ctx, &accessv1.ListUserCatalogServiceOptions{
+		SubjectRef: umetav1.GetObjectReference(i.User),
 		Common:     getCommonListOptions(in.Page),
 		CatalogRef: getRef(in.Catalog),
 	})
@@ -457,6 +474,12 @@ func (s *server) listRequests(ctx context.Context, in *listRequestsInput) (reque
 		Query:    in.Query,
 	}
 
+	if in.Service != "" {
+		req.ServiceRef = getRef(in.Service)
+	}
+	if in.ForMe {
+		req.Relation = accessv1.ListUserRequestOptions_FOR_ME
+	}
 	if in.State != "" {
 		state, ok := accessv1.Request_Status_State_Status_value[in.State]
 		if !ok || state == 0 {

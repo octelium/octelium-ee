@@ -13,6 +13,7 @@ import { RouterProvider } from "react-router/dom";
 import * as AccessP from "@/apis/accessv1/accessv1";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import * as MetaP from "@/apis/metav1/metav1";
+import * as CoreP from "@/apis/corev1/corev1";
 import * as UserP from "@/apis/userv1/userv1";
 import { RpcError } from "@protobuf-ts/runtime-rpc";
 import routes from "@/pages/router";
@@ -43,15 +44,21 @@ declare global {
 }
 
 const services = [
-  UserP.Service.create({
-    metadata: { name: "default.database", displayName: "Database", description: "Customer records" },
-    status: { namespace: "default", primaryHostname: "db.default", addresses: ["10.1.2.3"] },
-    spec: { type: UserP.Service_Spec_Type.TCP, port: 5432 },
+  AccessP.Service.create({
+    metadata: { uid: "db-uid", name: "default.database", displayName: "Database", description: "Customer records" },
+    status: {
+      totalCatalog: params.has("multiple") ? 2 : 1,
+      viewer: params.has("grants") ? { totalActiveRequest: 1, totalPendingRequest: 2 } : {},
+      namespace: "default",
+      primaryHostname: "db.default",
+      addresses: ["10.1.2.3"],
+    },
+    spec: { type: CoreP.Service_Spec_Mode.TCP, port: 5432 },
   }),
-  UserP.Service.create({
-    metadata: { name: "this-namespace.dashboard", displayName: "Dashboard" },
-    status: { namespace: "this-namespace", primaryHostname: "dashboard" },
-    spec: { type: UserP.Service_Spec_Type.WEB, port: 443, isTLS: true, isPublic: true },
+  AccessP.Service.create({
+    metadata: { uid: "dashboard-uid", name: "this-namespace.dashboard", displayName: "Dashboard" },
+    status: { namespace: "this-namespace", primaryHostname: "dashboard", totalCatalog: params.has("additional") ? 2 : 1 },
+    spec: { type: CoreP.Service_Spec_Mode.WEB, port: 443, isTLS: true, isPublic: true },
   }),
 ];
 
@@ -70,8 +77,8 @@ for (const [client, method, response] of [
   [
     getUserClient(),
     "listNamespace",
-    UserP.NamespaceList.create({
-      items: ["default", "this-namespace"].map((name) => ({ metadata: { name } })),
+    AccessP.NamespaceList.create({
+      items: ["default", "this-namespace"].map((name) => ({ metadata: { name }, status: { totalService: 1 } })),
     }),
   ],
 ] as const) {
@@ -88,12 +95,12 @@ Object.getPrototypeOf(getUserClient()).listService = async (
   if (params.has("pagedServices")) {
     const page = request.common?.page ?? 0;
     return {
-      response: UserP.ServiceList.create({
+      response: AccessP.ServiceList.create({
         items: page === 0
           ? Array.from({ length: 10 }, (_, index) => ({
               metadata: { name: `app${index}.default` },
               status: { namespace: "default", primaryHostname: `app${index}` },
-              spec: { type: UserP.Service_Spec_Type.RDP, isPublic: true },
+              spec: { type: CoreP.Service_Spec_Mode.RDP, isPublic: true },
             }))
           : services,
         listResponseMeta: { page, hasMore: page === 0, totalCount: 12, itemsPerPage: 10 },
@@ -101,7 +108,7 @@ Object.getPrototypeOf(getUserClient()).listService = async (
     };
   }
   return {
-    response: UserP.ServiceList.create({
+    response: AccessP.ServiceList.create({
       items: services.filter(
         (service) =>
           (!request.namespaceRef?.name || service.status?.namespace === request.namespaceRef.name) &&
@@ -297,7 +304,7 @@ const catalogs = [
     accessLevels: [
       { name: "full", displayName: "Full access", type: AccessP.UserCatalog_AccessLevel_Type.FULL },
     ],
-    totalService: 1,
+    totalService: params.has("multiple") ? 2 : 1,
     membership: AccessP.Catalog_Spec_Membership.DYNAMIC,
   }),
   AccessP.UserCatalog.create({
@@ -314,13 +321,16 @@ const catalogs = [
         minAAL: 2,
       },
     ],
-    totalService: 1,
+    totalService: params.has("additional") ? 2 : 1,
+    requirements: params.has("requireTicket")
+      ? { ticket: { isRequired: true, label: "Change ticket" } }
+      : undefined,
   }),
 ];
 
-const catalogServices: Record<string, UserP.Service[]> = {
-  "team-namespace": [services[1]],
-  storage: [services[0]],
+const catalogServices: Record<string, AccessP.Service[]> = {
+  "team-namespace": params.has("multiple") ? services : [services[1]],
+  storage: params.has("additional") ? services : [services[0]],
 };
 
 const stub = <T,>(client: object, method: string, handler: (request: T) => unknown) => {
@@ -339,12 +349,12 @@ const requestServices =
     const item =
       items().find((value) => value.metadata?.name === options.requestRef?.name) ?? notFound();
     const scope = item.status?.resolvedScope;
-    return UserP.ServiceList.create({
+    return AccessP.ServiceList.create({
       items: [
         ...(scope?.serviceRefs ?? []).map(
           (ref) =>
             services.find((service) => service.metadata?.name === ref.name) ??
-            UserP.Service.create({ metadata: { name: ref.name } }),
+            AccessP.Service.create({ metadata: { name: ref.name } }),
         ),
         ...services.filter((service) =>
           scope?.namespaceRefs.some((ref) => ref.name === service.status?.namespace),
@@ -355,9 +365,15 @@ const requestServices =
 
 stub(getUserClient(), "listCatalog", (options: AccessP.ListUserCatalogOptions) =>
   AccessP.UserCatalogList.create({
-    items: catalogs.filter(
-      (item) => options.subjectRef?.name !== "bob" || params.has("bobStorage") || item.metadata?.name === "team-namespace",
-    ),
+    items: catalogs.filter((item) => {
+      if (options.subjectRef?.name === "bob" && !params.has("bobStorage") && item.metadata?.name !== "team-namespace") return false;
+      if (!options.serviceRef) return true;
+      return catalogServices[item.metadata!.name].some((svc) =>
+        options.serviceRef?.uid
+          ? svc.metadata?.uid === options.serviceRef.uid
+          : svc.metadata?.name === options.serviceRef?.name,
+      );
+    }),
   }),
 );
 stub(getUserClient(), "listSubjectUser", () =>
@@ -369,7 +385,7 @@ stub(getUserClient(), "listSubjectUser", () =>
 stub(getUserClient(), "listRequestService", requestServices(() => [...myRequests, behalfActive]));
 stub(getReviewerClient(), "listRequestService", requestServices(() => [...queue, ...reviewCases]));
 stub(getUserClient(), "listCatalogService", (options: AccessP.ListUserCatalogServiceOptions) =>
-  UserP.ServiceList.create({ items: catalogServices[options.catalogRef?.name ?? ""] ?? [] }),
+  AccessP.ServiceList.create({ items: catalogServices[options.catalogRef?.name ?? ""] ?? [] }),
 );
 stub(getUserClient(), "getInbox", () =>
   AccessP.Inbox.create({
@@ -385,14 +401,18 @@ stub(getUserClient(), "previewRequest", (value: AccessP.Request) => {
     throw new RpcError("Preview failed", "UNAVAILABLE");
   }
   return AccessP.RequestPreview.create({
-    outcome: AccessP.RequestPreview_Outcome.REVIEW,
+    outcome: params.has("denied") ? AccessP.RequestPreview_Outcome.DENIED : AccessP.RequestPreview_Outcome.REVIEW,
+    existingRequests: params.has("grants") ? [
+      { requestRef: { name: "other-services" }, state: S.APPROVED, isActive: true, coversRequestedScope: false },
+      { requestRef: { name: "pending-db" }, state: S.PENDING, coversRequestedScope: true },
+    ] : [],
     workflow: { effect: AccessP.Policy_Spec_Rule_Effect.REVIEW, steps: [step("team-lead")] },
     effectiveDuration: params.has("cappedPreview") ? hours(1) : value.spec?.duration,
     maxDuration: hours(24),
     requirements:
       value.spec?.resource?.type.oneofKind === "catalog" &&
       value.spec.resource.type.catalog.catalogRef?.name === "storage"
-        ? { ticket: { isRequired: true, label: "Change ticket", pattern: "" } }
+        ? catalogs[1].requirements
         : undefined,
   });
 });
@@ -418,12 +438,12 @@ stub(getUserClient(), "getRequest", (options: MetaP.GetOptions) =>
   notFound(),
 );
 stub(getUserClient(), "getSubjectUser", () => notFound());
-stub(getUserClient(), "getService", (options: MetaP.GetOptions) => {
+stub(getUserClient(), "getService", (options: AccessP.GetDiscoveryOptions) => {
   if (options.name === "default.cordium" && params.has("cordium")) {
-    return UserP.Service.create({
+    return AccessP.Service.create({
       metadata: { name: "default.cordium" },
       status: { primaryHostname: "workspaces" },
-      spec: { type: UserP.Service_Spec_Type.WEB, isPublic: true },
+      spec: { type: CoreP.Service_Spec_Mode.WEB, isPublic: true },
     });
   }
   return services.find((item) => item.metadata?.name === options.name) ?? notFound();
@@ -446,6 +466,8 @@ stub(getReviewerClient(), "getReviewCase", (options: AccessP.GetReviewCaseReques
   const voted = name === "queue-voted";
   return AccessP.ReviewCase.create({
     request: item,
+    activeRequests: params.has("history") ? [behalfActive] : [],
+    recentRequests: params.has("history") ? [behalfActive] : [],
     allowedActions: [
       ...(asked ? [] : [AccessP.ReviewCase_Action.APPROVE]),
       AccessP.ReviewCase_Action.REJECT,

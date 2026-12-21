@@ -214,12 +214,16 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
                     "description": "PendingRequestRef is the reference of the calling User's pending Request for the Catalog, if any."
+                },
+                "canRequestForSelf": {
+                    "type": "boolean",
+                    "description": "CanRequestForSelf is whether the calling User is eligible to submit a Request for itself. A User allowed to request the Catalog on behalf of others can be outside its audience. The access Policies still decide the outcome."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Viewer",
-            "description": "Viewer is the relation between the Catalog and the calling User"
+            "description": "Viewer is the relation between the Catalog and the calling User. The Requests below can cover any subset of the Catalog's Services, even when ListCatalog is filtered by `serviceRef`."
         },
         "octelium.api.main.meta.v1.Duration": {
             "properties": {

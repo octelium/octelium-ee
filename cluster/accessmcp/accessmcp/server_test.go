@@ -473,6 +473,8 @@ func TestRequestAndReview(t *testing.T) {
 	preview = callTool[previewView](t, requesterSess, "preview_request", args)
 	require.Len(t, preview.ExistingRequests, 1)
 	assert.Equal(t, created.Name, preview.ExistingRequests[0].Name)
+	assert.False(t, preview.ExistingRequests[0].IsActive)
+	assert.True(t, preview.ExistingRequests[0].CoversRequestedScope)
 
 	list := callTool[requestListView](t, requesterSess, "list_requests", map[string]any{
 		"state": "PENDING",
@@ -652,8 +654,21 @@ func TestEndAccess(t *testing.T) {
 
 	e.setApproved(t, created.Name)
 
+	preview = callTool[previewView](t, sess, "preview_request", map[string]any{
+		"catalog":     cat.Metadata.Name,
+		"accessLevel": "full",
+	})
+	require.Len(t, preview.ExistingRequests, 1)
+	assert.True(t, preview.ExistingRequests[0].IsActive)
+	assert.True(t, preview.ExistingRequests[0].CoversRequestedScope)
+
+	services := callTool[serviceListView](t, sess, "list_services", map[string]any{})
+	require.Len(t, services.Services, 1)
+	assert.EqualValues(t, 1, services.Services[0].Active)
 	active := callTool[requestListView](t, sess, "list_requests", map[string]any{
 		"isActive": true,
+		"forMe":    true,
+		"service":  services.Services[0].Name,
 	})
 	require.Len(t, active.Requests, 1)
 	assert.Equal(t, "APPROVED", active.Requests[0].State)
@@ -878,6 +893,14 @@ func TestListServices(t *testing.T) {
 	assert.Equal(t, db.Metadata.Name, services.Services[0].Name)
 	assert.Equal(t, ns.Metadata.Name, services.Services[0].Namespace)
 	assert.Equal(t, "POSTGRES", services.Services[0].Type)
+	assert.EqualValues(t, 1, services.Services[0].TotalCatalog)
+	for _, tc := range []struct {
+		name  string
+		count int
+	}{{db.Metadata.Name, 1}, {other.Metadata.Name, 0}} {
+		catalogs := callTool[catalogListView](t, sess, "list_catalogs", map[string]any{"service": tc.name})
+		assert.Len(t, catalogs.Catalogs, tc.count)
+	}
 	assert.EqualValues(t, 1, services.TotalCount)
 
 	assert.Len(t, callTool[serviceListView](t, sess, "list_services", map[string]any{

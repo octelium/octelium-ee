@@ -15,7 +15,6 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/accessv1"
-	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
@@ -33,7 +32,7 @@ type previewResult struct {
 
 func buildPreview(ctx context.Context, octeliumC octeliumc.ClientInterface,
 	celEngine *celengine.CELEngine, prepared *accesscmd.PreparedRequest,
-	origin *accessv1.Origin, collectAll bool) (*previewResult, error) {
+	origin *accessv1.Origin, simulation bool) (*previewResult, error) {
 	ret := &previewResult{
 		preview: &accessv1.RequestPreview{
 			Problems: accesscmd.ProblemsToPreview(prepared.Problems),
@@ -84,7 +83,7 @@ func buildPreview(ctx context.Context, octeliumC octeliumc.ClientInterface,
 	preview.EffectiveDuration = accesscmd.DurationFromGo(
 		accesscmd.GetEffectiveDuration(prepared.Spec, prepared.Scope.Level, nil))
 
-	existing, err := getExistingRequests(ctx, octeliumC, prepared.Subject, prepared.Spec)
+	existing, err := getExistingRequests(ctx, octeliumC, prepared, simulation)
 	if err != nil {
 		return nil, err
 	}
@@ -95,7 +94,7 @@ func buildPreview(ctx context.Context, octeliumC octeliumc.ClientInterface,
 		Requester: prepared.Requester,
 		Subject:   prepared.Subject,
 		Scope:     prepared.Scope,
-	}, collectAll)
+	}, simulation)
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
 	}
@@ -147,40 +146,37 @@ func buildPreview(ctx context.Context, octeliumC octeliumc.ClientInterface,
 }
 
 func getExistingRequests(ctx context.Context, octeliumC octeliumc.ClientInterface,
-	subject *corev1.User, spec *accessv1.Request_Spec) ([]*accessv1.RequestPreview_ExistingRequest, error) {
+	prepared *accesscmd.PreparedRequest, simulation bool) ([]*accessv1.RequestPreview_ExistingRequest, error) {
+	subject, spec := prepared.Subject, prepared.Spec
 	resCatalog := spec.GetResource().GetCatalog()
 	if subject == nil || resCatalog == nil || resCatalog.CatalogRef == nil {
 		return nil, nil
 	}
 
-	itemList, err := listAllRequests(ctx, octeliumC,
-		urscsrv.FilterFieldEQValStr("spec.subject.userRef.uid", subject.Metadata.Uid),
-		urscsrv.FilterFieldEQValStr("spec.resource.catalog.catalogRef.uid", resCatalog.CatalogRef.Uid))
-	if err != nil {
-		return nil, serr.InternalWithErr(err)
-	}
-
 	now := time.Now()
 	var ret []*accessv1.RequestPreview_ExistingRequest
-
-	for _, itm := range itemList {
+	err := visitCurrentRequests(ctx, octeliumC, subject.Metadata.Uid, func(itm *accessv1.Request) {
+		if !simulation && checkUserCanReadRequest(prepared.Requester.Metadata.Uid, itm) != nil {
+			return
+		}
 		if itm.Spec.GetResource().GetCatalog().GetAccessLevel() != resCatalog.AccessLevel {
-			continue
+			return
 		}
 
 		if !accesscmd.IsPending(itm) && (!accesscmd.IsApproved(itm) ||
 			(itm.Status.AccessEndsAt != nil && !itm.Status.AccessEndsAt.AsTime().After(now))) {
-			continue
+			return
 		}
 
 		ret = append(ret, &accessv1.RequestPreview_ExistingRequest{
-			RequestRef:   umetav1.GetObjectReference(itm),
-			State:        itm.Status.State.Status,
-			AccessEndsAt: itm.Status.AccessEndsAt,
+			RequestRef:           umetav1.GetObjectReference(itm),
+			State:                itm.Status.State.Status,
+			AccessEndsAt:         itm.Status.AccessEndsAt,
+			IsActive:             accesscmd.IsAccessActive(itm, now),
+			CoversRequestedScope: accesscmd.ScopeCoversResolved(itm.Status.ResolvedScope, prepared.Scope),
 		})
-	}
-
-	return ret, nil
+	}, urscsrv.FilterFieldEQValStr("spec.resource.catalog.catalogRef.uid", resCatalog.CatalogRef.Uid))
+	return ret, err
 }
 
 func toUserCatalog(ctx context.Context, octeliumC octeliumc.ClientInterface,

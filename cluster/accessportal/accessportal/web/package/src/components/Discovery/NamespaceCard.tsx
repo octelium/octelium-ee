@@ -1,4 +1,4 @@
-import { Namespace } from "@/apis/userv1/userv1";
+import { Namespace } from "@/apis/accessv1/accessv1";
 import { IconTile } from "@/ui";
 import { servicesURL } from "@/utils/services";
 import { Boxes, ChevronRight, PanelTop } from "lucide-react";

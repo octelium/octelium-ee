@@ -17,10 +17,6 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <http://www.gnu.org/licenses/>.
 //
-import { Namespace } from "../userv1/userv1";
-import { NamespaceList } from "../userv1/userv1";
-import { Service } from "../userv1/userv1";
-import { ServiceList } from "../userv1/userv1";
 import { OperationResult } from "../metav1/metav1";
 import { DeleteOptions } from "../metav1/metav1";
 import { GetOptions } from "../metav1/metav1";
@@ -35,7 +31,7 @@ import type { PartialMessage } from "@protobuf-ts/runtime";
 import { reflectionMergePartial } from "@protobuf-ts/runtime";
 import { MessageType } from "@protobuf-ts/runtime";
 import { PolicyTrigger } from "../corev1/corev1";
-import { Service_Spec_Type } from "../userv1/userv1";
+import { Service_Spec_Mode } from "../corev1/corev1";
 import { CommonListOptions } from "../metav1/metav1";
 import { User_Spec_Type } from "../corev1/corev1";
 import { ListResponseMeta } from "../metav1/metav1";
@@ -3405,8 +3401,9 @@ export interface ListUserCatalogOptions {
      */
     query: string;
     /**
-     * SubjectRef only lists the Catalogs that can be requested for a specific
-     * User. If it is the calling User itself, it lists the Catalogs whose
+     * SubjectRef restricts the result to Catalogs that can be requested for
+     * a specific User. If omitted, the result includes Catalogs available
+     * only on behalf of others. For the calling User, it lists Catalogs whose
      * audience includes the calling User. Otherwise, it lists the Catalogs that
      * the calling User can request on behalf of others and whose audience
      * includes the subject.
@@ -3414,6 +3411,18 @@ export interface ListUserCatalogOptions {
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference subjectRef = 3
      */
     subjectRef?: ObjectReference;
+    /**
+     * ServiceRef selects the Catalogs that currently include the Service
+     * named or identified by UID, either directly or through its Namespace.
+     * The other filters still apply. Membership is checked before pagination.
+     * A missing or undiscoverable Service yields an empty list.
+     * If a Catalog allows partial Requests, set `serviceRefs` to request just
+     * this Service. Otherwise the Request must cover the entire Catalog.
+     * Use PreviewRequest to evaluate the chosen scope and access level.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference serviceRef = 4
+     */
+    serviceRef?: ObjectReference;
 }
 /**
  * ListReviewerRequestOptions is the list options of the ReviewerService's
@@ -3504,6 +3513,41 @@ export interface ListUserCatalogServiceOptions {
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference catalogRef = 2
      */
     catalogRef?: ObjectReference;
+    /**
+     * SubjectRef restricts the Catalog to one the calling User can request
+     * for this subject. It has the same semantics as ListCatalog's `subjectRef`.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference subjectRef = 3
+     */
+    subjectRef?: ObjectReference;
+}
+/**
+ * GetDiscoveryOptions selects a Service or Namespace for the UserService's
+ * GetService and GetNamespace methods. Set the UID or the name.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.GetDiscoveryOptions
+ */
+export interface GetDiscoveryOptions {
+    /**
+     * UID identifies the Service or Namespace and takes precedence over Name.
+     *
+     * @generated from protobuf field: string uid = 1
+     */
+    uid: string;
+    /**
+     * Name is the Service or Namespace name. A Service name can include its
+     * Namespace (e.g. `db.prod`).
+     *
+     * @generated from protobuf field: string name = 2
+     */
+    name: string;
+    /**
+     * SubjectRef selects the User for whom access is being requested. It has
+     * the same semantics as ListCatalog's `subjectRef`.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference subjectRef = 3
+     */
+    subjectRef?: ObjectReference;
 }
 /**
  * ListUserServiceOptions is the list options of the UserService's ListService
@@ -3532,11 +3576,12 @@ export interface ListUserServiceOptions {
      */
     namespaceRef?: ObjectReference;
     /**
-     * Type only lists the Services of a specific type.
+     * Type only lists the Services of a specific type. MODE_UNSET includes
+     * every type.
      *
-     * @generated from protobuf field: octelium.api.main.user.v1.Service.Spec.Type type = 4
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Mode type = 4
      */
-    type: Service_Spec_Type;
+    type: Service_Spec_Mode;
     /**
      * SubjectRef only lists the Services of the Catalogs that can be requested
      * for a specific User. It has the same semantics as the ListCatalog
@@ -4043,7 +4088,9 @@ export enum UserCatalog_Owner_Type {
     GROUP = 2
 }
 /**
- * Viewer is the relation between the Catalog and the calling User
+ * Viewer is the relation between the Catalog and the calling User. The
+ * Requests below can cover any subset of the Catalog's Services, even
+ * when ListCatalog is filtered by `serviceRef`.
  *
  * @generated from protobuf message octelium.api.main.access.v1.UserCatalog.Viewer
  */
@@ -4075,6 +4122,15 @@ export interface UserCatalog_Viewer {
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference pendingRequestRef = 4
      */
     pendingRequestRef?: ObjectReference;
+    /**
+     * CanRequestForSelf is whether the calling User is eligible to submit a
+     * Request for itself. A User allowed to request the Catalog on behalf
+     * of others can be outside its audience. The access Policies still
+     * decide the outcome.
+     *
+     * @generated from protobuf field: bool canRequestForSelf = 5
+     */
+    canRequestForSelf: boolean;
 }
 /**
  * UserCatalogList is the list of UserCatalogs returned by the UserService's
@@ -4101,6 +4157,285 @@ export interface UserCatalogList {
      * @generated from protobuf field: repeated octelium.api.main.access.v1.UserCatalog items = 3
      */
     items: UserCatalog[];
+    /**
+     * ListResponseMeta is common information about the list.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
+     */
+    listResponseMeta?: ListResponseMeta;
+}
+/**
+ * Service is the read-only view of a core Service in the access API.
+ * Its UID is the core Service's UID. Discoverability alone does not grant
+ * access to the Service.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Service
+ */
+export interface Service {
+    /**
+     * APIVersion is the API version (i.e. "access/v1").
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `Service`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Metadata identifies the underlying Service and describes it to the User.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Metadata metadata = 3
+     */
+    metadata?: Metadata;
+    /**
+     * Spec is the connection information of the Service.
+     *
+     * @generated from protobuf field: octelium.api.main.access.v1.Service.Spec spec = 4
+     */
+    spec?: Service_Spec;
+    /**
+     * Status is the current status of the Service for this lookup.
+     *
+     * @generated from protobuf field: octelium.api.main.access.v1.Service.Status status = 5
+     */
+    status?: Service_Status;
+}
+/**
+ * Spec describes how to connect to the Service.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Service.Spec
+ */
+export interface Service_Spec {
+    /**
+     * Port is the effective port on which the Service listens.
+     *
+     * @generated from protobuf field: uint32 port = 1
+     */
+    port: number;
+    /**
+     * Type is the effective protocol or application mode of the Service.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Mode type = 2
+     */
+    type: Service_Spec_Mode;
+    /**
+     * IsTLS is whether the Service listens over TLS.
+     *
+     * @generated from protobuf field: bool isTLS = 3
+     */
+    isTLS: boolean;
+    /**
+     * IsPublic is whether the Service is exposed for clientless access.
+     *
+     * @generated from protobuf field: bool isPublic = 4
+     */
+    isPublic: boolean;
+}
+/**
+ * Status describes the Service's endpoints and the result of discovery.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Service.Status
+ */
+export interface Service_Status {
+    /**
+     * Namespace is the name of the Service's Namespace.
+     *
+     * @generated from protobuf field: string namespace = 1
+     */
+    namespace: string;
+    /**
+     * Addresses is the list of the Service's private IP addresses.
+     *
+     * @generated from protobuf field: repeated string addresses = 2
+     */
+    addresses: string[];
+    /**
+     * PrimaryHostname is the primary hostname of the Service.
+     *
+     * @generated from protobuf field: string primaryHostname = 3
+     */
+    primaryHostname: string;
+    /**
+     * TotalCatalog is the number of distinct Catalogs that ListCatalog
+     * would return for this Service and the same subject before pagination,
+     * without a text query. ListService and GetService return at least one.
+     * ListCatalogService and ListRequestService leave it at zero because
+     * they only describe the selected Catalog or Request.
+     *
+     * @generated from protobuf field: uint32 totalCatalog = 4
+     */
+    totalCatalog: number;
+    /**
+     * Viewer is present on ListService and GetService when `subjectRef`
+     * is omitted or identifies the calling User. A present Viewer with
+     * zero counts means the User has no matching Requests in these states.
+     * It is omitted for another subject and on ListCatalogService and
+     * ListRequestService.
+     *
+     * @generated from protobuf field: octelium.api.main.access.v1.Service.Status.Viewer viewer = 5
+     */
+    viewer?: Service_Status_Viewer;
+}
+/**
+ * Viewer counts Requests whose subject is the calling User and whose
+ * resolved scope includes this Service by UID or through its Namespace.
+ * Count each Request once, even when both match. Use ListRequest with
+ * `relation` set to FOR_ME and `serviceRef` set to the Service's UID
+ * to see the individual Requests, their levels and access windows.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Service.Status.Viewer
+ */
+export interface Service_Status_Viewer {
+    /**
+     * TotalActiveRequest is the number of Requests currently granting
+     * access. The Session and the requested operation may still be
+     * subject to restrictions.
+     *
+     * @generated from protobuf field: uint32 totalActiveRequest = 1
+     */
+    totalActiveRequest: number;
+    /**
+     * TotalPendingRequest is the number of Requests awaiting a decision.
+     *
+     * @generated from protobuf field: uint32 totalPendingRequest = 2
+     */
+    totalPendingRequest: number;
+    /**
+     * TotalScheduledRequest is the number of provisioned grants whose
+     * access starts in the future.
+     *
+     * @generated from protobuf field: uint32 totalScheduledRequest = 3
+     */
+    totalScheduledRequest: number;
+    /**
+     * TotalProvisioningRequest is the number of approved Requests whose
+     * access the Cluster is still provisioning.
+     *
+     * @generated from protobuf field: uint32 totalProvisioningRequest = 4
+     */
+    totalProvisioningRequest: number;
+}
+/**
+ * ServiceList is a page of Services returned by ListService,
+ * ListCatalogService or ListRequestService.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.ServiceList
+ */
+export interface ServiceList {
+    /**
+     * APIVersion is the API version (i.e. "access/v1").
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `ServiceList`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Items is the list of Services on this page.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.access.v1.Service items = 3
+     */
+    items: Service[];
+    /**
+     * ListResponseMeta is common information about the list.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
+     */
+    listResponseMeta?: ListResponseMeta;
+}
+/**
+ * Namespace is the read-only view of a core Namespace in the access API.
+ * Its UID is the core Namespace's UID. Only some of its Services may be
+ * discoverable for the selected subject.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Namespace
+ */
+export interface Namespace {
+    /**
+     * APIVersion is the API version (i.e. "access/v1").
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `Namespace`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Metadata identifies the underlying Namespace and describes it to the User.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Metadata metadata = 3
+     */
+    metadata?: Metadata;
+    /**
+     * Spec is the Namespace specification.
+     *
+     * @generated from protobuf field: octelium.api.main.access.v1.Namespace.Spec spec = 4
+     */
+    spec?: Namespace_Spec;
+    /**
+     * Status is the current status of the Namespace for this lookup.
+     *
+     * @generated from protobuf field: octelium.api.main.access.v1.Namespace.Status status = 5
+     */
+    status?: Namespace_Status;
+}
+/**
+ * Spec is empty because a Namespace has no access-specific configuration.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Namespace.Spec
+ */
+export interface Namespace_Spec {
+}
+/**
+ * Status describes the Services discoverable in the Namespace.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.Namespace.Status
+ */
+export interface Namespace_Status {
+    /**
+     * TotalService is the number of distinct Services that ListService
+     * would return for this Namespace and the same subject before pagination,
+     * without a text or type filter. It can be zero when a DYNAMIC Catalog
+     * includes an empty Namespace.
+     *
+     * @generated from protobuf field: uint32 totalService = 1
+     */
+    totalService: number;
+}
+/**
+ * NamespaceList is a page of Namespaces returned by ListNamespace.
+ *
+ * @generated from protobuf message octelium.api.main.access.v1.NamespaceList
+ */
+export interface NamespaceList {
+    /**
+     * APIVersion is the API version (i.e. "access/v1").
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `NamespaceList`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Items is the list of Namespaces on this page.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.access.v1.Namespace items = 3
+     */
+    items: Namespace[];
     /**
      * ListResponseMeta is common information about the list.
      *
@@ -4173,8 +4508,10 @@ export interface RequestPreview {
      */
     requirements?: Catalog_Spec_Requirements;
     /**
-     * ExistingRequests is the list of the subject's pending or active Requests
-     * for the same Catalog and access level.
+     * ExistingRequests lists the subject's pending and unexpired approved
+     * Requests for the same Catalog and access level that the caller can see.
+     * If both `isActive` and `coversRequestedScope` are true, the Request
+     * currently grants the entire scope. Check `accessEndsAt` separately.
      *
      * @generated from protobuf field: repeated octelium.api.main.access.v1.RequestPreview.ExistingRequest existingRequests = 10
      */
@@ -4209,8 +4546,9 @@ export interface RequestPreview_Problem {
     message: string;
 }
 /**
- * ExistingRequest is a Request of the same subject for the same Catalog
- * and access level that is either pending or active
+ * ExistingRequest is a pending or unexpired approved Request for the same
+ * subject, Catalog and access level. The UserService only returns Requests
+ * that the calling User can read via GetRequest.
  *
  * @generated from protobuf message octelium.api.main.access.v1.RequestPreview.ExistingRequest
  */
@@ -4233,6 +4571,23 @@ export interface RequestPreview_ExistingRequest {
      * @generated from protobuf field: google.protobuf.Timestamp accessEndsAt = 3
      */
     accessEndsAt?: Timestamp;
+    /**
+     * IsActive is whether the existing Request currently grants access.
+     * It is false while the access is scheduled or being provisioned.
+     *
+     * @generated from protobuf field: bool isActive = 4
+     */
+    isActive: boolean;
+    /**
+     * CoversRequestedScope is whether the existing Request's resolved scope
+     * covers the entire scope of this preview with equivalent permissions.
+     * A partial Request for other Services in the same Catalog does not
+     * suffice. This comparison ignores the access window and the Request's
+     * state.
+     *
+     * @generated from protobuf field: bool coversRequestedScope = 5
+     */
+    coversRequestedScope: boolean;
 }
 /**
  * Outcome is what would happen to the Request
@@ -11331,7 +11686,8 @@ class ListUserCatalogOptions$Type extends MessageType<ListUserCatalogOptions> {
         super("octelium.api.main.access.v1.ListUserCatalogOptions", [
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
             { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "subjectRef", kind: "message", T: () => ObjectReference }
+            { no: 3, name: "subjectRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "serviceRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ListUserCatalogOptions>): ListUserCatalogOptions {
@@ -11355,6 +11711,9 @@ class ListUserCatalogOptions$Type extends MessageType<ListUserCatalogOptions> {
                 case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 3:
                     message.subjectRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.subjectRef);
                     break;
+                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 4:
+                    message.serviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.serviceRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -11376,6 +11735,9 @@ class ListUserCatalogOptions$Type extends MessageType<ListUserCatalogOptions> {
         /* octelium.api.main.meta.v1.ObjectReference subjectRef = 3; */
         if (message.subjectRef)
             ObjectReference.internalBinaryWrite(message.subjectRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 4; */
+        if (message.serviceRef)
+            ObjectReference.internalBinaryWrite(message.serviceRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -11461,7 +11823,8 @@ class ListUserCatalogServiceOptions$Type extends MessageType<ListUserCatalogServ
     constructor() {
         super("octelium.api.main.access.v1.ListUserCatalogServiceOptions", [
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "catalogRef", kind: "message", T: () => ObjectReference }
+            { no: 2, name: "catalogRef", kind: "message", T: () => ObjectReference },
+            { no: 3, name: "subjectRef", kind: "message", T: () => ObjectReference }
         ]);
     }
     create(value?: PartialMessage<ListUserCatalogServiceOptions>): ListUserCatalogServiceOptions {
@@ -11481,6 +11844,9 @@ class ListUserCatalogServiceOptions$Type extends MessageType<ListUserCatalogServ
                 case /* octelium.api.main.meta.v1.ObjectReference catalogRef */ 2:
                     message.catalogRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.catalogRef);
                     break;
+                case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 3:
+                    message.subjectRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.subjectRef);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -11499,6 +11865,9 @@ class ListUserCatalogServiceOptions$Type extends MessageType<ListUserCatalogServ
         /* octelium.api.main.meta.v1.ObjectReference catalogRef = 2; */
         if (message.catalogRef)
             ObjectReference.internalBinaryWrite(message.catalogRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference subjectRef = 3; */
+        if (message.subjectRef)
+            ObjectReference.internalBinaryWrite(message.subjectRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -11510,13 +11879,75 @@ class ListUserCatalogServiceOptions$Type extends MessageType<ListUserCatalogServ
  */
 export const ListUserCatalogServiceOptions = new ListUserCatalogServiceOptions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
+class GetDiscoveryOptions$Type extends MessageType<GetDiscoveryOptions> {
+    constructor() {
+        super("octelium.api.main.access.v1.GetDiscoveryOptions", [
+            { no: 1, name: "uid", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "subjectRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<GetDiscoveryOptions>): GetDiscoveryOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.uid = "";
+        message.name = "";
+        if (value !== undefined)
+            reflectionMergePartial<GetDiscoveryOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetDiscoveryOptions): GetDiscoveryOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string uid */ 1:
+                    message.uid = reader.string();
+                    break;
+                case /* string name */ 2:
+                    message.name = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 3:
+                    message.subjectRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.subjectRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetDiscoveryOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string uid = 1; */
+        if (message.uid !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.uid);
+        /* string name = 2; */
+        if (message.name !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.name);
+        /* octelium.api.main.meta.v1.ObjectReference subjectRef = 3; */
+        if (message.subjectRef)
+            ObjectReference.internalBinaryWrite(message.subjectRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.GetDiscoveryOptions
+ */
+export const GetDiscoveryOptions = new GetDiscoveryOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
 class ListUserServiceOptions$Type extends MessageType<ListUserServiceOptions> {
     constructor() {
         super("octelium.api.main.access.v1.ListUserServiceOptions", [
             { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
             { no: 2, name: "query", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 3, name: "namespaceRef", kind: "message", T: () => ObjectReference },
-            { no: 4, name: "type", kind: "enum", T: () => ["octelium.api.main.user.v1.Service.Spec.Type", Service_Spec_Type] },
+            { no: 4, name: "type", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Mode", Service_Spec_Mode] },
             { no: 5, name: "subjectRef", kind: "message", T: () => ObjectReference }
         ]);
     }
@@ -11542,7 +11973,7 @@ class ListUserServiceOptions$Type extends MessageType<ListUserServiceOptions> {
                 case /* octelium.api.main.meta.v1.ObjectReference namespaceRef */ 3:
                     message.namespaceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.namespaceRef);
                     break;
-                case /* octelium.api.main.user.v1.Service.Spec.Type type */ 4:
+                case /* octelium.api.main.core.v1.Service.Spec.Mode type */ 4:
                     message.type = reader.int32();
                     break;
                 case /* octelium.api.main.meta.v1.ObjectReference subjectRef */ 5:
@@ -11569,7 +12000,7 @@ class ListUserServiceOptions$Type extends MessageType<ListUserServiceOptions> {
         /* octelium.api.main.meta.v1.ObjectReference namespaceRef = 3; */
         if (message.namespaceRef)
             ObjectReference.internalBinaryWrite(message.namespaceRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.user.v1.Service.Spec.Type type = 4; */
+        /* octelium.api.main.core.v1.Service.Spec.Mode type = 4; */
         if (message.type !== 0)
             writer.tag(4, WireType.Varint).int32(message.type);
         /* octelium.api.main.meta.v1.ObjectReference subjectRef = 5; */
@@ -12634,12 +13065,14 @@ class UserCatalog_Viewer$Type extends MessageType<UserCatalog_Viewer> {
             { no: 1, name: "canRequestOnBehalf", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
             { no: 2, name: "activeRequestRef", kind: "message", T: () => ObjectReference },
             { no: 3, name: "accessEndsAt", kind: "message", T: () => Timestamp },
-            { no: 4, name: "pendingRequestRef", kind: "message", T: () => ObjectReference }
+            { no: 4, name: "pendingRequestRef", kind: "message", T: () => ObjectReference },
+            { no: 5, name: "canRequestForSelf", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<UserCatalog_Viewer>): UserCatalog_Viewer {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.canRequestOnBehalf = false;
+        message.canRequestForSelf = false;
         if (value !== undefined)
             reflectionMergePartial<UserCatalog_Viewer>(this, message, value);
         return message;
@@ -12660,6 +13093,9 @@ class UserCatalog_Viewer$Type extends MessageType<UserCatalog_Viewer> {
                     break;
                 case /* octelium.api.main.meta.v1.ObjectReference pendingRequestRef */ 4:
                     message.pendingRequestRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.pendingRequestRef);
+                    break;
+                case /* bool canRequestForSelf */ 5:
+                    message.canRequestForSelf = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -12685,6 +13121,9 @@ class UserCatalog_Viewer$Type extends MessageType<UserCatalog_Viewer> {
         /* octelium.api.main.meta.v1.ObjectReference pendingRequestRef = 4; */
         if (message.pendingRequestRef)
             ObjectReference.internalBinaryWrite(message.pendingRequestRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* bool canRequestForSelf = 5; */
+        if (message.canRequestForSelf !== false)
+            writer.tag(5, WireType.Varint).bool(message.canRequestForSelf);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -12765,6 +13204,603 @@ class UserCatalogList$Type extends MessageType<UserCatalogList> {
  * @generated MessageType for protobuf message octelium.api.main.access.v1.UserCatalogList
  */
 export const UserCatalogList = new UserCatalogList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service$Type extends MessageType<Service> {
+    constructor() {
+        super("octelium.api.main.access.v1.Service", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "metadata", kind: "message", T: () => Metadata },
+            { no: 4, name: "spec", kind: "message", T: () => Service_Spec },
+            { no: 5, name: "status", kind: "message", T: () => Service_Status }
+        ]);
+    }
+    create(value?: PartialMessage<Service>): Service {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        if (value !== undefined)
+            reflectionMergePartial<Service>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service): Service {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
+                    message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
+                    break;
+                case /* octelium.api.main.access.v1.Service.Spec spec */ 4:
+                    message.spec = Service_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                case /* octelium.api.main.access.v1.Service.Status status */ 5:
+                    message.status = Service_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* octelium.api.main.meta.v1.Metadata metadata = 3; */
+        if (message.metadata)
+            Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.access.v1.Service.Spec spec = 4; */
+        if (message.spec)
+            Service_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.access.v1.Service.Status status = 5; */
+        if (message.status)
+            Service_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Service
+ */
+export const Service = new Service$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Spec$Type extends MessageType<Service_Spec> {
+    constructor() {
+        super("octelium.api.main.access.v1.Service.Spec", [
+            { no: 1, name: "port", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 2, name: "type", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Mode", Service_Spec_Mode] },
+            { no: 3, name: "isTLS", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 4, name: "isPublic", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Spec>): Service_Spec {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.port = 0;
+        message.type = 0;
+        message.isTLS = false;
+        message.isPublic = false;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Spec>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Spec): Service_Spec {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 port */ 1:
+                    message.port = reader.uint32();
+                    break;
+                case /* octelium.api.main.core.v1.Service.Spec.Mode type */ 2:
+                    message.type = reader.int32();
+                    break;
+                case /* bool isTLS */ 3:
+                    message.isTLS = reader.bool();
+                    break;
+                case /* bool isPublic */ 4:
+                    message.isPublic = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 port = 1; */
+        if (message.port !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.port);
+        /* octelium.api.main.core.v1.Service.Spec.Mode type = 2; */
+        if (message.type !== 0)
+            writer.tag(2, WireType.Varint).int32(message.type);
+        /* bool isTLS = 3; */
+        if (message.isTLS !== false)
+            writer.tag(3, WireType.Varint).bool(message.isTLS);
+        /* bool isPublic = 4; */
+        if (message.isPublic !== false)
+            writer.tag(4, WireType.Varint).bool(message.isPublic);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Service.Spec
+ */
+export const Service_Spec = new Service_Spec$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Status$Type extends MessageType<Service_Status> {
+    constructor() {
+        super("octelium.api.main.access.v1.Service.Status", [
+            { no: 1, name: "namespace", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "addresses", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "primaryHostname", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 4, name: "totalCatalog", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 5, name: "viewer", kind: "message", T: () => Service_Status_Viewer }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Status>): Service_Status {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.namespace = "";
+        message.addresses = [];
+        message.primaryHostname = "";
+        message.totalCatalog = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Status>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Status): Service_Status {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string namespace */ 1:
+                    message.namespace = reader.string();
+                    break;
+                case /* repeated string addresses */ 2:
+                    message.addresses.push(reader.string());
+                    break;
+                case /* string primaryHostname */ 3:
+                    message.primaryHostname = reader.string();
+                    break;
+                case /* uint32 totalCatalog */ 4:
+                    message.totalCatalog = reader.uint32();
+                    break;
+                case /* octelium.api.main.access.v1.Service.Status.Viewer viewer */ 5:
+                    message.viewer = Service_Status_Viewer.internalBinaryRead(reader, reader.uint32(), options, message.viewer);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string namespace = 1; */
+        if (message.namespace !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.namespace);
+        /* repeated string addresses = 2; */
+        for (let i = 0; i < message.addresses.length; i++)
+            writer.tag(2, WireType.LengthDelimited).string(message.addresses[i]);
+        /* string primaryHostname = 3; */
+        if (message.primaryHostname !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.primaryHostname);
+        /* uint32 totalCatalog = 4; */
+        if (message.totalCatalog !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.totalCatalog);
+        /* octelium.api.main.access.v1.Service.Status.Viewer viewer = 5; */
+        if (message.viewer)
+            Service_Status_Viewer.internalBinaryWrite(message.viewer, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Service.Status
+ */
+export const Service_Status = new Service_Status$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Service_Status_Viewer$Type extends MessageType<Service_Status_Viewer> {
+    constructor() {
+        super("octelium.api.main.access.v1.Service.Status.Viewer", [
+            { no: 1, name: "totalActiveRequest", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 2, name: "totalPendingRequest", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 3, name: "totalScheduledRequest", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 4, name: "totalProvisioningRequest", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Service_Status_Viewer>): Service_Status_Viewer {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.totalActiveRequest = 0;
+        message.totalPendingRequest = 0;
+        message.totalScheduledRequest = 0;
+        message.totalProvisioningRequest = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Service_Status_Viewer>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Service_Status_Viewer): Service_Status_Viewer {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 totalActiveRequest */ 1:
+                    message.totalActiveRequest = reader.uint32();
+                    break;
+                case /* uint32 totalPendingRequest */ 2:
+                    message.totalPendingRequest = reader.uint32();
+                    break;
+                case /* uint32 totalScheduledRequest */ 3:
+                    message.totalScheduledRequest = reader.uint32();
+                    break;
+                case /* uint32 totalProvisioningRequest */ 4:
+                    message.totalProvisioningRequest = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Service_Status_Viewer, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 totalActiveRequest = 1; */
+        if (message.totalActiveRequest !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.totalActiveRequest);
+        /* uint32 totalPendingRequest = 2; */
+        if (message.totalPendingRequest !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.totalPendingRequest);
+        /* uint32 totalScheduledRequest = 3; */
+        if (message.totalScheduledRequest !== 0)
+            writer.tag(3, WireType.Varint).uint32(message.totalScheduledRequest);
+        /* uint32 totalProvisioningRequest = 4; */
+        if (message.totalProvisioningRequest !== 0)
+            writer.tag(4, WireType.Varint).uint32(message.totalProvisioningRequest);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Service.Status.Viewer
+ */
+export const Service_Status_Viewer = new Service_Status_Viewer$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ServiceList$Type extends MessageType<ServiceList> {
+    constructor() {
+        super("octelium.api.main.access.v1.ServiceList", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Service },
+            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
+        ]);
+    }
+    create(value?: PartialMessage<ServiceList>): ServiceList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<ServiceList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ServiceList): ServiceList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* repeated octelium.api.main.access.v1.Service items */ 3:
+                    message.items.push(Service.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
+                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ServiceList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* repeated octelium.api.main.access.v1.Service items = 3; */
+        for (let i = 0; i < message.items.length; i++)
+            Service.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
+        if (message.listResponseMeta)
+            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.ServiceList
+ */
+export const ServiceList = new ServiceList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Namespace$Type extends MessageType<Namespace> {
+    constructor() {
+        super("octelium.api.main.access.v1.Namespace", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "metadata", kind: "message", T: () => Metadata },
+            { no: 4, name: "spec", kind: "message", T: () => Namespace_Spec },
+            { no: 5, name: "status", kind: "message", T: () => Namespace_Status }
+        ]);
+    }
+    create(value?: PartialMessage<Namespace>): Namespace {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        if (value !== undefined)
+            reflectionMergePartial<Namespace>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Namespace): Namespace {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* octelium.api.main.meta.v1.Metadata metadata */ 3:
+                    message.metadata = Metadata.internalBinaryRead(reader, reader.uint32(), options, message.metadata);
+                    break;
+                case /* octelium.api.main.access.v1.Namespace.Spec spec */ 4:
+                    message.spec = Namespace_Spec.internalBinaryRead(reader, reader.uint32(), options, message.spec);
+                    break;
+                case /* octelium.api.main.access.v1.Namespace.Status status */ 5:
+                    message.status = Namespace_Status.internalBinaryRead(reader, reader.uint32(), options, message.status);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Namespace, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* octelium.api.main.meta.v1.Metadata metadata = 3; */
+        if (message.metadata)
+            Metadata.internalBinaryWrite(message.metadata, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.access.v1.Namespace.Spec spec = 4; */
+        if (message.spec)
+            Namespace_Spec.internalBinaryWrite(message.spec, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.access.v1.Namespace.Status status = 5; */
+        if (message.status)
+            Namespace_Status.internalBinaryWrite(message.status, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Namespace
+ */
+export const Namespace = new Namespace$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Namespace_Spec$Type extends MessageType<Namespace_Spec> {
+    constructor() {
+        super("octelium.api.main.access.v1.Namespace.Spec", []);
+    }
+    create(value?: PartialMessage<Namespace_Spec>): Namespace_Spec {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<Namespace_Spec>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Namespace_Spec): Namespace_Spec {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Namespace_Spec, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Namespace.Spec
+ */
+export const Namespace_Spec = new Namespace_Spec$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Namespace_Status$Type extends MessageType<Namespace_Status> {
+    constructor() {
+        super("octelium.api.main.access.v1.Namespace.Status", [
+            { no: 1, name: "totalService", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Namespace_Status>): Namespace_Status {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.totalService = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Namespace_Status>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Namespace_Status): Namespace_Status {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* uint32 totalService */ 1:
+                    message.totalService = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Namespace_Status, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* uint32 totalService = 1; */
+        if (message.totalService !== 0)
+            writer.tag(1, WireType.Varint).uint32(message.totalService);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.Namespace.Status
+ */
+export const Namespace_Status = new Namespace_Status$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class NamespaceList$Type extends MessageType<NamespaceList> {
+    constructor() {
+        super("octelium.api.main.access.v1.NamespaceList", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Namespace },
+            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
+        ]);
+    }
+    create(value?: PartialMessage<NamespaceList>): NamespaceList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<NamespaceList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: NamespaceList): NamespaceList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* repeated octelium.api.main.access.v1.Namespace items */ 3:
+                    message.items.push(Namespace.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
+                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: NamespaceList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* repeated octelium.api.main.access.v1.Namespace items = 3; */
+        for (let i = 0; i < message.items.length; i++)
+            Namespace.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
+        if (message.listResponseMeta)
+            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.access.v1.NamespaceList
+ */
+export const NamespaceList = new NamespaceList$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class RequestPreview$Type extends MessageType<RequestPreview> {
     constructor() {
@@ -12947,12 +13983,16 @@ class RequestPreview_ExistingRequest$Type extends MessageType<RequestPreview_Exi
         super("octelium.api.main.access.v1.RequestPreview.ExistingRequest", [
             { no: 1, name: "requestRef", kind: "message", T: () => ObjectReference },
             { no: 2, name: "state", kind: "enum", T: () => ["octelium.api.main.access.v1.Request.Status.State.Status", Request_Status_State_Status] },
-            { no: 3, name: "accessEndsAt", kind: "message", T: () => Timestamp }
+            { no: 3, name: "accessEndsAt", kind: "message", T: () => Timestamp },
+            { no: 4, name: "isActive", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 5, name: "coversRequestedScope", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<RequestPreview_ExistingRequest>): RequestPreview_ExistingRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.state = 0;
+        message.isActive = false;
+        message.coversRequestedScope = false;
         if (value !== undefined)
             reflectionMergePartial<RequestPreview_ExistingRequest>(this, message, value);
         return message;
@@ -12970,6 +14010,12 @@ class RequestPreview_ExistingRequest$Type extends MessageType<RequestPreview_Exi
                     break;
                 case /* google.protobuf.Timestamp accessEndsAt */ 3:
                     message.accessEndsAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.accessEndsAt);
+                    break;
+                case /* bool isActive */ 4:
+                    message.isActive = reader.bool();
+                    break;
+                case /* bool coversRequestedScope */ 5:
+                    message.coversRequestedScope = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -12992,6 +14038,12 @@ class RequestPreview_ExistingRequest$Type extends MessageType<RequestPreview_Exi
         /* google.protobuf.Timestamp accessEndsAt = 3; */
         if (message.accessEndsAt)
             Timestamp.internalBinaryWrite(message.accessEndsAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* bool isActive = 4; */
+        if (message.isActive !== false)
+            writer.tag(4, WireType.Varint).bool(message.isActive);
+        /* bool coversRequestedScope = 5; */
+        if (message.coversRequestedScope !== false)
+            writer.tag(5, WireType.Varint).bool(message.coversRequestedScope);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -16361,9 +17413,9 @@ export const UserService = new ServiceType("octelium.api.main.access.v1.UserServ
     { name: "GetCatalog", options: {}, I: GetOptions, O: UserCatalog },
     { name: "ListCatalogService", options: {}, I: ListUserCatalogServiceOptions, O: ServiceList },
     { name: "ListService", options: {}, I: ListUserServiceOptions, O: ServiceList },
-    { name: "GetService", options: {}, I: GetOptions, O: Service },
+    { name: "GetService", options: {}, I: GetDiscoveryOptions, O: Service },
     { name: "ListNamespace", options: {}, I: ListUserNamespaceOptions, O: NamespaceList },
-    { name: "GetNamespace", options: {}, I: GetOptions, O: Namespace },
+    { name: "GetNamespace", options: {}, I: GetDiscoveryOptions, O: Namespace },
     { name: "ListRequestService", options: {}, I: ListRequestServiceOptions, O: ServiceList },
     { name: "ListSubjectUser", options: {}, I: ListSubjectUserOptions, O: SubjectUserList },
     { name: "GetSubjectUser", options: {}, I: GetSubjectUserRequest, O: SubjectUser }

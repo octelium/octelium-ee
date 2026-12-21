@@ -76,6 +76,7 @@ const CatalogDetailsDrawer = (props: CatalogDetailsDrawerProps) => {
   const [view, setView] = React.useState<"services" | "namespaces">("services");
   const servicesQuery = useCatalogServices(
     props.opened ? props.catalog?.metadata?.name : undefined,
+    props.subject,
   );
   const namespacesQuery = useNamespaces(
     props.subject,

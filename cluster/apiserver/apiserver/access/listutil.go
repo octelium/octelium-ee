@@ -20,6 +20,8 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
+	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/cluster/common/vutils"
 )
 
@@ -34,7 +36,36 @@ func listAllRequests(ctx context.Context, octeliumC octeliumc.ClientInterface,
 	filters ...*rmetav1.ListOptions_Filter) ([]*accessv1.Request, error) {
 	var ret []*accessv1.Request
 
-	for page := uint32(0); page < maxListPages; page++ {
+	err := visitRequests(ctx, octeliumC, maxListPages, func(itm *accessv1.Request) {
+		ret = append(ret, itm)
+	}, filters...)
+	return ret, err
+}
+
+func visitCurrentRequests(ctx context.Context, octeliumC octeliumc.ClientInterface, uid string,
+	visit func(*accessv1.Request), filters ...*rmetav1.ListOptions_Filter) error {
+	seen := map[string]bool{}
+	filters = append(filters, urscsrv.FilterFieldEQValStr("spec.subject.userRef.uid", uid))
+	for _, state := range []accessv1.Request_Status_State_Status{
+		accessv1.Request_Status_State_PENDING,
+		accessv1.Request_Status_State_APPROVED,
+	} {
+		err := visitRequests(ctx, octeliumC, 0, func(itm *accessv1.Request) {
+			if !seen[itm.Metadata.Uid] {
+				seen[itm.Metadata.Uid] = true
+				visit(itm)
+			}
+		}, append(filters, urscsrv.FilterFieldEQValStr("status.state.status", state.String()))...)
+		if err != nil {
+			return serr.InternalWithErr(err)
+		}
+	}
+	return nil
+}
+
+func visitRequests(ctx context.Context, octeliumC octeliumc.ClientInterface, limit uint32, visit func(*accessv1.Request),
+	filters ...*rmetav1.ListOptions_Filter) error {
+	for page := uint32(0); limit == 0 || page < limit; page++ {
 		itemList, err := octeliumC.AccessC().ListRequest(ctx, &rmetav1.ListOptions{
 			Filters:      filters,
 			Paginate:     true,
@@ -48,17 +79,18 @@ func listAllRequests(ctx context.Context, octeliumC octeliumc.ClientInterface,
 			},
 		})
 		if err != nil {
-			return nil, err
+			return err
 		}
-
-		ret = append(ret, itemList.Items...)
+		for _, itm := range itemList.Items {
+			visit(itm)
+		}
 
 		if itemList.ListResponseMeta == nil || !itemList.ListResponseMeta.HasMore {
 			break
 		}
 	}
 
-	return ret, nil
+	return nil
 }
 
 func mergeRequests(lists ...[]*accessv1.Request) []*accessv1.Request {

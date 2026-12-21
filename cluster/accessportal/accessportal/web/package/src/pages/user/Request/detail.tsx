@@ -1,3 +1,4 @@
+import { invalidateRequestViews } from "@/components/Access/hooks";
 import * as AccessP from "@/apis/accessv1/accessv1";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import * as MetaP from "@/apis/metav1/metav1";
@@ -133,7 +134,7 @@ const EditRequestModal = (props: {
       queryClient.invalidateQueries({
         queryKey: ["user", "getRequest", request.metadata!.name],
       });
-      queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
+      invalidateRequestViews(queryClient);
     },
     onError: (e) => {
       notifications.show({
@@ -298,7 +299,7 @@ const RequestDetail = () => {
       notifications.show({ color: "green", message: "Request cancelled" });
       setCancelOpen(false);
       queryClient.invalidateQueries({ queryKey: ["user", "getRequest", name] });
-      queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
+      invalidateRequestViews(queryClient);
     },
     onError: (e) => {
       notifications.show({
@@ -323,8 +324,7 @@ const RequestDetail = () => {
       setEndOpen(false);
       setEndReason("");
       queryClient.invalidateQueries({ queryKey: ["user", "getRequest", name] });
-      queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
-      queryClient.invalidateQueries({ queryKey: ["user", "getInbox"] });
+      invalidateRequestViews(queryClient);
     },
     onError: (e) => {
       notifications.show({
@@ -372,7 +372,10 @@ const RequestDetail = () => {
   const approved = isApprovedRequest(item);
   const active = isAccessActive(item, now);
   const supersededBy = item.status?.supersededByRef?.name;
-  const title = resource.displayName || resource.name || item.metadata!.name;
+  const title =
+    resource.services.length === 1
+      ? resource.services[0]
+      : resource.displayName || resource.name || item.metadata!.name;
 
   return (
     <div className="w-full">

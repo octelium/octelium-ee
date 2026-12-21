@@ -274,7 +274,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await page.getByRole("heading", { name: "New Request" }).waitFor();
       await page.getByText("Customer records", { exact: true }).waitFor();
       await page.waitForFunction(() => window.calls.some((call) =>
-        call.method === "previewRequest" && call.request.spec?.resource?.type?.serviceRef?.name === "default.database"));
+        call.method === "previewRequest" && call.request.spec?.resource?.type?.catalog?.serviceRefs?.[0]?.name === "default.database"));
       const calls = await page.evaluate(() => window.calls);
       assert.equal(calls.some((call) => call.method.startsWith("userv1.")), false);
       for (const method of ["listNamespace", "listService"]) {
@@ -309,6 +309,78 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await dialog.getByText("Effective duration", { exact: true }).waitFor();
       await dialog.getByText("1 hour", { exact: true }).waitFor();
       await dialog.getByText("4 hours", { exact: true }).waitFor();
+    });
+
+    it("compares catalogs before preview and keeps a service request narrow", async () => {
+      await load("/user/new?serviceRef.name=default.database", { multiple: "1" });
+      await page.getByText("Choose a catalog", { exact: true }).waitFor();
+      const calls = await page.evaluate(() => window.calls);
+      assert.ok(calls.some(({ method, request }) => method === "listCatalog" &&
+        request.subjectRef.name === "alice" && request.serviceRef.uid === "db-uid"));
+      assert.ok(calls.some(({ method, request }) => method === "getService" && request.subjectRef.name === "alice"));
+      assert.equal(calls.some(({ method }) => method === "previewRequest"), false);
+      for (const colorScheme of ["dark", "light"]) {
+        await page.emulateMedia({ colorScheme });
+        await page.setViewportSize({ width: 320, height: 844 });
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 320);
+      }
+      await page.getByRole("button", { name: /Primary storage/ }).click();
+      await page.getByRole("radio", { name: "Read only" }).check();
+      await page.waitForFunction(() => window.calls.some(({ method, request }) => method === "previewRequest" &&
+        request.spec.resource.type.catalog.accessLevel === "read-only" &&
+        request.spec.resource.type.catalog.serviceRefs[0]?.uid === "db-uid"));
+      await page.getByRole("button", { name: "Change catalog" }).click();
+      await page.getByRole("button", { name: /Entire catalog required/ }).click();
+      await page.getByText(/This request covers the entire catalog/).waitFor();
+      await page.waitForFunction(() => window.calls.some(({ method, request }) => method === "previewRequest" &&
+        request.spec.resource.type.catalog.catalogRef.name === "team-namespace" &&
+        request.spec.resource.type.catalog.accessLevel === "full" &&
+        !request.spec.resource.type.catalog.serviceRefs.length));
+    });
+
+    it("links independent grant counts to requests for this service and blocks a denied draft", async () => {
+      await load("/user/services", { grants: "1" });
+      await page.getByRole("link", { name: "Active grants for default.database" }).waitFor();
+      await page.getByRole("link", { name: "Pending for default.database" }).click();
+      await page.waitForFunction(() => window.calls.some(({ method, request }) => method === "listRequest" &&
+        request.serviceRef?.uid === "db-uid" && request.relation === 2 && request.state));
+      await load("/user/new?serviceRef.name=default.database", { grants: "1", denied: "1" });
+      await page.getByText(/has a different scope or permissions/).waitFor();
+      await page.getByText("Would be denied", { exact: true }).waitFor();
+      assert.equal(await page.getByRole("button", { name: "Submit Request", exact: true }).isDisabled(), true);
+    });
+
+    it("requires a choice even when the only catalog grants a whole namespace", async () => {
+      await load("/user/new?serviceRef.name=this-namespace.dashboard");
+      const choose = page.getByRole("button", { name: /Entire catalog required/ });
+      await choose.waitFor();
+      assert.equal((await page.evaluate(() => window.calls)).some(({ method }) => method === "previewRequest"), false);
+      await choose.click();
+      await page.getByText(/services added to its namespaces later/).waitFor();
+      await page.getByText("Goes to review", { exact: true }).waitFor();
+    });
+
+    it("adds a second service without dropping the original service", async () => {
+      await load("/user/new?serviceRef.name=default.database", { additional: "1" });
+      await page.getByRole("button", { name: "Add services" }).click();
+      await page.getByPlaceholder("Search or select services").click();
+      await page.getByRole("option", { name: /Dashboard/ }).click();
+      await page.keyboard.press("Escape");
+      await page.waitForFunction(() => window.calls.some(({ method, request }) => method === "previewRequest" &&
+        request.spec.resource.type.catalog.serviceRefs.length === 2));
+      const calls = await page.evaluate(() => window.calls);
+      const subset = calls.filter(({ method }) => method === "previewRequest").at(-1).request.spec.resource.type.catalog.serviceRefs;
+      assert.deepEqual(subset.map(({ name }) => name), ["default.database", "this-namespace.dashboard"]);
+      assert.ok(calls.some(({ method, request }) => method === "listCatalogService" && request.subjectRef.name === "alice"));
+    });
+
+    it("shows a reviewer's overlapping history once with the selected scope", async () => {
+      await load("/reviewer/requests/queue-first", { history: "1" });
+      const history = page.locator("section", { hasText: "Context" });
+      await history.getByText("behalf-active", { exact: true }).waitFor();
+      await history.getByText(/default.database/).waitFor();
+      assert.equal(await history.getByText("behalf-active", { exact: true }).count(), 1);
     });
 
     it("blocks an unavailable resource before requesting a preview", async () => {
@@ -353,7 +425,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
     });
 
     it("never submits an empty service selection as an entire catalog", async () => {
-      await load("/user/new?catalogRef.name=storage");
+      await load("/user/new?catalogRef.name=storage", { requireTicket: "1" });
       await page.getByText("Select services", { exact: true }).click();
       const submit = page.getByRole("button", { name: "Submit Request", exact: true });
       await page.getByText("Select at least one service or choose the entire catalog").waitFor();
@@ -435,7 +507,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
     it("discovers what can be requested for the chosen recipient", async () => {
       await load();
       await page.waitForFunction(() =>
-        ["listService", "listNamespace", "listCatalog"].every((method) =>
+        ["listService", "listNamespace"].every((method) =>
           window.calls.some((call) => call.method === method && call.request.subjectRef?.name === "alice")));
       await page.getByRole("button", { name: /Database/ }).click();
       assert.equal(await page.getByRole("button", { name: /Database/ }).getAttribute("aria-pressed"), "true");
@@ -794,7 +866,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
     });
 
     it("requests a chosen access level of a Catalog with its required ticket", async () => {
-      await load();
+      await load("/user/new", { requireTicket: "1" });
       await page.getByText("Catalogs", { exact: true }).click();
       await page.getByRole("button", { name: /^Primary storage/ }).click();
       const level = page.getByRole("radiogroup", { name: "Access level", exact: true });
@@ -821,7 +893,7 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       await page.getByRole("button", { name: /^Primary storage/ }).click();
       await page.getByRole("radiogroup", { name: "Access level", exact: true }).waitFor();
       await page.getByText("Read only", { exact: true }).click();
-      await page.getByText("only works from sessions signed in at AAL2 or higher", { exact: false }).waitFor();
+      await page.getByText("requires a session signed in at AAL2 or higher", { exact: false }).waitFor();
       await page.waitForFunction(() =>
         window.calls.some((call) => call.method === "previewRequest" &&
           call.request.spec?.resource?.type?.catalog?.accessLevel === "read-only" &&

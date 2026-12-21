@@ -80,24 +80,33 @@ const FLAG_LABELS: {
   { key: "isOnBehalf", label: "On behalf of another user" },
   {
     key: "isFirstRequest",
-    label: "First request for this access",
+    label: "First request for this catalog",
     tone: "blue",
   },
   { key: "isExtension", label: "Extension" },
 ];
 
 const RequesterHistoryCard = (props: { reviewCase: AccessP.ReviewCase }) => {
+  const activeNames = new Set(
+    props.reviewCase.activeRequests.map((item) => item.metadata?.name),
+  );
   const items = [
-    ...props.reviewCase.activeRequests.map((item) => ({ item, active: true })),
-    ...props.reviewCase.recentRequests.map((item) => ({ item, active: false })),
-  ];
+    ...props.reviewCase.activeRequests,
+    ...props.reviewCase.recentRequests.filter(
+      (item) => !activeNames.has(item.metadata?.name),
+    ),
+  ].map((item) => ({
+    item,
+    active: activeNames.has(item.metadata?.name),
+    resource: requestResourceLabel(item),
+  }));
   const groups = props.reviewCase.subjectGroups;
   if (items.length === 0 && groups.length === 0) return null;
 
   return (
     <SectionCard
       title="Context"
-      description="The recipient's groups and their other requests for this access"
+      description="The recipient's groups and other requests through this catalog"
       icon={<History size={14} strokeWidth={2.25} />}
     >
       <div className="flex flex-col gap-3">
@@ -110,7 +119,7 @@ const RequesterHistoryCard = (props: { reviewCase: AccessP.ReviewCase }) => {
         )}
         {items.length > 0 && (
           <ul className="flex flex-col gap-1.5">
-            {items.map(({ item, active }) => (
+            {items.map(({ item, active, resource }) => (
               <li
                 key={item.metadata?.name}
                 className="flex flex-wrap items-center gap-1.5 text-xs font-normal text-slate-600"
@@ -130,6 +139,10 @@ const RequesterHistoryCard = (props: { reviewCase: AccessP.ReviewCase }) => {
                   {item.metadata?.name}
                 </span>
                 <TimeAgo rfc3339={item.metadata?.createdAt} />
+                <span className="basis-full text-slate-700 [overflow-wrap:anywhere]">
+                  {resource.accessLevel || "Default level"} ·{" "}
+                  {resource.services.join(", ") || "Entire catalog"}
+                </span>
               </li>
             ))}
           </ul>

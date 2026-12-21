@@ -1,4 +1,4 @@
-import { useNamespaces, useServices } from "@/components/Access/hooks";
+import { useNamespaces } from "@/components/Access/hooks";
 import NamespaceCard from "@/components/Discovery/NamespaceCard";
 import Results from "@/components/Discovery/Results";
 import {
@@ -11,10 +11,9 @@ import {
   SkeletonRows,
 } from "@/ui";
 import { useAppSelector } from "@/utils/hooks";
-import { countByNamespace, matches, tokenize } from "@/utils/services";
+import { matches, tokenize } from "@/utils/services";
 import { Button } from "@mantine/core";
 import { Boxes } from "lucide-react";
-import * as React from "react";
 import { useSearchParams } from "react-router";
 
 const Namespaces = () => {
@@ -23,11 +22,6 @@ const Namespaces = () => {
     (state) => state.settings.status?.user?.metadata?.name,
   );
   const namespaces = useNamespaces(subject, !!subject);
-  const services = useServices("", subject, !!subject);
-  const counts = React.useMemo(
-    () => services.data && countByNamespace(services.data),
-    [services.data],
-  );
   const query = params.get("q") ?? "";
   const tokens = tokenize(query);
   const items = (namespaces.data ?? []).filter(({ metadata }) =>
@@ -47,11 +41,10 @@ const Namespaces = () => {
         description="Browse your namespaces and see the services in each one."
         actions={
           <RefreshButton
-            loading={namespaces.isRefetching || services.isRefetching}
+            loading={namespaces.isRefetching}
             onClick={() => {
               if (!subject) return;
               void namespaces.refetch();
-              void services.refetch();
             }}
           />
         }
@@ -96,13 +89,13 @@ const Namespaces = () => {
           pageSize={12}
           className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3"
         >
-          {({ metadata }) => (
+          {({ metadata,status }) => (
             <NamespaceCard
               key={metadata!.name}
               name={metadata!.name}
               metadata={metadata}
               tokens={tokens}
-              count={counts && (counts.get(metadata!.name) ?? 0)}
+              count={status?.totalService}
             />
           )}
         </Results>

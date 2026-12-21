@@ -1866,7 +1866,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "ExistingRequests is the list of the subject's pending or active Requests for the same Catalog and access level."
+                    "description": "ExistingRequests lists the subject's pending and unexpired approved Requests for the same Catalog and access level that the caller can see. If both `isActive` and `coversRequestedScope` are true, the Request currently grants the entire scope. Check `accessEndsAt` separately."
                 },
                 "candidateCatalogs": {
                     "items": {
@@ -1907,12 +1907,20 @@
                     "type": "string",
                     "description": "AccessEndsAt is the time at which the existing access ends, if any.",
                     "format": "date-time"
+                },
+                "isActive": {
+                    "type": "boolean",
+                    "description": "IsActive is whether the existing Request currently grants access. It is false while the access is scheduled or being provisioned."
+                },
+                "coversRequestedScope": {
+                    "type": "boolean",
+                    "description": "CoversRequestedScope is whether the existing Request's resolved scope covers the entire scope of this preview with equivalent permissions. A partial Request for other Services in the same Catalog does not suffice. This comparison ignores the access window and the Request's state."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Existing Request",
-            "description": "ExistingRequest is a Request of the same subject for the same Catalog and access level that is either pending or active"
+            "description": "ExistingRequest is a pending or unexpired approved Request for the same subject, Catalog and access level. The UserService only returns Requests that the calling User can read via GetRequest."
         },
         "octelium.api.main.access.v1.RequestPreview.Problem": {
             "properties": {
@@ -2135,12 +2143,16 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
                     "description": "PendingRequestRef is the reference of the calling User's pending Request for the Catalog, if any."
+                },
+                "canRequestForSelf": {
+                    "type": "boolean",
+                    "description": "CanRequestForSelf is whether the calling User is eligible to submit a Request for itself. A User allowed to request the Catalog on behalf of others can be outside its audience. The access Policies still decide the outcome."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Viewer",
-            "description": "Viewer is the relation between the Catalog and the calling User"
+            "description": "Viewer is the relation between the Catalog and the calling User. The Requests below can cover any subset of the Catalog's Services, even when ListCatalog is filtered by `serviceRef`."
         },
         "octelium.api.main.access.v1.UserInfo": {
             "properties": {

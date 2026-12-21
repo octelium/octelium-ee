@@ -3,7 +3,6 @@ import { Button, Pagination, SegmentedControl } from "@mantine/core";
 import { useDebouncedValue } from "@mantine/hooks";
 import { notifications } from "@mantine/notifications";
 import {
-  keepPreviousData,
   useMutation,
   useQuery,
   useQueryClient,
@@ -12,6 +11,7 @@ import { ChevronRight, Inbox, Plus, SearchX } from "lucide-react";
 import * as React from "react";
 import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 
+import { invalidateRequestViews } from "@/components/Access/hooks";
 import { ResourceIcon } from "@/components/Access/icons";
 import TimeAgo, { Countdown, Elapsed } from "@/components/TimeAgo";
 import {
@@ -38,6 +38,7 @@ import {
   currentReviewStepIndex,
   formatDuration,
   isOnBehalfOf,
+  isAccessActive,
   isPendingRequest,
   isScheduledRequest,
   openInformationRequest,
@@ -76,11 +77,10 @@ const RequestRow = (props: {
   const { item } = props;
   const now = useNow();
   const resource = requestResourceLabel(item);
-  const status = statusMeta(item.status?.state?.status);
   const pending = isPendingRequest(item);
   const steps = reviewSteps(item);
   const grant = accessWindow(item, now);
-  const active = status.group === "active" && !!grant.endMs && grant.endMs > now;
+  const active = isAccessActive(item, now);
   const urgency = urgencyMeta(item.spec?.urgency);
 
   return (
@@ -96,7 +96,7 @@ const RequestRow = (props: {
           </IconTile>
 
           <div className="min-w-0 flex-1">
-            <div className="flex min-w-0 items-center gap-2">
+            <div className="flex min-w-0 flex-wrap items-center gap-2">
               <span className="truncate text-body font-semibold text-slate-800">
                 {resource.displayName || resource.name || item.metadata!.name}
               </span>
@@ -108,7 +108,9 @@ const RequestRow = (props: {
               {openInformationRequest(item) && (
                 <Badge tone="blue">Reply needed</Badge>
               )}
-              {isScheduledRequest(item, now) && (
+              {item.status?.grant?.state === AccessP.Request_Status_Grant_State.PROVISIONING ? (
+                <Badge tone="amber">Provisioning</Badge>
+              ) : isScheduledRequest(item, now) && (
                 <Badge tone="blue">Scheduled</Badge>
               )}
               <span className="ml-auto shrink-0 sm:hidden">
@@ -116,6 +118,11 @@ const RequestRow = (props: {
               </span>
             </div>
 
+            {resource.kind === "Catalog" && resource.services.length > 0 && (
+              <p className="mt-1 truncate text-xs text-slate-600">
+                {resource.services.join(", ")}
+              </p>
+            )}
             <MetaLine
               items={[
                 <span key="created">
@@ -193,6 +200,8 @@ const Requests = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const page = Math.max(1, parseInt(searchParams.get("page") ?? "1", 10) || 1);
+  const service = searchParams.get("service") ?? "";
+  const serviceUID = searchParams.get("serviceUID") ?? "";
   const search = searchParams.get("q") ?? "";
   const group = searchParams.get("group") ?? "all";
   const [query] = useDebouncedValue(search.trim(), 300);
@@ -205,13 +214,23 @@ const Requests = () => {
         ? AccessP.Request_Status_State_Status.APPROVED
         : undefined;
 
-  const qry = useQuery({
-    queryKey: ["user", "listRequest", page, group, query],
-    placeholderData: keepPreviousData,
+  const qry = useQuery<AccessP.RequestList>({
+    queryKey: ["user", "listRequest", page, group, query, service, serviceUID],
+    placeholderData: (previous, previousQuery) =>
+      previousQuery?.queryKey[5] === service &&
+      previousQuery.queryKey[6] === serviceUID
+        ? previous
+        : undefined,
     queryFn: async ({ signal }) => {
       const { response } = await getUserClient().listRequest(
         AccessP.ListUserRequestOptions.create({
           common: { page: page - 1, itemsPerPage: ITEMS_PER_PAGE },
+          ...(service
+            ? {
+                serviceRef: serviceUID ? { uid: serviceUID } : { name: service },
+                relation: AccessP.ListUserRequestOptions_Relation.FOR_ME,
+              }
+            : {}),
           query,
           ...(group === "pending"
             ? { state: AccessP.Request_Status_State_Status.PENDING }
@@ -240,7 +259,7 @@ const Requests = () => {
     onSuccess: (_, name) => {
       notifications.show({ color: "green", message: "Request cancelled" });
       setCancelName(undefined);
-      queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
+      invalidateRequestViews(queryClient);
       queryClient.invalidateQueries({ queryKey: ["user", "getRequest", name] });
     },
     onError: (e) => {
@@ -260,8 +279,11 @@ const Requests = () => {
   const countOf = (value: string) =>
     value === "all"
       ? items.length
-      : items.filter((item) => statusMeta(item.status?.state?.status).group === value)
-          .length;
+      : items.filter((item) =>
+          value === "active"
+            ? isAccessActive(item)
+            : statusMeta(item.status?.state?.status).group === value,
+        ).length;
 
   const searching = search.trim() !== "";
   const visibleItems = items.filter(
@@ -306,6 +328,14 @@ const Requests = () => {
         }
       />
 
+      {service && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-body text-slate-700 [overflow-wrap:anywhere]">
+          Requests for me covering {service}
+          <Button variant="default" size="compact-xs" component={Link} to="/user/requests">
+            Clear service filter
+          </Button>
+        </div>
+      )}
       <Toolbar>
         <SearchInput
           value={search}

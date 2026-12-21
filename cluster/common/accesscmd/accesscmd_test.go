@@ -686,6 +686,51 @@ func TestIsAccessActive(t *testing.T) {
 	}
 }
 
+func TestCatalogResolver(t *testing.T) {
+	a := newAccessTest(t)
+	ns, err := a.octeliumC.CoreC().CreateNamespace(a.ctx, &corev1.Namespace{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+		Spec:     &corev1.Namespace_Spec{},
+		Status:   &corev1.Namespace_Status{},
+	})
+	require.NoError(t, err)
+	createService := func(name string) *corev1.Service {
+		svc, err := a.octeliumC.CoreC().CreateService(a.ctx, &corev1.Service{
+			Metadata: &metav1.Metadata{Name: name + "." + ns.Metadata.Name},
+			Spec:     &corev1.Service_Spec{},
+			Status:   &corev1.Service_Status{NamespaceRef: umetav1.GetObjectReference(ns)},
+		})
+		require.NoError(t, err)
+		return svc
+	}
+	db := createService("db")
+	hidden := a.createService(t, &metav1.Metadata{IsUserHidden: true})
+	collection := func(spec *accessv1.Catalog_Spec) {
+		spec.ResourceCollection.Service.Namespaces = []string{ns.Metadata.Name}
+	}
+	first := a.createCatalog(t, collection, db, hidden)
+	second := a.createCatalog(t, func(spec *accessv1.Catalog_Spec) {
+		collection(spec)
+		spec.AllowSystemResources = true
+		spec.Membership = accessv1.Catalog_Spec_DYNAMIC
+	}, hidden)
+	resolver := NewCatalogResolver(a.octeliumC)
+	services, namespaces, err := resolver.Resolve(a.ctx, first)
+	require.NoError(t, err)
+	require.Len(t, services, 1)
+	assert.Equal(t, db.Metadata.Uid, services[0].Metadata.Uid)
+	assert.Empty(t, namespaces)
+	createService("cache")
+	services, namespaces, err = resolver.Resolve(a.ctx, second)
+	require.NoError(t, err)
+	assert.Len(t, services, 2)
+	require.Len(t, namespaces, 1)
+	assert.Equal(t, ns.Metadata.Uid, namespaces[0].Metadata.Uid)
+	services, _, err = ResolveCatalogResources(a.ctx, a.octeliumC, second)
+	require.NoError(t, err)
+	assert.Len(t, services, 3)
+}
+
 func TestIsScopeMateriallyEqual(t *testing.T) {
 	nsDefault := &metav1.ObjectReference{Name: "default", Uid: "uid-ns-default"}
 	nsProd := &metav1.ObjectReference{Name: "prod", Uid: "uid-ns"}
@@ -783,6 +828,17 @@ func TestScopeCovers(t *testing.T) {
 	assert.False(t, ScopeCovers(newScope(api), newScope(api, db)))
 	assert.False(t, ScopeCovers(newScope(api, db), newScope(api, db, admin)),
 		"a system Service is only covered through its explicit ref")
+
+	added := &corev1.Service{
+		Metadata: &metav1.Metadata{Uid: db.Uid},
+		Status:   &corev1.Service_Status{NamespaceRef: ns},
+	}
+	selected := &Scope{Status: newScope(db), Services: []*corev1.Service{added}}
+	selected.Status.NamespaceRefs = nil
+	assert.True(t, ScopeCoversResolved(newScope(api), selected))
+	added.Metadata.IsSystem = true
+	assert.False(t, ScopeCoversResolved(newScope(api), selected))
+	assert.True(t, ScopeCoversResolved(newScope(api, db), selected))
 
 	renamed := newScope(api, db)
 	renamed.AccessLevel.DisplayName = "Operations"

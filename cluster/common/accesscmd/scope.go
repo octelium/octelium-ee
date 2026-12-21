@@ -198,7 +198,7 @@ func ResolveScope(ctx context.Context, octeliumC octeliumc.ClientInterface,
 			"The Catalog %s has no access level %s", catalog.Metadata.Name, o.AccessLevel)}, nil
 	}
 
-	services, namespaces, excluded, err := resolveCatalogServices(ctx, octeliumC, catalog)
+	services, namespaces, excluded, err := NewCatalogResolver(octeliumC).resolve(ctx, catalog)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -346,6 +346,17 @@ func isServiceRefInNamespaces(ref *metav1.ObjectReference, namespaces []*metav1.
 }
 
 func ScopeCovers(scope, other *accessv1.Request_Status_ResolvedScope) bool {
+	return scopeCovers(scope, other, nil)
+}
+
+func ScopeCoversResolved(scope *accessv1.Request_Status_ResolvedScope, other *Scope) bool {
+	if other == nil {
+		return false
+	}
+	return scopeCovers(scope, other.Status, other.Services)
+}
+
+func scopeCovers(scope, other *accessv1.Request_Status_ResolvedScope, resolved []*corev1.Service) bool {
 	if scope == nil || other == nil {
 		return false
 	}
@@ -372,6 +383,13 @@ func ScopeCovers(scope, other *accessv1.Request_Status_ResolvedScope) bool {
 		services[ref.Uid] = struct{}{}
 	}
 
+	if len(namespaces) > 0 {
+		for _, svc := range resolved {
+			if _, ok := namespaces[svc.GetStatus().GetNamespaceRef().GetUid()]; ok && !IsSystemService(svc) {
+				services[svc.Metadata.Uid] = struct{}{}
+			}
+		}
+	}
 	for _, ref := range other.ServiceRefs {
 		if _, ok := services[ref.Uid]; !ok {
 			return false
@@ -508,23 +526,61 @@ func CatalogIncludesNamespace(catalog *accessv1.Catalog, ns *corev1.Namespace) b
 	return slices.Contains(catalog.Spec.GetResourceCollection().GetService().GetNamespaces(), ns.Metadata.Name)
 }
 
-func ResolveCatalogResources(ctx context.Context, octeliumC octeliumc.ClientInterface,
-	catalog *accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, error) {
-	if catalog == nil || catalog.Spec == nil {
-		return nil, nil, nil
-	}
-
-	services, namespaces, _, err := resolveCatalogServices(ctx, octeliumC, catalog)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	return services, namespaces, nil
+type CatalogResolver struct {
+	octeliumC  octeliumc.ClientInterface
+	services   map[string]*corev1.Service
+	namespaces map[string]*catalogNamespace
 }
 
-func resolveCatalogServices(ctx context.Context, octeliumC octeliumc.ClientInterface,
-	catalog *accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, uint32, error) {
-	coll := catalog.Spec.GetResourceCollection().GetService()
+type catalogNamespace struct {
+	namespace *corev1.Namespace
+	services  []*corev1.Service
+}
+
+func NewCatalogResolver(octeliumC octeliumc.ClientInterface) *CatalogResolver {
+	return &CatalogResolver{
+		octeliumC:  octeliumC,
+		services:   map[string]*corev1.Service{},
+		namespaces: map[string]*catalogNamespace{},
+	}
+}
+
+func ResolveCatalogResources(ctx context.Context, octeliumC octeliumc.ClientInterface,
+	catalog *accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, error) {
+	return NewCatalogResolver(octeliumC).Resolve(ctx, catalog)
+}
+
+func (r *CatalogResolver) Resolve(ctx context.Context, catalog *accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, error) {
+	services, namespaces, _, err := r.resolve(ctx, catalog)
+	return services, namespaces, err
+}
+
+func (r *CatalogResolver) getNamespace(ctx context.Context, name string) (*catalogNamespace, error) {
+	if cached, ok := r.namespaces[name]; ok {
+		return cached, nil
+	}
+	ns, err := r.octeliumC.CoreC().GetNamespace(ctx, &rmetav1.GetOptions{Name: name})
+	if err != nil {
+		if isUnresolvableRef(err) {
+			r.namespaces[name] = nil
+			return nil, nil
+		}
+		return nil, err
+	}
+	list, err := r.octeliumC.CoreC().ListService(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("status.namespaceRef.uid", ns.Metadata.Uid),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+	r.namespaces[name] = &catalogNamespace{namespace: ns, services: list.Items}
+	return r.namespaces[name], nil
+}
+
+func (r *CatalogResolver) resolve(ctx context.Context, catalog *accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, uint32, error) {
+	coll := catalog.GetSpec().GetResourceCollection().GetService()
 	if coll == nil {
 		return nil, nil, 0, nil
 	}
@@ -553,49 +609,37 @@ func resolveCatalogServices(ctx context.Context, octeliumC octeliumc.ClientInter
 			continue
 		}
 
-		svc, err := octeliumC.CoreC().GetService(ctx, &rmetav1.GetOptions{
-			Name: vutils.GetServiceFullNameFromName(name),
-		})
-		if err != nil {
-			if isUnresolvableRef(err) {
-				continue
+		name = vutils.GetServiceFullNameFromName(name)
+		svc, ok := r.services[name]
+		if !ok {
+			var err error
+			svc, err = GetService(ctx, r.octeliumC, &metav1.ObjectReference{Name: name})
+			if err != nil {
+				return nil, nil, 0, err
 			}
-			return nil, nil, 0, err
+			r.services[name] = svc
 		}
-
-		addService(svc)
+		if svc != nil {
+			addService(svc)
+		}
 	}
 
 	for _, nsName := range coll.Namespaces {
 		if nsName == "" {
 			continue
 		}
-
-		ns, err := octeliumC.CoreC().GetNamespace(ctx, &rmetav1.GetOptions{
-			Name: nsName,
-		})
-		if err != nil {
-			if isUnresolvableRef(err) {
-				continue
-			}
-			return nil, nil, 0, err
-		}
-
-		svcList, err := octeliumC.CoreC().ListService(ctx, &rmetav1.ListOptions{
-			Filters: []*rmetav1.ListOptions_Filter{
-				urscsrv.FilterFieldEQValStr("status.namespaceRef.uid", ns.Metadata.Uid),
-			},
-		})
+		entry, err := r.getNamespace(ctx, nsName)
 		if err != nil {
 			return nil, nil, 0, err
 		}
-
-		for _, svc := range svcList.Items {
+		if entry == nil {
+			continue
+		}
+		for _, svc := range entry.services {
 			addService(svc)
 		}
-
-		if CatalogIncludesNamespace(catalog, ns) {
-			namespaces = append(namespaces, ns)
+		if CatalogIncludesNamespace(catalog, entry.namespace) {
+			namespaces = append(namespaces, entry.namespace)
 		}
 	}
 

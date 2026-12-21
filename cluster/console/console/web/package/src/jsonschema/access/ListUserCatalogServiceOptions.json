@@ -13,6 +13,11 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
                     "description": "CatalogRef is the reference of the Catalog whose Services are listed. Required."
+                },
+                "subjectRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "SubjectRef restricts the Catalog to one the calling User can request for this subject. It has the same semantics as ListCatalog's `subjectRef`."
                 }
             },
             "additionalProperties": false,

@@ -183,4 +183,19 @@ func TestListRequestServiceFollowsTheMembership(t *testing.T) {
 
 	assert.Equal(t, []string{after.Metadata.Name, before.Metadata.Name}, list(dynamic))
 	assert.Equal(t, []string{before.Metadata.Name}, list(fixed))
+
+	for _, tc := range []struct {
+		svc   *corev1.Service
+		count uint32
+	}{{before, 2}, {after, 1}} {
+		got, err := l.userSrv.GetService(requester.Ctx(), &accessv1.GetDiscoveryOptions{Uid: tc.svc.Metadata.Uid})
+		require.NoError(t, err)
+		assert.Equal(t, tc.count, got.Status.Viewer.TotalActiveRequest)
+	}
+	for _, req := range []*accessv1.Request{dynamic, fixed} {
+		preview, err := l.userSrv.PreviewRequest(requester.Ctx(), &accessv1.Request{Spec: catalogRequestSpec(req.Spec.Resource.GetCatalog().CatalogRef)})
+		require.NoError(t, err)
+		require.Len(t, preview.ExistingRequests, 1)
+		assert.Equal(t, req == dynamic, preview.ExistingRequests[0].CoversRequestedScope)
+	}
 }

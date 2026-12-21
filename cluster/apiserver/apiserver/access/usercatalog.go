@@ -10,7 +10,6 @@ package access
 
 import (
 	"context"
-	"sort"
 	"strings"
 	"time"
 
@@ -19,7 +18,6 @@ import (
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
-	"github.com/octelium/octelium/apis/main/userv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
@@ -41,12 +39,26 @@ func (s *ServerUser) ListCatalog(ctx context.Context, req *accessv1.ListUserCata
 		return nil, err
 	}
 
+	var service *corev1.Service
+	if req.ServiceRef != nil {
+		if err := apivalidation.CheckObjectRef(req.ServiceRef, &apivalidation.CheckGetOptionsOpts{ParentsMax: 1}); err != nil {
+			return nil, err
+		}
+		service, err = accesscmd.GetService(ctx, s.octeliumC, req.ServiceRef)
+		if err != nil {
+			return nil, serr.InternalWithErr(err)
+		}
+	}
 	query := strings.ToLower(strings.TrimSpace(req.GetQuery()))
 
+	resolver := accesscmd.NewCatalogResolver(s.octeliumC)
 	var filtered []*accessv1.Catalog
 	for _, catalog := range catalogs {
+		if req.ServiceRef != nil && !accesscmd.CatalogMayIncludeService(catalog, service) {
+			continue
+		}
 		if query != "" {
-			isMatch, err := s.catalogMatchesQuery(ctx, catalog, query)
+			isMatch, err := catalogMatchesQuery(ctx, resolver, catalog, query)
 			if err != nil {
 				return nil, err
 			}
@@ -58,50 +70,21 @@ func (s *ServerUser) ListCatalog(ctx context.Context, req *accessv1.ListUserCata
 		filtered = append(filtered, catalog)
 	}
 
-	viewers, err := s.getCatalogViewers(ctx, i.User)
+	page, meta := paginateItems(filtered, req.Common)
+	ret := &accessv1.UserCatalogList{
+		ApiVersion:       uaccessv1.APIVersion,
+		Kind:             "UserCatalogList",
+		ListResponseMeta: meta,
+	}
+	if len(page) == 0 {
+		return ret, nil
+	}
+	viewers, err := s.getCatalogViewers(ctx, i.User, page)
 	if err != nil {
 		return nil, err
 	}
-
-	var page, itemsPerPage uint32
-	if common := req.GetCommon(); common != nil {
-		page = common.Page
-		itemsPerPage = common.ItemsPerPage
-	}
-	if itemsPerPage == 0 {
-		itemsPerPage = defaultListItemsPerPage
-	} else if itemsPerPage > maxListItemsPerPage {
-		itemsPerPage = maxListItemsPerPage
-	}
-
-	total := uint32(len(filtered))
-	start := page * itemsPerPage
-	end := start + itemsPerPage
-	if end > total {
-		end = total
-	}
-
-	ret := &accessv1.UserCatalogList{
-		ApiVersion: uaccessv1.APIVersion,
-		Kind:       "UserCatalogList",
-		Items:      []*accessv1.UserCatalog{},
-		ListResponseMeta: &metav1.ListResponseMeta{
-			Page:         page,
-			ItemsPerPage: itemsPerPage,
-			TotalCount:   total,
-			HasMore:      start+itemsPerPage < total,
-		},
-	}
-
-	for idx := start; idx < end; idx++ {
-		catalog := filtered[idx]
-
+	for _, catalog := range page {
 		viewer := viewers[catalog.Metadata.Uid]
-		if viewer == nil {
-			viewer = &accessv1.UserCatalog_Viewer{}
-		}
-		viewer.CanRequestOnBehalf = accesscmd.CanRequestOnBehalf(catalog, i.User)
-
 		itm, err := toUserCatalog(ctx, s.octeliumC, catalog, viewer)
 		if err != nil {
 			return nil, err
@@ -131,22 +114,16 @@ func (s *ServerUser) GetCatalog(ctx context.Context, req *metav1.GetOptions) (*a
 		return nil, err
 	}
 
-	viewers, err := s.getCatalogViewers(ctx, i.User)
+	viewers, err := s.getCatalogViewers(ctx, i.User, []*accessv1.Catalog{catalog})
 	if err != nil {
 		return nil, err
 	}
-
 	viewer := viewers[catalog.Metadata.Uid]
-	if viewer == nil {
-		viewer = &accessv1.UserCatalog_Viewer{}
-	}
-	viewer.CanRequestOnBehalf = accesscmd.CanRequestOnBehalf(catalog, i.User)
-
 	return toUserCatalog(ctx, s.octeliumC, catalog, viewer)
 }
 
 func (s *ServerUser) ListCatalogService(ctx context.Context,
-	req *accessv1.ListUserCatalogServiceOptions) (*userv1.ServiceList, error) {
+	req *accessv1.ListUserCatalogServiceOptions) (*accessv1.ServiceList, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -165,62 +142,41 @@ func (s *ServerUser) ListCatalogService(ctx context.Context,
 		return nil, err
 	}
 
-	cc, err := accesscmd.GetClusterConfig(ctx, s.octeliumC)
+	if req.SubjectRef != nil {
+		if err := apivalidation.CheckObjectRef(req.SubjectRef, &apivalidation.CheckGetOptionsOpts{}); err != nil {
+			return nil, err
+		}
+		subject, err := s.getSubjectUser(ctx, i.User, req.SubjectRef)
+		if err != nil {
+			return nil, err
+		}
+		engine, err := s.cel.get(ctx)
+		if err != nil {
+			return nil, grpcutils.InternalWithErr(err)
+		}
+		problem, err := accesscmd.CheckRequestable(ctx, &accesscmd.CheckRequestableOpts{
+			CELEngine: engine,
+			Catalog:   catalog,
+			Requester: i.User,
+			Subject:   subject,
+		})
+		if err != nil || problem != nil {
+			return nil, grpcutils.NotFound("The Catalog does not exist")
+		}
+	}
+	services, _, err := accesscmd.ResolveCatalogResources(ctx, s.octeliumC, catalog)
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
 	}
-
-	scope, problems, err := accesscmd.ResolveScope(ctx, s.octeliumC, &accesscmd.ResolveScopeOpts{
-		Catalog:         catalog,
-		DefaultPriority: accesscmd.GetDefaultAccessPriority(cc),
-	})
-	if err != nil {
-		return nil, serr.InternalWithErr(err)
+	page, meta := paginateItems(services, req.Common)
+	ret := &accessv1.ServiceList{
+		ApiVersion:       uaccessv1.APIVersion,
+		Kind:             "ServiceList",
+		ListResponseMeta: meta,
 	}
-
-	var items []*corev1.Service
-	if len(problems) == 0 && scope != nil {
-		items = scope.Services
+	for _, svc := range page {
+		ret.Items = append(ret.Items, toUserService(svc))
 	}
-
-	sort.SliceStable(items, func(i, j int) bool {
-		return items[i].Metadata.Name < items[j].Metadata.Name
-	})
-
-	var page, itemsPerPage uint32
-	if common := req.GetCommon(); common != nil {
-		page = common.Page
-		itemsPerPage = common.ItemsPerPage
-	}
-	if itemsPerPage == 0 {
-		itemsPerPage = defaultListItemsPerPage
-	} else if itemsPerPage > maxListItemsPerPage {
-		itemsPerPage = maxListItemsPerPage
-	}
-
-	total := uint32(len(items))
-	start := page * itemsPerPage
-	end := start + itemsPerPage
-	if end > total {
-		end = total
-	}
-
-	ret := &userv1.ServiceList{
-		ApiVersion: "user/v1",
-		Kind:       "ServiceList",
-		Items:      []*userv1.Service{},
-		ListResponseMeta: &metav1.ListResponseMeta{
-			Page:         page,
-			ItemsPerPage: itemsPerPage,
-			TotalCount:   total,
-			HasMore:      start+itemsPerPage < total,
-		},
-	}
-
-	for idx := start; idx < end; idx++ {
-		ret.Items = append(ret.Items, toUserService(items[idx]))
-	}
-
 	return ret, nil
 }
 
@@ -313,7 +269,8 @@ func (s *ServerUser) getRequestableCatalog(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	if !accesscmd.CanSeeCatalog(ctx, celEngine, catalog, usr) {
+	if catalog.GetSpec().GetIsDisabled() || len(catalog.GetSpec().GetAccessLevels()) == 0 ||
+		!accesscmd.CanSeeCatalog(ctx, celEngine, catalog, usr) {
 		return nil, grpcutils.NotFound("The Catalog does not exist")
 	}
 
@@ -321,28 +278,30 @@ func (s *ServerUser) getRequestableCatalog(ctx context.Context,
 }
 
 func (s *ServerUser) getCatalogViewers(ctx context.Context,
-	usr *corev1.User) (map[string]*accessv1.UserCatalog_Viewer, error) {
-	itemList, err := listAllRequests(ctx, s.octeliumC,
-		urscsrv.FilterFieldEQValStr("spec.subject.userRef.uid", usr.Metadata.Uid))
+	usr *corev1.User, catalogs []*accessv1.Catalog) (map[string]*accessv1.UserCatalog_Viewer, error) {
+	engine, err := s.cel.get(ctx)
 	if err != nil {
-		return nil, serr.InternalWithErr(err)
+		return nil, grpcutils.InternalWithErr(err)
 	}
-
-	now := time.Now()
 	ret := map[string]*accessv1.UserCatalog_Viewer{}
-
-	for _, itm := range itemList {
-		ref := itm.Spec.GetResource().GetCatalog().GetCatalogRef()
-		if ref == nil || ref.Uid == "" {
-			continue
+	for _, catalog := range catalogs {
+		problem, err := accesscmd.CheckRequestable(ctx, &accesscmd.CheckRequestableOpts{
+			CELEngine: engine,
+			Catalog:   catalog,
+			Requester: usr,
+			Subject:   usr,
+		})
+		ret[catalog.Metadata.Uid] = &accessv1.UserCatalog_Viewer{
+			CanRequestOnBehalf: accesscmd.CanRequestOnBehalf(catalog, usr),
+			CanRequestForSelf:  err == nil && problem == nil,
 		}
-
-		viewer := ret[ref.Uid]
+	}
+	now := time.Now()
+	err = visitCurrentRequests(ctx, s.octeliumC, usr.Metadata.Uid, func(itm *accessv1.Request) {
+		viewer := ret[itm.Spec.GetResource().GetCatalog().GetCatalogRef().GetUid()]
 		if viewer == nil {
-			viewer = &accessv1.UserCatalog_Viewer{}
-			ret[ref.Uid] = viewer
+			return
 		}
-
 		switch {
 		case accesscmd.IsPending(itm) && viewer.PendingRequestRef == nil:
 			viewer.PendingRequestRef = umetav1.GetObjectReference(itm)
@@ -351,18 +310,17 @@ func (s *ServerUser) getCatalogViewers(ctx context.Context,
 			viewer.ActiveRequestRef = umetav1.GetObjectReference(itm)
 			viewer.AccessEndsAt = itm.Status.AccessEndsAt
 		}
-	}
-
-	return ret, nil
+	})
+	return ret, err
 }
 
-func (s *ServerUser) catalogMatchesQuery(ctx context.Context,
+func catalogMatchesQuery(ctx context.Context, resolver *accesscmd.CatalogResolver,
 	catalog *accessv1.Catalog, query string) (bool, error) {
 	if catalogMatchesLiteralQuery(catalog, query) {
 		return true, nil
 	}
 
-	services, _, err := accesscmd.ResolveCatalogResources(ctx, s.octeliumC, catalog)
+	services, _, err := resolver.Resolve(ctx, catalog)
 	if err != nil {
 		return false, serr.InternalWithErr(err)
 	}
@@ -399,9 +357,9 @@ func catalogMatchesLiteralQuery(catalog *accessv1.Catalog, query string) bool {
 	return false
 }
 
-func toUserService(svc *corev1.Service) *userv1.Service {
-	ret := &userv1.Service{
-		ApiVersion: "user/v1",
+func toUserService(svc *corev1.Service) *accessv1.Service {
+	ret := &accessv1.Service{
+		ApiVersion: uaccessv1.APIVersion,
 		Kind:       "Service",
 		Metadata: &metav1.Metadata{
 			Uid:         svc.Metadata.Uid,
@@ -409,13 +367,13 @@ func toUserService(svc *corev1.Service) *userv1.Service {
 			DisplayName: svc.Metadata.DisplayName,
 			Description: svc.Metadata.Description,
 		},
-		Spec: &userv1.Service_Spec{
+		Spec: &accessv1.Service_Spec{
 			Port:     uint32(ucorev1.ToService(svc).RealPort()),
-			Type:     userv1.Service_Spec_Type(ucorev1.ToService(svc).GetMode()),
+			Type:     ucorev1.ToService(svc).GetMode(),
 			IsTLS:    svc.Spec.IsTLS,
 			IsPublic: svc.Spec.IsPublic,
 		},
-		Status: &userv1.Service_Status{
+		Status: &accessv1.Service_Status{
 			Namespace:       svc.Status.GetNamespaceRef().GetName(),
 			PrimaryHostname: svc.Status.GetPrimaryHostname(),
 			Addresses:       []string{},

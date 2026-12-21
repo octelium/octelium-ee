@@ -1,8 +1,8 @@
 import * as AccessP from "@/apis/accessv1/accessv1";
 import { Badge, Eyebrow } from "@/ui";
 import { Tone } from "@/utils";
-import { Button } from "@mantine/core";
-import { CircleAlert, CircleCheck, Workflow } from "lucide-react";
+import { AbsoluteTime } from "@/components/TimeAgo";
+import { CircleAlert, Workflow } from "lucide-react";
 import { Link } from "react-router";
 
 const PREVIEW_OUTCOME: Record<
@@ -36,10 +36,7 @@ const PREVIEW_OUTCOME: Record<
   },
 };
 
-const RequestPreviewPanel = (props: {
-  preview?: AccessP.RequestPreview;
-  onPickCatalog?: (catalog: AccessP.UserCatalog) => void;
-}) => {
+const RequestPreviewPanel = (props: { preview?: AccessP.RequestPreview }) => {
   const preview = props.preview;
   const outcome = preview ? PREVIEW_OUTCOME[preview.outcome] : undefined;
   if (!preview || !outcome) return null;
@@ -103,24 +100,14 @@ const RequestPreviewPanel = (props: {
           ))}
         </ul>
       )}
-      {props.onPickCatalog && preview.candidateCatalogs.length > 0 && (
-        <div className="flex flex-col gap-1.5">
-          <p className="text-xs font-normal text-slate-600">
-            Choose a catalog to request this access.
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {preview.candidateCatalogs.map((catalog) => (
-              <Button
-                key={catalog.metadata?.name}
-                size="compact-xs"
-                variant="default"
-                onClick={() => props.onPickCatalog?.(catalog)}
-              >
-                {catalog.metadata?.displayName || catalog.metadata?.name}
-              </Button>
-            ))}
-          </div>
-        </div>
+      {!!preview.resolvedScope?.namespaceRefs.length && (
+        <p className="text-xs leading-5 text-slate-700">
+          Includes current and future services in{" "}
+          {preview.resolvedScope.namespaceRefs
+            .map((ref) => ref.name)
+            .join(", ")}
+          .
+        </p>
       )}
       {existing.length > 0 && (
         <ul className="flex flex-col gap-1">
@@ -129,22 +116,26 @@ const RequestPreviewPanel = (props: {
               key={item.requestRef?.name}
               className="text-xs font-normal text-slate-600"
             >
-              <CircleCheck
-                size={11}
-                strokeWidth={2.25}
-                aria-hidden
-                className="mr-1 inline text-slate-400"
-              />
-              You already have{" "}
               <Link
                 to={`/user/requests/${item.requestRef?.name}`}
                 className="font-medium text-slate-800 underline underline-offset-2"
               >
-                {item.state === AccessP.Request_Status_State_Status.APPROVED
-                  ? "an active request"
-                  : "a pending request"}
+                {item.isActive
+                  ? "Active grant"
+                  : item.state === AccessP.Request_Status_State_Status.PENDING
+                    ? "Pending request"
+                    : "Approved request"}
               </Link>{" "}
-              for this access.
+              {item.coversRequestedScope
+                ? "covers this scope"
+                : "has a different scope or permissions"}
+              .
+              {item.isActive && item.accessEndsAt && (
+                <>
+                  {" "}
+                  Ends <AbsoluteTime rfc3339={item.accessEndsAt} />.
+                </>
+              )}
             </li>
           ))}
         </ul>

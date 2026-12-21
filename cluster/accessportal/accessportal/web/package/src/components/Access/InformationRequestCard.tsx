@@ -1,3 +1,4 @@
+import { invalidateRequestViews } from "@/components/Access/hooks";
 import * as AccessP from "@/apis/accessv1/accessv1";
 import { Button, Textarea } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
@@ -43,8 +44,7 @@ const InformationRequestCard = (props: {
       queryClient.invalidateQueries({
         queryKey: ["user", "getRequest", props.request.metadata!.name],
       });
-      queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
-      queryClient.invalidateQueries({ queryKey: ["user", "getInbox"] });
+      invalidateRequestViews(queryClient);
     },
     onError: (e) => {
       notifications.show({

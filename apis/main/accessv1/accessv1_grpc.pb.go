@@ -17,7 +17,6 @@ package accessv1
 import (
 	context "context"
 	metav1 "github.com/octelium/octelium/apis/main/metav1"
-	userv1 "github.com/octelium/octelium/apis/main/userv1"
 	grpc "google.golang.org/grpc"
 	codes "google.golang.org/grpc/codes"
 	status "google.golang.org/grpc/status"
@@ -1484,28 +1483,28 @@ type UserServiceClient interface {
 	ListCatalog(ctx context.Context, in *ListUserCatalogOptions, opts ...grpc.CallOption) (*UserCatalogList, error)
 	// GetCatalog retrieves a specific Catalog that the calling User can request
 	GetCatalog(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*UserCatalog, error)
-	// ListCatalogService lists the Services that are included by a Catalog that
-	// the calling User can request
-	ListCatalogService(ctx context.Context, in *ListUserCatalogServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error)
-	// ListService lists the Services that the calling User can request. It is
-	// the union, without duplicates, of the Services that are included by the
-	// Catalogs listed by the ListCatalog method. A Service that none of these
-	// Catalogs includes is never listed.
-	ListService(ctx context.Context, in *ListUserServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error)
-	// GetService retrieves a specific Service that is listed by the
-	// ListService method
-	GetService(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Service, error)
-	// ListNamespace lists the Namespaces of the Services that are listed by the
-	// ListService method as well as the Namespaces that are included as a whole
-	// by the DYNAMIC Catalogs listed by the ListCatalog method
-	ListNamespace(ctx context.Context, in *ListUserNamespaceOptions, opts ...grpc.CallOption) (*userv1.NamespaceList, error)
-	// GetNamespace retrieves a specific Namespace that is listed by the
-	// ListNamespace method
-	GetNamespace(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Namespace, error)
-	// ListRequestService lists the Services that a Request grants or would
-	// grant once approved. The Request must be either created by the calling
-	// User or whose subject is the calling User.
-	ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error)
+	// ListCatalogService lists the Services included by the selected Catalog.
+	// It omits the discovery counts and the calling User's Request history.
+	ListCatalogService(ctx context.Context, in *ListUserCatalogServiceOptions, opts ...grpc.CallOption) (*ServiceList, error)
+	// ListService lists the distinct Services included by the Catalogs that
+	// ListCatalog returns for the selected subject. To see the Catalogs and
+	// their access levels for one Service, call ListCatalog with the same
+	// `subjectRef` and set `serviceRef` to the Service's UID.
+	ListService(ctx context.Context, in *ListUserServiceOptions, opts ...grpc.CallOption) (*ServiceList, error)
+	// GetService returns the same Service and Request counts as ListService
+	// for the same subject. A missing or undiscoverable Service yields NOT_FOUND.
+	GetService(ctx context.Context, in *GetDiscoveryOptions, opts ...grpc.CallOption) (*Service, error)
+	// ListNamespace lists the Namespaces of the discoverable Services and
+	// the whole Namespaces included by DYNAMIC Catalogs, even when empty.
+	ListNamespace(ctx context.Context, in *ListUserNamespaceOptions, opts ...grpc.CallOption) (*NamespaceList, error)
+	// GetNamespace returns the same Namespace and Service count as
+	// ListNamespace for the same subject. A missing or undiscoverable
+	// Namespace yields NOT_FOUND.
+	GetNamespace(ctx context.Context, in *GetDiscoveryOptions, opts ...grpc.CallOption) (*Namespace, error)
+	// ListRequestService lists the Services covered by a Request that the
+	// calling User created or is the subject of. The result omits discovery
+	// counts and the User's other Requests.
+	ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*ServiceList, error)
 	// ListSubjectUser lists the Users that can be set as the subject of a
 	// Request created via the CreateRequestForSubject method. It is only
 	// available to the Users that are allowed to request on behalf of others
@@ -1644,9 +1643,9 @@ func (c *userServiceClient) GetCatalog(ctx context.Context, in *metav1.GetOption
 	return out, nil
 }
 
-func (c *userServiceClient) ListCatalogService(ctx context.Context, in *ListUserCatalogServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error) {
+func (c *userServiceClient) ListCatalogService(ctx context.Context, in *ListUserCatalogServiceOptions, opts ...grpc.CallOption) (*ServiceList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.ServiceList)
+	out := new(ServiceList)
 	err := c.cc.Invoke(ctx, UserService_ListCatalogService_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -1654,9 +1653,9 @@ func (c *userServiceClient) ListCatalogService(ctx context.Context, in *ListUser
 	return out, nil
 }
 
-func (c *userServiceClient) ListService(ctx context.Context, in *ListUserServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error) {
+func (c *userServiceClient) ListService(ctx context.Context, in *ListUserServiceOptions, opts ...grpc.CallOption) (*ServiceList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.ServiceList)
+	out := new(ServiceList)
 	err := c.cc.Invoke(ctx, UserService_ListService_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -1664,9 +1663,9 @@ func (c *userServiceClient) ListService(ctx context.Context, in *ListUserService
 	return out, nil
 }
 
-func (c *userServiceClient) GetService(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Service, error) {
+func (c *userServiceClient) GetService(ctx context.Context, in *GetDiscoveryOptions, opts ...grpc.CallOption) (*Service, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.Service)
+	out := new(Service)
 	err := c.cc.Invoke(ctx, UserService_GetService_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -1674,9 +1673,9 @@ func (c *userServiceClient) GetService(ctx context.Context, in *metav1.GetOption
 	return out, nil
 }
 
-func (c *userServiceClient) ListNamespace(ctx context.Context, in *ListUserNamespaceOptions, opts ...grpc.CallOption) (*userv1.NamespaceList, error) {
+func (c *userServiceClient) ListNamespace(ctx context.Context, in *ListUserNamespaceOptions, opts ...grpc.CallOption) (*NamespaceList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.NamespaceList)
+	out := new(NamespaceList)
 	err := c.cc.Invoke(ctx, UserService_ListNamespace_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -1684,9 +1683,9 @@ func (c *userServiceClient) ListNamespace(ctx context.Context, in *ListUserNames
 	return out, nil
 }
 
-func (c *userServiceClient) GetNamespace(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*userv1.Namespace, error) {
+func (c *userServiceClient) GetNamespace(ctx context.Context, in *GetDiscoveryOptions, opts ...grpc.CallOption) (*Namespace, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.Namespace)
+	out := new(Namespace)
 	err := c.cc.Invoke(ctx, UserService_GetNamespace_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -1694,9 +1693,9 @@ func (c *userServiceClient) GetNamespace(ctx context.Context, in *metav1.GetOpti
 	return out, nil
 }
 
-func (c *userServiceClient) ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error) {
+func (c *userServiceClient) ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*ServiceList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.ServiceList)
+	out := new(ServiceList)
 	err := c.cc.Invoke(ctx, UserService_ListRequestService_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -1773,28 +1772,28 @@ type UserServiceServer interface {
 	ListCatalog(context.Context, *ListUserCatalogOptions) (*UserCatalogList, error)
 	// GetCatalog retrieves a specific Catalog that the calling User can request
 	GetCatalog(context.Context, *metav1.GetOptions) (*UserCatalog, error)
-	// ListCatalogService lists the Services that are included by a Catalog that
-	// the calling User can request
-	ListCatalogService(context.Context, *ListUserCatalogServiceOptions) (*userv1.ServiceList, error)
-	// ListService lists the Services that the calling User can request. It is
-	// the union, without duplicates, of the Services that are included by the
-	// Catalogs listed by the ListCatalog method. A Service that none of these
-	// Catalogs includes is never listed.
-	ListService(context.Context, *ListUserServiceOptions) (*userv1.ServiceList, error)
-	// GetService retrieves a specific Service that is listed by the
-	// ListService method
-	GetService(context.Context, *metav1.GetOptions) (*userv1.Service, error)
-	// ListNamespace lists the Namespaces of the Services that are listed by the
-	// ListService method as well as the Namespaces that are included as a whole
-	// by the DYNAMIC Catalogs listed by the ListCatalog method
-	ListNamespace(context.Context, *ListUserNamespaceOptions) (*userv1.NamespaceList, error)
-	// GetNamespace retrieves a specific Namespace that is listed by the
-	// ListNamespace method
-	GetNamespace(context.Context, *metav1.GetOptions) (*userv1.Namespace, error)
-	// ListRequestService lists the Services that a Request grants or would
-	// grant once approved. The Request must be either created by the calling
-	// User or whose subject is the calling User.
-	ListRequestService(context.Context, *ListRequestServiceOptions) (*userv1.ServiceList, error)
+	// ListCatalogService lists the Services included by the selected Catalog.
+	// It omits the discovery counts and the calling User's Request history.
+	ListCatalogService(context.Context, *ListUserCatalogServiceOptions) (*ServiceList, error)
+	// ListService lists the distinct Services included by the Catalogs that
+	// ListCatalog returns for the selected subject. To see the Catalogs and
+	// their access levels for one Service, call ListCatalog with the same
+	// `subjectRef` and set `serviceRef` to the Service's UID.
+	ListService(context.Context, *ListUserServiceOptions) (*ServiceList, error)
+	// GetService returns the same Service and Request counts as ListService
+	// for the same subject. A missing or undiscoverable Service yields NOT_FOUND.
+	GetService(context.Context, *GetDiscoveryOptions) (*Service, error)
+	// ListNamespace lists the Namespaces of the discoverable Services and
+	// the whole Namespaces included by DYNAMIC Catalogs, even when empty.
+	ListNamespace(context.Context, *ListUserNamespaceOptions) (*NamespaceList, error)
+	// GetNamespace returns the same Namespace and Service count as
+	// ListNamespace for the same subject. A missing or undiscoverable
+	// Namespace yields NOT_FOUND.
+	GetNamespace(context.Context, *GetDiscoveryOptions) (*Namespace, error)
+	// ListRequestService lists the Services covered by a Request that the
+	// calling User created or is the subject of. The result omits discovery
+	// counts and the User's other Requests.
+	ListRequestService(context.Context, *ListRequestServiceOptions) (*ServiceList, error)
 	// ListSubjectUser lists the Users that can be set as the subject of a
 	// Request created via the CreateRequestForSubject method. It is only
 	// available to the Users that are allowed to request on behalf of others
@@ -1849,22 +1848,22 @@ func (UnimplementedUserServiceServer) ListCatalog(context.Context, *ListUserCata
 func (UnimplementedUserServiceServer) GetCatalog(context.Context, *metav1.GetOptions) (*UserCatalog, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetCatalog not implemented")
 }
-func (UnimplementedUserServiceServer) ListCatalogService(context.Context, *ListUserCatalogServiceOptions) (*userv1.ServiceList, error) {
+func (UnimplementedUserServiceServer) ListCatalogService(context.Context, *ListUserCatalogServiceOptions) (*ServiceList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListCatalogService not implemented")
 }
-func (UnimplementedUserServiceServer) ListService(context.Context, *ListUserServiceOptions) (*userv1.ServiceList, error) {
+func (UnimplementedUserServiceServer) ListService(context.Context, *ListUserServiceOptions) (*ServiceList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListService not implemented")
 }
-func (UnimplementedUserServiceServer) GetService(context.Context, *metav1.GetOptions) (*userv1.Service, error) {
+func (UnimplementedUserServiceServer) GetService(context.Context, *GetDiscoveryOptions) (*Service, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetService not implemented")
 }
-func (UnimplementedUserServiceServer) ListNamespace(context.Context, *ListUserNamespaceOptions) (*userv1.NamespaceList, error) {
+func (UnimplementedUserServiceServer) ListNamespace(context.Context, *ListUserNamespaceOptions) (*NamespaceList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListNamespace not implemented")
 }
-func (UnimplementedUserServiceServer) GetNamespace(context.Context, *metav1.GetOptions) (*userv1.Namespace, error) {
+func (UnimplementedUserServiceServer) GetNamespace(context.Context, *GetDiscoveryOptions) (*Namespace, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetNamespace not implemented")
 }
-func (UnimplementedUserServiceServer) ListRequestService(context.Context, *ListRequestServiceOptions) (*userv1.ServiceList, error) {
+func (UnimplementedUserServiceServer) ListRequestService(context.Context, *ListRequestServiceOptions) (*ServiceList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListRequestService not implemented")
 }
 func (UnimplementedUserServiceServer) ListSubjectUser(context.Context, *ListSubjectUserOptions) (*SubjectUserList, error) {
@@ -2147,7 +2146,7 @@ func _UserService_ListService_Handler(srv interface{}, ctx context.Context, dec 
 }
 
 func _UserService_GetService_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(metav1.GetOptions)
+	in := new(GetDiscoveryOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -2159,7 +2158,7 @@ func _UserService_GetService_Handler(srv interface{}, ctx context.Context, dec f
 		FullMethod: UserService_GetService_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(UserServiceServer).GetService(ctx, req.(*metav1.GetOptions))
+		return srv.(UserServiceServer).GetService(ctx, req.(*GetDiscoveryOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2183,7 +2182,7 @@ func _UserService_ListNamespace_Handler(srv interface{}, ctx context.Context, de
 }
 
 func _UserService_GetNamespace_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(metav1.GetOptions)
+	in := new(GetDiscoveryOptions)
 	if err := dec(in); err != nil {
 		return nil, err
 	}
@@ -2195,7 +2194,7 @@ func _UserService_GetNamespace_Handler(srv interface{}, ctx context.Context, dec
 		FullMethod: UserService_GetNamespace_FullMethodName,
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(UserServiceServer).GetNamespace(ctx, req.(*metav1.GetOptions))
+		return srv.(UserServiceServer).GetNamespace(ctx, req.(*GetDiscoveryOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -2370,9 +2369,10 @@ type ReviewerServiceClient interface {
 	// participates in as a reviewer (i.e. that the User can review at any of
 	// its review Steps or that the User has already reviewed)
 	GetRequest(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Request, error)
-	// ListRequestService lists the Services that a Request that the calling
-	// User participates in as a reviewer grants or would grant once approved
-	ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error)
+	// ListRequestService lists the Services covered by a Request that the
+	// calling User participates in as a reviewer. The result omits discovery
+	// counts and the subject's other Requests.
+	ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*ServiceList, error)
 	// GetReviewCase retrieves everything that a reviewer needs in order to
 	// decide on a Request: the Request itself, the actions that the calling
 	// User can currently take, the calling User's own decision, the subject's
@@ -2418,9 +2418,9 @@ func (c *reviewerServiceClient) GetRequest(ctx context.Context, in *metav1.GetOp
 	return out, nil
 }
 
-func (c *reviewerServiceClient) ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*userv1.ServiceList, error) {
+func (c *reviewerServiceClient) ListRequestService(ctx context.Context, in *ListRequestServiceOptions, opts ...grpc.CallOption) (*ServiceList, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(userv1.ServiceList)
+	out := new(ServiceList)
 	err := c.cc.Invoke(ctx, ReviewerService_ListRequestService_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
@@ -2510,9 +2510,10 @@ type ReviewerServiceServer interface {
 	// participates in as a reviewer (i.e. that the User can review at any of
 	// its review Steps or that the User has already reviewed)
 	GetRequest(context.Context, *metav1.GetOptions) (*Request, error)
-	// ListRequestService lists the Services that a Request that the calling
-	// User participates in as a reviewer grants or would grant once approved
-	ListRequestService(context.Context, *ListRequestServiceOptions) (*userv1.ServiceList, error)
+	// ListRequestService lists the Services covered by a Request that the
+	// calling User participates in as a reviewer. The result omits discovery
+	// counts and the subject's other Requests.
+	ListRequestService(context.Context, *ListRequestServiceOptions) (*ServiceList, error)
 	// GetReviewCase retrieves everything that a reviewer needs in order to
 	// decide on a Request: the Request itself, the actions that the calling
 	// User can currently take, the calling User's own decision, the subject's
@@ -2551,7 +2552,7 @@ type UnimplementedReviewerServiceServer struct{}
 func (UnimplementedReviewerServiceServer) GetRequest(context.Context, *metav1.GetOptions) (*Request, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method GetRequest not implemented")
 }
-func (UnimplementedReviewerServiceServer) ListRequestService(context.Context, *ListRequestServiceOptions) (*userv1.ServiceList, error) {
+func (UnimplementedReviewerServiceServer) ListRequestService(context.Context, *ListRequestServiceOptions) (*ServiceList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListRequestService not implemented")
 }
 func (UnimplementedReviewerServiceServer) GetReviewCase(context.Context, *GetReviewCaseRequest) (*ReviewCase, error) {

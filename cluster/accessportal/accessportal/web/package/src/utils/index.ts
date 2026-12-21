@@ -44,7 +44,6 @@ export const getDomain = (): string => {
 import * as AccessP from "@/apis/accessv1/accessv1";
 import * as CoreP from "@/apis/corev1/corev1";
 import * as MetaP from "@/apis/metav1/metav1";
-import * as UserP from "@/apis/userv1/userv1";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import { match } from "ts-pattern";
 
@@ -316,23 +315,23 @@ export const namespaceFromName = (name?: string): string => {
   return parts.length > 1 ? parts.slice(1).join(".") : "";
 };
 
-export const serviceModeLabel = (mode?: UserP.Service_Spec_Type): string =>
+export const serviceModeLabel = (mode?: CoreP.Service_Spec_Mode): string =>
   match(mode)
-    .with(UserP.Service_Spec_Type.HTTP, () => "HTTP")
-    .with(UserP.Service_Spec_Type.WEB, () => "Web")
-    .with(UserP.Service_Spec_Type.GRPC, () => "gRPC")
-    .with(UserP.Service_Spec_Type.TCP, () => "TCP")
-    .with(UserP.Service_Spec_Type.UDP, () => "UDP")
-    .with(UserP.Service_Spec_Type.SSH, () => "SSH")
-    .with(UserP.Service_Spec_Type.KUBERNETES, () => "Kubernetes")
-    .with(UserP.Service_Spec_Type.POSTGRES, () => "PostgreSQL")
-    .with(UserP.Service_Spec_Type.MYSQL, () => "MySQL")
-    .with(UserP.Service_Spec_Type.DNS, () => "DNS")
-    .with(UserP.Service_Spec_Type.SOCKS5, () => "SOCKS5")
-    .with(UserP.Service_Spec_Type.RDP, () => "RDP")
-    .with(UserP.Service_Spec_Type.RDP_WEB, () => "RDP Web")
-    .with(UserP.Service_Spec_Type.MCP, () => "MCP")
-    .with(UserP.Service_Spec_Type.LLM, () => "LLM")
+    .with(CoreP.Service_Spec_Mode.HTTP, () => "HTTP")
+    .with(CoreP.Service_Spec_Mode.WEB, () => "Web")
+    .with(CoreP.Service_Spec_Mode.GRPC, () => "gRPC")
+    .with(CoreP.Service_Spec_Mode.TCP, () => "TCP")
+    .with(CoreP.Service_Spec_Mode.UDP, () => "UDP")
+    .with(CoreP.Service_Spec_Mode.SSH, () => "SSH")
+    .with(CoreP.Service_Spec_Mode.KUBERNETES, () => "Kubernetes")
+    .with(CoreP.Service_Spec_Mode.POSTGRES, () => "PostgreSQL")
+    .with(CoreP.Service_Spec_Mode.MYSQL, () => "MySQL")
+    .with(CoreP.Service_Spec_Mode.DNS, () => "DNS")
+    .with(CoreP.Service_Spec_Mode.SOCKS5, () => "SOCKS5")
+    .with(CoreP.Service_Spec_Mode.RDP, () => "RDP")
+    .with(CoreP.Service_Spec_Mode.RDP_WEB, () => "RDP Web")
+    .with(CoreP.Service_Spec_Mode.MCP, () => "MCP")
+    .with(CoreP.Service_Spec_Mode.LLM, () => "LLM")
     .otherwise(() => "Service");
 
 export const isWorkloadUser = (type?: CoreP.User_Spec_Type): boolean =>

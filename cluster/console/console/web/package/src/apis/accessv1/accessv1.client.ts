@@ -31,12 +31,13 @@ import type { GetSubjectUserRequest } from "./accessv1";
 import type { SubjectUserList } from "./accessv1";
 import type { ListSubjectUserOptions } from "./accessv1";
 import type { ListRequestServiceOptions } from "./accessv1";
-import type { Namespace } from "../userv1/userv1";
-import type { NamespaceList } from "../userv1/userv1";
+import type { Namespace } from "./accessv1";
+import type { NamespaceList } from "./accessv1";
 import type { ListUserNamespaceOptions } from "./accessv1";
-import type { Service } from "../userv1/userv1";
+import type { Service } from "./accessv1";
+import type { GetDiscoveryOptions } from "./accessv1";
 import type { ListUserServiceOptions } from "./accessv1";
-import type { ServiceList } from "../userv1/userv1";
+import type { ServiceList } from "./accessv1";
 import type { ListUserCatalogServiceOptions } from "./accessv1";
 import type { UserCatalog } from "./accessv1";
 import type { UserCatalogList } from "./accessv1";
@@ -717,47 +718,47 @@ export interface IUserServiceClient {
      */
     getCatalog(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, UserCatalog>;
     /**
-     * ListCatalogService lists the Services that are included by a Catalog that
-     * the calling User can request
+     * ListCatalogService lists the Services included by the selected Catalog.
+     * It omits the discovery counts and the calling User's Request history.
      *
      * @generated from protobuf rpc: ListCatalogService
      */
     listCatalogService(input: ListUserCatalogServiceOptions, options?: RpcOptions): UnaryCall<ListUserCatalogServiceOptions, ServiceList>;
     /**
-     * ListService lists the Services that the calling User can request. It is
-     * the union, without duplicates, of the Services that are included by the
-     * Catalogs listed by the ListCatalog method. A Service that none of these
-     * Catalogs includes is never listed.
+     * ListService lists the distinct Services included by the Catalogs that
+     * ListCatalog returns for the selected subject. To see the Catalogs and
+     * their access levels for one Service, call ListCatalog with the same
+     * `subjectRef` and set `serviceRef` to the Service's UID.
      *
      * @generated from protobuf rpc: ListService
      */
     listService(input: ListUserServiceOptions, options?: RpcOptions): UnaryCall<ListUserServiceOptions, ServiceList>;
     /**
-     * GetService retrieves a specific Service that is listed by the
-     * ListService method
+     * GetService returns the same Service and Request counts as ListService
+     * for the same subject. A missing or undiscoverable Service yields NOT_FOUND.
      *
      * @generated from protobuf rpc: GetService
      */
-    getService(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Service>;
+    getService(input: GetDiscoveryOptions, options?: RpcOptions): UnaryCall<GetDiscoveryOptions, Service>;
     /**
-     * ListNamespace lists the Namespaces of the Services that are listed by the
-     * ListService method as well as the Namespaces that are included as a whole
-     * by the DYNAMIC Catalogs listed by the ListCatalog method
+     * ListNamespace lists the Namespaces of the discoverable Services and
+     * the whole Namespaces included by DYNAMIC Catalogs, even when empty.
      *
      * @generated from protobuf rpc: ListNamespace
      */
     listNamespace(input: ListUserNamespaceOptions, options?: RpcOptions): UnaryCall<ListUserNamespaceOptions, NamespaceList>;
     /**
-     * GetNamespace retrieves a specific Namespace that is listed by the
-     * ListNamespace method
+     * GetNamespace returns the same Namespace and Service count as
+     * ListNamespace for the same subject. A missing or undiscoverable
+     * Namespace yields NOT_FOUND.
      *
      * @generated from protobuf rpc: GetNamespace
      */
-    getNamespace(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Namespace>;
+    getNamespace(input: GetDiscoveryOptions, options?: RpcOptions): UnaryCall<GetDiscoveryOptions, Namespace>;
     /**
-     * ListRequestService lists the Services that a Request grants or would
-     * grant once approved. The Request must be either created by the calling
-     * User or whose subject is the calling User.
+     * ListRequestService lists the Services covered by a Request that the
+     * calling User created or is the subject of. The result omits discovery
+     * counts and the User's other Requests.
      *
      * @generated from protobuf rpc: ListRequestService
      */
@@ -918,8 +919,8 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, UserCatalog>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListCatalogService lists the Services that are included by a Catalog that
-     * the calling User can request
+     * ListCatalogService lists the Services included by the selected Catalog.
+     * It omits the discovery counts and the calling User's Request history.
      *
      * @generated from protobuf rpc: ListCatalogService
      */
@@ -928,10 +929,10 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<ListUserCatalogServiceOptions, ServiceList>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListService lists the Services that the calling User can request. It is
-     * the union, without duplicates, of the Services that are included by the
-     * Catalogs listed by the ListCatalog method. A Service that none of these
-     * Catalogs includes is never listed.
+     * ListService lists the distinct Services included by the Catalogs that
+     * ListCatalog returns for the selected subject. To see the Catalogs and
+     * their access levels for one Service, call ListCatalog with the same
+     * `subjectRef` and set `serviceRef` to the Service's UID.
      *
      * @generated from protobuf rpc: ListService
      */
@@ -940,19 +941,18 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<ListUserServiceOptions, ServiceList>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetService retrieves a specific Service that is listed by the
-     * ListService method
+     * GetService returns the same Service and Request counts as ListService
+     * for the same subject. A missing or undiscoverable Service yields NOT_FOUND.
      *
      * @generated from protobuf rpc: GetService
      */
-    getService(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Service> {
+    getService(input: GetDiscoveryOptions, options?: RpcOptions): UnaryCall<GetDiscoveryOptions, Service> {
         const method = this.methods[14], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetOptions, Service>("unary", this._transport, method, opt, input);
+        return stackIntercept<GetDiscoveryOptions, Service>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListNamespace lists the Namespaces of the Services that are listed by the
-     * ListService method as well as the Namespaces that are included as a whole
-     * by the DYNAMIC Catalogs listed by the ListCatalog method
+     * ListNamespace lists the Namespaces of the discoverable Services and
+     * the whole Namespaces included by DYNAMIC Catalogs, even when empty.
      *
      * @generated from protobuf rpc: ListNamespace
      */
@@ -961,19 +961,20 @@ export class UserServiceClient implements IUserServiceClient, ServiceInfo {
         return stackIntercept<ListUserNamespaceOptions, NamespaceList>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetNamespace retrieves a specific Namespace that is listed by the
-     * ListNamespace method
+     * GetNamespace returns the same Namespace and Service count as
+     * ListNamespace for the same subject. A missing or undiscoverable
+     * Namespace yields NOT_FOUND.
      *
      * @generated from protobuf rpc: GetNamespace
      */
-    getNamespace(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Namespace> {
+    getNamespace(input: GetDiscoveryOptions, options?: RpcOptions): UnaryCall<GetDiscoveryOptions, Namespace> {
         const method = this.methods[16], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetOptions, Namespace>("unary", this._transport, method, opt, input);
+        return stackIntercept<GetDiscoveryOptions, Namespace>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListRequestService lists the Services that a Request grants or would
-     * grant once approved. The Request must be either created by the calling
-     * User or whose subject is the calling User.
+     * ListRequestService lists the Services covered by a Request that the
+     * calling User created or is the subject of. The result omits discovery
+     * counts and the User's other Requests.
      *
      * @generated from protobuf rpc: ListRequestService
      */
@@ -1021,8 +1022,9 @@ export interface IReviewerServiceClient {
      */
     getRequest(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Request>;
     /**
-     * ListRequestService lists the Services that a Request that the calling
-     * User participates in as a reviewer grants or would grant once approved
+     * ListRequestService lists the Services covered by a Request that the
+     * calling User participates in as a reviewer. The result omits discovery
+     * counts and the subject's other Requests.
      *
      * @generated from protobuf rpc: ListRequestService
      */
@@ -1106,8 +1108,9 @@ export class ReviewerServiceClient implements IReviewerServiceClient, ServiceInf
         return stackIntercept<GetOptions, Request>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListRequestService lists the Services that a Request that the calling
-     * User participates in as a reviewer grants or would grant once approved
+     * ListRequestService lists the Services covered by a Request that the
+     * calling User participates in as a reviewer. The result omits discovery
+     * counts and the subject's other Requests.
      *
      * @generated from protobuf rpc: ListRequestService
      */

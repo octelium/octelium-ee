@@ -194,7 +194,7 @@ func TestUserCatalogServiceSelection(t *testing.T) {
 	assert.Equal(t, services[0].Metadata.Uid, res.Items[1].Metadata.Uid)
 	assert.Equal(t, ns.Metadata.Name, res.Items[0].Status.Namespace)
 	assert.Equal(t, uint32(8080), res.Items[0].Spec.Port)
-	assert.Equal(t, "user/v1", res.ApiVersion)
+	assert.Equal(t, "access/v1", res.ApiVersion)
 	assert.Equal(t, "ServiceList", res.Kind)
 }
 

@@ -1,4 +1,5 @@
-import { Service, Service_Spec_Type } from "@/apis/userv1/userv1";
+import { Service } from "@/apis/accessv1/accessv1";
+import { Service_Spec_Mode } from "@/apis/corev1/corev1";
 import { getDomain, serviceModeLabel } from "@/utils";
 
 export const CORDIUM_SERVICE_NAME = "default.cordium";
@@ -25,9 +26,9 @@ export const getServiceHostname = (arg: Service): string =>
 export const hasCordiumConnect = (arg: Service): boolean => {
   switch (arg.spec?.type) {
     case undefined:
-    case Service_Spec_Type.UNSET:
-    case Service_Spec_Type.RDP:
-    case Service_Spec_Type.RDP_WEB:
+    case Service_Spec_Mode.MODE_UNSET:
+    case Service_Spec_Mode.RDP:
+    case Service_Spec_Mode.RDP_WEB:
       return false;
     default:
       return true;
@@ -44,8 +45,8 @@ export const getCordiumConnectURL = (
 
 export const canOpen = (service: Service) =>
   service.spec?.isPublic &&
-  (service.spec.type === Service_Spec_Type.WEB ||
-    service.spec.type === Service_Spec_Type.RDP_WEB);
+  (service.spec.type === Service_Spec_Mode.WEB ||
+    service.spec.type === Service_Spec_Mode.RDP_WEB);
 
 export const tokenize = (query: string) =>
   query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -75,7 +76,7 @@ const rankMatch = (service: Service, search: string) => {
 export const filterServices = (
   services: Service[],
   tokens: string[],
-  type?: Service_Spec_Type,
+  type?: Service_Spec_Mode,
 ) => {
   const domain = getDomain();
   const items = type ? services.filter((s) => s.spec?.type === type) : services;

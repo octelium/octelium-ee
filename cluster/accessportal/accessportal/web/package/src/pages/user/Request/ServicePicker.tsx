@@ -1,4 +1,4 @@
-import { Service } from "@/apis/userv1/userv1";
+import { Service } from "@/apis/accessv1/accessv1";
 import { ServiceFilters } from "@/utils/services";
 import ServiceBrowser from "@/components/Discovery/ServiceBrowser";
 import * as React from "react";

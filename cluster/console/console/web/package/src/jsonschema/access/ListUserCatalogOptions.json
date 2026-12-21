@@ -16,7 +16,12 @@
                 "subjectRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "SubjectRef only lists the Catalogs that can be requested for a specific User. If it is the calling User itself, it lists the Catalogs whose audience includes the calling User. Otherwise, it lists the Catalogs that the calling User can request on behalf of others and whose audience includes the subject."
+                    "description": "SubjectRef restricts the result to Catalogs that can be requested for a specific User. If omitted, the result includes Catalogs available only on behalf of others. For the calling User, it lists Catalogs whose audience includes the calling User. Otherwise, it lists the Catalogs that the calling User can request on behalf of others and whose audience includes the subject."
+                },
+                "serviceRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "ServiceRef selects the Catalogs that currently include the Service named or identified by UID, either directly or through its Namespace. The other filters still apply. Membership is checked before pagination. A missing or undiscoverable Service yields an empty list. If a Catalog allows partial Requests, set `serviceRefs` to request just this Service. Otherwise the Request must cover the entire Catalog. Use PreviewRequest to evaluate the chosen scope and access level."
                 }
             },
             "additionalProperties": false,

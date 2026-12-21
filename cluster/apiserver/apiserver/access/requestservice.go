@@ -14,8 +14,8 @@ import (
 
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
-	"github.com/octelium/octelium/apis/main/userv1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
@@ -23,7 +23,7 @@ import (
 )
 
 func (s *ServerUser) ListRequestService(ctx context.Context,
-	req *accessv1.ListRequestServiceOptions) (*userv1.ServiceList, error) {
+	req *accessv1.ListRequestServiceOptions) (*accessv1.ServiceList, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -42,7 +42,7 @@ func (s *ServerUser) ListRequestService(ctx context.Context,
 }
 
 func (s *ServerReviewer) ListRequestService(ctx context.Context,
-	req *accessv1.ListRequestServiceOptions) (*userv1.ServiceList, error) {
+	req *accessv1.ListRequestServiceOptions) (*accessv1.ServiceList, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func getListRequestServiceRequest(ctx context.Context, octeliumC octeliumc.Clien
 }
 
 func listRequestServices(ctx context.Context, octeliumC octeliumc.ClientInterface,
-	item *accessv1.Request, req *accessv1.ListRequestServiceOptions) (*userv1.ServiceList, error) {
+	item *accessv1.Request, req *accessv1.ListRequestServiceOptions) (*accessv1.ServiceList, error) {
 	services, err := accesscmd.GetScopeServices(ctx, octeliumC, item.Status.GetResolvedScope())
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
@@ -91,7 +91,7 @@ func listRequestServices(ctx context.Context, octeliumC octeliumc.ClientInterfac
 
 	query := strings.ToLower(strings.TrimSpace(req.Query))
 
-	var items []*userv1.Service
+	var items []*accessv1.Service
 	for _, svc := range services {
 		itm := toUserService(svc)
 
@@ -104,8 +104,8 @@ func listRequestServices(ctx context.Context, octeliumC octeliumc.ClientInterfac
 
 	items, meta := paginateItems(items, req.Common)
 
-	return &userv1.ServiceList{
-		ApiVersion:       "user/v1",
+	return &accessv1.ServiceList{
+		ApiVersion:       uaccessv1.APIVersion,
 		Kind:             "ServiceList",
 		Items:            items,
 		ListResponseMeta: meta,

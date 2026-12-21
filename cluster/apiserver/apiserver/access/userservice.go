@@ -12,22 +12,23 @@ import (
 	"context"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
-	"github.com/octelium/octelium/apis/main/userv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
-	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/cluster/common/userctx"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/grpcerr"
 )
 
-func (s *ServerUser) ListService(ctx context.Context, req *accessv1.ListUserServiceOptions) (*userv1.ServiceList, error) {
+func (s *ServerUser) ListService(ctx context.Context, req *accessv1.ListUserServiceOptions) (*accessv1.ServiceList, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -44,17 +45,15 @@ func (s *ServerUser) ListService(ctx context.Context, req *accessv1.ListUserServ
 		return nil, err
 	}
 
-	services, _, err := s.getDiscoverableResources(ctx, catalogs)
+	resources, err := s.getDiscoverableResources(ctx, catalogs, false)
 	if err != nil {
 		return nil, err
 	}
 
 	query := strings.ToLower(strings.TrimSpace(req.Query))
 
-	var items []*userv1.Service
-	for _, svc := range services {
-		itm := toUserService(svc)
-
+	var filtered []*corev1.Service
+	for _, svc := range resources.services {
 		if ref := req.NamespaceRef; ref != nil {
 			nsRef := svc.Status.GetNamespaceRef()
 			if (ref.Uid != "" && ref.Uid != nsRef.GetUid()) ||
@@ -63,34 +62,43 @@ func (s *ServerUser) ListService(ctx context.Context, req *accessv1.ListUserServ
 			}
 		}
 
-		if req.Type != userv1.Service_Spec_UNSET && req.Type != itm.Spec.Type {
+		if req.Type != corev1.Service_Spec_MODE_UNSET && req.Type != ucorev1.ToService(svc).GetMode() {
 			continue
 		}
 
-		if query != "" && !matchesQuery(query, itm.Metadata) {
+		if query != "" && !matchesQuery(query, svc.Metadata) {
 			continue
 		}
 
+		filtered = append(filtered, svc)
+	}
+
+	page, meta := paginateItems(filtered, req.Common)
+	var items []*accessv1.Service
+	for _, svc := range page {
+		itm := toUserService(svc)
+		itm.Status.TotalCatalog = resources.catalogCounts[svc.Metadata.Uid]
 		items = append(items, itm)
 	}
 
-	items, meta := paginateItems(items, req.Common)
-
-	return &userv1.ServiceList{
-		ApiVersion:       "user/v1",
+	if err := s.setServiceViewers(ctx, i.User, req.SubjectRef, items, resources.servicesByUID); err != nil {
+		return nil, err
+	}
+	return &accessv1.ServiceList{
+		ApiVersion:       uaccessv1.APIVersion,
 		Kind:             "ServiceList",
 		Items:            items,
 		ListResponseMeta: meta,
 	}, nil
 }
 
-func (s *ServerUser) GetService(ctx context.Context, req *metav1.GetOptions) (*userv1.Service, error) {
+func (s *ServerUser) GetService(ctx context.Context, req *accessv1.GetDiscoveryOptions) (*accessv1.Service, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{
+	if err := apivalidation.CheckGetOptions(&metav1.GetOptions{Uid: req.Uid, Name: req.Name}, &apivalidation.CheckGetOptionsOpts{
 		ParentsMax: 1,
 	}); err != nil {
 		return nil, err
@@ -104,23 +112,28 @@ func (s *ServerUser) GetService(ctx context.Context, req *metav1.GetOptions) (*u
 		return nil, serr.InternalWithErr(err)
 	}
 
+	catalogs, err := s.listSubjectCatalogs(ctx, i.User, req.SubjectRef)
+	if err != nil {
+		return nil, err
+	}
 	if svc != nil {
-		catalogs, err := s.listRequestableCatalogs(ctx, i.User)
-		if err != nil {
-			return nil, err
-		}
-
+		itm := toUserService(svc)
 		for _, catalog := range catalogs {
 			if accesscmd.CatalogMayIncludeService(catalog, svc) {
-				return toUserService(svc), nil
+				itm.Status.TotalCatalog++
 			}
 		}
+		if itm.Status.TotalCatalog > 0 {
+			if err := s.setServiceViewers(ctx, i.User, req.SubjectRef, []*accessv1.Service{itm}, map[string]*corev1.Service{svc.Metadata.Uid: svc}); err != nil {
+				return nil, err
+			}
+			return itm, nil
+		}
 	}
-
 	return nil, grpcutils.NotFound("The Service does not exist")
 }
 
-func (s *ServerUser) ListNamespace(ctx context.Context, req *accessv1.ListUserNamespaceOptions) (*userv1.NamespaceList, error) {
+func (s *ServerUser) ListNamespace(ctx context.Context, req *accessv1.ListUserNamespaceOptions) (*accessv1.NamespaceList, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
@@ -131,16 +144,16 @@ func (s *ServerUser) ListNamespace(ctx context.Context, req *accessv1.ListUserNa
 		return nil, err
 	}
 
-	_, namespaces, err := s.getDiscoverableResources(ctx, catalogs)
+	resources, err := s.getDiscoverableResources(ctx, catalogs, true)
 	if err != nil {
 		return nil, err
 	}
 
 	query := strings.ToLower(strings.TrimSpace(req.Query))
 
-	var items []*userv1.Namespace
-	for _, ns := range namespaces {
-		itm := toUserNamespace(ns)
+	var items []*accessv1.Namespace
+	for _, ns := range resources.namespaces {
+		itm := toUserNamespace(ns, resources.serviceCounts[ns.Metadata.Uid])
 
 		if query != "" && !matchesQuery(query, itm.Metadata) {
 			continue
@@ -151,75 +164,63 @@ func (s *ServerUser) ListNamespace(ctx context.Context, req *accessv1.ListUserNa
 
 	items, meta := paginateItems(items, req.Common)
 
-	return &userv1.NamespaceList{
-		ApiVersion:       "user/v1",
+	return &accessv1.NamespaceList{
+		ApiVersion:       uaccessv1.APIVersion,
 		Kind:             "NamespaceList",
 		Items:            items,
 		ListResponseMeta: meta,
 	}, nil
 }
 
-func (s *ServerUser) GetNamespace(ctx context.Context, req *metav1.GetOptions) (*userv1.Namespace, error) {
+func (s *ServerUser) GetNamespace(ctx context.Context, req *accessv1.GetDiscoveryOptions) (*accessv1.Namespace, error) {
 	i, err := userctx.GetUserCtx(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	if err := apivalidation.CheckGetOptions(req, &apivalidation.CheckGetOptionsOpts{}); err != nil {
+	if err := apivalidation.CheckGetOptions(&metav1.GetOptions{Uid: req.Uid, Name: req.Name}, &apivalidation.CheckGetOptionsOpts{}); err != nil {
 		return nil, err
 	}
 
-	ns, err := s.octeliumC.CoreC().GetNamespace(ctx, apivalidation.GetOptionsToRGetOptions(req))
-	if err != nil {
-		if grpcerr.IsNotFound(err) || grpcerr.IsInvalidArg(err) {
-			return nil, grpcutils.NotFound("The Namespace does not exist")
-		}
-		return nil, serr.InternalWithErr(err)
-	}
-
-	catalogs, err := s.listRequestableCatalogs(ctx, i.User)
+	catalogs, err := s.listSubjectCatalogs(ctx, i.User, req.SubjectRef)
 	if err != nil {
 		return nil, err
 	}
-
-	for _, catalog := range catalogs {
-		if accesscmd.CatalogIncludesNamespace(catalog, ns) {
-			return toUserNamespace(ns), nil
-		}
-	}
-
-	svcList, err := s.octeliumC.CoreC().ListService(ctx, &rmetav1.ListOptions{
-		Filters: []*rmetav1.ListOptions_Filter{
-			urscsrv.FilterFieldEQValStr("status.namespaceRef.uid", ns.Metadata.Uid),
-		},
-	})
+	resources, err := s.getDiscoverableResources(ctx, catalogs, true)
 	if err != nil {
-		return nil, serr.InternalWithErr(err)
+		return nil, err
 	}
-
-	for _, svc := range svcList.Items {
-		for _, catalog := range catalogs {
-			if accesscmd.CatalogMayIncludeService(catalog, svc) {
-				return toUserNamespace(ns), nil
-			}
+	for _, ns := range resources.namespaces {
+		if (req.Uid != "" && ns.Metadata.Uid == req.Uid) || (req.Uid == "" && ns.Metadata.Name == req.Name) {
+			return toUserNamespace(ns, resources.serviceCounts[ns.Metadata.Uid]), nil
 		}
 	}
-
 	return nil, grpcutils.NotFound("The Namespace does not exist")
 }
 
+type discoverableResources struct {
+	services      []*corev1.Service
+	servicesByUID map[string]*corev1.Service
+	namespaces    []*corev1.Namespace
+	catalogCounts map[string]uint32
+	serviceCounts map[string]uint32
+}
+
 func (s *ServerUser) getDiscoverableResources(ctx context.Context,
-	catalogs []*accessv1.Catalog) ([]*corev1.Service, []*corev1.Namespace, error) {
+	catalogs []*accessv1.Catalog, includeNamespaces bool) (*discoverableResources, error) {
+	ret := &discoverableResources{catalogCounts: map[string]uint32{}, serviceCounts: map[string]uint32{}}
 	services := map[string]*corev1.Service{}
 	namespaces := map[string]*corev1.Namespace{}
 
+	resolver := accesscmd.NewCatalogResolver(s.octeliumC)
 	for _, catalog := range catalogs {
-		catalogServices, catalogNamespaces, err := accesscmd.ResolveCatalogResources(ctx, s.octeliumC, catalog)
+		catalogServices, catalogNamespaces, err := resolver.Resolve(ctx, catalog)
 		if err != nil {
-			return nil, nil, serr.InternalWithErr(err)
+			return nil, serr.InternalWithErr(err)
 		}
 
 		for _, svc := range catalogServices {
+			ret.catalogCounts[svc.Metadata.Uid]++
 			services[svc.Metadata.Uid] = svc
 		}
 
@@ -228,12 +229,18 @@ func (s *ServerUser) getDiscoverableResources(ctx context.Context,
 		}
 	}
 
+	ret.servicesByUID = services
 	for _, svc := range services {
+		if !includeNamespaces {
+			ret.services = append(ret.services, svc)
+			continue
+		}
 		ref := svc.Status.GetNamespaceRef()
 		if ref.GetUid() == "" {
 			continue
 		}
 
+		ret.serviceCounts[ref.Uid]++
 		if _, ok := namespaces[ref.Uid]; ok {
 			continue
 		}
@@ -245,31 +252,75 @@ func (s *ServerUser) getDiscoverableResources(ctx context.Context,
 			if grpcerr.IsNotFound(err) {
 				continue
 			}
-			return nil, nil, serr.InternalWithErr(err)
+			return nil, serr.InternalWithErr(err)
 		}
 
 		namespaces[ns.Metadata.Uid] = ns
 	}
 
-	retServices := make([]*corev1.Service, 0, len(services))
-	for _, svc := range services {
-		retServices = append(retServices, svc)
-	}
-
-	sort.Slice(retServices, func(i, j int) bool {
-		return retServices[i].Metadata.Name < retServices[j].Metadata.Name
-	})
-
-	retNamespaces := make([]*corev1.Namespace, 0, len(namespaces))
+	sort.Slice(ret.services, func(i, j int) bool { return ret.services[i].Metadata.Name < ret.services[j].Metadata.Name })
 	for _, ns := range namespaces {
-		retNamespaces = append(retNamespaces, ns)
+		ret.namespaces = append(ret.namespaces, ns)
 	}
+	sort.Slice(ret.namespaces, func(i, j int) bool { return ret.namespaces[i].Metadata.Name < ret.namespaces[j].Metadata.Name })
+	return ret, nil
+}
 
-	sort.Slice(retNamespaces, func(i, j int) bool {
-		return retNamespaces[i].Metadata.Name < retNamespaces[j].Metadata.Name
+func (s *ServerUser) setServiceViewers(ctx context.Context, usr *corev1.User, subject *metav1.ObjectReference,
+	items []*accessv1.Service, services map[string]*corev1.Service) error {
+	if len(items) == 0 || (subject != nil && !accesscmd.IsUserRef(usr, subject)) {
+		return nil
+	}
+	byUID := map[string]*accessv1.Service_Status_Viewer{}
+	byNamespace := map[string][]string{}
+	for _, itm := range items {
+		uid := itm.Metadata.Uid
+		itm.Status.Viewer = &accessv1.Service_Status_Viewer{}
+		byUID[uid] = itm.Status.Viewer
+		svc := services[uid]
+		if ns := svc.GetStatus().GetNamespaceRef().GetUid(); ns != "" && !accesscmd.IsSystemService(svc) {
+			byNamespace[ns] = append(byNamespace[ns], uid)
+		}
+	}
+	now := time.Now()
+	return visitCurrentRequests(ctx, s.octeliumC, usr.Metadata.Uid, func(req *accessv1.Request) {
+		scope := req.GetStatus().GetResolvedScope()
+		seen := map[string]bool{}
+		count := func(uid string) {
+			viewer := byUID[uid]
+			if viewer == nil || seen[uid] {
+				return
+			}
+			seen[uid] = true
+			countServiceRequest(viewer, req, now)
+		}
+		for _, ref := range scope.GetServiceRefs() {
+			count(ref.Uid)
+		}
+		for _, ref := range scope.GetNamespaceRefs() {
+			for _, uid := range byNamespace[ref.Uid] {
+				count(uid)
+			}
+		}
 	})
+}
 
-	return retServices, retNamespaces, nil
+func countServiceRequest(viewer *accessv1.Service_Status_Viewer, req *accessv1.Request, now time.Time) {
+	switch {
+	case accesscmd.IsPending(req):
+		viewer.TotalPendingRequest++
+	case accesscmd.IsAccessActive(req, now):
+		viewer.TotalActiveRequest++
+	case accesscmd.IsApproved(req) && (req.Status.AccessEndsAt == nil || req.Status.AccessEndsAt.AsTime().After(now)):
+		switch req.Status.GetGrant().GetState() {
+		case accessv1.Request_Status_Grant_PROVISIONING:
+			viewer.TotalProvisioningRequest++
+		case accessv1.Request_Status_Grant_SCHEDULED, accessv1.Request_Status_Grant_ACTIVE:
+			if req.Status.GetAccessStartsAt().AsTime().After(now) {
+				viewer.TotalScheduledRequest++
+			}
+		}
+	}
 }
 
 func matchesQuery(query string, md *metav1.Metadata) bool {
@@ -282,9 +333,9 @@ func matchesQuery(query string, md *metav1.Metadata) bool {
 	return false
 }
 
-func toUserNamespace(ns *corev1.Namespace) *userv1.Namespace {
-	return &userv1.Namespace{
-		ApiVersion: "user/v1",
+func toUserNamespace(ns *corev1.Namespace, total uint32) *accessv1.Namespace {
+	return &accessv1.Namespace{
+		ApiVersion: uaccessv1.APIVersion,
 		Kind:       "Namespace",
 		Metadata: &metav1.Metadata{
 			Uid:         ns.Metadata.Uid,
@@ -292,7 +343,7 @@ func toUserNamespace(ns *corev1.Namespace) *userv1.Namespace {
 			DisplayName: ns.Metadata.DisplayName,
 			Description: ns.Metadata.Description,
 		},
-		Spec:   &userv1.Namespace_Spec{},
-		Status: &userv1.Namespace_Status{},
+		Spec:   &accessv1.Namespace_Spec{},
+		Status: &accessv1.Namespace_Status{TotalService: total},
 	}
 }

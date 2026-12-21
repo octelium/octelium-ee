@@ -27,6 +27,7 @@ import { Link, useNavigate, useSearchParams } from "react-router";
 import { twMerge } from "@/lib/utils";
 
 import {
+  invalidateRequestViews,
   useCatalogs,
   useInbox,
   useRequestPreview,
@@ -71,6 +72,7 @@ import { useAppSelector } from "@/utils/hooks";
 import { useUnsavedChanges } from "@/utils/hooks/useUnsavedChanges";
 import { useNow } from "@/utils/time";
 
+import { AccessLevels, CatalogChoices } from "./AccessChoices";
 import CatalogScope from "./CatalogScope";
 import RequestPreviewPanel from "./RequestPreviewPanel";
 import ServicePicker from "./ServicePicker";
@@ -123,9 +125,10 @@ const NewRequest = () => {
   const [tab, setTab] = React.useState<"service" | "catalog">(
     initialSelection?.kind ?? "service",
   );
-  const [subset, setSubset] = React.useState<string[] | undefined>(
-    initialSubset,
-  );
+  const [catalogChoice, setCatalogChoice] = React.useState("");
+  const [scopeChoice, setScopeChoice] = React.useState<
+    string[] | null | undefined
+  >(initialSubset);
   const [selection, setSelection] = React.useState(initialSelection);
   const [requestFor, setRequestFor] = React.useState<"self" | "subject">(
     initialRequestFor,
@@ -139,7 +142,7 @@ const NewRequest = () => {
         : undefined,
   );
   const [deadline, setDeadline] = React.useState<Timestamp>();
-  const [submitOpen, setSubmitOpen] = React.useState(false);
+  const [submitJson, setSubmitJson] = React.useState("");
   const [urgency, setUrgency] = React.useState<AccessP.Request_Spec_Urgency>(
     AccessP.Request_Spec_Urgency.NORMAL,
   );
@@ -150,18 +153,45 @@ const NewRequest = () => {
     requestFor === "subject"
       ? (subject?.userRef?.name ?? "")
       : (status?.user?.metadata?.name ?? "");
-  const catalogsQry = useCatalogs(discoverySubject, !!discoverySubject);
-  const catalogs = catalogsQry.data ?? [];
   const inboxQry = useInbox();
   const canRequestOnBehalf = !!inboxQry.data?.canRequestOnBehalf;
+  const serviceName =
+    selection?.kind === "service" ? selection.name : undefined;
   const serviceQry = useService(
-    selection?.kind === "service" ? selection.name : undefined,
+    discoverySubject ? serviceName : undefined,
+    discoverySubject,
   );
-
+  const service = serviceName ? serviceQry.data : undefined;
+  const serviceRef = service?.metadata
+    ? MetaP.ObjectReference.create({
+        name: service.metadata.name,
+        uid: service.metadata.uid,
+      })
+    : undefined;
+  const catalogsQry = useCatalogs(
+    discoverySubject,
+    !!discoverySubject && (!!serviceRef || selection?.kind === "catalog"),
+    serviceRef,
+  );
+  const catalogs = catalogsQry.data ?? [];
+  const implicitCatalog =
+    serviceName && catalogs.length === 1 && catalogs[0].allowPartialRequests
+      ? catalogs[0]
+      : undefined;
   const selectedCatalog =
     selection?.kind === "catalog"
       ? catalogs.find((c) => c.metadata?.name === selection.name)
-      : undefined;
+      : catalogChoice
+        ? catalogs.find((c) => c.metadata?.name === catalogChoice)
+        : implicitCatalog;
+  const subset =
+    scopeChoice === null
+      ? undefined
+      : (scopeChoice ??
+        (service && selectedCatalog?.allowPartialRequests
+          ? [service.metadata!.name]
+          : undefined));
+  const catalogName = selectedCatalog?.metadata?.name;
 
   const selectionLabel =
     selection?.kind === "service"
@@ -183,7 +213,8 @@ const NewRequest = () => {
       selection?.name !== initialSelection?.name ||
       requestFor !== initialRequestFor ||
       accessLevel !== initialLevel ||
-      subset !== initialSubset ||
+      scopeChoice !== initialSubset ||
+      !!catalogChoice ||
       !!deadline ||
       !!startAt ||
       ticket !== "" ||
@@ -193,45 +224,43 @@ const NewRequest = () => {
   );
 
   const resourceQuery =
-    selection?.kind === "service" ? serviceQry : catalogsQry;
+    serviceName &&
+    (!service || serviceQry.isError || service.apiVersion === "user/v1")
+      ? serviceQry
+      : catalogsQry;
   const selectionError =
-    selection && resourceQuery.isError
-      ? isNotFoundError(resourceQuery.error)
-        ? "This resource is unavailable to you."
-        : "Could not check the selected resource."
-      : selection?.kind === "catalog" &&
-          catalogsQry.isSuccess &&
-          !selectedCatalog
-        ? "This catalog is unavailable for the selected recipient."
-        : undefined;
+    service?.apiVersion === "user/v1"
+      ? "Service choices are unavailable while the cluster is being upgraded."
+      : selection && resourceQuery.isError
+        ? isNotFoundError(resourceQuery.error)
+          ? "This resource is unavailable to you."
+          : "Could not check the selected resource."
+        : selection?.kind === "catalog" &&
+            catalogsQry.isSuccess &&
+            !selectedCatalog
+          ? "This catalog is unavailable for the selected recipient."
+          : service && catalogsQry.isSuccess && !catalogs.length
+            ? "No catalogs include this service for the selected recipient."
+            : undefined;
 
   const buildSpec = (): AccessP.Request_Spec | undefined => {
-    if (!selection) return undefined;
-
-    const resource: AccessP.Request_Spec_Resource =
-      selection.kind === "service"
-        ? AccessP.Request_Spec_Resource.create({
-            type: {
-              oneofKind: "serviceRef",
-              serviceRef: MetaP.ObjectReference.create({
-                name: selection.name,
-              }),
-            },
-          })
-        : AccessP.Request_Spec_Resource.create({
-            type: {
-              oneofKind: "catalog",
-              catalog: AccessP.Request_Spec_Resource_Catalog.create({
-                catalogRef: MetaP.ObjectReference.create({
-                  name: selection.name,
-                }),
-                accessLevel: selectedLevel?.name ?? "",
-                serviceRefs: (subset ?? []).map((name) =>
-                  MetaP.ObjectReference.create({ name }),
-                ),
-              }),
-            },
-          });
+    if (!selection || !selectedCatalog || !selectedLevel || !catalogName)
+      return undefined;
+    const resource = AccessP.Request_Spec_Resource.create({
+      type: {
+        oneofKind: "catalog",
+        catalog: AccessP.Request_Spec_Resource_Catalog.create({
+          catalogRef: { name: catalogName, uid: selectedCatalog.metadata?.uid },
+          accessLevel: selectedLevel.name,
+          serviceRefs: (subset ?? []).map((name) =>
+            MetaP.ObjectReference.create({
+              name,
+              uid: name === serviceRef?.name ? serviceRef.uid : undefined,
+            }),
+          ),
+        }),
+      },
+    });
 
     return AccessP.Request_Spec.create({
       urgency,
@@ -259,20 +288,27 @@ const NewRequest = () => {
     });
   };
 
+  const resetChoices = () => {
+    setCatalogChoice("");
+    setAccessLevel("");
+    setScopeChoice(undefined);
+    setDuration(undefined);
+    setSubmitJson("");
+  };
   const clearSelection = () => {
     setSelection(undefined);
-    setAccessLevel("");
-    setSubset(undefined);
+    resetChoices();
   };
 
   const selectCatalog = (catalog: AccessP.UserCatalog) => {
-    setTab("catalog");
-    setAccessLevel("");
-    setSubset(
-      catalog.allowPartialRequests && selection?.kind === "service"
-        ? [selection.name]
-        : undefined,
-    );
+    resetChoices();
+    if (serviceName) {
+      setCatalogChoice(catalog.metadata!.name);
+      setScopeChoice(
+        catalog.allowPartialRequests ? [service!.metadata!.name] : null,
+      );
+      return;
+    }
     setSelection({
       kind: "catalog",
       name: catalog.metadata!.name,
@@ -293,18 +329,19 @@ const NewRequest = () => {
       ? AccessP.Request_Spec.toJsonString(draftSpec)
       : "";
   const [previewJson] = useDebouncedValue(draftJson, 400, { leading: true });
-  const previewQry = useRequestPreview(previewJson);
+  const previewQry = useRequestPreview(
+    draftJson === previewJson ? previewJson : "",
+  );
   const preview = draftJson === previewJson ? previewQry.data : undefined;
-  const requirements =
-    selection &&
-    (selectedCatalog?.requirements ?? previewQry.data?.requirements);
+  const requirements = selectedCatalog?.requirements ?? preview?.requirements;
   const ticketRequired = !!requirements?.ticket?.isRequired;
   const justificationRequired = !!requirements?.justification?.isRequired;
   const minJustification = requirements?.justification?.minLength ?? 0;
 
   const createMutation = useMutation({
     mutationFn: async () => {
-      if (!draftSpec) throw new Error("Select a resource to request access to");
+      if (!draftSpec || draftJson !== submitJson)
+        throw new Error("Check the updated request before submitting");
       if (requestFor === "subject" && !subject) {
         throw new Error("Select the user who should receive access");
       }
@@ -327,10 +364,8 @@ const NewRequest = () => {
         color: "green",
         message: "Access request submitted",
       });
-      setSubmitOpen(false);
-      queryClient.invalidateQueries({ queryKey: ["user", "listRequest"] });
-      queryClient.invalidateQueries({ queryKey: ["user", "listCatalog"] });
-      queryClient.invalidateQueries({ queryKey: ["user", "getInbox"] });
+      setSubmitJson("");
+      invalidateRequestViews(queryClient);
       unsavedChanges.allowNavigation(() =>
         navigate(`/user/requests/${response.metadata!.name}`),
       );
@@ -369,8 +404,8 @@ const NewRequest = () => {
       return tab === "service" ? "Select a service" : "Select a catalog";
     if (resourceQuery.isPending) return "Checking the selected resource…";
     if (selectionError) return selectionError;
-    if (selectedCatalog && accessLevel && !selectedLevel)
-      return "Choose an available access level";
+    if (!selectedCatalog) return "Choose a catalog to continue";
+    if (!selectedLevel) return "Choose an available access level";
     if (emptySubset)
       return "Select at least one service or choose the entire catalog";
     if (tooLong) return "The justification is too long";
@@ -389,7 +424,13 @@ const NewRequest = () => {
     }
     if (previewJson !== draftJson || previewQry.isFetching)
       return "Checking the request…";
-    if (previewQry.isError) return "Could not check the request.";
+    if (previewQry.isError || !preview) return "Could not check the request.";
+    if (
+      preview.outcome === AccessP.RequestPreview_Outcome.DENIED ||
+      preview.outcome === AccessP.RequestPreview_Outcome.NO_MATCH ||
+      preview.outcome === AccessP.RequestPreview_Outcome.OUTCOME_UNSET
+    )
+      return "Choose another access level or catalog before submitting.";
     if (
       notRequestable ||
       preview?.outcome === AccessP.RequestPreview_Outcome.INCOMPLETE
@@ -508,7 +549,7 @@ const NewRequest = () => {
           </SectionCard>
 
           <SectionCard
-            title="Resource"
+            title="Choose access"
             icon={<ServerCog size={14} strokeWidth={2.25} />}
             actions={
               <>
@@ -554,67 +595,61 @@ const NewRequest = () => {
                   title={selectionError}
                   onRetry={() => resourceQuery.refetch()}
                 />
-              ) : selection?.kind === "service" && serviceQry.data ? (
-                <ServiceRow service={serviceQry.data} selected />
-              ) : tab === "service" ? (
-                <ServicePicker
-                  key={discoverySubject}
-                  subject={discoverySubject}
-                  onChange={(svc) =>
-                    setSelection({
-                      kind: "service",
-                      name: svc.metadata!.name,
-                      label: svc.metadata!.displayName || svc.metadata!.name,
-                    })
-                  }
-                />
+              ) : !selection ? (
+                tab === "service" ? (
+                  <ServicePicker
+                    key={discoverySubject}
+                    subject={discoverySubject}
+                    onChange={(svc) =>
+                      setSelection({
+                        kind: "service",
+                        name: svc.metadata!.name,
+                        label: svc.metadata!.displayName || svc.metadata!.name,
+                      })
+                    }
+                  />
+                ) : (
+                  <CatalogBrowser
+                    key={discoverySubject}
+                    subject={discoverySubject}
+                    onSelect={selectCatalog}
+                  />
+                )
               ) : (
-                <div className="flex flex-col gap-3">
-                  {selectedCatalog ? (
-                    <CatalogScope
-                      catalog={selectedCatalog}
-                      subject={discoverySubject}
-                      fixed={!!extendsName}
-                      subset={subset}
-                      onChange={setSubset}
-                    />
-                  ) : (
-                    <CatalogBrowser
-                      key={discoverySubject}
-                      subject={discoverySubject}
+                <div className="flex min-w-0 flex-col gap-4">
+                  {service && <ServiceRow service={service} selected />}
+                  {service && !selectedCatalog && (
+                    <CatalogChoices
+                      catalogs={catalogs}
                       onSelect={selectCatalog}
                     />
                   )}
-
-                  {(levels.length > 1 || (!!accessLevel && !selectedLevel)) && (
-                    <Field
-                      label="Access level"
-                      description={
-                        selectedLevel?.description ||
-                        "What the access allows once it is approved"
+                  {selectedCatalog && (
+                    <CatalogScope
+                      key={catalogName}
+                      catalog={selectedCatalog}
+                      subject={discoverySubject}
+                      fixed={!!extendsName}
+                      serviceName={service?.metadata?.name}
+                      subset={subset}
+                      onChange={(items) => setScopeChoice(items ?? null)}
+                      onChangeCatalog={
+                        service && catalogs.length > 1
+                          ? resetChoices
+                          : undefined
                       }
-                    >
-                      <SegmentedControl
-                        fullWidth
-                        aria-label="Access level"
-                        disabled={!!extendsName}
-                        value={selectedLevel?.name ?? ""}
-                        orientation={
-                          levels.length > 2 ||
-                          levels.some(
-                            (level) =>
-                              (level.displayName || level.name).length > 15,
-                          )
-                            ? "vertical"
-                            : "horizontal"
-                        }
-                        onChange={setAccessLevel}
-                        data={levels.map((level) => ({
-                          value: level.name,
-                          label: level.displayName || level.name,
-                        }))}
-                      />
-                    </Field>
+                    />
+                  )}
+                  {!!levels.length && (
+                    <AccessLevels
+                      levels={levels}
+                      selected={selectedLevel?.name}
+                      fixed={!!extendsName}
+                      onChange={(level) => {
+                        setAccessLevel(level);
+                        setDuration(undefined);
+                      }}
+                    />
                   )}
 
                   {selectedLevel?.overridesGuardrails && (
@@ -633,10 +668,10 @@ const NewRequest = () => {
                       tone="blue"
                       icon={<ShieldCheck size={13} strokeWidth={2.25} />}
                     >
-                      {selectedLevel.displayName || selectedLevel.name} only
-                      works from sessions signed in at{" "}
-                      {minAALLabel(selectedLevel.minAAL)}. You may need to sign
-                      in again with a stronger method, including from the CLI.
+                      {selectedLevel.displayName || selectedLevel.name} requires
+                      a session signed in at {minAALLabel(selectedLevel.minAAL)}
+                      . You may need to sign in again with a stronger method,
+                      including from the CLI.
                     </Note>
                   )}
                 </div>
@@ -670,6 +705,27 @@ const NewRequest = () => {
                 <p className="text-xs font-normal text-slate-500">
                   Nothing selected yet
                 </p>
+              )}
+              {selectedCatalog && (
+                <div className="mt-2 flex flex-col gap-1 border-t border-slate-200 pt-2 text-xs text-slate-600 [overflow-wrap:anywhere]">
+                  {serviceName && (
+                    <span>
+                      Via {selectedCatalog.metadata?.displayName || catalogName}
+                    </span>
+                  )}
+                  {selectedLevel && (
+                    <span>
+                      Level · {selectedLevel.displayName || selectedLevel.name}
+                    </span>
+                  )}
+                  <span>
+                    {subset
+                      ? subset.length === 1
+                        ? "One selected service"
+                        : subset.length + " selected services"
+                      : "Entire catalog"}
+                  </span>
+                </div>
               )}
               <p className="mt-1 flex flex-wrap items-center gap-x-1.5 text-xs font-normal text-slate-600 [overflow-wrap:anywhere]">
                 <UserRound size={11} aria-hidden className="text-slate-500" />
@@ -780,10 +836,7 @@ const NewRequest = () => {
               />
             )}
 
-            <RequestPreviewPanel
-              preview={selection ? preview : undefined}
-              onPickCatalog={extendsName ? undefined : selectCatalog}
-            />
+            <RequestPreviewPanel preview={selection ? preview : undefined} />
 
             {blocker && !selectionError && (
               <Note icon={<CircleAlert size={13} strokeWidth={2.25} />}>
@@ -807,7 +860,7 @@ const NewRequest = () => {
               leftSection={<Send size={14} strokeWidth={2.25} />}
               disabled={!!blocker}
               loading={createMutation.isPending}
-              onClick={() => setSubmitOpen(true)}
+              onClick={() => setSubmitJson(draftJson)}
             >
               Submit Request
             </Button>
@@ -816,8 +869,8 @@ const NewRequest = () => {
       </div>
 
       <ConfirmDialog
-        opened={submitOpen}
-        onClose={() => setSubmitOpen(false)}
+        opened={!!submitJson && submitJson === draftJson}
+        onClose={() => setSubmitJson("")}
         confirmDisabled={!!blocker}
         onConfirm={() => createMutation.mutate()}
         title="Submit this access request?"
@@ -829,14 +882,24 @@ const NewRequest = () => {
             >
               {selection?.name ?? "—"}
             </SummaryRow>
-            {selectedLevel && selection?.kind === "catalog" && (
+            {serviceName && selectedCatalog && (
+              <SummaryRow label="Catalog">{catalogName}</SummaryRow>
+            )}
+            {selectedLevel && (
               <SummaryRow label="Access level">
                 {selectedLevel.displayName || selectedLevel.name}
               </SummaryRow>
             )}
-            {selection?.kind === "catalog" && (
+            {selectedCatalog && (
               <SummaryRow label="Scope">
                 {subset?.join(", ") || "Entire catalog"}
+              </SummaryRow>
+            )}
+            {!!preview?.resolvedScope?.namespaceRefs.length && (
+              <SummaryRow label="Includes future services in">
+                {preview.resolvedScope.namespaceRefs
+                  .map((ref) => ref.name)
+                  .join(", ")}
               </SummaryRow>
             )}
             {capped && (

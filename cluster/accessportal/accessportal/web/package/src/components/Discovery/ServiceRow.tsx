@@ -1,8 +1,9 @@
-import { Service } from "@/apis/userv1/userv1";
+import { Service } from "@/apis/accessv1/accessv1";
 import { useService } from "@/components/Access/hooks";
 import { ServiceTypeIcon } from "@/components/Access/icons";
 import { twMerge } from "@/lib/utils";
 import {
+  Badge,
   Card,
   CopyButton,
   CopyValue,
@@ -143,7 +144,35 @@ const ServiceRow = (props: {
   const hostname = getServiceHostname(service);
   const [host, ...rest] = hostname.split(".");
   const namespace = service.status?.namespace || namespaceFromName(name);
-  const [expanded, setExpanded] = React.useState(!!selected);
+  const [expanded, setExpanded] = React.useState(false);
+  const viewer = service.status?.viewer;
+  const catalogCount = service.status?.totalCatalog ?? 0;
+  const requestCounts = [
+    {
+      count: viewer?.totalActiveRequest,
+      label: "Active grants",
+      tone: "emerald",
+      group: "active",
+    },
+    {
+      count: viewer?.totalPendingRequest,
+      label: "Pending",
+      tone: "amber",
+      group: "pending",
+    },
+    {
+      count: viewer?.totalScheduledRequest,
+      label: "Scheduled",
+      tone: "blue",
+      group: "all",
+    },
+    {
+      count: viewer?.totalProvisioningRequest,
+      label: "Provisioning",
+      tone: "blue",
+      group: "all",
+    },
+  ] as const;
   const detailsId = React.useId();
   const toggle = () => setExpanded((value) => !value);
 
@@ -247,6 +276,32 @@ const ServiceRow = (props: {
         </ActionIcon>
 
         <ResourceListLabelWrap className="col-start-1 col-end-4 row-start-2 mt-2 @md:col-start-2 @3xl:col-end-3">
+          {catalogCount > 0 && (
+            <Badge>
+              {catalogCount} catalog{catalogCount === 1 ? "" : "s"}
+            </Badge>
+          )}
+          {requestCounts.map(({ count, label, tone, group }) =>
+            count ? (
+              <Link
+                key={label}
+                to={
+                  "/user/requests?" +
+                  new URLSearchParams({
+                    service: name,
+                    serviceUID: metadata?.uid ?? "",
+                    group,
+                  })
+                }
+                className="rounded-md hover:underline focus-visible:ring-2 focus-visible:ring-slate-400"
+                aria-label={label + " for " + name}
+              >
+                <Badge tone={tone}>
+                  {label} · {count}
+                </Badge>
+              </Link>
+            ) : null,
+          )}
           {onSelect && (
             <span className="rounded-md border border-slate-300 bg-white px-2 py-1 text-xs font-semibold leading-none text-slate-800">
               Select

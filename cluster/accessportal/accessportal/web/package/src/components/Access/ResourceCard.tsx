@@ -90,14 +90,14 @@ const CatalogResource = (props: {
   const [showAllServices, setShowAllServices] = React.useState(false);
   const resource = requestResourceLabel(props.request);
   const scope = props.request.status?.resolvedScope;
-  const query = useCatalogs();
+  const query = useCatalogs("", !props.reviewer);
   const servicesQuery = useRequestServices(
     scope ? props.request.metadata?.name : undefined,
     props.reviewer,
   );
-  const catalog = query.data?.find(
-    (item) => item.metadata?.name === resource.name,
-  );
+  const catalog = !props.reviewer
+    ? query.data?.find((item) => item.metadata?.name === resource.name)
+    : undefined;
   const services = servicesQuery.isSuccess
     ? servicesQuery.data
     : (scope?.serviceRefs.map((ref) => ref.name) ?? resource.services);
@@ -196,20 +196,22 @@ const CatalogResource = (props: {
         </div>
       )}
 
-      {!scope && !catalog && !query.isLoading && (
+      {!scope && !catalog && !query.isLoading && !props.reviewer && (
         <Note>
           The contents of this Catalog are not visible to you right now.
         </Note>
       )}
 
       <Note icon={<Layers size={13} strokeWidth={2.25} />}>
-        {isPartial
-          ? props.reviewer
-            ? "Approving this request grants access to the selected Services only."
-            : "An approval grants access to the selected Services only."
-          : props.reviewer
-            ? "Approving this request grants access to every Service listed above."
-            : "An approval grants access to every Service listed above."}
+        {namespaces.length > 0 && isDynamic
+          ? "Access includes eligible services added to these namespaces later."
+          : isPartial
+            ? props.reviewer
+              ? "Approving this request grants access to the selected Services only."
+              : "An approval grants access to the selected Services only."
+            : props.reviewer
+              ? "Approving this request grants access to every Service listed above."
+              : "An approval grants access to every Service listed above."}
       </Note>
 
       <CatalogDetailsDrawer

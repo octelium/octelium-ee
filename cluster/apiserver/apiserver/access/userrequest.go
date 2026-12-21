@@ -151,6 +151,9 @@ func (s *ServerUser) ListRequest(ctx context.Context, req *accessv1.ListUserRequ
 	if req.State != accessv1.Request_Status_State_STATUS_UNKNOWN {
 		filters = append(filters,
 			urscsrv.FilterFieldEQValStr("status.state.status", req.State.String()))
+	} else if req.IsActive {
+		filters = append(filters,
+			urscsrv.FilterFieldEQValStr("status.state.status", accessv1.Request_Status_State_APPROVED.String()))
 	}
 
 	if req.Urgency != accessv1.Request_Spec_URGENCY_UNSET {
@@ -186,7 +189,7 @@ func (s *ServerUser) ListRequest(ctx context.Context, req *accessv1.ListUserRequ
 			svc = nil
 		}
 
-		if svc != nil && serviceRef.Name == "" {
+		if svc != nil {
 			serviceRef = umetav1.GetObjectReference(svc)
 		}
 	}
@@ -200,9 +203,17 @@ func (s *ServerUser) ListRequest(ctx context.Context, req *accessv1.ListUserRequ
 		created, err = listAllRequests(ctx, s.octeliumC,
 			append([]*rmetav1.ListOptions_Filter{urscsrv.FilterStatusUserUID(userUID)}, filters...)...)
 	case accessv1.ListUserRequestOptions_FOR_ME:
-		forMe, err = listAllRequests(ctx, s.octeliumC,
-			append([]*rmetav1.ListOptions_Filter{
-				urscsrv.FilterFieldEQValStr("spec.subject.userRef.uid", userUID)}, filters...)...)
+		filters = append(filters, urscsrv.FilterFieldEQValStr("spec.subject.userRef.uid", userUID))
+		if serviceRef != nil && (serviceRef.Name != "" || serviceRef.Uid != "") {
+			err = visitRequests(ctx, s.octeliumC, 0, func(itm *accessv1.Request) {
+				if requestIncludesService(itm, serviceRef, svc) {
+					forMe = append(forMe, itm)
+				}
+			}, filters...)
+			serviceRef = nil
+		} else {
+			forMe, err = listAllRequests(ctx, s.octeliumC, filters...)
+		}
 	default:
 		created, err = listAllRequests(ctx, s.octeliumC,
 			append([]*rmetav1.ListOptions_Filter{urscsrv.FilterStatusUserUID(userUID)}, filters...)...)

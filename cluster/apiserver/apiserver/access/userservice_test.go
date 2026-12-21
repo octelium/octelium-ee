@@ -11,13 +11,17 @@ package access
 import (
 	"context"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/userv1"
+	"github.com/octelium/octelium/apis/rsc/raccessv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/tests/tstuser"
 	"github.com/octelium/octelium/cluster/common/userctx"
@@ -28,6 +32,7 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -87,7 +92,7 @@ func audienceOf(users ...*tstuser.User) func(spec *accessv1.Catalog_Spec) {
 	}
 }
 
-func serviceNames(items []*userv1.Service) []string {
+func serviceNames(items []*accessv1.Service) []string {
 	ret := []string{}
 	for _, itm := range items {
 		ret = append(ret, itm.Metadata.Name)
@@ -95,7 +100,7 @@ func serviceNames(items []*userv1.Service) []string {
 	return ret
 }
 
-func namespaceNames(items []*userv1.Namespace) []string {
+func namespaceNames(items []*accessv1.Namespace) []string {
 	ret := []string{}
 	for _, itm := range items {
 		ret = append(ret, itm.Metadata.Name)
@@ -181,22 +186,26 @@ func TestUserServiceDiscovery(t *testing.T) {
 			OnBehalf: &accessv1.Catalog_Spec_Audience_OnBehalf{Users: []string{dave.Usr.Metadata.Name}},
 		}
 	})
-	l.newCollectionCatalog(t, []string{cache.Metadata.Name}, nil, func(spec *accessv1.Catalog_Spec) {
+	disabled := l.newCollectionCatalog(t, []string{cache.Metadata.Name}, nil, func(spec *accessv1.Catalog_Spec) {
 		spec.IsDisabled = true
 	})
+	_, err = l.userSrv.ListCatalogService(alice.Ctx(), &accessv1.ListUserCatalogServiceOptions{
+		CatalogRef: umetav1.GetObjectReference(disabled),
+	})
+	assert.True(t, grpcerr.IsNotFound(err))
 
-	listService := func(usr *tstuser.User, req *accessv1.ListUserServiceOptions) *userv1.ServiceList {
+	listService := func(usr *tstuser.User, req *accessv1.ListUserServiceOptions) *accessv1.ServiceList {
 		ret, err := l.userSrv.ListService(usr.Ctx(), req)
 		require.NoError(t, err, "%+v", err)
-		assert.Equal(t, "user/v1", ret.ApiVersion)
+		assert.Equal(t, "access/v1", ret.ApiVersion)
 		assert.Equal(t, "ServiceList", ret.Kind)
 		return ret
 	}
 
-	listNamespace := func(usr *tstuser.User, req *accessv1.ListUserNamespaceOptions) *userv1.NamespaceList {
+	listNamespace := func(usr *tstuser.User, req *accessv1.ListUserNamespaceOptions) *accessv1.NamespaceList {
 		ret, err := l.userSrv.ListNamespace(usr.Ctx(), req)
 		require.NoError(t, err, "%+v", err)
-		assert.Equal(t, "user/v1", ret.ApiVersion)
+		assert.Equal(t, "access/v1", ret.ApiVersion)
 		assert.Equal(t, "NamespaceList", ret.Kind)
 		return ret
 	}
@@ -236,24 +245,24 @@ func TestUserServiceDiscovery(t *testing.T) {
 		assert.Equal(t, uint32(len(tc.namespaces)), nsList.ListResponseMeta.TotalCount)
 
 		for _, name := range tc.services {
-			itm, err := l.userSrv.GetService(tc.usr.Ctx(), &metav1.GetOptions{Name: name})
+			itm, err := l.userSrv.GetService(tc.usr.Ctx(), &accessv1.GetDiscoveryOptions{Name: name})
 			require.NoError(t, err, "%+v", err)
 			assert.Equal(t, name, itm.Metadata.Name)
 		}
 
 		for _, name := range tc.namespaces {
-			itm, err := l.userSrv.GetNamespace(tc.usr.Ctx(), &metav1.GetOptions{Name: name})
+			itm, err := l.userSrv.GetNamespace(tc.usr.Ctx(), &accessv1.GetDiscoveryOptions{Name: name})
 			require.NoError(t, err, "%+v", err)
 			assert.Equal(t, name, itm.Metadata.Name)
 		}
 	}
 
-	_, missingSvcErr := l.userSrv.GetService(alice.Ctx(), &metav1.GetOptions{
+	_, missingSvcErr := l.userSrv.GetService(alice.Ctx(), &accessv1.GetDiscoveryOptions{
 		Name: "missing." + nsA.Metadata.Name,
 	})
 	require.True(t, grpcerr.IsNotFound(missingSvcErr), "%+v", missingSvcErr)
 
-	for _, req := range []*metav1.GetOptions{
+	for _, req := range []*accessv1.GetDiscoveryOptions{
 		{Uid: vutils.UUIDv4()},
 		{Name: cache.Metadata.Name},
 		{Uid: cache.Metadata.Uid},
@@ -264,17 +273,17 @@ func TestUserServiceDiscovery(t *testing.T) {
 		assert.Equal(t, missingSvcErr.Error(), err.Error())
 	}
 
-	itm, err := l.userSrv.GetService(alice.Ctx(), &metav1.GetOptions{Uid: app2.Metadata.Uid})
+	itm, err := l.userSrv.GetService(alice.Ctx(), &accessv1.GetDiscoveryOptions{Uid: app2.Metadata.Uid})
 	require.NoError(t, err)
 	assert.Equal(t, app2.Metadata.Name, itm.Metadata.Name)
 	assert.Equal(t, "Second App", itm.Metadata.DisplayName)
 
-	_, missingNsErr := l.userSrv.GetNamespace(alice.Ctx(), &metav1.GetOptions{
+	_, missingNsErr := l.userSrv.GetNamespace(alice.Ctx(), &accessv1.GetDiscoveryOptions{
 		Name: utilrand.GetRandomStringCanonical(8),
 	})
 	require.True(t, grpcerr.IsNotFound(missingNsErr), "%+v", missingNsErr)
 
-	for _, req := range []*metav1.GetOptions{
+	for _, req := range []*accessv1.GetDiscoveryOptions{
 		{Uid: vutils.UUIDv4()},
 		{Name: nsB.Metadata.Name},
 		{Uid: nsB.Metadata.Uid},
@@ -284,11 +293,11 @@ func TestUserServiceDiscovery(t *testing.T) {
 		assert.Equal(t, missingNsErr.Error(), err.Error())
 	}
 
-	nsItm, err := l.userSrv.GetNamespace(alice.Ctx(), &metav1.GetOptions{Uid: nsShared.Metadata.Uid})
+	nsItm, err := l.userSrv.GetNamespace(alice.Ctx(), &accessv1.GetDiscoveryOptions{Uid: nsShared.Metadata.Uid})
 	require.NoError(t, err)
 	assert.Equal(t, nsShared.Metadata.Name, nsItm.Metadata.Name)
 
-	_, err = l.userSrv.GetNamespace(carol.Ctx(), &metav1.GetOptions{Name: nsA.Metadata.Name})
+	_, err = l.userSrv.GetNamespace(carol.Ctx(), &accessv1.GetDiscoveryOptions{Name: nsA.Metadata.Name})
 	assert.Equal(t, missingNsErr.Error(), err.Error())
 
 	assert.Equal(t, []string{app1.Metadata.Name, app2.Metadata.Name},
@@ -305,7 +314,7 @@ func TestUserServiceDiscovery(t *testing.T) {
 		}).Items))
 	assert.Equal(t, []string{app1.Metadata.Name},
 		serviceNames(listService(alice, &accessv1.ListUserServiceOptions{
-			Type: userv1.Service_Spec_HTTP,
+			Type: corev1.Service_Spec_HTTP,
 		}).Items))
 	assert.Equal(t, []string{app2.Metadata.Name},
 		serviceNames(listService(alice, &accessv1.ListUserServiceOptions{
@@ -360,12 +369,17 @@ func TestUserServiceMatchesUserAPI(t *testing.T) {
 	require.NoError(t, err)
 	require.NotEmpty(t, expected.Status.PrimaryHostname)
 
-	assertSame := func(itm *userv1.Service) {
-		assert.Equal(t, "user/v1", itm.ApiVersion)
+	assertSame := func(itm *accessv1.Service) {
+		assert.Equal(t, "access/v1", itm.ApiVersion)
 		assert.Equal(t, "Service", itm.Kind)
 		assert.True(t, pbutils.IsEqual(expected.Metadata, itm.Metadata), "%v", itm.Metadata)
-		assert.True(t, pbutils.IsEqual(expected.Spec, itm.Spec), "%v", itm.Spec)
-		assert.True(t, pbutils.IsEqual(expected.Status, itm.Status), "%v", itm.Status)
+		assert.Equal(t, expected.Spec.Port, itm.Spec.Port)
+		assert.EqualValues(t, expected.Spec.Type, itm.Spec.Type)
+		assert.Equal(t, expected.Spec.IsTLS, itm.Spec.IsTLS)
+		assert.Equal(t, expected.Spec.IsPublic, itm.Spec.IsPublic)
+		assert.Equal(t, expected.Status.Namespace, itm.Status.Namespace)
+		assert.Equal(t, expected.Status.PrimaryHostname, itm.Status.PrimaryHostname)
+		assert.ElementsMatch(t, expected.Status.Addresses, itm.Status.Addresses)
 		assert.Empty(t, itm.Metadata.Annotations)
 		assert.Empty(t, itm.Metadata.Labels)
 		assert.Empty(t, itm.Metadata.SystemLabels)
@@ -384,7 +398,7 @@ func TestUserServiceMatchesUserAPI(t *testing.T) {
 	require.Len(t, services.Items, 1)
 	assertSame(services.Items[0])
 
-	itm, err := l.userSrv.GetService(usr.Ctx(), &metav1.GetOptions{Name: svc.Metadata.Name})
+	itm, err := l.userSrv.GetService(usr.Ctx(), &accessv1.GetDiscoveryOptions{Name: svc.Metadata.Name})
 	require.NoError(t, err)
 	assertSame(itm)
 
@@ -416,6 +430,170 @@ func TestUserServiceLookupFailure(t *testing.T) {
 		},
 	})
 
-	_, err := srv.GetService(ctx, &metav1.GetOptions{Name: "svc.default"})
+	_, err := srv.GetService(ctx, &accessv1.GetDiscoveryOptions{Name: "svc.default"})
 	assert.True(t, grpcerr.IsInternal(err), "%+v", err)
+}
+
+func TestServiceRequestDiscovery(t *testing.T) {
+	l := newLifecycleTest(t)
+	user := l.newUser(t)
+	delegate := l.newUser(t)
+	ns := l.newNamespace(t)
+	db := l.newNamespacedService(t, "db", ns, corev1.Service_Spec_POSTGRES, nil)
+	cache := l.newNamespacedService(t, "cache", ns, corev1.Service_Spec_TCP, nil)
+	catalog := l.newCollectionCatalog(t, []string{db.Metadata.Name, cache.Metadata.Name}, nil, func(spec *accessv1.Catalog_Spec) {
+		audienceOf(user)(spec)
+		spec.Audience.OnBehalf = &accessv1.Catalog_Spec_Audience_OnBehalf{Users: []string{delegate.Usr.Metadata.Name}}
+		spec.AllowPartialRequests = true
+	})
+	dynamic := l.newCollectionCatalog(t, nil, []string{ns.Metadata.Name}, func(spec *accessv1.Catalog_Spec) {
+		audienceOf(user)(spec)
+		spec.Membership = accessv1.Catalog_Spec_DYNAMIC
+	})
+	specFor := func(svc *corev1.Service) *accessv1.Request_Spec {
+		spec := catalogRequestSpec(umetav1.GetObjectReference(catalog))
+		spec.Resource.GetCatalog().ServiceRefs = []*metav1.ObjectReference{umetav1.GetObjectReference(svc)}
+		return spec
+	}
+	active, err := l.userSrv.CreateRequest(user.Ctx(), &accessv1.Request{Metadata: &metav1.Metadata{}, Spec: specFor(cache)})
+	require.NoError(t, err)
+	l.setApproved(t, active)
+	_, err = l.userSrv.CreateRequest(user.Ctx(), &accessv1.Request{Metadata: &metav1.Metadata{}, Spec: specFor(db)})
+	require.NoError(t, err)
+	subject := umetav1.GetObjectReference(user.Usr)
+	services, err := l.userSrv.ListService(user.Ctx(), &accessv1.ListUserServiceOptions{SubjectRef: subject})
+	require.NoError(t, err)
+	require.Len(t, services.Items, 2)
+	for _, item := range services.Items {
+		require.NotNil(t, item.Status.Viewer)
+		assert.EqualValues(t, 2, item.Status.TotalCatalog)
+		assert.Equal(t, item.Metadata.Uid == cache.Metadata.Uid, item.Status.Viewer.TotalActiveRequest == 1)
+		assert.Equal(t, item.Metadata.Uid == db.Metadata.Uid, item.Status.Viewer.TotalPendingRequest == 1)
+		got, err := l.userSrv.GetService(user.Ctx(), &accessv1.GetDiscoveryOptions{Uid: item.Metadata.Uid, SubjectRef: subject})
+		require.NoError(t, err)
+		assert.True(t, pbutils.IsEqual(item, got))
+	}
+	namespace, err := l.userSrv.GetNamespace(user.Ctx(), &accessv1.GetDiscoveryOptions{Name: ns.Metadata.Name, SubjectRef: subject})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, namespace.Status.TotalService)
+	catalogs, err := l.userSrv.ListCatalog(user.Ctx(), &accessv1.ListUserCatalogOptions{ServiceRef: umetav1.GetObjectReference(db), Common: &metav1.CommonListOptions{ItemsPerPage: 1}})
+	require.NoError(t, err)
+	assert.EqualValues(t, 2, catalogs.ListResponseMeta.TotalCount)
+	require.Len(t, catalogs.Items, 1)
+	assert.True(t, catalogs.Items[0].Viewer.CanRequestForSelf)
+	got, err := l.userSrv.GetService(delegate.Ctx(), &accessv1.GetDiscoveryOptions{Name: db.Metadata.Name, SubjectRef: subject})
+	require.NoError(t, err)
+	assert.Nil(t, got.Status.Viewer)
+	assert.EqualValues(t, 1, got.Status.TotalCatalog)
+	_, err = l.userSrv.GetService(delegate.Ctx(), &accessv1.GetDiscoveryOptions{Name: db.Metadata.Name, SubjectRef: umetav1.GetObjectReference(delegate.Usr)})
+	assert.True(t, grpcerr.IsNotFound(err))
+	preview, err := l.userSrv.PreviewRequest(user.Ctx(), &accessv1.Request{Spec: specFor(db)})
+	require.NoError(t, err)
+	require.Len(t, preview.ExistingRequests, 2)
+	for _, existing := range preview.ExistingRequests {
+		assert.Equal(t, existing.RequestRef.Uid == active.Metadata.Uid, existing.IsActive)
+		assert.Equal(t, existing.RequestRef.Uid != active.Metadata.Uid, existing.CoversRequestedScope)
+	}
+	delegated := specFor(db)
+	delegated.Subject = &accessv1.Request_Spec_Subject{Type: &accessv1.Request_Spec_Subject_UserRef{UserRef: subject}}
+	preview, err = l.userSrv.PreviewRequest(delegate.Ctx(), &accessv1.Request{Spec: delegated})
+	require.NoError(t, err)
+	require.NotNil(t, preview.ResolvedScope)
+	assert.Empty(t, preview.ExistingRequests)
+
+	members, err := l.userSrv.ListCatalogService(delegate.Ctx(), &accessv1.ListUserCatalogServiceOptions{
+		CatalogRef: umetav1.GetObjectReference(catalog),
+		SubjectRef: subject,
+	})
+	require.NoError(t, err)
+	require.Len(t, members.Items, 2)
+	for _, item := range members.Items {
+		assert.Nil(t, item.Status.Viewer)
+		assert.Zero(t, item.Status.TotalCatalog)
+	}
+	_, err = l.userSrv.ListCatalogService(delegate.Ctx(), &accessv1.ListUserCatalogServiceOptions{
+		CatalogRef: umetav1.GetObjectReference(catalog),
+		SubjectRef: umetav1.GetObjectReference(delegate.Usr),
+	})
+	assert.True(t, grpcerr.IsNotFound(err))
+
+	grant, err := l.userSrv.CreateRequest(user.Ctx(), &accessv1.Request{
+		Metadata: &metav1.Metadata{},
+		Spec:     catalogRequestSpec(umetav1.GetObjectReference(dynamic)),
+	})
+	require.NoError(t, err)
+	l.setApproved(t, grant)
+	added := l.newNamespacedService(t, "added", ns, corev1.Service_Spec_TCP, nil)
+	services, err = l.userSrv.ListService(user.Ctx(), &accessv1.ListUserServiceOptions{SubjectRef: subject})
+	require.NoError(t, err)
+	require.Len(t, services.Items, 3)
+	for _, item := range services.Items {
+		switch item.Metadata.Uid {
+		case cache.Metadata.Uid:
+			assert.EqualValues(t, 2, item.Status.Viewer.TotalActiveRequest)
+		case db.Metadata.Uid:
+			assert.EqualValues(t, 1, item.Status.Viewer.TotalActiveRequest)
+			assert.EqualValues(t, 1, item.Status.Viewer.TotalPendingRequest)
+		case added.Metadata.Uid:
+			assert.EqualValues(t, 1, item.Status.Viewer.TotalActiveRequest)
+			assert.EqualValues(t, 1, item.Status.TotalCatalog)
+		}
+	}
+	requests, err := l.userSrv.ListRequest(user.Ctx(), &accessv1.ListUserRequestOptions{
+		ServiceRef: umetav1.GetObjectReference(added),
+		Relation:   accessv1.ListUserRequestOptions_FOR_ME,
+		IsActive:   true,
+	})
+	require.NoError(t, err)
+	require.Len(t, requests.Items, 1)
+	assert.Equal(t, grant.Metadata.Uid, requests.Items[0].Metadata.Uid)
+}
+
+func TestServiceRequestWindow(t *testing.T) {
+	now := time.Now()
+	viewer := &accessv1.Service_Status_Viewer{}
+	req := &accessv1.Request{Status: &accessv1.Request_Status{
+		State:          &accessv1.Request_Status_State{Status: accessv1.Request_Status_State_APPROVED},
+		AccessStartsAt: pbutils.Timestamp(now.Add(time.Hour)),
+		AccessEndsAt:   pbutils.Timestamp(now.Add(2 * time.Hour)),
+		Grant:          &accessv1.Request_Status_Grant{State: accessv1.Request_Status_Grant_PROVISIONING},
+	}}
+	countServiceRequest(viewer, req, now)
+	req.Status.Grant.State = accessv1.Request_Status_Grant_SCHEDULED
+	countServiceRequest(viewer, req, now)
+	countServiceRequest(viewer, req, now.Add(time.Hour))
+	countServiceRequest(viewer, req, now.Add(2*time.Hour))
+	req.Status.Grant.State = accessv1.Request_Status_Grant_FAILED
+	countServiceRequest(viewer, req, now.Add(time.Hour))
+	assert.EqualValues(t, 1, viewer.TotalScheduledRequest)
+	assert.EqualValues(t, 1, viewer.TotalProvisioningRequest)
+	assert.EqualValues(t, 1, viewer.TotalActiveRequest)
+}
+
+type pagedRequestClient struct {
+	octeliumc.ClientInterface
+	raccessv1.ResourceServiceClient
+}
+
+func (c *pagedRequestClient) AccessC() raccessv1.ResourceServiceClient {
+	return c
+}
+
+func (c *pagedRequestClient) ListRequest(ctx context.Context, req *rmetav1.ListOptions,
+	opts ...grpc.CallOption) (*accessv1.RequestList, error) {
+	ret := &accessv1.RequestList{ListResponseMeta: &metav1.ListResponseMeta{HasMore: req.Page < maxListPages}}
+	for i := uint32(0); i < req.ItemsPerPage; i++ {
+		uid := strconv.Itoa(int(req.Page*req.ItemsPerPage + i))
+		ret.Items = append(ret.Items, &accessv1.Request{Metadata: &metav1.Metadata{Uid: uid}})
+	}
+	return ret, nil
+}
+
+func TestVisitCurrentRequests(t *testing.T) {
+	var count int
+	err := visitCurrentRequests(t.Context(), &pagedRequestClient{}, vutils.UUIDv4(), func(req *accessv1.Request) {
+		count++
+	})
+	require.NoError(t, err)
+	assert.Equal(t, (maxListPages+1)*listPageSize, count)
 }

@@ -12,6 +12,7 @@ import {
   SearchInput,
   SkeletonRows,
 } from "@/ui";
+import { useAppSelector } from "@/utils/hooks";
 import { matches, tokenize } from "@/utils/services";
 import { Button } from "@mantine/core";
 import { Layers, PanelRightOpen } from "lucide-react";
@@ -29,6 +30,9 @@ const CatalogBrowser = (props: {
 }) => {
   const { subject, onSelect } = props;
   const navigate = useNavigate();
+  const self = useAppSelector(
+    (state) => state.settings.status?.user?.metadata?.name,
+  );
   const catalogs = useCatalogs(subject, !!subject);
   const [query, setQuery] = React.useState("");
   const [page, setPage] = React.useState(1);
@@ -140,12 +144,14 @@ const CatalogBrowser = (props: {
                       {accessLevels.length > 1 && (
                         <Badge>{accessLevels.length} access levels</Badge>
                       )}
-                      {viewer?.activeRequestRef ? (
-                        <Badge tone="emerald">Active</Badge>
-                      ) : (
-                        viewer?.pendingRequestRef && (
-                          <Badge tone="amber">Pending</Badge>
-                        )
+                      {catalog.allowPartialRequests && (
+                        <Badge>Partial requests</Badge>
+                      )}
+                      {self === subject && viewer?.activeRequestRef && (
+                        <Badge tone="emerald">Active grant</Badge>
+                      )}
+                      {self === subject && viewer?.pendingRequestRef && (
+                        <Badge tone="amber">Pending request</Badge>
                       )}
                     </span>
                   </span>
