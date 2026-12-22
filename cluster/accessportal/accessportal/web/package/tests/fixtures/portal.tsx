@@ -507,6 +507,11 @@ stub(getUserClient(), "updateRequest", (value: AccessP.Request) => {
 });
 stub(getUserClient(), "createRequest", (value: AccessP.Request) => {
   if (params.has("failCreate")) throw new RpcError("Submission failed", "UNAVAILABLE");
+  if (params.has("authenticate")) {
+    throw new RpcError("Submission denied", "PERMISSION_DENIED", {
+      "x-octelium-authenticate": params.get("authenticate")!,
+    });
+  }
   const created = AccessP.Request.clone(value);
   created.metadata!.name = "created-request";
   myRequests.push(created);

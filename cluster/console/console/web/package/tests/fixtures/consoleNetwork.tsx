@@ -6,6 +6,7 @@ import {
   GetClusterInfoResponse,
   GetLicenseResponse,
 } from "@/apis/enterprisev1/enterprisev1";
+import AuthenticateDialog from "@/components/AuthenticateDialog";
 import { DashboardControls } from "@/components/Dashboard/components";
 import {
   AutoRefreshContext,
@@ -22,11 +23,12 @@ import { queryClient } from "@/utils";
 import * as clients from "@/utils/client";
 import { onQueryError, queryRetryDelay, retryQuery } from "@/utils/queryPolicy";
 import { rpcErrorCode } from "@/utils/rpcError";
-import { MantineProvider } from "@mantine/core";
+import { Drawer, MantineProvider } from "@mantine/core";
 import { RpcError } from "@protobuf-ts/runtime-rpc";
 import {
   QueryClientProvider,
   focusManager,
+  useMutation,
   useQuery,
 } from "@tanstack/react-query";
 import React from "react";
@@ -246,6 +248,32 @@ const Picker = () => {
   );
 };
 
+const Authenticate = () => {
+  const [opened, setOpened] = React.useState(true);
+  const deny = async () => {
+    record("denied");
+    throw new RpcError("Fixture failure", "PERMISSION_DENIED", {
+      "x-octelium-authenticate": params.get("path")!,
+    });
+  };
+  const query = useQuery({
+    queryKey: ["denied"],
+    queryFn: deny,
+    refetchOnWindowFocus: false,
+  });
+  const mutation = useMutation({ mutationFn: deny });
+  return (
+    <>
+      <output>{query.status}</output>
+      <Drawer opened={opened} onClose={() => setOpened(false)} title="Edit">
+        <input aria-label="Name" />
+        <button onClick={() => mutation.mutate()}>Save</button>
+      </Drawer>
+      <AuthenticateDialog />
+    </>
+  );
+};
+
 if (scenario === "dashboard") {
   queryClient.setQueryDefaults(["old-dashboard"], {
     meta: { dashboard: true },
@@ -272,6 +300,8 @@ const content =
     <RangeFixture />
   ) : scenario === "picker" ? (
     <Picker />
+  ) : scenario === "authenticate" ? (
+    <Authenticate />
   ) : (
     <div>Network fixture</div>
   );

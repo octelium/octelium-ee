@@ -1272,6 +1272,42 @@ for (const [name, browserType] of Object.entries({ chromium, firefox })) {
       assert.equal(create.request.spec.duration.type.minutes, 30);
     });
 
+    it("asks for an Authenticator without losing the denied submission", async () => {
+      const path = "/authenticators/authenticate?octelium_step_up=FIDO";
+      await context.route("**/authenticators/**", (route) =>
+        route.fulfill({ contentType: "text/html", body: "Authenticate" }),
+      );
+      await load("/user/new", { authenticate: path });
+      await page.getByRole("button", { name: /Database/ }).click();
+      await page.getByRole("textbox", { name: /Justification/ }).fill("Retry this request");
+      await page.getByRole("button", { name: "Submit Request", exact: true }).click();
+      const submit = page.getByRole("dialog", { name: "Submit this access request?", exact: true });
+      const identity = page.getByRole("dialog", { name: "Verify your identity", exact: true });
+      const send = submit.getByRole("button", { name: "Submit request", exact: true });
+
+      await send.click();
+      await identity.waitFor();
+      await page.keyboard.press("Escape");
+      await identity.waitFor({ state: "detached" });
+      assert.equal(await submit.isVisible(), true);
+
+      await send.click();
+      await identity.getByText(/You need to use one of your Authenticators/).click();
+      await page.keyboard.press("Escape");
+      await identity.waitFor({ state: "detached" });
+      assert.equal(await submit.isVisible(), true);
+
+      await send.click();
+      const [popup] = await Promise.all([
+        context.waitForEvent("page"),
+        identity.getByRole("button", { name: "Continue", exact: true }).click(),
+      ]);
+      await popup.waitForURL(`**${path}`);
+      await identity.waitFor({ state: "detached" });
+      assert.equal(await submit.isVisible(), true);
+      assert.equal(await page.getByRole("textbox", { name: /Justification/, includeHidden: true }).inputValue(), "Retry this request");
+    });
+
     it("keeps a failed submission protected", async () => {
       await load("/user/new", { failCreate: "1" });
       await page.getByRole("button", { name: /Database/ }).click();

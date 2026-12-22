@@ -1,5 +1,6 @@
 import { AgentDockHost } from "@/components/AgentDock";
 import { AgentProvider } from "@/components/AgentDock/provider";
+import AuthenticateDialog from "@/components/AuthenticateDialog";
 import { CommandPaletteProvider } from "@/components/CommandPalette";
 import { useTrackVisits } from "@/components/CommandPalette/track";
 import { AppErrorBoundary } from "@/components/ErrorBoundary";
@@ -85,6 +86,7 @@ export default function Root() {
         </ConsoleShell>
 
         <AgentDockHost />
+        <AuthenticateDialog />
       </div>
     </ShellProviders>
   );

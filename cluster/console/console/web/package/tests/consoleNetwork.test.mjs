@@ -216,6 +216,59 @@ describe("Console network regressions", () => {
     assert.equal(reloads, 1);
   });
 
+  it("asks for an Authenticator over an open form and keeps its input", async () => {
+    const path = "/authenticators/authenticate?octelium_step_up=FIDO";
+    await context.route("**/authenticators/**", (route) =>
+      route.fulfill({ contentType: "text/html", body: "Authenticate" }),
+    );
+    await load("authenticate", { path });
+    const dialog = page.getByRole("dialog", {
+      name: "Verify your identity",
+      exact: true,
+    });
+    const form = page.getByRole("dialog", { name: "Edit", exact: true });
+    const denied = async () =>
+      (await calls()).filter((call) => call.name === "denied").length;
+
+    await dialog.waitFor();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    await page.evaluate(() =>
+      window.network.queryClient.refetchQueries({ queryKey: ["denied"] }),
+    );
+    assert.equal(await denied(), 2);
+    assert.equal(await dialog.count(), 0);
+
+    await form.getByRole("textbox", { name: "Name" }).fill("Unsaved name");
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await dialog.waitFor();
+    await dialog.getByText(/You need to use one of your Authenticators/).click();
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await form.isVisible(), true);
+
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    const [popup] = await Promise.all([
+      context.waitForEvent("page"),
+      dialog.getByRole("button", { name: "Continue", exact: true }).click(),
+    ]);
+    await popup.waitForURL(`**${path}`);
+    await dialog.waitFor({ state: "detached" });
+    assert.equal(await denied(), 4);
+    await page.evaluate(() => window.network.setFocused(false));
+    assert.equal(await denied(), 4);
+    await page.evaluate(() => window.network.setFocused(true));
+    await page.waitForFunction(
+      () =>
+        window.network.calls.filter((call) => call.name === "denied").length ===
+        5,
+    );
+    assert.equal(
+      await form.getByRole("textbox", { name: "Name" }).inputValue(),
+      "Unsaved name",
+    );
+  });
+
   it("refreshes stale non-polled reads on focus without bursting dashboard polling", async () => {
     await load("focus");
     await settled();

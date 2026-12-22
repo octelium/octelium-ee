@@ -3,6 +3,7 @@ import type { RpcError } from "@protobuf-ts/runtime-rpc";
 
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 import { notifications } from "@mantine/notifications";
+import { onMutationDenied, onQueryDenied } from "./authenticate";
 import { onQueryError, queryRetryDelay, retryQuery } from "./queryPolicy";
 
 export function isDev(): boolean {
@@ -14,8 +15,18 @@ export const onError = (err: RpcError) => {
 };
 
 export const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: onQueryError }),
-  mutationCache: new MutationCache({ onError: onQueryError }),
+  queryCache: new QueryCache({
+    onError: (error) => {
+      onQueryError(error);
+      onQueryDenied(error);
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (error) => {
+      onQueryError(error);
+      onMutationDenied(error);
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30000,
@@ -57,6 +68,11 @@ export const getDomain = (): string => {
 
   return __domain;
 };
+
+export const getAuthenticatorURL = (path: string): string =>
+  isDev()
+    ? `${window.location.origin}${path}`
+    : `https://${getDomain()}${path}`;
 
 export function randomStringLowerCase(n: number): string {
   const characters = "abcdefghijklmnopqrstuvwxyz0123456789";

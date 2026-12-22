@@ -2,6 +2,7 @@ const isDevVal = import.meta.env.MODE === "development";
 
 import { MutationCache, QueryCache, QueryClient } from "@tanstack/react-query";
 
+import { onMutationDenied, onQueryDenied } from "./authenticate";
 import { onQueryError, queryRetryDelay, retryQuery } from "./queryPolicy";
 
 export function isDev(): boolean {
@@ -9,8 +10,18 @@ export function isDev(): boolean {
 }
 
 export const queryClient = new QueryClient({
-  queryCache: new QueryCache({ onError: onQueryError }),
-  mutationCache: new MutationCache({ onError: onQueryError }),
+  queryCache: new QueryCache({
+    onError: (error) => {
+      onQueryError(error);
+      onQueryDenied(error);
+    },
+  }),
+  mutationCache: new MutationCache({
+    onError: (error) => {
+      onQueryError(error);
+      onMutationDenied(error);
+    },
+  }),
   defaultOptions: {
     queries: {
       staleTime: 30000,
@@ -40,6 +51,11 @@ export const getDomain = (): string => {
 
   return __domain;
 };
+
+export const getAuthenticatorURL = (path: string): string =>
+  isDev()
+    ? `${window.location.origin}${path}`
+    : `https://${getDomain()}${path}`;
 
 import * as AccessP from "@/apis/accessv1/accessv1";
 import * as CoreP from "@/apis/corev1/corev1";
