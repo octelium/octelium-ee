@@ -2,7 +2,6 @@ import * as Yaml from "js-yaml";
 import { loadYAML } from "./yaml";
 import { listConfigs } from "./config";
 import { listNotifications } from "./notification";
-import { listRisk } from "./risk";
 
 import * as AccessP from "../../apis/accessv1/accessv1";
 import * as CordiumP from "../../apis/cordiumv1/cordiumv1";
@@ -12,6 +11,7 @@ import * as MetaPB from "../../apis/metav1/metav1";
 import * as RiskP from "../../apis/riskv1/riskv1";
 import * as VisibilityCoreP from "../../apis/visibilityv1/core/vcorev1";
 import * as VisibilityAccessP from "../../apis/visibilityv1/access/vaccessv1";
+import * as VisibilityRiskP from "../../apis/visibilityv1/risk/vriskv1";
 import * as VisibilityCordiumP from "../../apis/visibilityv1/cordium/vcordiumv1";
 import * as VisibilityEnterpriseP from "../../apis/visibilityv1/enterprise/venterprisev1";
 
@@ -41,6 +41,7 @@ import {
   getClientRisk,
   getClientVisibilityCore,
   getClientVisibilityAccess,
+  getClientVisibilityRisk,
   getClientVisibilityCordium,
   getClientVisibilityEnterprise,
 } from "../client";
@@ -464,6 +465,7 @@ export const getPBResourceListFromAPI = (api: API) =>
     .with("enterprise", () => VisibilityEnterpriseP)
     .with("access", () => VisibilityAccessP)
     .with("cordium", () => VisibilityCordiumP)
+    .with("risk", () => VisibilityRiskP)
     .otherwise(() => undefined);
 
 export const getClient = (api: API) =>
@@ -496,6 +498,7 @@ export const getClientResourceList = (api: API) =>
     .with("enterprise", () => getClientVisibilityEnterprise())
     .with("access", () => getClientVisibilityAccess())
     .with("cordium", () => getClientVisibilityCordium())
+    .with("risk", () => getClientVisibilityRisk())
     .otherwise(() => undefined);
 
 export const getClientResourceListP = (api: API) =>
@@ -504,6 +507,7 @@ export const getClientResourceListP = (api: API) =>
     .with("enterprise", () => VisibilityEnterpriseP)
     .with("access", () => VisibilityAccessP)
     .with("cordium", () => VisibilityCordiumP)
+    .with("risk", () => VisibilityRiskP)
     .otherwise(() => undefined);
 
 type AnyClient = Record<string, (...args: any[]) => any>;
@@ -511,19 +515,16 @@ type AnyMessageType = Record<string, (...args: any[]) => any>;
 
 export const isClientListQuery = (api: API, kind: string) =>
   (api === "core" && kind === "Config") ||
-  (api === "enterprise" && kind === "Notification") ||
-  api === "risk";
+  (api === "enterprise" && kind === "Notification");
 
 export const getListOptionsPB = (api: API, kind: string): AnyMessageType =>
   api === "core" && kind === "Config"
     ? CoreP.ListConfigOptions as unknown as AnyMessageType
     : api === "enterprise" && kind === "Notification"
       ? EnterpriseP.ListNotificationOptions as unknown as AnyMessageType
-      : (
-          (api === "risk"
-            ? RiskP
-            : getClientResourceListP(api)) as unknown as Record<string, AnyMessageType>
-        )[`List${kind}Options`];
+      : (getClientResourceListP(api) as unknown as Record<string, AnyMessageType>)[
+          `List${kind}Options`
+        ];
 
 export const listResourcesPB = (
   api: API,
@@ -533,11 +534,9 @@ export const listResourcesPB = (
 ) =>
   api === "core" && kind === "Config"
     ? listConfigs(req as CoreP.ListConfigOptions, options)
-    : api === "risk"
-      ? listRisk(kind, req as RiskP.ListDetectionRuleOptions, options)
-      : api === "enterprise" && kind === "Notification"
-        ? listNotifications(req as EnterpriseP.ListNotificationOptions, options)
-        : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
+    : api === "enterprise" && kind === "Notification"
+      ? listNotifications(req as EnterpriseP.ListNotificationOptions, options)
+      : (getClientResourceList(api) as unknown as AnyClient)[`list${kind}`](req, options);
 
 const getResourceFromListPB = async (
   api: API,

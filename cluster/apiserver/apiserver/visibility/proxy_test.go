@@ -17,6 +17,7 @@ import (
 	"github.com/octelium/octelium/apis/main/cordiumv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vaccessv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcordiumv1"
@@ -24,6 +25,7 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vllmv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetricsv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -78,6 +80,7 @@ func TestVisibilityProxy(t *testing.T) {
 	resourceEnterprise := &ServerResourceEnterprise{enterpriseC: venterprisev1.NewResourceServiceClient(conn)}
 	resourceAccess := &ServerResourceAccess{accessC: vaccessv1.NewResourceServiceClient(conn)}
 	resourceCordium := &ServerResourceCordium{cordiumC: vcordiumv1.NewResourceServiceClient(conn)}
+	resourceRisk := &ServerResourceRisk{riskC: vriskv1.NewResourceServiceClient(conn), detectionC: vriskv1.NewResourceServiceClient(conn)}
 
 	cases := []visibilityProxyTest{
 		newVisibilityProxyTest(visibilityv1.AccessLogService_ListAccessLog_FullMethodName, accessLog.ListAccessLog, &visibilityv1.ListAccessLogRequest{}, &visibilityv1.ListAccessLogResponse{}),
@@ -204,6 +207,20 @@ func TestVisibilityProxy(t *testing.T) {
 		newVisibilityProxyTest(venterprisev1.ResourceService_ListDirectoryProviderUser_FullMethodName, resourceEnterprise.ListDirectoryProviderUser, &venterprisev1.ListDirectoryProviderUserOptions{}, &enterprisev1.DirectoryProviderUserList{}),
 		newVisibilityProxyTest(venterprisev1.ResourceService_ListDirectoryProviderGroup_FullMethodName, resourceEnterprise.ListDirectoryProviderGroup, &venterprisev1.ListDirectoryProviderGroupOptions{}, &enterprisev1.DirectoryProviderGroupList{}),
 		newVisibilityProxyTest(venterprisev1.ResourceService_ListDeviceManager_FullMethodName, resourceEnterprise.ListDeviceManager, &venterprisev1.ListDeviceManagerOptions{}, &enterprisev1.DeviceManagerList{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetDetectionRuleSummary_FullMethodName, resourceRisk.GetDetectionRuleSummary, &vriskv1.GetDetectionRuleSummaryRequest{}, &vriskv1.GetDetectionRuleSummaryResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetDetectionSummary_FullMethodName, resourceRisk.GetDetectionSummary, &vriskv1.GetDetectionSummaryRequest{}, &vriskv1.GetDetectionSummaryResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetEntityRiskSummary_FullMethodName, resourceRisk.GetEntityRiskSummary, &vriskv1.GetEntityRiskSummaryRequest{}, &vriskv1.GetEntityRiskSummaryResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetResponsePolicySummary_FullMethodName, resourceRisk.GetResponsePolicySummary, &vriskv1.GetResponsePolicySummaryRequest{}, &vriskv1.GetResponsePolicySummaryResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetResponseActionSummary_FullMethodName, resourceRisk.GetResponseActionSummary, &vriskv1.GetResponseActionSummaryRequest{}, &vriskv1.GetResponseActionSummaryResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListDetectionRule_FullMethodName, resourceRisk.ListDetectionRule, &vriskv1.ListDetectionRuleOptions{}, &riskv1.DetectionRuleList{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListDetection_FullMethodName, resourceRisk.ListDetection, &vriskv1.ListDetectionOptions{}, &riskv1.DetectionList{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListEntityRisk_FullMethodName, resourceRisk.ListEntityRisk, &vriskv1.ListEntityRiskOptions{}, &riskv1.EntityRiskList{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListResponsePolicy_FullMethodName, resourceRisk.ListResponsePolicy, &vriskv1.ListResponsePolicyOptions{}, &riskv1.ResponsePolicyList{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListResponseAction_FullMethodName, resourceRisk.ListResponseAction, &vriskv1.ListResponseActionOptions{}, &riskv1.ResponseActionList{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetDetectionDataPoint_FullMethodName, resourceRisk.GetDetectionDataPoint, &vriskv1.GetDetectionDataPointRequest{}, &vriskv1.GetDataPointResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListDetectionTop_FullMethodName, resourceRisk.ListDetectionTop, &vriskv1.ListDetectionTopRequest{}, &vriskv1.ListDetectionTopResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_GetResponseActionDataPoint_FullMethodName, resourceRisk.GetResponseActionDataPoint, &vriskv1.GetResponseActionDataPointRequest{}, &vriskv1.GetDataPointResponse{}),
+		newVisibilityProxyTest(vriskv1.ResourceService_ListResponseActionTop_FullMethodName, resourceRisk.ListResponseActionTop, &vriskv1.ListResponseActionTopRequest{}, &vriskv1.ListResponseActionTopResponse{}),
 	}
 	for _, tt := range cases {
 		t.Run(tt.method, func(t *testing.T) {
@@ -249,4 +266,40 @@ func TestVisibilityProxyErrorDetails(t *testing.T) {
 	srv := &ServerMetric{c: vmetricsv1.NewMetricsServiceClient(conn)}
 	_, err = srv.QueryMetrics(t.Context(), &vmetricsv1.QueryMetricsRequest{})
 	assert.Equal(t, original.Proto(), status.Convert(err).Proto())
+}
+
+func TestVisibilityRiskRouting(t *testing.T) {
+	newConn := func(name string, calls map[string]string) *visibilityClientConn {
+		return &visibilityClientConn{invoke: func(ctx context.Context, method string, req, res any) error {
+			calls[method] = name
+			return nil
+		}}
+	}
+
+	calls := make(map[string]string)
+	srv := &ServerResourceRisk{
+		riskC:      vriskv1.NewResourceServiceClient(newConn("rscstore", calls)),
+		detectionC: vriskv1.NewResourceServiceClient(newConn("riskman", calls)),
+	}
+
+	for _, method := range vriskv1.ResourceService_ServiceDesc.Methods {
+		_, err := method.Handler(srv, t.Context(), func(any) error { return nil }, nil)
+		require.Nil(t, err, "%s", method.MethodName)
+	}
+
+	want := make(map[string]string)
+	for _, method := range vriskv1.ResourceService_ServiceDesc.Methods {
+		want["/"+vriskv1.ResourceService_ServiceDesc.ServiceName+"/"+method.MethodName] = "rscstore"
+	}
+	for _, method := range []string{
+		vriskv1.ResourceService_GetDetectionSummary_FullMethodName,
+		vriskv1.ResourceService_GetEntityRiskSummary_FullMethodName,
+		vriskv1.ResourceService_ListDetection_FullMethodName,
+		vriskv1.ResourceService_ListEntityRisk_FullMethodName,
+		vriskv1.ResourceService_GetDetectionDataPoint_FullMethodName,
+		vriskv1.ResourceService_ListDetectionTop_FullMethodName,
+	} {
+		want[method] = "riskman"
+	}
+	assert.Equal(t, want, calls)
 }

@@ -1,5 +1,6 @@
 import { Duration } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import { ListDetectionOptions } from "@/apis/visibilityv1/risk/vriskv1";
 import {
   HeroStat,
   MutedValue,
@@ -16,12 +17,14 @@ import { Button } from "@mantine/core";
 import {
   AlertTriangle,
   BellRing,
+  ChartColumn,
   CirclePause,
   Crosshair,
   Filter,
   Gauge,
   Siren,
 } from "lucide-react";
+import * as React from "react";
 import { Link } from "react-router";
 import {
   getDefaultBaseScore,
@@ -43,6 +46,8 @@ import {
   getRuleKind,
   ruleDetails,
 } from "./rules";
+
+const Quality = React.lazy(() => import("./Quality"));
 
 export const findRuleState = (
   status: RiskP.GetStatusResponse | undefined,
@@ -146,7 +151,7 @@ const RuleHero = (props: {
 
 const RecentDetections = (props: { item: RiskP.DetectionRule }) => {
   const query = useDetections(
-    RiskP.ListDetectionOptions.create({
+    ListDetectionOptions.create({
       detectionRuleRef: getResourceRef(props.item),
       common: { itemsPerPage: 20 },
     }),
@@ -352,6 +357,20 @@ export const MainInfo = (props: {
         label: "Detections",
         icon: Siren,
         content: <RecentDetections item={item} />,
+      },
+      {
+        value: "quality",
+        label: "Last 14 days",
+        icon: ChartColumn,
+        content: (
+          <React.Suspense
+            fallback={
+              <div className="m-4 h-40 motion-safe:animate-pulse rounded-lg bg-slate-100" />
+            }
+          >
+            <Quality item={item} />
+          </React.Suspense>
+        ),
       },
     ],
   };

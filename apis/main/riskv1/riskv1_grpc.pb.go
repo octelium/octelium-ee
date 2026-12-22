@@ -38,7 +38,6 @@ const (
 	MainService_GetDetection_FullMethodName              = "/octelium.api.main.risk.v1.MainService/GetDetection"
 	MainService_ListDetection_FullMethodName             = "/octelium.api.main.risk.v1.MainService/ListDetection"
 	MainService_ListDetectionEvent_FullMethodName        = "/octelium.api.main.risk.v1.MainService/ListDetectionEvent"
-	MainService_GetDetectionSummary_FullMethodName       = "/octelium.api.main.risk.v1.MainService/GetDetectionSummary"
 	MainService_TriageDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/TriageDetection"
 	MainService_CreateDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/CreateDetection"
 	MainService_GetEntityRisk_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetEntityRisk"
@@ -98,9 +97,6 @@ type MainServiceClient interface {
 	// ListDetectionEvent lists the Events of a Detection together with their
 	// logs
 	ListDetectionEvent(ctx context.Context, in *ListDetectionEventOptions, opts ...grpc.CallOption) (*EventList, error)
-	// GetDetectionSummary returns aggregated statistics about the Detections
-	// that were first matched within a time range
-	GetDetectionSummary(ctx context.Context, in *GetDetectionSummaryRequest, opts ...grpc.CallOption) (*GetDetectionSummaryResponse, error)
 	// TriageDetection updates the triage of one or more Detections. Either all
 	// of the Detections are updated or none of them.
 	TriageDetection(ctx context.Context, in *TriageDetectionRequest, opts ...grpc.CallOption) (*TriageDetectionResponse, error)
@@ -254,16 +250,6 @@ func (c *mainServiceClient) ListDetectionEvent(ctx context.Context, in *ListDete
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(EventList)
 	err := c.cc.Invoke(ctx, MainService_ListDetectionEvent_FullMethodName, in, out, cOpts...)
-	if err != nil {
-		return nil, err
-	}
-	return out, nil
-}
-
-func (c *mainServiceClient) GetDetectionSummary(ctx context.Context, in *GetDetectionSummaryRequest, opts ...grpc.CallOption) (*GetDetectionSummaryResponse, error) {
-	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	out := new(GetDetectionSummaryResponse)
-	err := c.cc.Invoke(ctx, MainService_GetDetectionSummary_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -489,9 +475,6 @@ type MainServiceServer interface {
 	// ListDetectionEvent lists the Events of a Detection together with their
 	// logs
 	ListDetectionEvent(context.Context, *ListDetectionEventOptions) (*EventList, error)
-	// GetDetectionSummary returns aggregated statistics about the Detections
-	// that were first matched within a time range
-	GetDetectionSummary(context.Context, *GetDetectionSummaryRequest) (*GetDetectionSummaryResponse, error)
 	// TriageDetection updates the triage of one or more Detections. Either all
 	// of the Detections are updated or none of them.
 	TriageDetection(context.Context, *TriageDetectionRequest) (*TriageDetectionResponse, error)
@@ -580,9 +563,6 @@ func (UnimplementedMainServiceServer) ListDetection(context.Context, *ListDetect
 }
 func (UnimplementedMainServiceServer) ListDetectionEvent(context.Context, *ListDetectionEventOptions) (*EventList, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionEvent not implemented")
-}
-func (UnimplementedMainServiceServer) GetDetectionSummary(context.Context, *GetDetectionSummaryRequest) (*GetDetectionSummaryResponse, error) {
-	return nil, status.Errorf(codes.Unimplemented, "method GetDetectionSummary not implemented")
 }
 func (UnimplementedMainServiceServer) TriageDetection(context.Context, *TriageDetectionRequest) (*TriageDetectionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method TriageDetection not implemented")
@@ -835,24 +815,6 @@ func _MainService_ListDetectionEvent_Handler(srv interface{}, ctx context.Contex
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MainServiceServer).ListDetectionEvent(ctx, req.(*ListDetectionEventOptions))
-	}
-	return interceptor(ctx, in, info, handler)
-}
-
-func _MainService_GetDetectionSummary_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
-	in := new(GetDetectionSummaryRequest)
-	if err := dec(in); err != nil {
-		return nil, err
-	}
-	if interceptor == nil {
-		return srv.(MainServiceServer).GetDetectionSummary(ctx, in)
-	}
-	info := &grpc.UnaryServerInfo{
-		Server:     srv,
-		FullMethod: MainService_GetDetectionSummary_FullMethodName,
-	}
-	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
-		return srv.(MainServiceServer).GetDetectionSummary(ctx, req.(*GetDetectionSummaryRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1227,10 +1189,6 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListDetectionEvent",
 			Handler:    _MainService_ListDetectionEvent_Handler,
-		},
-		{
-			MethodName: "GetDetectionSummary",
-			Handler:    _MainService_GetDetectionSummary_Handler,
 		},
 		{
 			MethodName: "TriageDetection",

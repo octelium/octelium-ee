@@ -28,6 +28,26 @@ func NewRiskV1(octeliumC octeliumc.ClientInterface) *RiskV1Watcher {
 	}
 }
 
+func (c *RiskV1Watcher) DetectionRule(
+	ctx context.Context,
+	opts *watchers.Opts,
+	onCreate func(ctx context.Context, item *riskv1.DetectionRule) error,
+	onUpdate func(ctx context.Context, new, old *riskv1.DetectionRule) error,
+	onDelete func(ctx context.Context, item *riskv1.DetectionRule) error,
+) error {
+	return runWatcherRiskV1(ctx, c.octeliumC, opts, uriskv1.KindDetectionRule, onCreate, onUpdate, onDelete)
+}
+
+func (c *RiskV1Watcher) ResponsePolicy(
+	ctx context.Context,
+	opts *watchers.Opts,
+	onCreate func(ctx context.Context, item *riskv1.ResponsePolicy) error,
+	onUpdate func(ctx context.Context, new, old *riskv1.ResponsePolicy) error,
+	onDelete func(ctx context.Context, item *riskv1.ResponsePolicy) error,
+) error {
+	return runWatcherRiskV1(ctx, c.octeliumC, opts, uriskv1.KindResponsePolicy, onCreate, onUpdate, onDelete)
+}
+
 func (c *RiskV1Watcher) ResponseAction(
 	ctx context.Context,
 	opts *watchers.Opts,

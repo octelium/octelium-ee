@@ -168,6 +168,8 @@ func TestRespond(t *testing.T) {
 		assert.Equal(t, usr.Metadata.Uid, action.Status.UserRef.Uid)
 		assert.Equal(t, uid, action.Spec.DetectionRef.Uid)
 		assert.Equal(t, policy.Metadata.ResourceVersion, action.Status.ResponsePolicyRef.ResourceVersion)
+		assert.Equal(t, det.item.Status.DetectionRuleRef.Uid, action.Status.DetectionRuleRef.Uid)
+		assert.Equal(t, det.item.Status.Severity, action.Status.Severity)
 		assert.True(t, strings.HasPrefix(action.Metadata.Name, policy.Metadata.Name+"-"))
 	}
 	restrictName := getActionName(policy.Metadata.Name, uid, policy.Metadata.Uid, riskutils.EffectKindRestrictAccess)

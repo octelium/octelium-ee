@@ -15,6 +15,7 @@ import (
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
@@ -768,4 +769,98 @@ func (c *fakeDetectionC) GetDetection(ctx context.Context,
 			ClosedAt: c.closedAt,
 		},
 	}, nil
+}
+
+type fakeDetectionItemsC struct {
+	riskv1.MainServiceClient
+	items []*riskv1.Detection
+}
+
+func (c *fakeDetectionItemsC) GetDetection(ctx context.Context,
+	req *metav1.GetOptions, opts ...grpc.CallOption) (*riskv1.Detection, error) {
+	for _, item := range c.items {
+		if item.Metadata.Uid == req.Uid || (req.Uid == "" && item.Metadata.Name == req.Name) {
+			return item, nil
+		}
+	}
+
+	return nil, grpcutils.NotFound("Not found")
+}
+
+func TestCreateResponseActionDetection(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	ruleRef := &metav1.ObjectReference{
+		ApiVersion: uriskv1.APIVersion, Kind: uriskv1.KindDetectionRule, Uid: "uid-rule", Name: "rule", ResourceVersion: "v1",
+	}
+	srv := &Server{
+		octeliumC: tst.C.OcteliumC,
+		c: &fakeDetectionItemsC{
+			items: []*riskv1.Detection{
+				{
+					ApiVersion: uriskv1.APIVersion,
+					Kind:       uriskv1.KindDetection,
+					Metadata:   &metav1.Metadata{Uid: "uid-det", Name: "det"},
+					Status:     &riskv1.Detection_Status{DetectionRuleRef: ruleRef, Severity: riskv1.Severity_HIGH},
+				},
+				{
+					ApiVersion: uriskv1.APIVersion,
+					Kind:       uriskv1.KindDetection,
+					Metadata:   &metav1.Metadata{Uid: "uid-manual", Name: "manual"},
+					Status:     &riskv1.Detection_Status{Severity: riskv1.Severity_LOW},
+				},
+			},
+		},
+	}
+
+	usr, err := tst.C.OcteliumC.CoreC().CreateUser(ctx, &corev1.User{
+		Metadata: &metav1.Metadata{
+			Name: utilrand.GetRandomStringCanonical(8),
+		},
+		Spec: &corev1.User_Spec{
+			Type: corev1.User_Spec_HUMAN,
+		},
+		Status: &corev1.User_Status{},
+	})
+	require.Nil(t, err)
+
+	create := func(detectionRef *metav1.ObjectReference) (*riskv1.ResponseAction, error) {
+		return srv.CreateResponseAction(ctx, &riskv1.ResponseAction{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: &riskv1.ResponseAction_Spec{
+				EntityRef:    &metav1.ObjectReference{Kind: ucorev1.KindUser, Name: usr.Metadata.Name},
+				DetectionRef: detectionRef,
+				Effect:       newRestrictEffect(),
+			},
+		})
+	}
+
+	item, err := create(&metav1.ObjectReference{Name: "det"})
+	require.Nil(t, err, "%+v", err)
+	assert.Equal(t, "uid-det", item.Spec.DetectionRef.Uid)
+	assert.Equal(t, "uid-rule", item.Status.DetectionRuleRef.Uid)
+	assert.Empty(t, item.Status.DetectionRuleRef.ResourceVersion)
+	assert.Equal(t, riskv1.Severity_HIGH, item.Status.Severity)
+	assert.Equal(t, "v1", ruleRef.ResourceVersion)
+
+	item, err = create(&metav1.ObjectReference{Name: "manual"})
+	require.Nil(t, err, "%+v", err)
+	assert.Nil(t, item.Status.DetectionRuleRef)
+	assert.Equal(t, riskv1.Severity_LOW, item.Status.Severity)
+
+	item, err = create(nil)
+	require.Nil(t, err, "%+v", err)
+	assert.Nil(t, item.Status.DetectionRuleRef)
+	assert.Equal(t, riskv1.Severity_SEVERITY_UNSET, item.Status.Severity)
+
+	_, err = create(&metav1.ObjectReference{Name: "missing"})
+	assert.True(t, grpcerr.IsInvalidArg(err))
 }

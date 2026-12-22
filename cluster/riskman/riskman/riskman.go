@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
@@ -191,6 +192,9 @@ func (s *Server) initGRPC(ctx context.Context) error {
 	grpcSrv := grpc.NewServer(cred)
 
 	riskv1.RegisterMainServiceServer(grpcSrv, &srvMain{
+		s: s,
+	})
+	vriskv1.RegisterResourceServiceServer(grpcSrv, &srvVisibility{
 		s: s,
 	})
 	criskv1.RegisterDetectionWatchServiceServer(grpcSrv, &srvDetectionWatch{

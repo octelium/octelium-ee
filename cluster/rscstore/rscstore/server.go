@@ -28,10 +28,12 @@ import (
 	"github.com/octelium/octelium/apis/main/cordiumv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vaccessv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcordiumv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcorev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
@@ -131,6 +133,10 @@ func (s *Server) Run(ctx context.Context) error {
 		return err
 	}
 
+	if err := s.validateRiskReconcileKinds(); err != nil {
+		return err
+	}
+
 	if err := s.validateCordiumReconcileKinds(); err != nil {
 		return err
 	}
@@ -199,6 +205,10 @@ func (s *Server) initGRPC(ctx context.Context) error {
 	})
 
 	vaccessv1.RegisterResourceServiceServer(grpcSrv, &srvAccess{
+		s: s,
+	})
+
+	vriskv1.RegisterResourceServiceServer(grpcSrv, &srvRisk{
 		s: s,
 	})
 
@@ -681,6 +691,41 @@ func (s *Server) setResources(ctx context.Context) error {
 		}, func(ctx context.Context, new, old *accessv1.IntegrationBinding) error {
 			return s.updateResource(ctx, new, old)
 		}, func(ctx context.Context, item *accessv1.IntegrationBinding) error {
+			return s.removeResource(ctx, item)
+		}); err != nil {
+		return err
+	}
+
+	wr := watchersee.NewRiskV1(s.octeliumC)
+
+	if err := wr.DetectionRule(ctx, nil,
+		func(ctx context.Context, item *riskv1.DetectionRule) error {
+			return s.insertResource(ctx, item)
+		}, func(ctx context.Context, new, old *riskv1.DetectionRule) error {
+			return s.updateResource(ctx, new, old)
+		}, func(ctx context.Context, item *riskv1.DetectionRule) error {
+			return s.removeResource(ctx, item)
+		}); err != nil {
+		return err
+	}
+
+	if err := wr.ResponsePolicy(ctx, nil,
+		func(ctx context.Context, item *riskv1.ResponsePolicy) error {
+			return s.insertResource(ctx, item)
+		}, func(ctx context.Context, new, old *riskv1.ResponsePolicy) error {
+			return s.updateResource(ctx, new, old)
+		}, func(ctx context.Context, item *riskv1.ResponsePolicy) error {
+			return s.removeResource(ctx, item)
+		}); err != nil {
+		return err
+	}
+
+	if err := wr.ResponseAction(ctx, nil,
+		func(ctx context.Context, item *riskv1.ResponseAction) error {
+			return s.insertResource(ctx, item)
+		}, func(ctx context.Context, new, old *riskv1.ResponseAction) error {
+			return s.updateResource(ctx, new, old)
+		}, func(ctx context.Context, item *riskv1.ResponseAction) error {
 			return s.removeResource(ctx, item)
 		}); err != nil {
 		return err

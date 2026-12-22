@@ -18,18 +18,22 @@ import (
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/ucordiumv1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/cluster/caccessv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/cordiumv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vaccessv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcordiumv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcorev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
+	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 )
 
@@ -2032,4 +2036,221 @@ func toCordiumRegionList(lst *corev1.RegionList) *cordiumv1.RegionList {
 	}
 
 	return ret
+}
+
+type srvRisk struct {
+	s *Server
+	vriskv1.UnimplementedResourceServiceServer
+}
+
+func (s *srvRisk) GetDetectionRuleSummary(ctx context.Context, req *vriskv1.GetDetectionRuleSummaryRequest) (*vriskv1.GetDetectionRuleSummaryResponse, error) {
+	return s.s.getSummaryRiskDetectionRule(ctx, req)
+}
+
+func (s *srvRisk) GetResponsePolicySummary(ctx context.Context, req *vriskv1.GetResponsePolicySummaryRequest) (*vriskv1.GetResponsePolicySummaryResponse, error) {
+	return s.s.getSummaryRiskResponsePolicy(ctx, req)
+}
+
+func (s *srvRisk) GetResponseActionSummary(ctx context.Context, req *vriskv1.GetResponseActionSummaryRequest) (*vriskv1.GetResponseActionSummaryResponse, error) {
+	return s.s.getSummaryRiskResponseAction(ctx, req)
+}
+
+func (s *srvRisk) GetResponseActionDataPoint(ctx context.Context, req *vriskv1.GetResponseActionDataPointRequest) (*vriskv1.GetDataPointResponse, error) {
+	return s.s.getResponseActionDataPoint(ctx, req)
+}
+
+func (s *srvRisk) ListResponseActionTop(ctx context.Context, req *vriskv1.ListResponseActionTopRequest) (*vriskv1.ListResponseActionTopResponse, error) {
+	return s.s.listResponseActionTop(ctx, req)
+}
+
+func (s *srvRisk) ListDetectionRule(ctx context.Context, req *vriskv1.ListDetectionRuleOptions) (*riskv1.DetectionRuleList, error) {
+
+	doListReq := &doListReq{
+		api:     uriskv1.API,
+		version: uriskv1.Version,
+		kind:    uriskv1.KindDetectionRule,
+		common:  req.Common,
+	}
+
+	if req.IsDisabled {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecIsDisabled).IsTrue())
+	}
+
+	if req.IsEnabled {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecIsDisabled).IsNotTrue())
+	}
+
+	if req.Type != vriskv1.ListDetectionRuleOptions_TYPE_UNSET {
+		key, err := getDetectionRuleTypeKey(req.Type)
+		if err != nil {
+			return nil, err
+		}
+
+		doListReq.filters = append(doListReq.filters, goqu.L(fmt.Sprintf(`list_contains(%s, ?)`, colSpecKeys), key))
+	}
+
+	if req.Severity != riskv1.Severity_SEVERITY_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecSeverity).Eq(req.Severity.String()))
+	}
+
+	if req.Target != riskv1.EntityRisk_KIND_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecRiskTarget).Eq(req.Target.String()))
+	}
+
+	if req.HasNoTarget {
+		doListReq.filters = append(doListReq.filters, goqu.L(getDetectionRuleNoTargetExpr()))
+	}
+
+	if req.MitreTechniqueID != "" {
+		filter, err := getMitreTechniqueFilter(req.MitreTechniqueID)
+		if err != nil {
+			return nil, err
+		}
+
+		doListReq.filters = append(doListReq.filters, filter)
+	}
+
+	if req.HasNoMitreTechnique {
+		doListReq.filters = append(doListReq.filters, goqu.L(getDetectionRuleNoMitreTechniqueExpr()))
+	}
+
+	itemList, err := s.s.doList(ctx, doListReq)
+	if err != nil {
+		return nil, err
+	}
+
+	return itemList.(*riskv1.DetectionRuleList), nil
+}
+
+func (s *srvRisk) ListResponsePolicy(ctx context.Context, req *vriskv1.ListResponsePolicyOptions) (*riskv1.ResponsePolicyList, error) {
+
+	doListReq := &doListReq{
+		api:     uriskv1.API,
+		version: uriskv1.Version,
+		kind:    uriskv1.KindResponsePolicy,
+		common:  req.Common,
+	}
+
+	if req.IsDisabled {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecIsDisabled).IsTrue())
+	}
+
+	if req.IsEnabled {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecIsDisabled).IsNotTrue())
+	}
+
+	if req.Mode != riskv1.ResponsePolicy_Spec_MODE_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecMode).Eq(req.Mode.String()))
+	}
+
+	if req.Target != riskv1.EntityRisk_KIND_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecTarget).Eq(req.Target.String()))
+	}
+
+	if req.EffectType != vriskv1.EffectType_EFFECT_TYPE_UNSET {
+		key, err := getEffectTypeKey(req.EffectType)
+		if err != nil {
+			return nil, err
+		}
+
+		doListReq.filters = append(doListReq.filters, goqu.L(getResponsePolicyEffectExpr(key)))
+	}
+
+	if req.DetectionRuleRef != nil {
+		filter, err := getResponsePolicyDetectionRuleFilter(req.DetectionRuleRef)
+		if err != nil {
+			return nil, err
+		}
+
+		doListReq.filters = append(doListReq.filters, filter)
+	}
+
+	itemList, err := s.s.doList(ctx, doListReq)
+	if err != nil {
+		return nil, err
+	}
+
+	return itemList.(*riskv1.ResponsePolicyList), nil
+}
+
+func (s *srvRisk) ListResponseAction(ctx context.Context, req *vriskv1.ListResponseActionOptions) (*riskv1.ResponseActionList, error) {
+
+	doListReq := &doListReq{
+		api:     uriskv1.API,
+		version: uriskv1.Version,
+		kind:    uriskv1.KindResponseAction,
+		common:  req.Common,
+		orderBy: getResponseActionOrderByExpr(req.OrderBy),
+	}
+	var err error
+
+	doListReq.filters, err = getAccessRefFilters([]*accessRefFilter{
+		{ref: req.UserRef, pth: "status.userRef"},
+		{ref: req.SessionRef, pth: "spec.entityRef"},
+		{ref: req.ResponsePolicyRef, pth: "status.responsePolicyRef"},
+		{ref: req.DetectionRef, pth: "spec.detectionRef"},
+		{ref: req.DetectionRuleRef, pth: "status.detectionRuleRef"},
+		{ref: req.CreatorRef, pth: "status.creatorRef"},
+		{ref: req.ApproverRef, pth: "status.approval.userRef"},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if req.SessionRef != nil {
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecEntityKind).Eq(ucorev1.KindSession))
+	}
+
+	if req.State != riskv1.ResponseAction_Status_STATE_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(colStatusState).Eq(req.State.String()))
+	}
+
+	if req.EffectType != vriskv1.EffectType_EFFECT_TYPE_UNSET {
+		key, err := getEffectTypeKey(req.EffectType)
+		if err != nil {
+			return nil, err
+		}
+
+		doListReq.filters = append(doListReq.filters, goqu.L(fmt.Sprintf(`list_contains(%s, ?)`, colSpecEffectKeys), key))
+	}
+
+	if req.Target != riskv1.EntityRisk_KIND_UNSET {
+		kind, err := getEntityKind(req.Target)
+		if err != nil {
+			return nil, err
+		}
+
+		doListReq.filters = append(doListReq.filters, goqu.L(colSpecEntityKind).Eq(kind))
+	}
+
+	switch req.Origin {
+	case vriskv1.ListResponseActionOptions_ORIGIN_UNSET:
+	case vriskv1.ListResponseActionOptions_RESPONSE_POLICY:
+		doListReq.filters = append(doListReq.filters, goqu.L(colResponsePolicyUID).IsNotNull())
+	case vriskv1.ListResponseActionOptions_USER:
+		doListReq.filters = append(doListReq.filters, goqu.L(colResponsePolicyUID).IsNull())
+	default:
+		return nil, grpcutils.InvalidArg("Invalid origin")
+	}
+
+	if req.Severity != riskv1.Severity_SEVERITY_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(colStatusSeverity).Eq(req.Severity.String()))
+	}
+
+	if req.WasApplied {
+		doListReq.filters = append(doListReq.filters, goqu.L(colStatusAppliedAt).IsNotNull())
+	}
+
+	if req.IsApprovalExpiringSoon {
+		now := time.Now().UTC()
+		doListReq.filters = append(doListReq.filters, goqu.L(getResponseActionApprovalExpiringSoonExpr(),
+			now, now.Add(getDurationOr(req.ExpiringWithin, responseActionApprovalExpiringSoonDuration))))
+	}
+
+	itemList, err := s.s.doList(ctx, doListReq)
+	if err != nil {
+		return nil, err
+	}
+
+	return itemList.(*riskv1.ResponseActionList), nil
 }

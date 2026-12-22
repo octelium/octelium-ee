@@ -488,6 +488,23 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Status.Decision",
                     "additionalProperties": false,
                     "description": "Reversion is the decision that reverted the ResponseAction, if any."
+                },
+                "detectionRuleRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "DetectionRuleRef is the reference of the DetectionRule of the Detection that the ResponseAction responds to, if any."
+                },
+                "severity": {
+                    "enum": [
+                        "SEVERITY_UNSET",
+                        "LOW",
+                        "MEDIUM",
+                        "HIGH",
+                        "CRITICAL"
+                    ],
+                    "type": "string",
+                    "title": "Severity",
+                    "description": "Severity is the impact of a Detection if it is a real threat. It also sets the range and the default value of the base score of the Detection."
                 }
             },
             "additionalProperties": false,

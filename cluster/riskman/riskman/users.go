@@ -70,7 +70,8 @@ func (s *Server) syncUsers(ctx context.Context) error {
 		return err
 	}
 
-	stmt, err := tx.PrepareContext(ctx, `INSERT INTO dim_user (uid, name, type, groups) VALUES (?, ?, ?, ?)`)
+	stmt, err := tx.PrepareContext(ctx,
+		`INSERT INTO dim_user (uid, name, type, groups, display_name, pic_url) VALUES (?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return err
 	}
@@ -83,7 +84,8 @@ func (s *Server) syncUsers(ctx context.Context) error {
 		}
 
 		if _, err := stmt.ExecContext(ctx,
-			usr.Metadata.Uid, usr.Metadata.Name, int32(usr.GetSpec().GetType()), groups); err != nil {
+			usr.Metadata.Uid, usr.Metadata.Name, int32(usr.GetSpec().GetType()), groups,
+			nullStr(usr.Metadata.DisplayName), nullStr(usr.Metadata.PicURL)); err != nil {
 			return err
 		}
 	}

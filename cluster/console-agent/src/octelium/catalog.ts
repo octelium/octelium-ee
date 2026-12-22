@@ -33,6 +33,8 @@ const packageDescriptions: Record<string, string> = {
     "Enterprise resources (e.g. CollectorExporters, Certificates, DNSProviders, DirectoryProviders, SecretStores, DeviceManagers), Policy evaluation and the Cluster lifecycle (version, upgrades, license)",
   "access.v1":
     "Just-in-time access: Catalogs, access Policies, access Requests and their Reviews",
+  "risk.v1":
+    "Risk detection and response: DetectionRules, Detections and their triage, the current risk of the Users and Sessions, ResponsePolicies, ResponseActions and their approval",
   "cordium.v1":
     "Cordium sandboxes: Spaces, Templates, Workspaces, WorkspaceSnapshots, Volumes, Memberships, Secrets, UserSecrets and GitProviders",
   "visibility.v1":
@@ -45,6 +47,8 @@ const packageDescriptions: Record<string, string> = {
     "Summaries and searchable/filterable listings of the access resources",
   "visibility.cordium.v1":
     "Summaries and searchable/filterable listings of the Cordium resources",
+  "visibility.risk.v1":
+    "Summaries, searchable/filterable listings, top-N analytics and data points of the risk resources, including the Detections and the ResponseActions",
   "visibility.metrics.v1": "Metrics time series and data points",
   "visibility.llm.v1":
     "LLM gateway analytics (requests, tokens, models, costs, latencies)",

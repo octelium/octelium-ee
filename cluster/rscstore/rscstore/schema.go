@@ -50,6 +50,14 @@ const (
 	colSpecIsEphemeral       = "spec_is_ephemeral"
 	colSpecAutoStop          = "spec_auto_stop"
 	colSpecDisableSSH        = "spec_disable_ssh"
+	colSpecSeverity          = "spec_severity"
+	colSpecRiskTarget        = "spec_risk_target"
+	colSpecMitreTechniques   = "spec_mitre_techniques"
+	colSpecTarget            = "spec_target"
+	colSpecEffectKeys        = "spec_effect_keys"
+	colSpecEntityKind        = "spec_entity_kind"
+	colSpecDetectionUID      = "spec_detection_uid"
+	colSpecDetectionName     = "spec_detection_name"
 
 	colStatusKeys           = "status_keys"
 	colStatusType           = "status_type"
@@ -116,6 +124,14 @@ const (
 	colStatusExtCordiumIsEnabled = "status_ext_cordium_is_enabled"
 	colStatusCountryCode         = "status_country_code"
 
+	colStatusSeverity          = "status_severity"
+	colStatusApprovalUserUID   = "status_approval_user_uid"
+	colStatusApprovalUserName  = "status_approval_user_name"
+	colStatusApprovalAt        = "status_approval_at"
+	colStatusApprovalExpiresAt = "status_approval_expires_at"
+	colStatusAppliedAt         = "status_applied_at"
+	colStatusExpiresAt         = "status_expires_at"
+
 	colUserUID               = "user_uid"
 	colUserName              = "user_name"
 	colDeviceUID             = "device_uid"
@@ -150,6 +166,10 @@ const (
 	colTemplateName          = "template_name"
 	colGitProviderUID        = "git_provider_uid"
 	colGitProviderName       = "git_provider_name"
+	colDetectionRuleUID      = "detection_rule_uid"
+	colDetectionRuleName     = "detection_rule_name"
+	colResponsePolicyUID     = "response_policy_uid"
+	colResponsePolicyName    = "response_policy_name"
 )
 
 const (
@@ -234,6 +254,12 @@ func getResourceColumns() []*resourceColumn {
 		{name: colSpecIsEphemeral, kind: kindBoolean, path: "$.spec.isEphemeral"},
 		{name: colSpecAutoStop, kind: kindBoolean, path: "$.spec.runtime.autoStop"},
 		{name: colSpecDisableSSH, kind: kindBoolean, path: "$.spec.authorization.disableSSH"},
+		{name: colSpecSeverity, kind: kindVarchar, path: "$.spec.severity"},
+		{name: colSpecRiskTarget, kind: kindVarchar, path: "$.spec.risk.target"},
+		{name: colSpecTarget, kind: kindVarchar, path: "$.spec.target"},
+		{name: colSpecEntityKind, kind: kindVarchar, path: "$.spec.entityRef.kind"},
+		{name: colSpecDetectionUID, kind: kindVarchar, path: "$.spec.detectionRef.uid"},
+		{name: colSpecDetectionName, kind: kindVarchar, path: "$.spec.detectionRef.name"},
 
 		{name: colStatusType, kind: kindVarchar, path: "$.status.type"},
 		{name: colStatusState, kind: kindVarchar, path: "$.status.state"},
@@ -290,6 +316,13 @@ func getResourceColumns() []*resourceColumn {
 		{name: colStatusExtCordiumIsEnabled, kind: kindBoolean, path: "$.status.ext.cordium.isEnabled"},
 		{name: colStatusCountryCode, kind: kindVarchar,
 			path: "$.status.authentication.info.geoip.country.code"},
+		{name: colStatusSeverity, kind: kindVarchar, path: "$.status.severity"},
+		{name: colStatusApprovalUserUID, kind: kindVarchar, path: "$.status.approval.userRef.uid"},
+		{name: colStatusApprovalUserName, kind: kindVarchar, path: "$.status.approval.userRef.name"},
+		{name: colStatusApprovalAt, kind: kindTimestamp, path: "$.status.approval.createdAt"},
+		{name: colStatusApprovalExpiresAt, kind: kindTimestamp, path: "$.status.approvalExpiresAt"},
+		{name: colStatusAppliedAt, kind: kindTimestamp, path: "$.status.appliedAt"},
+		{name: colStatusExpiresAt, kind: kindTimestamp, path: "$.status.expiresAt"},
 
 		{name: colUserUID, kind: kindVarchar, path: "$.status.userRef.uid"},
 		{name: colUserName, kind: kindVarchar, path: "$.status.userRef.name"},
@@ -325,6 +358,10 @@ func getResourceColumns() []*resourceColumn {
 		{name: colTemplateName, kind: kindVarchar, path: "$.status.templateRef.name"},
 		{name: colGitProviderUID, kind: kindVarchar, path: "$.status.gitProviderRef.uid"},
 		{name: colGitProviderName, kind: kindVarchar, path: "$.status.gitProviderRef.name"},
+		{name: colDetectionRuleUID, kind: kindVarchar, path: "$.status.detectionRuleRef.uid"},
+		{name: colDetectionRuleName, kind: kindVarchar, path: "$.status.detectionRuleRef.name"},
+		{name: colResponsePolicyUID, kind: kindVarchar, path: "$.status.responsePolicyRef.uid"},
+		{name: colResponsePolicyName, kind: kindVarchar, path: "$.status.responsePolicyRef.name"},
 
 		{name: colTags, kind: kindVarcharList, path: "$.metadata.tags"},
 		{name: colStatusCapabilities, kind: kindVarcharList, path: "$.status.capabilities"},
@@ -343,10 +380,12 @@ func getResourceColumns() []*resourceColumn {
 		{name: colStatusScopeNamespaceNames, kind: kindVarcharList,
 			path: "$.status.resolvedScope.namespaceRefs[*].name"},
 		{name: colStatusIssueTypes, kind: kindVarcharList, path: "$.status.issues[*].type"},
+		{name: colSpecMitreTechniques, kind: kindVarcharList, path: "$.spec.mitreTechniqueIDs"},
 
 		{name: colSpecKeys, kind: kindKeys, path: "$.spec"},
 		{name: colStatusKeys, kind: kindKeys, path: "$.status"},
 		{name: colStatusRunKeys, kind: kindKeys, path: "$.status.run"},
+		{name: colSpecEffectKeys, kind: kindKeys, path: "$.spec.effect"},
 	}
 }
 

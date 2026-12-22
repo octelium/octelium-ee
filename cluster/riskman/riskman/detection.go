@@ -199,7 +199,7 @@ const detectionCols = `uid, name, resource_version, last_resource_version, actor
 	anchor_at, first_match_at, last_match_at, match_count, active_at, expires_at, decay_interval_us,
 	merge_expires_at, evidence, retired_reason, retired_at,
 	triage_status, triage_verdict, triage_assignee_uid, triage_assignee_name, triage_reason,
-	triage_user_uid, triage_user_name, triage_updated_at, closed_at, responded_at, dispatched_at,
+	triage_user_uid, triage_user_name, triage_updated_at, triaged_at, closed_at, responded_at, dispatched_at,
 	responses, actions, body, events`
 
 var detectionUpdateCols = []string{
@@ -207,7 +207,7 @@ var detectionUpdateCols = []string{
 	"first_match_at", "last_match_at", "match_count", "active_at", "expires_at", "evidence",
 	"retired_reason", "retired_at", "triage_status", "triage_verdict", "triage_assignee_uid",
 	"triage_assignee_name", "triage_reason", "triage_user_uid", "triage_user_name", "triage_updated_at",
-	"closed_at", "responded_at", "dispatched_at", "responses", "actions", "body", "events",
+	"triaged_at", "closed_at", "responded_at", "dispatched_at", "responses", "actions", "body", "events",
 }
 
 var detectionUpsert = func() string {
@@ -237,7 +237,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	triage := &riskv1.Detection_Status_Triage{}
 
 	var createdAt, anchorAt, firstMatchAt, lastMatchAt, expiresAt, mergeExpiresAt time.Time
-	var updatedAt, activeAt, retiredAt, triageUpdatedAt, closedAt, respondedAt, dispatchedAt sql.NullTime
+	var updatedAt, activeAt, retiredAt, triageUpdatedAt, triagedAt, closedAt, respondedAt, dispatchedAt sql.NullTime
 	var lastVersion, actorRef, actorOperation sql.NullString
 	var ruleUID, ruleName, ruleVersion, revision, groupKey sql.NullString
 	var userUID, userName, sessionUID, sessionName, serviceUID, serviceName, sourceIP sql.NullString
@@ -257,7 +257,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		&anchorAt, &firstMatchAt, &lastMatchAt, &matchCount, &activeAt, &expiresAt, &decayIntervalUs,
 		&mergeExpiresAt, &evidence, &retiredReason, &retiredAt,
 		&triageStatus, &triageVerdict, &assigneeUID, &assigneeName, &triageReason,
-		&triageUserUID, &triageUserName, &triageUpdatedAt, &closedAt, &respondedAt, &dispatchedAt,
+		&triageUserUID, &triageUserName, &triageUpdatedAt, &triagedAt, &closedAt, &respondedAt, &dispatchedAt,
 		&responses, &actions, &body, &events,
 	}
 	all = append(all, dests...)
@@ -327,6 +327,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	status.ExpiresAt = pbutils.Timestamp(expiresAt)
 	status.MergeExpiresAt = pbutils.Timestamp(mergeExpiresAt)
 	status.IsPartial = evidence == evidencePartial
+	status.TriagedAt = toTimestamp(triagedAt)
 	status.ClosedAt = toTimestamp(closedAt)
 
 	if retiredReason.Valid {
@@ -512,7 +513,7 @@ func (d *detection) values() ([]any, error) {
 		int32(triage.Status), triageVerdict,
 		nullStr(triage.AssigneeRef.GetUid()), nullStr(triage.AssigneeRef.GetName()), nullStr(triage.Reason),
 		nullStr(triage.UserRef.GetUid()), nullStr(triage.UserRef.GetName()), getTimeValue(triage.UpdatedAt),
-		getTimeValue(status.ClosedAt), nullZeroTime(d.respondedAt), nullZeroTime(d.dispatchedAt),
+		getTimeValue(status.TriagedAt), getTimeValue(status.ClosedAt), nullZeroTime(d.respondedAt), nullZeroTime(d.dispatchedAt),
 		responses, actions, body, events,
 	}, nil
 }

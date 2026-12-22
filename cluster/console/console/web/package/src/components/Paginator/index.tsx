@@ -24,6 +24,11 @@ const REF_PARAM_LABELS: Record<string, string> = {
   "policyTriggerRef.name": "Policy Trigger",
   "integrationRef.name": "Integration",
   "deviceManagerRef.name": "Device Manager",
+  "detectionRuleRef.name": "Detection Rule",
+  "detectionRef.name": "Detection",
+  "responsePolicyRef.name": "Response Policy",
+  "creatorRef.name": "Creator",
+  "approverRef.name": "Approver",
 };
 
 const TYPE_LABEL_MAP: Record<string, string> = {
@@ -59,6 +64,17 @@ const TYPE_LABEL_MAP: Record<string, string> = {
   DIRECT_USER_DELIVERY: "Direct user delivery",
   INTERACTIVE_REVIEW: "Interactive review",
   REQUEST_CREATION: "Request creation",
+  THRESHOLD: "Threshold",
+  NEW_VALUE: "New value",
+  SEQUENCE: "Sequence",
+  IMPOSSIBLE_TRAVEL: "Impossible travel",
+  REPORT_ONLY: "Report only",
+  REQUIRE_APPROVAL: "Require approval",
+  AUTOMATIC: "Automatic",
+  RESTRICT_ACCESS: "Restrict access",
+  REVOKE_SESSIONS: "Revoke Sessions",
+  REQUIRE_REAUTHENTICATION: "Require re-authentication",
+  RESPONSE_POLICY: "Response Policy",
   IDENTITY_RESOLUTION: "Identity resolution",
   PRESENTATION_UPDATE: "Presentation update",
   EMAIL_DISCOVERY: "Email discovery",
@@ -107,6 +123,11 @@ const BOOLEAN_PARAM_LABELS: Record<string, string> = {
   isPollingDisabled: "Polling disabled",
   hasLinkingIssues: "Linking issues",
   hasInvalidBinding: "Invalid binding",
+  isEnabled: "Enabled",
+  hasNoTarget: "Raising no risk",
+  hasNoMitreTechnique: "No ATT&CK technique",
+  wasApplied: "Applied at some point",
+  isApprovalExpiringSoon: "Approval expiring soon",
 };
 
 export interface FilterChip {

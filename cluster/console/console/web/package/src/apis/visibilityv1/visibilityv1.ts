@@ -20,6 +20,10 @@ import { UnknownFieldHandler } from "@protobuf-ts/runtime";
 import type { PartialMessage } from "@protobuf-ts/runtime";
 import { reflectionMergePartial } from "@protobuf-ts/runtime";
 import { MessageType } from "@protobuf-ts/runtime";
+import { GetResponseActionSummaryResponse } from "./risk/vriskv1";
+import { GetResponsePolicySummaryResponse } from "./risk/vriskv1";
+import { GetDetectionSummaryResponse } from "./risk/vriskv1";
+import { GetDetectionRuleSummaryResponse } from "./risk/vriskv1";
 import { GetRegionSummaryResponse as GetRegionSummaryResponse$ } from "./cordium/vcordiumv1";
 import { GetUserSecretSummaryResponse } from "./cordium/vcordiumv1";
 import { GetSecretSummaryResponse as GetSecretSummaryResponse$3 } from "./cordium/vcordiumv1";
@@ -3662,7 +3666,23 @@ export enum GetClusterSummaryRequest_Kind {
     /**
      * @generated from protobuf enum value: CORDIUM_REGION = 39;
      */
-    CORDIUM_REGION = 39
+    CORDIUM_REGION = 39,
+    /**
+     * @generated from protobuf enum value: RISK_DETECTION_RULE = 40;
+     */
+    RISK_DETECTION_RULE = 40,
+    /**
+     * @generated from protobuf enum value: RISK_DETECTION = 41;
+     */
+    RISK_DETECTION = 41,
+    /**
+     * @generated from protobuf enum value: RISK_RESPONSE_POLICY = 42;
+     */
+    RISK_RESPONSE_POLICY = 42,
+    /**
+     * @generated from protobuf enum value: RISK_RESPONSE_ACTION = 43;
+     */
+    RISK_RESPONSE_ACTION = 43
 }
 /**
  * @generated from protobuf message octelium.api.main.visibility.v1.GetClusterSummaryResponse
@@ -3691,6 +3711,10 @@ export interface GetClusterSummaryResponse {
      * @generated from protobuf field: octelium.api.main.visibility.v1.GetClusterSummaryResponse.Cordium cordium = 5
      */
     cordium?: GetClusterSummaryResponse_Cordium;
+    /**
+     * @generated from protobuf field: octelium.api.main.visibility.v1.GetClusterSummaryResponse.Risk risk = 6
+     */
+    risk?: GetClusterSummaryResponse_Risk;
 }
 /**
  * Core holds the summaries of the core API resources.
@@ -3875,6 +3899,29 @@ export interface GetClusterSummaryResponse_Cordium {
      * @generated from protobuf field: octelium.api.main.visibility.cordium.v1.GetRegionSummaryResponse region = 8
      */
     region?: GetRegionSummaryResponse$;
+}
+/**
+ * Risk holds the summaries of the risk API resources.
+ *
+ * @generated from protobuf message octelium.api.main.visibility.v1.GetClusterSummaryResponse.Risk
+ */
+export interface GetClusterSummaryResponse_Risk {
+    /**
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.GetDetectionRuleSummaryResponse detectionRule = 1
+     */
+    detectionRule?: GetDetectionRuleSummaryResponse;
+    /**
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse detection = 2
+     */
+    detection?: GetDetectionSummaryResponse;
+    /**
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.GetResponsePolicySummaryResponse responsePolicy = 3
+     */
+    responsePolicy?: GetResponsePolicySummaryResponse;
+    /**
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.GetResponseActionSummaryResponse responseAction = 4
+     */
+    responseAction?: GetResponseActionSummaryResponse;
 }
 /**
  * Unavailable is a kind whose summary could not be obtained.
@@ -12056,7 +12103,8 @@ class GetClusterSummaryResponse$Type extends MessageType<GetClusterSummaryRespon
             { no: 2, name: "access", kind: "message", T: () => GetClusterSummaryResponse_Access },
             { no: 3, name: "enterprise", kind: "message", T: () => GetClusterSummaryResponse_Enterprise },
             { no: 4, name: "unavailables", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => GetClusterSummaryResponse_Unavailable },
-            { no: 5, name: "cordium", kind: "message", T: () => GetClusterSummaryResponse_Cordium }
+            { no: 5, name: "cordium", kind: "message", T: () => GetClusterSummaryResponse_Cordium },
+            { no: 6, name: "risk", kind: "message", T: () => GetClusterSummaryResponse_Risk }
         ]);
     }
     create(value?: PartialMessage<GetClusterSummaryResponse>): GetClusterSummaryResponse {
@@ -12086,6 +12134,9 @@ class GetClusterSummaryResponse$Type extends MessageType<GetClusterSummaryRespon
                 case /* octelium.api.main.visibility.v1.GetClusterSummaryResponse.Cordium cordium */ 5:
                     message.cordium = GetClusterSummaryResponse_Cordium.internalBinaryRead(reader, reader.uint32(), options, message.cordium);
                     break;
+                case /* octelium.api.main.visibility.v1.GetClusterSummaryResponse.Risk risk */ 6:
+                    message.risk = GetClusterSummaryResponse_Risk.internalBinaryRead(reader, reader.uint32(), options, message.risk);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -12113,6 +12164,9 @@ class GetClusterSummaryResponse$Type extends MessageType<GetClusterSummaryRespon
         /* octelium.api.main.visibility.v1.GetClusterSummaryResponse.Cordium cordium = 5; */
         if (message.cordium)
             GetClusterSummaryResponse_Cordium.internalBinaryWrite(message.cordium, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.visibility.v1.GetClusterSummaryResponse.Risk risk = 6; */
+        if (message.risk)
+            GetClusterSummaryResponse_Risk.internalBinaryWrite(message.risk, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -12552,6 +12606,73 @@ class GetClusterSummaryResponse_Cordium$Type extends MessageType<GetClusterSumma
  * @generated MessageType for protobuf message octelium.api.main.visibility.v1.GetClusterSummaryResponse.Cordium
  */
 export const GetClusterSummaryResponse_Cordium = new GetClusterSummaryResponse_Cordium$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class GetClusterSummaryResponse_Risk$Type extends MessageType<GetClusterSummaryResponse_Risk> {
+    constructor() {
+        super("octelium.api.main.visibility.v1.GetClusterSummaryResponse.Risk", [
+            { no: 1, name: "detectionRule", kind: "message", T: () => GetDetectionRuleSummaryResponse },
+            { no: 2, name: "detection", kind: "message", T: () => GetDetectionSummaryResponse },
+            { no: 3, name: "responsePolicy", kind: "message", T: () => GetResponsePolicySummaryResponse },
+            { no: 4, name: "responseAction", kind: "message", T: () => GetResponseActionSummaryResponse }
+        ]);
+    }
+    create(value?: PartialMessage<GetClusterSummaryResponse_Risk>): GetClusterSummaryResponse_Risk {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<GetClusterSummaryResponse_Risk>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: GetClusterSummaryResponse_Risk): GetClusterSummaryResponse_Risk {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.visibility.risk.v1.GetDetectionRuleSummaryResponse detectionRule */ 1:
+                    message.detectionRule = GetDetectionRuleSummaryResponse.internalBinaryRead(reader, reader.uint32(), options, message.detectionRule);
+                    break;
+                case /* octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse detection */ 2:
+                    message.detection = GetDetectionSummaryResponse.internalBinaryRead(reader, reader.uint32(), options, message.detection);
+                    break;
+                case /* octelium.api.main.visibility.risk.v1.GetResponsePolicySummaryResponse responsePolicy */ 3:
+                    message.responsePolicy = GetResponsePolicySummaryResponse.internalBinaryRead(reader, reader.uint32(), options, message.responsePolicy);
+                    break;
+                case /* octelium.api.main.visibility.risk.v1.GetResponseActionSummaryResponse responseAction */ 4:
+                    message.responseAction = GetResponseActionSummaryResponse.internalBinaryRead(reader, reader.uint32(), options, message.responseAction);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: GetClusterSummaryResponse_Risk, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.visibility.risk.v1.GetDetectionRuleSummaryResponse detectionRule = 1; */
+        if (message.detectionRule)
+            GetDetectionRuleSummaryResponse.internalBinaryWrite(message.detectionRule, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse detection = 2; */
+        if (message.detection)
+            GetDetectionSummaryResponse.internalBinaryWrite(message.detection, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.visibility.risk.v1.GetResponsePolicySummaryResponse responsePolicy = 3; */
+        if (message.responsePolicy)
+            GetResponsePolicySummaryResponse.internalBinaryWrite(message.responsePolicy, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.visibility.risk.v1.GetResponseActionSummaryResponse responseAction = 4; */
+        if (message.responseAction)
+            GetResponseActionSummaryResponse.internalBinaryWrite(message.responseAction, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.visibility.v1.GetClusterSummaryResponse.Risk
+ */
+export const GetClusterSummaryResponse_Risk = new GetClusterSummaryResponse_Risk$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class GetClusterSummaryResponse_Unavailable$Type extends MessageType<GetClusterSummaryResponse_Unavailable> {
     constructor() {

@@ -2,6 +2,8 @@ import "@/index.css";
 import "@mantine/core/styles.layer.css";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import * as VisibilityRiskP from "@/apis/visibilityv1/risk/vriskv1";
+import { GetClusterSummaryResponse } from "@/apis/visibilityv1/visibilityv1";
 import createRiskRouter from "@/pages/risk/router";
 import store from "@/store";
 import { queryClient } from "@/utils";
@@ -620,13 +622,264 @@ const entityRisks = () => {
   return [...risks.values()];
 };
 
-const dataPoints = Array.from({ length: 24 }, (_, index) => ({
-  timestamp: at(-(24 - index) * HOUR),
-  low: (index * 7) % 3,
-  medium: index % 5 === 0 ? 2 : index % 3 === 0 ? 1 : 0,
-  high: index === 22 ? 2 : index === 15 ? 1 : 0,
-  critical: index === 23 ? 1 : 0,
-}));
+const SEVERITY_COUNTS: Record<string, (index: number) => number> = {
+  LOW: (index) => (index * 7) % 3,
+  MEDIUM: (index) => (index % 5 === 0 ? 2 : index % 3 === 0 ? 1 : 0),
+  HIGH: (index) => (index === 22 ? 2 : index === 15 ? 1 : 0),
+  CRITICAL: (index) => (index === 23 ? 1 : 0),
+};
+
+const EFFECT_COUNTS: Record<string, (index: number) => number> = {
+  RESTRICT_ACCESS: (index) => (index % 6 === 0 ? 2 : 0),
+  REVOKE_SESSIONS: (index) => (index % 8 === 3 ? 1 : 0),
+  REQUIRE_REAUTHENTICATION: (index) => (index === 20 ? 3 : 0),
+};
+
+const dataPointResponse = (
+  request: any,
+  counts: Record<string, (index: number) => number>,
+) => {
+  const from = Timestamp.toDate(request.from).getTime();
+  const step = (Timestamp.toDate(request.to).getTime() - from) / 24;
+  const points = (count: (index: number) => number) =>
+    Array.from({ length: 24 }, (_, index) => ({
+      timestamp: new Date(from + index * step).toISOString(),
+      count: count(index),
+    }));
+  const sum = (count: (index: number) => number) =>
+    points(count).reduce((total, point) => total + point.count, 0);
+  return VisibilityRiskP.GetDataPointResponse.fromJson({
+    datapoints: points((index) =>
+      Object.values(counts).reduce((total, count) => total + count(index), 0),
+    ),
+    series: request.groupBy
+      ? Object.entries(counts).map(([key, count]) => ({
+          key,
+          total: `${sum(count)}`,
+          datapoints: points(count),
+        }))
+      : [],
+  });
+};
+
+const countBy = <T,>(items: T[], filter: (item: T) => boolean) =>
+  `${items.filter(filter).length}`;
+
+const DetectionState = RiskP.Detection_Status_State;
+const TriageStatus = RiskP.Detection_Status_Triage_Status;
+const Verdict = RiskP.Detection_Status_Triage_Verdict;
+const ActionState = RiskP.ResponseAction_Status_State;
+
+const detectionSummary = () => {
+  const items = Object.values(detections);
+  const isOpen = (item: RiskP.Detection) =>
+    item.status!.triage!.status !== TriageStatus.CLOSED;
+  const severity = (value: RiskP.Severity) =>
+    countBy(items, (item) => item.status!.severity === value);
+  const verdict = (value: RiskP.Detection_Status_Triage_Verdict) =>
+    countBy(items, (item) => item.status!.triage!.verdict === value);
+  const triage = (value: RiskP.Detection_Status_Triage_Status) =>
+    countBy(items, (item) => item.status!.triage!.status === value);
+  return {
+    totalNumber: `${items.length}`,
+    totalActive: countBy(items, (item) => item.status!.state === DetectionState.ACTIVE),
+    totalPartial: countBy(items, (item) => item.status!.state === DetectionState.PARTIAL),
+    totalSeverityLow: severity(RiskP.Severity.LOW),
+    totalSeverityMedium: severity(RiskP.Severity.MEDIUM),
+    totalSeverityHigh: severity(RiskP.Severity.HIGH),
+    totalSeverityCritical: severity(RiskP.Severity.CRITICAL),
+    totalTriageOpen: triage(TriageStatus.OPEN),
+    totalTriageInvestigating: triage(TriageStatus.INVESTIGATING),
+    totalTriageClosed: triage(TriageStatus.CLOSED),
+    totalTruePositive: verdict(Verdict.TRUE_POSITIVE),
+    totalBenignPositive: verdict(Verdict.BENIGN_POSITIVE),
+    totalFalsePositive: verdict(Verdict.FALSE_POSITIVE),
+    totalUndetermined: verdict(Verdict.UNDETERMINED),
+    totalOpenHigh: countBy(
+      items,
+      (item) => isOpen(item) && item.status!.severity === RiskP.Severity.HIGH,
+    ),
+    totalOpenCritical: countBy(
+      items,
+      (item) => isOpen(item) && item.status!.severity === RiskP.Severity.CRITICAL,
+    ),
+    totalUnassigned: countBy(
+      items,
+      (item) => isOpen(item) && !item.status!.triage!.assigneeRef,
+    ),
+    totalStale: "1",
+    oldestOpenAt: at(-30 * HOUR),
+    totalMatch: "96",
+    totalDetectionRule: "4",
+    totalUser: "3",
+  };
+};
+
+const detectionRangeSummary = () => ({
+  totalNumber: "41",
+  totalActive: "14",
+  totalPartial: "2",
+  totalSeverityLow: "22",
+  totalSeverityMedium: "13",
+  totalSeverityHigh: "5",
+  totalSeverityCritical: "1",
+  totalTriageOpen: "14",
+  totalTriageInvestigating: "6",
+  totalTriageClosed: "21",
+  totalTruePositive: "6",
+  totalBenignPositive: "10",
+  totalFalsePositive: "4",
+  totalUndetermined: "1",
+  totalManual: "2",
+  totalResponded: "9",
+  totalMatch: "312",
+  totalDetectionRule: "5",
+  totalUser: "12",
+  triageTime: { count: "24", averageSeconds: 5100, p50Seconds: 2700, p90Seconds: 14400, maxSeconds: 39600 },
+  previous: {
+    totalNumber: "30",
+    totalTruePositive: "3",
+    totalBenignPositive: "9",
+    totalFalsePositive: "8",
+    totalMatch: "250",
+    totalUser: "9",
+    triageTime: { count: "18", averageSeconds: 6200, p50Seconds: 3600, p90Seconds: 21600, maxSeconds: 50400 },
+  },
+});
+
+const actionSummary = () => {
+  const items = Object.values(actions);
+  const state = (value: RiskP.ResponseAction_Status_State) =>
+    countBy(items, (item) => item.status!.state === value);
+  return {
+    totalNumber: `${items.length}`,
+    totalPendingApproval: state(ActionState.PENDING_APPROVAL),
+    totalApplied: state(ActionState.APPLIED),
+    totalCompleted: state(ActionState.COMPLETED),
+    totalCancelled: state(ActionState.CANCELLED),
+    totalFailed: state(ActionState.FAILED),
+    totalWasApplied: countBy(items, (item) => !!item.status!.appliedAt),
+    totalFromUser: countBy(items, (item) => !item.status!.responsePolicyRef),
+    totalApprovalExpiringSoon: "1",
+    oldestPendingApprovalAt: at(-50 * MINUTE),
+  };
+};
+
+const actionRangeSummary = () => ({
+  totalNumber: "14",
+  totalPendingApproval: "2",
+  totalApplied: "3",
+  totalCompleted: "4",
+  totalFailed: "1",
+  totalRejected: "1",
+  totalReverted: "1",
+  totalSimulated: "2",
+  totalWasApplied: "8",
+  totalUser: "6",
+  totalFromUser: "3",
+  approvalTime: { count: "7", averageSeconds: 700, p50Seconds: 420, p90Seconds: 1500, maxSeconds: 2100 },
+});
+
+const ruleSummary = () => {
+  const items = Object.values(rules);
+  const type = (value: string) =>
+    countBy(items, (item) => item.spec!.type.oneofKind === value);
+  return {
+    totalNumber: `${items.length}`,
+    totalDisabled: countBy(items, (item) => item.spec!.isDisabled),
+    totalThreshold: type("threshold"),
+    totalNewValue: type("newValue"),
+    totalSequence: type("sequence"),
+    totalImpossibleTravel: type("impossibleTravel"),
+    totalSeverityCritical: countBy(items, (item) => item.spec!.severity === RiskP.Severity.CRITICAL),
+    totalNoTarget: countBy(items, (item) => !item.spec!.risk?.target),
+    totalMitreTechnique: "3",
+    totalNoMitreTechnique: countBy(items, (item) => item.spec!.mitreTechniqueIDs.length === 0),
+  };
+};
+
+const policySummary = () => {
+  const items = Object.values(responsePolicies);
+  const mode = (value: RiskP.ResponsePolicy_Spec_Mode) =>
+    countBy(items, (item) => item.spec!.mode === value);
+  return {
+    totalNumber: `${items.length}`,
+    totalDisabled: countBy(items, (item) => item.spec!.isDisabled),
+    totalReportOnly: mode(RiskP.ResponsePolicy_Spec_Mode.REPORT_ONLY),
+    totalRequireApproval: mode(RiskP.ResponsePolicy_Spec_Mode.REQUIRE_APPROVAL),
+    totalAutomatic: mode(RiskP.ResponsePolicy_Spec_Mode.AUTOMATIC),
+    totalEnforced: "2",
+    totalRestrictAccess: countBy(items, (item) =>
+      item.spec!.effects.some((effect) => effect.type.oneofKind === "restrictAccess"),
+    ),
+    totalRevokeSessions: countBy(items, (item) =>
+      item.spec!.effects.some((effect) => effect.type.oneofKind === "revokeSessions"),
+    ),
+  };
+};
+
+const topDetections: Record<number, any> = {
+  [VisibilityRiskP.ListDetectionTopRequest_Dimension.DETECTION_RULE]: [
+    {
+      key: "uid-brute-force-then-success",
+      ref: ref("risk/v1", "DetectionRule", "brute-force-then-success"),
+      displayName: "Brute force, then a successful login",
+      count: 14,
+      totalActive: 6,
+      totalOpen: 5,
+      totalTruePositive: 4,
+      totalBenignPositive: 1,
+      maxSeverity: "HIGH",
+      lastMatchAt: at(-10 * MINUTE),
+    },
+    {
+      key: "uid-llm-guardrail-violations",
+      ref: ref("risk/v1", "DetectionRule", "llm-guardrail-violations"),
+      count: 9,
+      totalTruePositive: 1,
+      totalBenignPositive: 2,
+      totalFalsePositive: 5,
+      maxSeverity: "MEDIUM",
+      lastMatchAt: at(-2 * HOUR),
+    },
+    {
+      key: "uid-impossible-travel",
+      ref: ref("risk/v1", "DetectionRule", "impossible-travel"),
+      count: 3,
+      totalActive: 3,
+      totalOpen: 3,
+      maxSeverity: "HIGH",
+      lastMatchAt: at(-4 * HOUR),
+    },
+  ],
+  [VisibilityRiskP.ListDetectionTopRequest_Dimension.USER]: [
+    { key: "uid-alice", ref: userRef("alice"), displayName: "Alice Moreau", count: 11, maxSeverity: "HIGH" },
+    { key: "uid-carol", ref: userRef("carol"), count: 9, maxSeverity: "MEDIUM" },
+  ],
+  [VisibilityRiskP.ListDetectionTopRequest_Dimension.SERVICE]: [
+    { key: "uid-payments", ref: ref("core/v1", "Service", "payments.production"), count: 7, maxSeverity: "CRITICAL" },
+    { key: "uid-gitlab", ref: ref("core/v1", "Service", "gitlab.default"), count: 4, maxSeverity: "LOW" },
+  ],
+  [VisibilityRiskP.ListDetectionTopRequest_Dimension.SOURCE_IP]: [
+    { key: "203.0.113.7", count: 12, maxSeverity: "HIGH" },
+    { key: "2001:db8:85a3::8a2e:370:7334", count: 2, maxSeverity: "LOW" },
+  ],
+  [VisibilityRiskP.ListDetectionTopRequest_Dimension.MITRE_TECHNIQUE]: [
+    { key: "T1110", count: 14, maxSeverity: "HIGH" },
+    { key: "T1078.004", count: 6, maxSeverity: "CRITICAL" },
+  ],
+};
+
+const topActions: Record<number, any> = {
+  [VisibilityRiskP.ListResponseActionTopRequest_Dimension.RESPONSE_POLICY]: [
+    { ref: ref("risk/v1", "ResponsePolicy", "restrict-high-risk"), count: 8 },
+    { ref: ref("risk/v1", "ResponsePolicy", "revoke-on-travel"), count: 3 },
+  ],
+  [VisibilityRiskP.ListResponseActionTopRequest_Dimension.USER]: [
+    { ref: userRef("alice"), displayName: "Alice Moreau", count: 6 },
+    { ref: userRef("bob"), count: 2 },
+  ],
+};
 
 const status = RiskP.GetStatusResponse.fromJson({
   sources: [
@@ -688,6 +941,11 @@ let clusterConfig = RiskP.ClusterConfig.fromJson({
   status: { responseEnabledAt: at(-DAY) },
 });
 
+const matches = (request: any, ...values: (string | undefined)[]) => {
+  const query = request?.common?.query?.toLowerCase();
+  return !query || values.some((value) => value?.toLowerCase().includes(query));
+};
+
 const list = <T,>(kind: string, items: T[], request: any) => {
   const page = request?.common?.page ?? 0;
   const itemsPerPage = request?.common?.itemsPerPage || 25;
@@ -712,9 +970,18 @@ const byRef = <T extends { metadata?: { name: string; uid: string } }>(
     (item) => item.metadata?.name === request?.name || item.metadata?.uid === request?.uid,
   );
 
-const filterDetections = (request: RiskP.ListDetectionOptions) =>
+const filterDetections = (request: VisibilityRiskP.ListDetectionOptions) =>
   Object.values(detections).filter(
     (item) =>
+      matches(
+        request,
+        item.metadata?.name,
+        item.status?.detectionRuleRef?.name,
+        item.status?.userRef?.name,
+      ) &&
+      (!request.isUnassigned || !item.status?.triage?.assigneeRef) &&
+      (request.origin !== VisibilityRiskP.ListDetectionOptions_Origin.MANUAL ||
+        item.status?.type.oneofKind === "manual") &&
       (!request.detectionRuleRef?.name ||
         item.status?.detectionRuleRef?.name === request.detectionRuleRef.name) &&
       (!request.userRef?.name || item.status?.userRef?.name === request.userRef.name) &&
@@ -737,7 +1004,20 @@ const handlers: Record<string, (request: any) => unknown> = {
   listSession: () => ({
     items: [{ apiVersion: "core/v1", kind: "Session", metadata: metadata("alice-laptop") }],
   }),
-  listDetectionRule: (request) => list("DetectionRule", Object.values(rules), request),
+  listDetectionRule: (request) =>
+    list(
+      "DetectionRule",
+      Object.values(rules).filter(
+        (item) =>
+          matches(request, item.metadata?.name, item.metadata?.displayName) &&
+          (!request.isDisabled || item.spec?.isDisabled) &&
+          (!request.isEnabled || !item.spec?.isDisabled) &&
+          (!request.severity || item.spec?.severity === request.severity) &&
+          (request.type !== VisibilityRiskP.ListDetectionRuleOptions_Type.IMPOSSIBLE_TRAVEL ||
+            item.spec?.type.oneofKind === "impossibleTravel"),
+      ),
+      request,
+    ),
   getDetectionRule: (request) => byRef(rules, request),
   createDetectionRule: (request) => request,
   updateDetectionRule: (request) => request,
@@ -812,28 +1092,66 @@ const handlers: Record<string, (request: any) => unknown> = {
     });
     return RiskP.TriageDetectionResponse.create({ detectionRefs });
   },
+  getClusterSummary: (request) => {
+    if (params.get("summary") === "empty") {
+      return GetClusterSummaryResponse.fromJson({
+        risk: { detectionRule: {}, detection: {}, responsePolicy: {}, responseAction: {} },
+      });
+    }
+    return GetClusterSummaryResponse.fromJson({
+      risk: {
+        detectionRule: request.common ? { totalNumber: "2" } : ruleSummary(),
+        detection: request.common ? detectionRangeSummary() : detectionSummary(),
+        responsePolicy: request.common ? { totalNumber: "1" } : policySummary(),
+        ...(params.get("summary") === "partial"
+          ? {}
+          : {
+              responseAction: request.common ? actionRangeSummary() : actionSummary(),
+            }),
+      },
+      unavailables:
+        params.get("summary") === "partial"
+          ? [{ kind: "RISK_RESPONSE_ACTION", message: "The riskman is unavailable" }]
+          : [],
+    });
+  },
+  getDetectionRuleSummary: () =>
+    VisibilityRiskP.GetDetectionRuleSummaryResponse.fromJson(ruleSummary()),
   getDetectionSummary: () =>
-    RiskP.GetDetectionSummaryResponse.fromJson({
-      totalCount: 41,
-      activeCount: 14,
-      triageStatuses: [{ status: "OPEN", count: 20 }, { status: "CLOSED", count: 21 }],
-      verdicts: [{ verdict: "BENIGN_POSITIVE", count: 21 }, { count: 20 }],
-      severities: [
-        { severity: "LOW", count: 22 },
-        { severity: "MEDIUM", count: 13 },
-        { severity: "HIGH", count: 5 },
-        { severity: "CRITICAL", count: 1 },
-      ],
-      topDetectionRules: [
-        { ref: ref("risk/v1", "DetectionRule", "brute-force-then-success"), count: 14 },
-        { ref: ref("risk/v1", "DetectionRule", "llm-guardrail-violations"), count: 9 },
-        { ref: ref("risk/v1", "DetectionRule", "impossible-travel"), count: 3 },
-      ],
-      topUsers: [
-        { ref: userRef("alice"), count: 11, maxSeverity: "HIGH" },
-        { ref: userRef("carol"), count: 9 },
-      ],
-      dataPoints,
+    VisibilityRiskP.GetDetectionSummaryResponse.fromJson(detectionRangeSummary()),
+  getResponsePolicySummary: () =>
+    VisibilityRiskP.GetResponsePolicySummaryResponse.fromJson(policySummary()),
+  getResponseActionSummary: (request) =>
+    VisibilityRiskP.GetResponseActionSummaryResponse.fromJson(
+      request.common ? actionRangeSummary() : actionSummary(),
+    ),
+  getEntityRiskSummary: () => {
+    const items = entityRisks();
+    const level = (value: number) => items.filter((item) => item.level === value).length;
+    return {
+      totalNumber: items.length,
+      totalUser: items.filter((item) => item.entityRef?.kind === "User").length,
+      totalSession: items.filter((item) => item.entityRef?.kind === "Session").length,
+      totalLevelLow: level(1),
+      totalLevelMedium: level(2),
+      totalLevelHigh: level(3),
+      totalLevelCritical: level(4),
+      maxScore: Math.max(0, ...items.map((item) => item.score)),
+      totalDetection: items.reduce((total, item) => total + item.contributionCount, 0),
+    };
+  },
+  getDetectionDataPoint: (request) => dataPointResponse(request, SEVERITY_COUNTS),
+  listDetectionTop: (request) =>
+    VisibilityRiskP.ListDetectionTopResponse.fromJson({
+      items: topDetections[request.dimension] ?? [],
+      totalCount: `${(topDetections[request.dimension] ?? []).length + 2}`,
+      totalOther: "3",
+    }),
+  getResponseActionDataPoint: (request) => dataPointResponse(request, EFFECT_COUNTS),
+  listResponseActionTop: (request) =>
+    VisibilityRiskP.ListResponseActionTopResponse.fromJson({
+      items: topActions[request.dimension] ?? [],
+      totalCount: `${(topActions[request.dimension] ?? []).length}`,
     }),
   getStatus: () => status,
   listEntityRisk: (request) =>
@@ -841,6 +1159,11 @@ const handlers: Record<string, (request: any) => unknown> = {
       "EntityRisk",
       entityRisks().filter(
         (item) =>
+          matches(request, item.entityRef?.name, item.userRef?.name) &&
+          (!request.detectionRuleRef?.name ||
+            item.contributions.some(
+              (cur) => cur.detectionRuleRef?.name === request.detectionRuleRef.name,
+            )) &&
           (!request.kind || item.entityRef?.kind === (request.kind === 1 ? "User" : "Session")) &&
           (!request.minLevel || item.level >= request.minLevel),
       ),
@@ -858,7 +1181,12 @@ const handlers: Record<string, (request: any) => unknown> = {
     list(
       "ResponseAction",
       Object.values(actions).filter(
-        (item) => !request.state || item.status?.state === request.state,
+        (item) =>
+          (!request.state || item.status?.state === request.state) &&
+          (!request.responsePolicyRef?.name ||
+            item.status?.responsePolicyRef?.name === request.responsePolicyRef.name) &&
+          (request.origin !== VisibilityRiskP.ListResponseActionOptions_Origin.USER ||
+            !item.status?.responsePolicyRef),
       ),
       request,
     ),
@@ -879,6 +1207,8 @@ for (const client of [
   clients.getClientCore(),
   clients.getClientVisibilityCore(),
   clients.getClientVisibilityAccess(),
+  clients.getClientVisibilityRisk(),
+  clients.getClientVisibilityCluster(),
 ]) {
   for (const method of client.methods) {
     Object.getPrototypeOf(client)[method.localName] = async (request: any) => {

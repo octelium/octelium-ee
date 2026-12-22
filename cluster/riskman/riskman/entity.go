@@ -20,6 +20,8 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -57,24 +59,33 @@ func (e *entityRow) toProto() *riskv1.EntityRisk {
 	return ret
 }
 
-func getEntityRiskQuery(b *builder, conds []string, now time.Time) string {
+func getEntityRiskQuery(b *builder, conds []string, ruleRef *metav1.ObjectReference, now time.Time) (string, error) {
+	having := "true"
+	if ruleRef != nil {
+		cond, err := refCond(b, "rule_uid", "rule_name", ruleRef, uriskv1.KindDetectionRule)
+		if err != nil {
+			return "", err
+		}
+		having = fmt.Sprintf("bool_or(COALESCE(%s, false))", cond)
+	}
+
 	return fmt.Sprintf(`WITH c AS (
 	SELECT entity_kind AS kind,
 		CASE entity_kind WHEN %d THEN session_uid ELSE user_uid END AS entity_uid,
 		CASE entity_kind WHEN %d THEN session_name ELSE user_name END AS entity_name,
-		user_uid, user_name, uid, last_match_at, expires_at,
+		user_uid, user_name, rule_uid, rule_name, uid, last_match_at, expires_at,
 		detection_score(base_score, last_match_at, decay_interval_us, %s) AS score,
 		detection_score_expires_at(base_score, last_match_at, decay_interval_us, expires_at, %s) AS score_expires_at
 	FROM detection
 	WHERE entity_kind IS NOT NULL AND %s = %d AND %s
 )
 SELECT kind, entity_uid, arg_max(entity_name, last_match_at) AS entity_name,
-	arg_max(user_uid, last_match_at), arg_max(user_name, last_match_at),
-	max(struct_pack(s := score, e := score_expires_at)) AS top, max(expires_at), count(*),
+	arg_max(user_uid, last_match_at), arg_max(user_name, last_match_at) AS entity_user_name,
+	max(struct_pack(s := score, e := score_expires_at)) AS top, max(expires_at), count(*) AS contribution_count,
 	arg_min(uid, struct_pack(s := -score, l := -epoch_us(last_match_at), u := uid), %d)
-FROM c GROUP BY kind, entity_uid`,
+FROM c GROUP BY kind, entity_uid HAVING %s`,
 		riskv1.EntityRisk_SESSION, riskv1.EntityRisk_SESSION, b.p(now), b.p(now),
-		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, strings.Join(conds, " AND "), maxEntityContributions)
+		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, strings.Join(conds, " AND "), maxEntityContributions, having), nil
 }
 
 func scanEntityRow(row rowScanner) (*entityRow, error) {
@@ -100,23 +111,66 @@ func scanEntityRow(row rowScanner) (*entityRow, error) {
 	return ret, nil
 }
 
-func (s *Server) queryEntityRisks(ctx context.Context, q queryer, conds []string, args []any,
-	minScore uint32, limit, offset uint64, now time.Time) ([]*riskv1.EntityRisk, uint32, error) {
-	b := &builder{args: args}
-	query := getEntityRiskQuery(b, conds, now)
-	where := fmt.Sprintf("top.s >= %s", b.p(minScore))
+type entityRiskReq struct {
+	conds    []string
+	args     []any
+	ruleRef  *metav1.ObjectReference
+	minScore uint32
+	query    string
+	orderBy  *vriskv1.ListEntityRiskOptions_OrderBy
+	limit    uint64
+	offset   uint64
+}
+
+func getEntityRiskOrderBy(orderBy *vriskv1.ListEntityRiskOptions_OrderBy) (string, error) {
+	var expr string
+	switch orderBy.GetType() {
+	case vriskv1.ListEntityRiskOptions_OrderBy_TYPE_UNSET:
+		return "top.s DESC, kind, entity_uid", nil
+	case vriskv1.ListEntityRiskOptions_OrderBy_SCORE:
+		expr = "top.s"
+	case vriskv1.ListEntityRiskOptions_OrderBy_SCORE_EXPIRES_AT:
+		expr = "top.e"
+	case vriskv1.ListEntityRiskOptions_OrderBy_CONTRIBUTION_COUNT:
+		expr = "contribution_count"
+	default:
+		return "", grpcutils.InvalidArg("Invalid orderBy type: %d", orderBy.GetType())
+	}
+
+	return fmt.Sprintf("%s %s, top.s DESC, kind, entity_uid", expr, getOrderMode(orderBy.GetMode())), nil
+}
+
+func (s *Server) queryEntityRisks(ctx context.Context, q queryer, req *entityRiskReq,
+	now time.Time) ([]*riskv1.EntityRisk, uint32, error) {
+	b := &builder{args: req.args}
+	query, err := getEntityRiskQuery(b, req.conds, req.ruleRef, now)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	where := fmt.Sprintf("top.s >= %s", b.p(req.minScore))
+	if cond, err := queryCond(b, req.query, "entity_uid", "entity_name", "entity_user_name"); err != nil {
+		return nil, 0, err
+	} else if cond != "" {
+		where = fmt.Sprintf("%s AND %s", where, cond)
+	}
+
+	orderBy, err := getEntityRiskOrderBy(req.orderBy)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	var total uint32
 	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT COUNT(*) FROM (%s) WHERE %s`, query, where), b.args,
 		func(row rowScanner) error {
 			return row.Scan(&total)
 		}); err != nil {
-		return nil, 0, err
+		return nil, 0, grpcutils.InternalWithErr(err)
 	}
 
 	var rows []*entityRow
 	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT * FROM (%s) WHERE %s
-ORDER BY top.s DESC, kind, entity_uid LIMIT %d OFFSET %d`, query, where, limit, offset),
+ORDER BY %s LIMIT %d OFFSET %d`, query, where, orderBy, req.limit, req.offset),
 		b.args, func(row rowScanner) error {
 			item, err := scanEntityRow(row)
 			if err != nil {
@@ -125,12 +179,12 @@ ORDER BY top.s DESC, kind, entity_uid LIMIT %d OFFSET %d`, query, where, limit, 
 			rows = append(rows, item)
 			return nil
 		}); err != nil {
-		return nil, 0, err
+		return nil, 0, grpcutils.InternalWithErr(err)
 	}
 
 	ret, err := s.getEntityRisksProto(ctx, q, rows, now)
 	if err != nil {
-		return nil, 0, err
+		return nil, 0, grpcutils.InternalWithErr(err)
 	}
 
 	return ret, total, nil
@@ -194,9 +248,13 @@ func (s *Server) getEntityRisk(ctx context.Context,
 	b := &builder{}
 	cond := fmt.Sprintf("entity_kind = %s AND %s = %s", b.p(int32(kind)), col, b.p(entityRef.Uid))
 
-	items, _, err := s.queryEntityRisks(ctx, s.db, []string{cond}, b.args, 0, 1, 0, now)
+	items, _, err := s.queryEntityRisks(ctx, s.db, &entityRiskReq{
+		conds: []string{cond},
+		args:  b.args,
+		limit: 1,
+	}, now)
 	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
+		return nil, err
 	}
 
 	if len(items) == 0 {
@@ -222,6 +280,19 @@ func getMinScore(level corev1.RiskState_Level) uint32 {
 
 func (s *Server) listEntityRisk(ctx context.Context,
 	req *riskv1.ListEntityRiskOptions, now time.Time) (*riskv1.EntityRiskList, error) {
+	return s.doListEntityRisk(ctx, &vriskv1.ListEntityRiskOptions{
+		Common: &vmetav1.CommonListOptions{
+			Page:         req.Common.GetPage(),
+			ItemsPerPage: req.Common.GetItemsPerPage(),
+		},
+		Kind:     req.Kind,
+		MinLevel: req.MinLevel,
+		UserRef:  req.UserRef,
+	}, now)
+}
+
+func (s *Server) doListEntityRisk(ctx context.Context,
+	req *vriskv1.ListEntityRiskOptions, now time.Time) (*riskv1.EntityRiskList, error) {
 	if _, ok := riskv1.EntityRisk_Kind_name[int32(req.Kind)]; !ok {
 		return nil, grpcutils.InvalidArg("Invalid kind: %d", req.Kind)
 	}
@@ -258,10 +329,18 @@ func (s *Server) listEntityRisk(ctx context.Context,
 	}
 	defer tx.Rollback()
 
-	ret.Items, ret.ListResponseMeta.TotalCount, err = s.queryEntityRisks(ctx, tx, conds, b.args,
-		getMinScore(req.MinLevel), uint64(itemsPerPage), uint64(page)*uint64(itemsPerPage), now)
+	ret.Items, ret.ListResponseMeta.TotalCount, err = s.queryEntityRisks(ctx, tx, &entityRiskReq{
+		conds:    conds,
+		args:     b.args,
+		ruleRef:  req.DetectionRuleRef,
+		minScore: getMinScore(req.MinLevel),
+		query:    req.Common.GetQuery(),
+		orderBy:  req.OrderBy,
+		limit:    uint64(itemsPerPage),
+		offset:   uint64(page) * uint64(itemsPerPage),
+	}, now)
 	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
+		return nil, err
 	}
 
 	ret.ListResponseMeta.HasMore = uint64(ret.ListResponseMeta.TotalCount) > (uint64(page)+1)*uint64(itemsPerPage)

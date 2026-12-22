@@ -21,9 +21,12 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
+	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -37,8 +40,9 @@ const (
 	maxPreviewRange     = 7 * 24 * time.Hour
 	maxPreviewItems     = 100
 	maxPreviewBytes     = 3 << 20
-	maxTopItems         = 10
 	maxStatusGaps       = 20
+	maxQueryLength      = 100
+	defaultStaleAfter   = 24 * time.Hour
 )
 
 type srvMain struct {
@@ -56,10 +60,6 @@ func (s *srvMain) ListDetection(ctx context.Context, req *riskv1.ListDetectionOp
 
 func (s *srvMain) ListDetectionEvent(ctx context.Context, req *riskv1.ListDetectionEventOptions) (*riskv1.EventList, error) {
 	return s.s.listDetectionEvent(ctx, req)
-}
-
-func (s *srvMain) GetDetectionSummary(ctx context.Context, req *riskv1.GetDetectionSummaryRequest) (*riskv1.GetDetectionSummaryResponse, error) {
-	return s.s.getDetectionSummary(ctx, req, time.Now().UTC())
 }
 
 func (s *srvMain) TriageDetection(ctx context.Context, req *riskv1.TriageDetectionRequest) (*riskv1.TriageDetectionResponse, error) {
@@ -129,7 +129,12 @@ func getTime(arg *timestamppb.Timestamp, def time.Time) (time.Time, error) {
 	return arg.AsTime(), nil
 }
 
-func getPage(common *metav1.CommonListOptions) (uint32, uint32) {
+type pageOptions interface {
+	GetPage() uint32
+	GetItemsPerPage() uint32
+}
+
+func getPage(common pageOptions) (uint32, uint32) {
 	itemsPerPage := common.GetItemsPerPage()
 	switch {
 	case itemsPerPage == 0:
@@ -286,7 +291,7 @@ func entityCond(b *builder, ref *metav1.ObjectReference) (string, error) {
 	return fmt.Sprintf("entity_kind = %s AND %s", b.p(int32(kind)), cond), nil
 }
 
-func getDetectionConds(b *builder, req *riskv1.ListDetectionOptions, now time.Time) ([]string, error) {
+func getDetectionConds(b *builder, req *vriskv1.ListDetectionOptions, now time.Time) ([]string, error) {
 	conds := []string{"true"}
 
 	for _, item := range []struct {
@@ -357,30 +362,170 @@ func getDetectionConds(b *builder, req *riskv1.ListDetectionOptions, now time.Ti
 		conds = append(conds, cond)
 	}
 
-	from, err := getTime(req.From, time.Time{})
+	if req.IsUnassigned {
+		conds = append(conds, "triage_assignee_uid IS NULL")
+	}
+	switch req.Origin {
+	case vriskv1.ListDetectionOptions_ORIGIN_UNSET:
+	case vriskv1.ListDetectionOptions_DETECTION_RULE:
+		conds = append(conds, fmt.Sprintf("origin = %d", originRule))
+	case vriskv1.ListDetectionOptions_MANUAL:
+		conds = append(conds, fmt.Sprintf("origin = %d", originManual))
+	default:
+		return nil, grpcutils.InvalidArg("Invalid origin: %d", req.Origin)
+	}
+	if req.MinLevel != corev1.RiskState_LEVEL_UNSET {
+		if _, ok := corev1.RiskState_Level_name[int32(req.MinLevel)]; !ok {
+			return nil, grpcutils.InvalidArg("Invalid minLevel: %d", req.MinLevel)
+		}
+		conds = append(conds, fmt.Sprintf("%s >= %s", scoreExpr(b, now), b.p(getMinScore(req.MinLevel))))
+	}
+	if req.MinConfidence > 0 {
+		conds = append(conds, fmt.Sprintf("confidence >= %s", b.p(req.MinConfidence)))
+	}
+	if req.IsStale {
+		conds = append(conds, staleCond(b, req.StaleAfter, now))
+	}
+	if req.IsResponded {
+		conds = append(conds, "responses IS NOT NULL")
+	}
+
+	if cond, err := queryCond(b, req.Common.GetQuery(),
+		"uid", "name", "rule_name", "user_name", "session_name", "service_name", "source_ip"); err != nil {
+		return nil, err
+	} else if cond != "" {
+		conds = append(conds, cond)
+	}
+
+	timeConds, err := getTimeConds(b, "first_match_at", req.Common.GetFrom(), req.Common.GetTo())
 	if err != nil {
 		return nil, err
 	}
-	to, err := getTime(req.To, time.Time{})
+
+	return append(conds, timeConds...), nil
+}
+
+func getTimeConds(b *builder, col string, fromArg, toArg *timestamppb.Timestamp) ([]string, error) {
+	from, err := getTime(fromArg, time.Time{})
 	if err != nil {
 		return nil, err
 	}
-	if req.From != nil && req.To != nil && !from.Before(to) {
+	to, err := getTime(toArg, time.Time{})
+	if err != nil {
+		return nil, err
+	}
+	if fromArg != nil && toArg != nil && !from.Before(to) {
 		return nil, grpcutils.InvalidArg("from must be before to")
 	}
 
-	if req.From != nil {
-		conds = append(conds, fmt.Sprintf("first_match_at >= %s", b.p(from)))
+	var ret []string
+	if fromArg != nil {
+		ret = append(ret, fmt.Sprintf("%s >= %s", col, b.p(from)))
 	}
-	if req.To != nil {
-		conds = append(conds, fmt.Sprintf("first_match_at < %s", b.p(to)))
+	if toArg != nil {
+		ret = append(ret, fmt.Sprintf("%s < %s", col, b.p(to)))
 	}
 
-	return conds, nil
+	return ret, nil
+}
+
+func queryCond(b *builder, arg string, cols ...string) (string, error) {
+	query := strings.ToLower(strings.TrimSpace(arg))
+	if query == "" {
+		return "", nil
+	}
+	if len(query) > maxQueryLength {
+		return "", grpcutils.InvalidArg("The query is too long")
+	}
+
+	return fmt.Sprintf("contains(lower(concat_ws(chr(10), %s)), %s)", strings.Join(cols, ", "), b.p(query)), nil
+}
+
+func scoreExpr(b *builder, now time.Time) string {
+	return fmt.Sprintf(`CASE WHEN %s = %d THEN detection_score(base_score, last_match_at, decay_interval_us, %s) ELSE 0 END`,
+		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, b.p(now))
+}
+
+func staleCond(b *builder, staleAfter *metav1.Duration, now time.Time) string {
+	d := umetav1.ToDuration(staleAfter).ToGo()
+	if d <= 0 {
+		d = defaultStaleAfter
+	}
+
+	return fmt.Sprintf("(triage_status = %d AND created_at < %s)",
+		riskv1.Detection_Status_Triage_OPEN, b.p(now.Add(-d)))
+}
+
+func getListDetectionOptions(req *riskv1.ListDetectionOptions) *vriskv1.ListDetectionOptions {
+	return &vriskv1.ListDetectionOptions{
+		Common: &vmetav1.CommonListOptions{
+			Page:         req.Common.GetPage(),
+			ItemsPerPage: req.Common.GetItemsPerPage(),
+			From:         req.From,
+			To:           req.To,
+		},
+		DetectionRuleRef:  req.DetectionRuleRef,
+		UserRef:           req.UserRef,
+		SessionRef:        req.SessionRef,
+		EntityRef:         req.EntityRef,
+		ServiceRef:        req.ServiceRef,
+		SourceIP:          req.SourceIP,
+		States:            req.States,
+		Severities:        req.Severities,
+		MitreTechniqueIDs: req.MitreTechniqueIDs,
+		TriageStatuses:    req.TriageStatuses,
+		Verdicts:          req.Verdicts,
+		AssigneeRef:       req.AssigneeRef,
+	}
+}
+
+func getDetectionOrderBy(b *builder, req *vriskv1.ListDetectionOptions, now time.Time) (string, error) {
+	mode := req.OrderBy.GetMode()
+	var expr string
+
+	switch req.OrderBy.GetType() {
+	case vriskv1.ListDetectionOptions_OrderBy_LAST_MATCH_AT:
+		expr = "last_match_at"
+	case vriskv1.ListDetectionOptions_OrderBy_FIRST_MATCH_AT:
+		expr = "first_match_at"
+	case vriskv1.ListDetectionOptions_OrderBy_SCORE:
+		expr = scoreExpr(b, now)
+	case vriskv1.ListDetectionOptions_OrderBy_SEVERITY:
+		expr = "severity"
+	case vriskv1.ListDetectionOptions_OrderBy_MATCH_COUNT:
+		expr = "match_count"
+	case vriskv1.ListDetectionOptions_OrderBy_TYPE_UNSET:
+		mode = req.Common.GetOrderBy().GetMode()
+		switch req.Common.GetOrderBy().GetType() {
+		case vmetav1.CommonListOptions_OrderBy_NAME:
+			expr = "name"
+		case vmetav1.CommonListOptions_OrderBy_CREATED_AT:
+			expr = "created_at"
+		default:
+			return "last_match_at DESC, uid", nil
+		}
+	default:
+		return "", grpcutils.InvalidArg("Invalid orderBy type: %d", req.OrderBy.GetType())
+	}
+
+	return fmt.Sprintf("%s %s, last_match_at DESC, uid", expr, getOrderMode(mode)), nil
+}
+
+func getOrderMode(mode vmetav1.CommonListOptions_OrderBy_Mode) string {
+	if mode == vmetav1.CommonListOptions_OrderBy_DESC {
+		return "DESC"
+	}
+
+	return "ASC"
 }
 
 func (s *Server) listDetection(ctx context.Context,
 	req *riskv1.ListDetectionOptions, now time.Time) (*riskv1.DetectionList, error) {
+	return s.doListDetection(ctx, getListDetectionOptions(req), now)
+}
+
+func (s *Server) doListDetection(ctx context.Context,
+	req *vriskv1.ListDetectionOptions, now time.Time) (*riskv1.DetectionList, error) {
 	b := &builder{}
 	conds, err := getDetectionConds(b, req, now)
 	if err != nil {
@@ -411,8 +556,13 @@ func (s *Server) listDetection(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	items, err := listDetections(ctx, tx, fmt.Sprintf(`%s ORDER BY last_match_at DESC, uid LIMIT %d OFFSET %d`,
-		where, itemsPerPage, uint64(page)*uint64(itemsPerPage)), b.args)
+	orderBy, err := getDetectionOrderBy(b, req, now)
+	if err != nil {
+		return nil, err
+	}
+
+	items, err := listDetections(ctx, tx, fmt.Sprintf(`%s ORDER BY %s LIMIT %d OFFSET %d`,
+		where, orderBy, itemsPerPage, uint64(page)*uint64(itemsPerPage)), b.args)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
@@ -421,135 +571,6 @@ func (s *Server) listDetection(ctx context.Context,
 	}
 
 	ret.ListResponseMeta.HasMore = uint64(ret.ListResponseMeta.TotalCount) > (uint64(page)+1)*uint64(itemsPerPage)
-
-	return ret, nil
-}
-
-func (s *Server) getDetectionSummary(ctx context.Context,
-	req *riskv1.GetDetectionSummaryRequest, now time.Time) (*riskv1.GetDetectionSummaryResponse, error) {
-	to, err := getTime(req.To, now)
-	if err != nil {
-		return nil, err
-	}
-	from, err := getTime(req.From, to.Add(-7*24*time.Hour))
-	if err != nil {
-		return nil, err
-	}
-	if !from.Before(to) {
-		return nil, grpcutils.InvalidArg("from must be before to")
-	}
-
-	bucket := time.Hour
-	if to.Sub(from) > 2*24*time.Hour {
-		bucket = 24 * time.Hour
-	}
-
-	b := &builder{}
-	where := fmt.Sprintf("first_match_at >= %s AND first_match_at < %s", b.p(from.UTC()), b.p(to.UTC()))
-	if len(req.TriageStatuses) > 0 {
-		cond, err := enumCond(b, "triage_status", req.TriageStatuses, riskv1.Detection_Status_Triage_Status_name)
-		if err != nil {
-			return nil, err
-		}
-		where = fmt.Sprintf("%s AND %s", where, cond)
-	}
-	state := stateExpr(b, now)
-
-	ret := &riskv1.GetDetectionSummaryResponse{}
-
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	defer tx.Rollback()
-
-	for _, item := range []struct {
-		query string
-		scan  func(row rowScanner) error
-	}{
-		{
-			query: fmt.Sprintf(`SELECT COUNT(*), COUNT(*) FILTER (WHERE %s = %d) FROM detection WHERE %%s`,
-				state, riskv1.Detection_Status_ACTIVE),
-			scan: func(row rowScanner) error {
-				return row.Scan(&ret.TotalCount, &ret.ActiveCount)
-			},
-		},
-		{
-			query: `SELECT severity, COUNT(*) FROM detection WHERE %s GROUP BY severity ORDER BY severity`,
-			scan: func(row rowScanner) error {
-				item := &riskv1.GetDetectionSummaryResponse_SeverityCount{}
-				ret.Severities = append(ret.Severities, item)
-				return row.Scan(&item.Severity, &item.Count)
-			},
-		},
-		{
-			query: `SELECT triage_status, COUNT(*) FROM detection WHERE %s GROUP BY triage_status ORDER BY triage_status`,
-			scan: func(row rowScanner) error {
-				item := &riskv1.GetDetectionSummaryResponse_TriageStatusCount{}
-				ret.TriageStatuses = append(ret.TriageStatuses, item)
-				return row.Scan(&item.Status, &item.Count)
-			},
-		},
-		{
-			query: `SELECT COALESCE(triage_verdict, 0) AS v, COUNT(*) FROM detection WHERE %s GROUP BY v ORDER BY v`,
-			scan: func(row rowScanner) error {
-				item := &riskv1.GetDetectionSummaryResponse_VerdictCount{}
-				ret.Verdicts = append(ret.Verdicts, item)
-				return row.Scan(&item.Verdict, &item.Count)
-			},
-		},
-		{
-			query: fmt.Sprintf(`SELECT rule_uid, arg_max(rule_name, created_at), COUNT(*) AS c, MAX(severity)
-FROM detection WHERE %%s AND origin = %d GROUP BY rule_uid ORDER BY c DESC, rule_uid LIMIT %d`,
-				originRule, maxTopItems),
-			scan: func(row rowScanner) error {
-				var uid, name string
-				item := &riskv1.GetDetectionSummaryResponse_RefCount{}
-				if err := row.Scan(&uid, &name, &item.Count, &item.MaxSeverity); err != nil {
-					return err
-				}
-				item.Ref = getRiskRef(uriskv1.KindDetectionRule, uid, name)
-				ret.TopDetectionRules = append(ret.TopDetectionRules, item)
-				return nil
-			},
-		},
-		{
-			query: fmt.Sprintf(`SELECT user_uid, arg_max(user_name, created_at), COUNT(*) AS c, MAX(severity)
-FROM detection WHERE %%s AND user_uid IS NOT NULL GROUP BY user_uid ORDER BY c DESC, user_uid LIMIT %d`, maxTopItems),
-			scan: func(row rowScanner) error {
-				var uid string
-				var name sql.NullString
-				item := &riskv1.GetDetectionSummaryResponse_RefCount{}
-				if err := row.Scan(&uid, &name, &item.Count, &item.MaxSeverity); err != nil {
-					return err
-				}
-				item.Ref = getRef(ucorev1.KindUser, uid, name.String)
-				ret.TopUsers = append(ret.TopUsers, item)
-				return nil
-			},
-		},
-		{
-			query: fmt.Sprintf(`SELECT epoch_us(first_match_at) // %d AS b,
-	COUNT(*) FILTER (WHERE severity = %d), COUNT(*) FILTER (WHERE severity = %d),
-	COUNT(*) FILTER (WHERE severity = %d), COUNT(*) FILTER (WHERE severity = %d)
-FROM detection WHERE %%s GROUP BY b ORDER BY b`, bucket.Microseconds(),
-				riskv1.Severity_LOW, riskv1.Severity_MEDIUM, riskv1.Severity_HIGH, riskv1.Severity_CRITICAL),
-			scan: func(row rowScanner) error {
-				var b int64
-				item := &riskv1.GetDetectionSummaryResponse_DataPoint{}
-				if err := row.Scan(&b, &item.Low, &item.Medium, &item.High, &item.Critical); err != nil {
-					return err
-				}
-				item.Timestamp = pbutils.Timestamp(time.UnixMicro(b * bucket.Microseconds()))
-				ret.DataPoints = append(ret.DataPoints, item)
-				return nil
-			},
-		},
-	} {
-		if err := queryRows(ctx, tx, fmt.Sprintf(item.query, where), b.args, item.scan); err != nil {
-			return nil, grpcutils.InternalWithErr(err)
-		}
-	}
 
 	return ret, nil
 }

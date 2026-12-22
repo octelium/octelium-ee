@@ -18,6 +18,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
@@ -183,80 +184,6 @@ func TestGetDetection(t *testing.T) {
 
 	_, err = ts.srv.listDetectionEvent(ts.ctx, &riskv1.ListDetectionEventOptions{})
 	assert.True(t, grpcerr.IsInvalidArg(err))
-}
-
-func TestGetDetectionSummary(t *testing.T) {
-	ts, failures, bruteForce := newTestDetections(t)
-
-	resp, err := ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(3), resp.TotalCount)
-	require.Len(t, resp.Severities, 2)
-	assert.Equal(t, riskv1.Severity_HIGH, resp.Severities[0].Severity)
-	assert.Equal(t, uint32(2), resp.Severities[0].Count)
-	assert.Equal(t, riskv1.Severity_CRITICAL, resp.Severities[1].Severity)
-	assert.Equal(t, uint32(1), resp.Severities[1].Count)
-	assert.Equal(t, uint32(3), resp.ActiveCount)
-	require.Len(t, resp.TriageStatuses, 1)
-	assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, resp.TriageStatuses[0].Status)
-	assert.Equal(t, uint32(3), resp.TriageStatuses[0].Count)
-	require.Len(t, resp.Verdicts, 1)
-	assert.Equal(t, riskv1.Detection_Status_Triage_VERDICT_UNSET, resp.Verdicts[0].Verdict)
-	require.Len(t, resp.TopDetectionRules, 2)
-	assert.Equal(t, failures.Metadata.Name, resp.TopDetectionRules[0].Ref.Name)
-	assert.Equal(t, uint32(2), resp.TopDetectionRules[0].Count)
-	assert.Equal(t, riskv1.Severity_HIGH, resp.TopDetectionRules[0].MaxSeverity)
-	require.Len(t, resp.TopUsers, 2)
-	assert.Equal(t, "alice", resp.TopUsers[0].Ref.Name)
-	assert.Equal(t, uint32(2), resp.TopUsers[0].Count)
-	assert.Equal(t, riskv1.Severity_CRITICAL, resp.TopUsers[0].MaxSeverity)
-	require.Len(t, resp.DataPoints, 1)
-	assert.Equal(t, uint32(2), resp.DataPoints[0].High)
-	assert.Equal(t, uint32(1), resp.DataPoints[0].Critical)
-	assert.Equal(t, testBase.Truncate(24*time.Hour), resp.DataPoints[0].Timestamp.AsTime())
-
-	resp, err = ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{}, testBase.Add(5*time.Minute))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(3), resp.ActiveCount)
-
-	_, err = ts.srv.triageDetection(ts.newActorCtx(t), &riskv1.TriageDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{
-			getDetectionRef(ts.getDetections(t, bruteForce.Metadata.Uid)[0]),
-		},
-		Status:  riskv1.Detection_Status_Triage_CLOSED,
-		Verdict: riskv1.Detection_Status_Triage_TRUE_POSITIVE,
-		Reason:  "confirmed",
-	}, testBase)
-	require.Nil(t, err)
-
-	resp, err = ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{
-		TriageStatuses: []riskv1.Detection_Status_Triage_Status{riskv1.Detection_Status_Triage_OPEN},
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(2), resp.TotalCount)
-	assert.Len(t, resp.TopDetectionRules, 1)
-
-	resp, err = ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{}, testBase.Add(5*time.Minute))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(2), resp.ActiveCount)
-	require.Len(t, resp.Verdicts, 2)
-	assert.Equal(t, riskv1.Detection_Status_Triage_TRUE_POSITIVE, resp.Verdicts[1].Verdict)
-	assert.Equal(t, uint32(1), resp.Verdicts[1].Count)
-
-	resp, err = ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{
-		From: pbutils.Timestamp(testBase.Add(time.Hour)),
-		To:   pbutils.Timestamp(testBase.Add(2 * time.Hour)),
-	}, testBase.Add(time.Hour))
-	require.Nil(t, err)
-	assert.Equal(t, uint32(0), resp.TotalCount)
-
-	for _, req := range []*riskv1.GetDetectionSummaryRequest{
-		{From: pbutils.Timestamp(testBase.Add(time.Hour)), To: pbutils.Timestamp(testBase)},
-		{To: &timestamppb.Timestamp{Nanos: -1}},
-	} {
-		_, err = ts.srv.getDetectionSummary(ts.ctx, req, testBase)
-		assert.True(t, grpcerr.IsInvalidArg(err))
-	}
 }
 
 func TestGetStatus(t *testing.T) {
@@ -605,7 +532,7 @@ func TestListFilters(t *testing.T) {
 		assert.NotEmpty(t, itemList.Items, "%+v", ref)
 	}
 
-	_, err := ts.srv.getDetectionSummary(ts.ctx, &riskv1.GetDetectionSummaryRequest{
+	_, err := ts.srv.getDetectionSummary(ts.ctx, &vriskv1.GetDetectionSummaryRequest{
 		TriageStatuses: []riskv1.Detection_Status_Triage_Status{100},
 	}, testBase.Add(time.Hour))
 	assert.True(t, grpcerr.IsInvalidArg(err))

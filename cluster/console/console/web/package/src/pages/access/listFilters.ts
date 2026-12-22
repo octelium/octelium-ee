@@ -1,4 +1,5 @@
 import * as AccessP from "@/apis/accessv1/accessv1";
+import type { ResourceListFilter } from "@/components/ResourceLayout/ListFilters";
 import {
   getAudienceLabel,
   getDeliveryPurposeLabel,
@@ -18,12 +19,6 @@ export type AccessListKind =
   | "IntegrationIdentity"
   | "IntegrationBinding";
 
-export type AccessListFilter = {
-  key: string;
-  label: string;
-  options?: { value: string; label: string }[];
-};
-
 const enumOptions = (
   values: Record<string, string | number>,
   label?: (value: number) => string,
@@ -40,7 +35,7 @@ const enumOptions = (
         : key.charAt(0) + key.slice(1).toLowerCase().replaceAll("_", " "),
     }));
 
-const effect: AccessListFilter = {
+const effect: ResourceListFilter = {
   key: "effect",
   label: "Effect",
   options: [
@@ -50,13 +45,13 @@ const effect: AccessListFilter = {
   ],
 };
 
-const origin: AccessListFilter = {
+const origin: ResourceListFilter = {
   key: "originType",
   label: "Origin",
   options: enumOptions(AccessP.Origin_Type, getOriginLabel),
 };
 
-const filters: Partial<Record<AccessListKind, AccessListFilter[]>> = {
+const filters: Partial<Record<AccessListKind, ResourceListFilter[]>> = {
   Request: [
     {
       key: "state",
@@ -142,5 +137,5 @@ const filters: Partial<Record<AccessListKind, AccessListFilter[]>> = {
   ],
 };
 
-export const getAccessListFilters = (kind: string): AccessListFilter[] =>
+export const getAccessListFilters = (kind: string): ResourceListFilter[] =>
   filters[kind as AccessListKind] ?? [];

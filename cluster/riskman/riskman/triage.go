@@ -201,6 +201,11 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 		if isTriageChanged(det.item.Status.Triage, triage) {
 			det.snapshot(now)
 
+			if curStatus := det.item.Status.Triage.Status; curStatus == riskv1.Detection_Status_Triage_OPEN &&
+				triage.Status != curStatus && det.item.Status.TriagedAt == nil {
+				det.item.Status.TriagedAt = pbutils.Timestamp(now)
+			}
+
 			triage.UserRef = userRef
 			triage.UpdatedAt = pbutils.Timestamp(now)
 			det.item.Status.Triage = triage
@@ -311,6 +316,7 @@ func (s *Server) createDetection(ctx context.Context,
 			UserRef:     actor,
 			UpdatedAt:   pbutils.Timestamp(now),
 		},
+		TriagedAt: pbutils.Timestamp(now),
 		Type: &riskv1.Detection_Status_Manual_{
 			Manual: &riskv1.Detection_Status_Manual{
 				UserRef: actor,

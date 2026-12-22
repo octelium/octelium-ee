@@ -24,6 +24,7 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcorev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -46,6 +47,8 @@ type ServerCluster struct {
 	accessC       vaccessv1.ResourceServiceClient
 	enterpriseC   venterprisev1.ResourceServiceClient
 	cordiumC      vcordiumv1.ResourceServiceClient
+	riskC         vriskv1.ResourceServiceClient
+	detectionC    vriskv1.ResourceServiceClient
 	componentLogC pb.ComponentLogServiceClient
 	accessLogC    pb.AccessLogServiceClient
 }
@@ -81,12 +84,19 @@ func NewServerCluster(ctx context.Context, octeliumC octeliumc.ClientInterface) 
 		return nil, err
 	}
 
+	riskmanConn, err := grpc.NewClient(getRiskmanHost(), grpcOpts...)
+	if err != nil {
+		return nil, err
+	}
+
 	return &ServerCluster{
 		octeliumC:     octeliumC,
 		coreC:         vcorev1.NewResourceServiceClient(rscStoreConn),
 		accessC:       vaccessv1.NewResourceServiceClient(rscStoreConn),
 		enterpriseC:   venterprisev1.NewResourceServiceClient(rscStoreConn),
 		cordiumC:      vcordiumv1.NewResourceServiceClient(rscStoreConn),
+		riskC:         vriskv1.NewResourceServiceClient(rscStoreConn),
+		detectionC:    vriskv1.NewResourceServiceClient(riskmanConn),
 		componentLogC: pb.NewComponentLogServiceClient(logStoreConn),
 		accessLogC:    pb.NewAccessLogServiceClient(logStoreConn),
 	}, nil
@@ -435,6 +445,42 @@ func (s *ServerCluster) getSummaryTasks() []*summaryTask {
 				return err
 			},
 		},
+		{
+			kind: pb.GetClusterSummaryRequest_RISK_DETECTION_RULE,
+			fn: func(ctx context.Context, common *vmetav1.CommonSummaryOptions, ret *pb.GetClusterSummaryResponse) error {
+				res, err := s.riskC.GetDetectionRuleSummary(ctx,
+					&vriskv1.GetDetectionRuleSummaryRequest{Common: common})
+				ret.Risk.DetectionRule = res
+				return err
+			},
+		},
+		{
+			kind: pb.GetClusterSummaryRequest_RISK_DETECTION,
+			fn: func(ctx context.Context, common *vmetav1.CommonSummaryOptions, ret *pb.GetClusterSummaryResponse) error {
+				res, err := s.detectionC.GetDetectionSummary(ctx,
+					&vriskv1.GetDetectionSummaryRequest{Common: common})
+				ret.Risk.Detection = res
+				return err
+			},
+		},
+		{
+			kind: pb.GetClusterSummaryRequest_RISK_RESPONSE_POLICY,
+			fn: func(ctx context.Context, common *vmetav1.CommonSummaryOptions, ret *pb.GetClusterSummaryResponse) error {
+				res, err := s.riskC.GetResponsePolicySummary(ctx,
+					&vriskv1.GetResponsePolicySummaryRequest{Common: common})
+				ret.Risk.ResponsePolicy = res
+				return err
+			},
+		},
+		{
+			kind: pb.GetClusterSummaryRequest_RISK_RESPONSE_ACTION,
+			fn: func(ctx context.Context, common *vmetav1.CommonSummaryOptions, ret *pb.GetClusterSummaryResponse) error {
+				res, err := s.riskC.GetResponseActionSummary(ctx,
+					&vriskv1.GetResponseActionSummaryRequest{Common: common})
+				ret.Risk.ResponseAction = res
+				return err
+			},
+		},
 	}
 }
 
@@ -446,6 +492,7 @@ func (s *ServerCluster) GetClusterSummary(ctx context.Context,
 		Access:     &pb.GetClusterSummaryResponse_Access{},
 		Enterprise: &pb.GetClusterSummaryResponse_Enterprise{},
 		Cordium:    &pb.GetClusterSummaryResponse_Cordium{},
+		Risk:       &pb.GetClusterSummaryResponse_Risk{},
 	}
 
 	wanted := make(map[pb.GetClusterSummaryRequest_Kind]bool, len(req.GetKinds()))

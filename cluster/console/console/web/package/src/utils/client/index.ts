@@ -11,6 +11,7 @@ import * as RiskC from "../../apis/riskv1/riskv1.client";
 import * as UserC from "../../apis/userv1/userv1.client";
 import * as VisibilityCoreC from "../../apis/visibilityv1/core/vcorev1.client";
 import * as VisibilityAccessC from "../../apis/visibilityv1/access/vaccessv1.client";
+import * as VisibilityRiskC from "../../apis/visibilityv1/risk/vriskv1.client";
 import * as VisibilityCordiumC from "../../apis/visibilityv1/cordium/vcordiumv1.client";
 import * as VisibilityEnterpriseC from "../../apis/visibilityv1/enterprise/venterprisev1.client";
 import * as VisibilityMetricsC from "../../apis/visibilityv1/metrics/vmetricsv1.client";
@@ -103,6 +104,16 @@ export const getClientVisibilityAccess =
       getTransport(),
     );
     return visibilityAccessClient;
+  };
+
+let visibilityRiskClient: VisibilityRiskC.ResourceServiceClient | undefined;
+
+export const getClientVisibilityRisk =
+  (): VisibilityRiskC.ResourceServiceClient => {
+    visibilityRiskClient ??= new VisibilityRiskC.ResourceServiceClient(
+      getTransport(),
+    );
+    return visibilityRiskClient;
   };
 
 let visibilityEnterpriseClient:

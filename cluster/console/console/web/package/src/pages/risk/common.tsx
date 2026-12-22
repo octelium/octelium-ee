@@ -1,10 +1,12 @@
 import * as CoreP from "@/apis/corev1/corev1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { ObjectReference } from "@/apis/metav1/metav1";
+import type { GetEntityRiskSummaryResponse } from "@/apis/visibilityv1/risk/vriskv1";
 import { TONE_DOT, TONE_SOFT } from "@/components/ResourceLayout/overview";
 import { hasRef, RefLabel } from "@/components/ResourceLayout/overviewItems";
 import { twMerge } from "@/lib/utils";
 import type { ResourceStatusTone } from "@/pages/utils/types";
+import { seriesColor, STATUS_COLORS } from "@/utils/charts/palette";
 import {
   Ban,
   GitCompareArrows,
@@ -82,6 +84,38 @@ export const LEVEL_META: Record<number, { label: string; tone: Tone }> = {
   [RiskLevel.HIGH]: { label: "High", tone: "danger" },
   [RiskLevel.CRITICAL]: { label: "Critical", tone: "danger" },
 };
+
+export const levelColor = (level: number) =>
+  level === RiskLevel.CRITICAL
+    ? STATUS_COLORS.critical
+    : level === RiskLevel.HIGH
+      ? STATUS_COLORS.serious
+      : level === RiskLevel.MEDIUM
+        ? STATUS_COLORS.warning
+        : seriesColor(0);
+
+export const riskLevelSegments = (summary?: GetEntityRiskSummaryResponse) => [
+  {
+    label: LEVEL_META[RiskLevel.CRITICAL].label,
+    value: summary?.totalLevelCritical ?? 0,
+    color: levelColor(RiskLevel.CRITICAL),
+  },
+  {
+    label: LEVEL_META[RiskLevel.HIGH].label,
+    value: summary?.totalLevelHigh ?? 0,
+    color: levelColor(RiskLevel.HIGH),
+  },
+  {
+    label: LEVEL_META[RiskLevel.MEDIUM].label,
+    value: summary?.totalLevelMedium ?? 0,
+    color: levelColor(RiskLevel.MEDIUM),
+  },
+  {
+    label: LEVEL_META[RiskLevel.LOW].label,
+    value: summary?.totalLevelLow ?? 0,
+    color: levelColor(RiskLevel.LOW),
+  },
+];
 
 export const ScoreBadge = (props: { score?: number; className?: string }) => {
   const level = getScoreLevel(props.score);

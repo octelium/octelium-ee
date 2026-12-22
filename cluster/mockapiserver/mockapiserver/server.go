@@ -44,6 +44,7 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vllmv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetricsv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/raccessv1"
 	"github.com/octelium/octelium/apis/rsc/rcordiumv1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
@@ -302,6 +303,11 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
+	visibilityRiskRscSrv, err := visibility.NewServerResourceRisk(ctx, octeliumC)
+	if err != nil {
+		return err
+	}
+
 	if err := genResources(ctx, octeliumC); err != nil {
 		return err
 	}
@@ -344,6 +350,7 @@ func Run(ctx context.Context) error {
 	venterprisev1.RegisterResourceServiceServer(s, visibilityEnterpriseRscSrv)
 	vaccessv1.RegisterResourceServiceServer(s, visibilityAccessRscSrv)
 	vcordiumv1.RegisterResourceServiceServer(s, visibilityCordiumRscSrv)
+	vriskv1.RegisterResourceServiceServer(s, visibilityRiskRscSrv)
 
 	{
 		clusterSrv, err := visibility.NewServerCluster(ctx, octeliumC)

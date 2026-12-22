@@ -1,16 +1,29 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
+import {
+  ListDetectionTopRequest_Dimension as Dimension,
+  ListDetectionTopResponse_Item,
+} from "@/apis/visibilityv1/risk/vriskv1";
 import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import RpcError from "@/components/RpcError";
 import { twMerge } from "@/lib/utils";
 import {
   Button,
+  Checkbox,
   MultiSelect,
   Pagination,
+  Popover,
   SegmentedControl,
   Select,
 } from "@mantine/core";
-import { ClipboardCheck, Plus, RefreshCw, X } from "lucide-react";
+import {
+  ArrowDownWideNarrow,
+  ClipboardCheck,
+  ListFilter,
+  Plus,
+  RefreshCw,
+  X,
+} from "lucide-react";
 import * as React from "react";
 import { Outlet, useLocation, useNavigate } from "react-router";
 import {
@@ -26,26 +39,32 @@ import {
   Verdict,
 } from "../common";
 import { MitreTechniquesInput } from "../MitreTechniques";
-import { useDetections, useDetectionSummary } from "../queries";
+import { useDetections, useDetectionTop } from "../queries";
+import { SearchInput } from "../SearchInput";
 import {
   DETECTION_RANGES,
+  DETECTION_SORTS,
   DETECTIONS_PATH,
+  FLAG_FILTERS,
   getListOptions,
   getListSearch,
   getPage,
+  getRange,
+  getSort,
   getTriageStatuses,
   INBOX_PAGE_SIZE,
+  rangeLabel,
   REF_FILTERS,
 } from "./filters";
 import { CreateDetectionModal } from "./CreateModal";
 import { MAX_TRIAGE, TriageModal } from "./TriageModal";
 import { DetectionTable } from "./shared";
 
-const FACET_SECONDS = 7 * 24 * 3600;
+const FACET_MINUTES = 7 * 24 * 60;
 
 const Facet = (props: {
   title: string;
-  items: RiskP.GetDetectionSummaryResponse_RefCount[];
+  items: ListDetectionTopResponse_Item[];
   value: string | null;
   onPick: (name?: string) => void;
 }) => {
@@ -62,12 +81,12 @@ const Facet = (props: {
       >
         {props.title} <span className="font-normal">(7 days)</span>
       </span>
-      {props.items.slice(0, 5).map((item) => {
+      {props.items.map((item) => {
         const name = item.ref?.name ?? "";
         const active = props.value === name;
         return (
           <button
-            key={item.ref?.uid || name}
+            key={item.key}
             type="button"
             aria-pressed={active}
             onClick={() => props.onPick(active ? undefined : name)}
@@ -78,7 +97,9 @@ const Facet = (props: {
                 : "border-slate-200 bg-white text-slate-700 hover:border-slate-300 hover:bg-slate-50",
             )}
           >
-            <span className="truncate">{name}</span>
+            <span className="truncate" title={name}>
+              {item.displayName || name}
+            </span>
             <span
               className={twMerge("tabular-nums", !active && "text-slate-500")}
             >
@@ -90,6 +111,24 @@ const Facet = (props: {
     </div>
   );
 };
+
+const FilterChip = (props: {
+  name: string;
+  children: React.ReactNode;
+  onRemove: () => void;
+}) => (
+  <span className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200 bg-slate-50 py-0.5 pl-2 pr-1 text-micro text-slate-700">
+    {props.children}
+    <button
+      type="button"
+      aria-label={`Remove the ${props.name} filter`}
+      className="cursor-pointer rounded p-0.5 text-slate-500 outline-none hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-slate-400"
+      onClick={props.onRemove}
+    >
+      <X size={11} />
+    </button>
+  </span>
+);
 
 const Inbox = () => {
   const location = useLocation();
@@ -104,9 +143,14 @@ const Inbox = () => {
   const status = params.get("triage");
   const triage = status === "CLOSED" ? "closed" : status ?? "";
   const triageStatuses = getTriageStatuses(triage);
-  const range = DETECTION_RANGES.find((item) => item.value === params.get("range"));
-  const query = useDetections(options, { live: true, seconds: range?.seconds });
-  const summary = useDetectionSummary(FACET_SECONDS, triageStatuses);
+  const range = getRange(params);
+  const query = useDetections(options, { live: true, minutes: range });
+  const topUsers = useDetectionTop(Dimension.USER, FACET_MINUTES, triageStatuses);
+  const topRules = useDetectionTop(
+    Dimension.DETECTION_RULE,
+    FACET_MINUTES,
+    triageStatuses,
+  );
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [creating, setCreating] = React.useState(false);
   const [triaging, setTriaging] = React.useState(false);
@@ -148,9 +192,12 @@ const Inbox = () => {
   const totalCount = query.data?.listResponseMeta?.totalCount ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / INBOX_PAGE_SIZE));
   const refs = REF_FILTERS.filter((filter) => !!params.get(filter.key));
+  const flags = FLAG_FILTERS.filter((filter) => params.get(filter.key) === "true");
   const isFiltered =
     !!range ||
     refs.length > 0 ||
+    flags.length > 0 ||
+    !!params.get("query") ||
     params.has("severities[]") ||
     params.has("states[]") ||
     params.has("verdicts[]") ||
@@ -173,6 +220,12 @@ const Inbox = () => {
         <Meta title="Detections" />
         <section className="flex flex-col gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3">
           <div className="flex flex-wrap items-center gap-2">
+            <SearchInput
+              label="Search the Detections"
+              placeholder="User, Session, Service, IP or rule"
+              value={params.get("query") ?? ""}
+              onChange={(value) => setParam("query", value || undefined)}
+            />
             <SegmentedControl
               size="xs"
               aria-label="Triage"
@@ -225,11 +278,14 @@ const Inbox = () => {
               aria-label="First match"
               placeholder="Any time"
               clearable
-              data={DETECTION_RANGES.map((item) => ({
-                value: item.value,
-                label: `Last ${item.label}`,
+              data={[
+                ...DETECTION_RANGES,
+                ...(range && !DETECTION_RANGES.includes(range) ? [range] : []),
+              ].map((minutes) => ({
+                value: `${minutes}`,
+                label: `Last ${rangeLabel(minutes)}`,
               }))}
-              value={range?.value ?? null}
+              value={range ? `${range}` : null}
               onChange={(value) => setParam("range", value ?? undefined)}
             />
             <MitreTechniquesInput
@@ -239,6 +295,45 @@ const Inbox = () => {
               placeholder="Any ATT&CK technique"
               value={options.mitreTechniqueIDs}
               onChange={(value) => setList("mitreTechniqueIDs[]", value)}
+            />
+            <Popover position="bottom-end" width={260} withinPortal>
+              <Popover.Target>
+                <Button
+                  variant="default"
+                  size="xs"
+                  leftSection={<ListFilter size={13} />}
+                >
+                  More filters{flags.length > 0 && ` (${flags.length})`}
+                </Button>
+              </Popover.Target>
+              <Popover.Dropdown>
+                <div className="flex flex-col gap-3">
+                  {FLAG_FILTERS.map((filter) => (
+                    <Checkbox
+                      key={filter.key}
+                      size="xs"
+                      label={filter.label}
+                      checked={params.get(filter.key) === "true"}
+                      onChange={(event) =>
+                        setParam(
+                          filter.key,
+                          event.currentTarget.checked ? "true" : undefined,
+                        )
+                      }
+                    />
+                  ))}
+                </div>
+              </Popover.Dropdown>
+            </Popover>
+            <Select
+              size="xs"
+              className="w-40"
+              aria-label="Sort by"
+              leftSection={<ArrowDownWideNarrow size={13} />}
+              allowDeselect={false}
+              data={DETECTION_SORTS}
+              value={getSort(params)}
+              onChange={(value) => setParam("sort", value || undefined)}
             />
             <span className="ml-auto flex items-center gap-2 text-xs text-slate-500">
               {query.data && plural(totalCount, "Detection")}
@@ -258,50 +353,53 @@ const Inbox = () => {
                 loading={query.isFetching && !query.isLoading}
                 onClick={() => {
                   query.refetch();
-                  summary.refetch();
+                  topUsers.refetch();
+                  topRules.refetch();
                 }}
               >
                 <RefreshCw size={13} />
               </Button>
             </span>
           </div>
-          {refs.length > 0 && (
+          {(refs.length > 0 || flags.length > 0) && (
             <div className="flex flex-wrap items-center gap-1.5">
-              {refs.map((filter) => (
-                <span
+              {flags.map((filter) => (
+                <FilterChip
                   key={filter.key}
-                  className="inline-flex max-w-full items-center gap-1 rounded-md border border-slate-200 bg-slate-50 py-0.5 pl-2 pr-1 text-micro text-slate-700"
+                  name={filter.label}
+                  onRemove={() => setParam(filter.key)}
+                >
+                  <span className="font-semibold">{filter.label}</span>
+                </FilterChip>
+              ))}
+              {refs.map((filter) => (
+                <FilterChip
+                  key={filter.key}
+                  name={filter.label}
+                  onRemove={() =>
+                    update((next) => {
+                      next.delete(filter.key);
+                      if (filter.key === "entityRef.name") next.delete("entityRef.kind");
+                    })
+                  }
                 >
                   <span className="text-slate-500">{filter.label}:</span>
                   <span className="truncate font-semibold">
                     {params.get(filter.key)}
                   </span>
-                  <button
-                    type="button"
-                    aria-label={`Remove the ${filter.label} filter`}
-                    className="cursor-pointer rounded p-0.5 text-slate-500 outline-none hover:bg-slate-200 focus-visible:ring-2 focus-visible:ring-slate-400"
-                    onClick={() =>
-                      update((next) => {
-                        next.delete(filter.key);
-                        if (filter.key === "entityRef.name") next.delete("entityRef.kind");
-                      })
-                    }
-                  >
-                    <X size={11} />
-                  </button>
-                </span>
+                </FilterChip>
               ))}
             </div>
           )}
           <Facet
             title="Top Users"
-            items={summary.data?.topUsers ?? []}
+            items={topUsers.data?.items ?? []}
             value={params.get("userRef.name")}
             onPick={(name) => setParam("userRef.name", name)}
           />
           <Facet
             title="Top rules"
-            items={summary.data?.topDetectionRules ?? []}
+            items={topRules.data?.items ?? []}
             value={params.get("detectionRuleRef.name")}
             onPick={(name) => setParam("detectionRuleRef.name", name)}
           />

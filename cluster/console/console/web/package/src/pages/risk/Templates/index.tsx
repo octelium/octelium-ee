@@ -1,8 +1,8 @@
-import * as RiskP from "@/apis/riskv1/riskv1";
+import { ListDetectionRuleOptions } from "@/apis/visibilityv1/risk/vriskv1";
 import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import RpcError from "@/components/RpcError";
-import { listAllRisk } from "@/utils/pb/risk";
+import { getClientVisibilityRisk } from "@/utils/client";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutTemplate } from "lucide-react";
 import * as React from "react";
@@ -24,10 +24,11 @@ const useDetectionRuleNames = () =>
     queryFn: async ({ signal }) =>
       new Set(
         (
-          (await listAllRisk("DetectionRule", RiskP.ListDetectionRuleOptions.create(), undefined, {
-            abort: signal,
-          })) as RiskP.DetectionRule[]
-        ).map((item) => item.metadata?.name ?? ""),
+          await getClientVisibilityRisk().listDetectionRule(
+            ListDetectionRuleOptions.create({ common: { itemsPerPage: 1000 } }),
+            { abort: signal },
+          )
+        ).response.items.map((item) => item.metadata?.name ?? ""),
       ),
   });
 

@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "4"
+const schemaVersion = "5"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -73,7 +73,14 @@ var schemaQueries = []string{
 	asn BIGINT,
 	updated_at TIMESTAMP NOT NULL
 )`,
-	`CREATE TABLE IF NOT EXISTS dim_user (uid VARCHAR NOT NULL, name VARCHAR, type UTINYINT, groups VARCHAR[])`,
+	`CREATE TABLE IF NOT EXISTS dim_user (
+	uid VARCHAR NOT NULL,
+	name VARCHAR,
+	type UTINYINT,
+	groups VARCHAR[],
+	display_name VARCHAR,
+	pic_url VARCHAR
+)`,
 	`CREATE TABLE IF NOT EXISTS rule_state (
 	uid VARCHAR PRIMARY KEY,
 	revision VARCHAR,
@@ -129,6 +136,7 @@ var schemaQueries = []string{
 	triage_reason VARCHAR,
 	triage_user_uid VARCHAR, triage_user_name VARCHAR,
 	triage_updated_at TIMESTAMP,
+	triaged_at TIMESTAMP,
 	closed_at TIMESTAMP,
 	responded_at TIMESTAMP,
 	dispatched_at TIMESTAMP,
@@ -219,8 +227,16 @@ func (s *Server) initDB(ctx context.Context) error {
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}
-	case "3":
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE event ADD COLUMN service_criticality UTINYINT DEFAULT 0`); err != nil {
+	case "3", "4":
+		if version == "3" {
+			if _, err := tx.ExecContext(ctx, `ALTER TABLE event ADD COLUMN service_criticality UTINYINT DEFAULT 0`); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, `ALTER TABLE detection ADD COLUMN IF NOT EXISTS triaged_at TIMESTAMP`); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS dim_user`); err != nil {
 			return err
 		}
 		if _, err := tx.ExecContext(ctx, `UPDATE schema_meta SET value = ? WHERE key = 'version'`, schemaVersion); err != nil {

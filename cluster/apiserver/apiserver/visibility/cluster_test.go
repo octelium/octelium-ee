@@ -24,6 +24,7 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcorev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -50,6 +51,8 @@ func newTestClusterServer(conn *visibilityClientConn) *ServerCluster {
 		accessC:       vaccessv1.NewResourceServiceClient(conn),
 		enterpriseC:   venterprisev1.NewResourceServiceClient(conn),
 		cordiumC:      vcordiumv1.NewResourceServiceClient(conn),
+		riskC:         vriskv1.NewResourceServiceClient(conn),
+		detectionC:    vriskv1.NewResourceServiceClient(conn),
 		componentLogC: pb.NewComponentLogServiceClient(conn),
 		accessLogC:    pb.NewAccessLogServiceClient(conn),
 	}
@@ -90,8 +93,9 @@ func TestClusterSummaryFanOut(t *testing.T) {
 	assert.Equal(t, uint64(7), res.Access.Request.TotalNumber)
 	assert.Equal(t, uint64(7), res.Enterprise.DeviceManager.TotalNumber)
 	assert.Equal(t, uint64(7), res.Cordium.Workspace.TotalNumber)
+	assert.Equal(t, uint64(7), res.Risk.Detection.TotalNumber)
 
-	for _, group := range []proto.Message{res.Core, res.Access, res.Enterprise, res.Cordium} {
+	for _, group := range []proto.Message{res.Core, res.Access, res.Enterprise, res.Cordium, res.Risk} {
 		fields := group.ProtoReflect().Descriptor().Fields()
 		for idx := 0; idx < fields.Len(); idx++ {
 			field := fields.Get(idx)

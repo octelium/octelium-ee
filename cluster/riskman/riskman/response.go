@@ -461,7 +461,12 @@ func newAction(policy *riskv1.ResponsePolicy, det *detection, effect *riskv1.Res
 				Name:            policy.Metadata.Name,
 				ResourceVersion: policy.Metadata.ResourceVersion,
 			},
+			Severity: det.item.Status.Severity,
 		},
+	}
+
+	if ruleRef := det.item.Status.DetectionRuleRef; ruleRef != nil {
+		ret.Status.DetectionRuleRef = getRiskRef(uriskv1.KindDetectionRule, ruleRef.Uid, ruleRef.Name)
 	}
 
 	if state == riskv1.ResponseAction_Status_PENDING_APPROVAL {

@@ -43,12 +43,6 @@ func (c *fakeMainC) GetDetection(ctx context.Context,
 	return &riskv1.Detection{Metadata: &metav1.Metadata{Name: req.Name}}, nil
 }
 
-func (c *fakeMainC) GetDetectionSummary(ctx context.Context,
-	req *riskv1.GetDetectionSummaryRequest, opts ...grpc.CallOption) (*riskv1.GetDetectionSummaryResponse, error) {
-	c.calls = append(c.calls, "GetDetectionSummary")
-	return &riskv1.GetDetectionSummaryResponse{TotalCount: 3}, nil
-}
-
 func (c *fakeMainC) GetStatus(ctx context.Context,
 	req *riskv1.GetStatusRequest, opts ...grpc.CallOption) (*riskv1.GetStatusResponse, error) {
 	c.calls = append(c.calls, "GetStatus")
@@ -239,10 +233,6 @@ func TestProxy(t *testing.T) {
 	require.Nil(t, err)
 	assert.Equal(t, "det-1", det.Metadata.Name)
 
-	summary, err := srv.GetDetectionSummary(ctx, &riskv1.GetDetectionSummaryRequest{})
-	require.Nil(t, err)
-	assert.Equal(t, uint32(3), summary.TotalCount)
-
 	_, err = srv.GetStatus(ctx, &riskv1.GetStatusRequest{})
 	require.Nil(t, err)
 
@@ -264,6 +254,6 @@ func TestProxy(t *testing.T) {
 	_, err = srv.ListDetectionEvent(ctx, &riskv1.ListDetectionEventOptions{})
 	require.Nil(t, err)
 
-	assert.Equal(t, []string{"ListDetection", "GetDetection", "GetDetectionSummary", "GetStatus", "PreviewDetectionRule",
+	assert.Equal(t, []string{"ListDetection", "GetDetection", "GetStatus", "PreviewDetectionRule",
 		"TriageDetection", "CreateDetection", "ListDetectionEvent"}, c.calls)
 }

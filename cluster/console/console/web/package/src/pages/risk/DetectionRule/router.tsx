@@ -6,6 +6,7 @@ const resourceComponentInfo: ResourceComponentInfo = {
   Kind: "DetectionRule",
   List: {
     labelComponent: lazyNamed(() => import("./List"), "LabelComponent"),
+    SummaryComponent: lazyNamed(() => import("./List"), "Summary"),
   },
   Item: {
     Edit: lazySpec(() => import("./Edit")),

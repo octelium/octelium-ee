@@ -219,6 +219,18 @@ func (s *Server) CreateResponseAction(ctx context.Context, req *riskv1.ResponseA
 		},
 	}
 
+	if req.Spec.DetectionRef != nil {
+		det, err := s.c.GetDetection(ctx, &metav1.GetOptions{Uid: req.Spec.DetectionRef.Uid})
+		if err != nil {
+			return nil, serr.InternalWithErr(err)
+		}
+		if det.Status.DetectionRuleRef != nil {
+			item.Status.DetectionRuleRef = pbutils.Clone(det.Status.DetectionRuleRef).(*metav1.ObjectReference)
+			item.Status.DetectionRuleRef.ResourceVersion = ""
+		}
+		item.Status.Severity = det.Status.Severity
+	}
+
 	item, err = s.octeliumC.RiskC().CreateResponseAction(ctx, item)
 	if err != nil {
 		return nil, serr.InternalWithErr(err)

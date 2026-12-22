@@ -1,5 +1,6 @@
 import { getDomain } from "@/utils";
 import {
+  API,
   getAPIKindFromPath,
   deleteResourcePB,
   getListKeyFromPath,
@@ -89,7 +90,12 @@ import ResourceListToolbar, {
 } from "./ResourceListToolbar";
 
 const LazyResourceYAML = React.lazy(() => import("../ResourceYAML"));
-const AccessListFilters = React.lazy(() => import("@/pages/access/ListFilters"));
+const LIST_FILTERS: Partial<
+  Record<API, React.LazyExoticComponent<React.ComponentType<{ kind: string }>>>
+> = {
+  access: React.lazy(() => import("@/pages/access/ListFilters")),
+  risk: React.lazy(() => import("@/pages/risk/ListFilters")),
+};
 
 type ResourceItemAction = {
   type: "yaml" | "clone" | "delete";
@@ -1010,6 +1016,7 @@ const ResourceListContent = (props: { info: ResourceComponentInfo }) => {
 
   const returnTo = `${listPathname}${listSearch}`;
   const Summary = props.info.List.SummaryComponent;
+  const ListFilters = LIST_FILTERS[apiKind.api];
   const selectableItems = items.filter((item) =>
     isSelectable(item, props.info),
   );
@@ -1052,9 +1059,9 @@ const ResourceListContent = (props: { info: ResourceComponentInfo }) => {
         onDeleteSelection={() => setDeleteModalOpened(true)}
         onAskSelection={() => pinnedResources(selectedItems)}
         filters={
-          apiKind.api === "access" && !isDrawerOpen && (
+          ListFilters && !isDrawerOpen && (
             <React.Suspense fallback={null}>
-              <AccessListFilters kind={kindName} />
+              <ListFilters kind={kindName} />
             </React.Suspense>
           )
         }

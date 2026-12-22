@@ -1,20 +1,25 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import {
+  HeroStat,
   OverviewHero,
   OverviewNotice,
   TonePill,
 } from "@/components/ResourceLayout/overview";
 import { ResourceMainInfo } from "@/pages/utils/types";
+import { getResourceRef } from "@/utils/pb";
+import { Button } from "@mantine/core";
 import {
   AlertTriangle,
   CirclePause,
   Gauge,
+  ShieldBan,
   UserRound,
   Workflow,
   Zap,
 } from "lucide-react";
+import { Link } from "react-router";
 import { EFFECT_META, MODE_META } from "../common";
-import { useRiskStatus } from "../queries";
+import { useResponsePolicyActionSummary, useRiskStatus } from "../queries";
 import { FilterView } from "./FilterView";
 import {
   DEFAULT_MAX_ACTIONS_PER_HOUR,
@@ -31,6 +36,47 @@ export const findPolicyState = (
       ? state.responsePolicyRef.uid === item.metadata?.uid
       : state.responsePolicyRef?.name === item.metadata?.name,
   );
+
+const ACTIONS_MINUTES = 14 * 24 * 60;
+
+const RecentActions = (props: { item: RiskP.ResponsePolicy }) => {
+  const summary = useResponsePolicyActionSummary(
+    ACTIONS_MINUTES,
+    getResourceRef(props.item),
+  );
+  const data = summary.data;
+  return (
+    <>
+      <HeroStat
+        label="Response Actions · 14d"
+        value={data ? data.totalNumber.toLocaleString() : "—"}
+      />
+      {!!data?.totalNumber && (
+        <span className="text-micro font-normal text-slate-500">
+          {[
+            [data.totalWasApplied, "applied"],
+            [data.totalPendingApproval, "to approve"],
+            [data.totalSimulated, "simulated"],
+            [data.totalFailed, "failed"],
+          ]
+            .filter(([count]) => Number(count) > 0)
+            .map(([count, label]) => `${count.toLocaleString()} ${label}`)
+            .join(" · ")}
+        </span>
+      )}
+      <Button
+        component={Link}
+        to={`/risk/responses?responsePolicyRef.name=${encodeURIComponent(props.item.metadata?.name ?? "")}`}
+        size="compact-xs"
+        variant="subtle"
+        color="gray"
+        leftSection={<ShieldBan size={12} />}
+      >
+        View Response Actions
+      </Button>
+    </>
+  );
+};
 
 export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInfo => {
   const spec = props.item.spec;
@@ -53,6 +99,7 @@ export const MainInfo = (props: { item: RiskP.ResponsePolicy }): ResourceMainInf
             </TonePill>
           ) : null,
         )}
+        aside={<RecentActions item={props.item} />}
       >
         {lastError && (
           <OverviewNotice tone="danger" icon={AlertTriangle} title="Last evaluation failed.">

@@ -23,6 +23,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vcordiumv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -288,6 +289,7 @@ func TestResourceWatchLifecycles(t *testing.T) {
 	core := env.srv.octeliumC.CoreC()
 	enterprise := env.srv.octeliumC.EnterpriseC()
 	access := env.srv.octeliumC.AccessC()
+	risk := env.srv.octeliumC.RiskC()
 	cordium := env.srv.octeliumC.CordiumC()
 	cases := []rscStoreWatchTest{
 		newRscStoreWatchTest("core", "User", &corev1.User{}, core.CreateUser, core.UpdateUser, core.DeleteUser),
@@ -321,6 +323,9 @@ func TestResourceWatchLifecycles(t *testing.T) {
 		newRscStoreWatchTest("access", "Integration", &accessv1.Integration{}, access.CreateIntegration, access.UpdateIntegration, access.DeleteIntegration),
 		newRscStoreWatchTest("access", "IntegrationIdentity", &accessv1.IntegrationIdentity{}, access.CreateIntegrationIdentity, access.UpdateIntegrationIdentity, access.DeleteIntegrationIdentity),
 		newRscStoreWatchTest("access", "IntegrationBinding", &accessv1.IntegrationBinding{}, access.CreateIntegrationBinding, access.UpdateIntegrationBinding, access.DeleteIntegrationBinding),
+		newRscStoreWatchTest("risk", "DetectionRule", &riskv1.DetectionRule{}, risk.CreateDetectionRule, risk.UpdateDetectionRule, risk.DeleteDetectionRule),
+		newRscStoreWatchTest("risk", "ResponsePolicy", &riskv1.ResponsePolicy{}, risk.CreateResponsePolicy, risk.UpdateResponsePolicy, risk.DeleteResponsePolicy),
+		newRscStoreWatchTest("risk", "ResponseAction", &riskv1.ResponseAction{}, risk.CreateResponseAction, risk.UpdateResponseAction, risk.DeleteResponseAction),
 		newRscStoreWatchTest("cordium", "Workspace", &cordiumv1.Workspace{}, cordium.CreateWorkspace, cordium.UpdateWorkspace, cordium.DeleteWorkspace),
 		newRscStoreWatchTest("cordium", "Template", &cordiumv1.Template{}, cordium.CreateTemplate, cordium.UpdateTemplate, cordium.DeleteTemplate),
 		newRscStoreWatchTest("cordium", "Space", &cordiumv1.Space{}, cordium.CreateSpace, cordium.UpdateSpace, cordium.DeleteSpace),

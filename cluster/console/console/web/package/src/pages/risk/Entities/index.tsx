@@ -1,9 +1,17 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
-import { ListResponseMeta } from "@/apis/metav1/metav1";
+import { ListResponseMeta, ObjectReference } from "@/apis/metav1/metav1";
+import { CommonListOptions_OrderBy_Mode } from "@/apis/visibilityv1/meta/vmetav1";
+import {
+  ListDetectionOptions,
+  ListEntityRiskOptions,
+  ListEntityRiskOptions_OrderBy,
+  ListEntityRiskOptions_OrderBy_Type,
+} from "@/apis/visibilityv1/risk/vriskv1";
 import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import { ActionConfirmModal } from "@/components/ResourceLayout/overview";
 import { hasRef } from "@/components/ResourceLayout/overviewItems";
+import { CompositionBar } from "@/components/ResourceInventory/InventoryTable";
 import RpcError from "@/components/RpcError";
 import TimeAgo from "@/components/TimeAgo";
 import {
@@ -13,7 +21,14 @@ import {
   Select,
   Tooltip,
 } from "@mantine/core";
-import { CircleX, Gauge, Siren, UserRoundX } from "lucide-react";
+import {
+  ArrowDownWideNarrow,
+  CircleX,
+  Gauge,
+  Siren,
+  UserRoundX,
+  X,
+} from "lucide-react";
 import * as React from "react";
 import { Link, useSearchParams } from "react-router";
 import { ReasonField, reasonBlocked } from "../actions";
@@ -24,6 +39,7 @@ import {
   refValue,
   RISK_LEVELS,
   RiskLevel,
+  riskLevelSegments,
   ScoreBadge,
   TriageStatus,
   VERDICT_META,
@@ -33,7 +49,8 @@ import {
 import { CreateDetectionModal } from "../Detection/CreateModal";
 import { MAX_TRIAGE, useTriageDetections } from "../Detection/TriageModal";
 import { RadioCards } from "../edit";
-import { useDetections, useEntityRisks } from "../queries";
+import { useDetections, useEntityRisks, useEntityRiskSummary } from "../queries";
+import { SearchInput } from "../SearchInput";
 
 const PAGE_SIZE = 25;
 const EntityKind = RiskP.EntityRisk_Kind;
@@ -49,7 +66,7 @@ const CloseContributionsModal = (props: {
 }) => {
   const ref = entityRef(props.entity);
   const query = useDetections(
-    RiskP.ListDetectionOptions.create({
+    ListDetectionOptions.create({
       entityRef: ref,
       states: [DetectionState.ACTIVE],
       common: { itemsPerPage: MAX_TRIAGE },
@@ -222,6 +239,29 @@ const EntityTable = (props: {
   </div>
 );
 
+const ENTITY_SORTS = [
+  { value: "", label: "Highest score" },
+  { value: "detections", label: "Most Detections" },
+  { value: "ending", label: "Ending first" },
+];
+
+const getOrderBy = (value: string) => {
+  switch (value) {
+    case "detections":
+      return ListEntityRiskOptions_OrderBy.create({
+        type: ListEntityRiskOptions_OrderBy_Type.CONTRIBUTION_COUNT,
+        mode: CommonListOptions_OrderBy_Mode.DESC,
+      });
+    case "ending":
+      return ListEntityRiskOptions_OrderBy.create({
+        type: ListEntityRiskOptions_OrderBy_Type.SCORE_EXPIRES_AT,
+        mode: CommonListOptions_OrderBy_Mode.ASC,
+      });
+    default:
+      return undefined;
+  }
+};
+
 const parseKind = (value: string | null) =>
   value === "USER" ? EntityKind.USER : value === "SESSION" ? EntityKind.SESSION : EntityKind.KIND_UNSET;
 
@@ -237,13 +277,23 @@ export default () => {
   const [picking, setPicking] = React.useState(false);
   const [closing, setClosing] = React.useState<RiskP.EntityRisk>();
 
+  const search = searchParams.get("query") ?? "";
+  const ruleName = searchParams.get("detectionRuleRef.name") ?? "";
+  const sort =
+    ENTITY_SORTS.find((item) => item.value === searchParams.get("sort"))
+      ?.value ?? "";
   const query = useEntityRisks(
-    RiskP.ListEntityRiskOptions.create({
+    ListEntityRiskOptions.create({
       kind: entityKind,
       minLevel,
-      common: { page, itemsPerPage: PAGE_SIZE },
+      detectionRuleRef: ruleName
+        ? ObjectReference.create({ name: ruleName })
+        : undefined,
+      common: { page, itemsPerPage: PAGE_SIZE, query: search.trim() },
+      orderBy: getOrderBy(sort),
     }),
   );
+  const summary = useEntityRiskSummary();
 
   const latestParams = React.useRef(searchParams);
   React.useEffect(() => {
@@ -260,6 +310,7 @@ export default () => {
 
   const meta = query.data?.listResponseMeta ?? ListResponseMeta.create();
   const totalPages = Math.max(1, Math.ceil(meta.totalCount / PAGE_SIZE));
+  const isFiltered = !!(entityKind || minLevel || search || ruleName);
 
   return (
     <div className="mx-auto flex w-full max-w-6xl flex-col gap-4 pb-8">
@@ -288,7 +339,27 @@ export default () => {
             Create a Detection
           </Button>
         </div>
+        {!!summary.data?.totalNumber && (
+          <div className="flex flex-col gap-2 border-b border-slate-100 px-4 py-3 sm:px-5">
+            <span className="text-xs text-slate-600">
+              {plural(summary.data.totalUser, "User")} and{" "}
+              {plural(summary.data.totalSession, "Session")} at risk from{" "}
+              {plural(summary.data.totalDetection, "active Detection")} · highest
+              score {summary.data.maxScore}
+            </span>
+            <CompositionBar
+              segments={riskLevelSegments(summary.data)}
+              total={summary.data.totalNumber}
+            />
+          </div>
+        )}
         <div className="flex flex-wrap items-center gap-2 px-4 py-3 sm:px-5">
+          <SearchInput
+            label="Search the entities"
+            placeholder="User or Session"
+            value={search}
+            onChange={(value) => setParam("query", value || undefined)}
+          />
           <SegmentedControl
             size="xs"
             aria-label="Entity kind"
@@ -314,6 +385,27 @@ export default () => {
             value={minLevel ? RiskLevel[minLevel] : null}
             onChange={(value) => setParam("minLevel", value ?? undefined)}
           />
+          <Select
+            size="xs"
+            className="w-44"
+            aria-label="Sort by"
+            leftSection={<ArrowDownWideNarrow size={13} />}
+            allowDeselect={false}
+            data={ENTITY_SORTS}
+            value={sort}
+            onChange={(value) => setParam("sort", value || undefined)}
+          />
+          {ruleName && (
+            <Button
+              size="compact-xs"
+              variant="default"
+              aria-label="Remove the Detection Rule filter"
+              rightSection={<X size={11} />}
+              onClick={() => setParam("detectionRuleRef.name")}
+            >
+              Detection Rule: {ruleName}
+            </Button>
+          )}
           {query.data && (
             <span className="ml-auto text-xs text-slate-500">
               {meta.totalCount.toLocaleString()} {meta.totalCount === 1 ? "entity" : "entities"}
@@ -325,7 +417,13 @@ export default () => {
       {query.isError && <RpcError error={query.error} />}
       {query.isLoading && <div className="h-40 animate-pulse rounded-xl bg-slate-100" />}
       {query.data && query.data.items.length === 0 && (
-        <EmptyState title="No User or Session is at risk" />
+        <EmptyState
+          title={
+            isFiltered
+              ? "No User or Session matches the filters"
+              : "No User or Session is at risk"
+          }
+        />
       )}
       {query.data && query.data.items.length > 0 && (
         <EntityTable

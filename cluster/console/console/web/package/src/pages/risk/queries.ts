@@ -1,15 +1,39 @@
-import { Timestamp } from "@/apis/google/protobuf/timestamp";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
+import {
+  CommonListOptions,
+  CommonSummaryOptions,
+} from "@/apis/visibilityv1/meta/vmetav1";
+import {
+  GetDetectionDataPointRequest,
+  GetDetectionDataPointRequest_GroupBy,
+  GetDetectionSummaryRequest,
+  GetResponseActionSummaryRequest,
+  ListDetectionOptions,
+  ListDetectionTopRequest,
+  ListDetectionTopRequest_Dimension,
+  ListEntityRiskOptions,
+} from "@/apis/visibilityv1/risk/vriskv1";
 import { hasRef } from "@/components/ResourceLayout/overviewItems";
-import { getClientRisk } from "@/utils/client";
+import { getClientRisk, getClientVisibilityRisk } from "@/utils/client";
 import {
   invalidateKey,
   invalidateResource,
   invalidateResourceList,
   Resource,
 } from "@/utils/pb";
+import { buildTimestamps, toTs } from "@/utils/visibility";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+
+export const getWindow = (minutes: number) => {
+  const { curFrom, curTo, prevFrom, prevTo } = buildTimestamps(minutes);
+  return CommonSummaryOptions.create({
+    from: toTs(curFrom),
+    to: toTs(curTo),
+    compareFrom: toTs(prevFrom),
+    compareTo: toTs(prevTo),
+  });
+};
 
 export const useRiskStatus = () =>
   useQuery({
@@ -28,41 +52,113 @@ export const useClusterConfig = () =>
   });
 
 export const useDetections = (
-  options: RiskP.ListDetectionOptions,
-  extra: { enabled?: boolean; live?: boolean; seconds?: number } = {},
+  options: ListDetectionOptions,
+  extra: { enabled?: boolean; live?: boolean; minutes?: number } = {},
 ) =>
   useQuery({
-    queryKey: ["risk", "detections", RiskP.ListDetectionOptions.toJsonString(options), extra.seconds],
+    queryKey: ["risk", "detections", ListDetectionOptions.toJsonString(options), extra.minutes],
     enabled: extra.enabled,
     staleTime: 10_000,
     refetchInterval: extra.live ? 30_000 : false,
     refetchOnWindowFocus: false,
     placeholderData: extra.live ? keepPreviousData : undefined,
+    queryFn: async ({ signal }) => {
+      const common = CommonListOptions.create(options.common);
+      if (extra.minutes) common.from = toTs(buildTimestamps(extra.minutes).curFrom);
+      return (
+        await getClientVisibilityRisk().listDetection(
+          { ...options, common },
+          { abort: signal },
+        )
+      ).response;
+    },
+  });
+
+export const useDetectionTop = (
+  dimension: ListDetectionTopRequest_Dimension,
+  minutes: number,
+  triageStatuses: RiskP.Detection_Status_Triage_Status[] = [],
+) =>
+  useQuery({
+    queryKey: ["risk", "detectionTop", dimension, minutes, triageStatuses],
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
       (
-        await getClientRisk().listDetection(
-          extra.seconds
-            ? { ...options, from: Timestamp.fromDate(new Date(Date.now() - extra.seconds * 1000)) }
-            : options,
+        await getClientVisibilityRisk().listDetectionTop(
+          ListDetectionTopRequest.create({
+            dimension,
+            from: toTs(buildTimestamps(minutes).curFrom),
+            triageStatuses,
+            limit: 5,
+          }),
           { abort: signal },
         )
       ).response,
   });
 
-export const useDetectionSummary = (
-  seconds: number,
-  triageStatuses: RiskP.Detection_Status_Triage_Status[] = [],
+export const useDetectionRuleSummary = (
+  minutes: number,
+  detectionRuleRef?: ObjectReference,
 ) =>
   useQuery({
-    queryKey: ["risk", "detectionSummary", seconds, triageStatuses],
+    queryKey: ["risk", "detectionSummary", detectionRuleRef, minutes],
+    enabled: hasRef(detectionRuleRef),
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
       (
-        await getClientRisk().getDetectionSummary(
-          RiskP.GetDetectionSummaryRequest.create({
-            from: Timestamp.fromDate(new Date(Date.now() - seconds * 1000)),
-            triageStatuses,
+        await getClientVisibilityRisk().getDetectionSummary(
+          GetDetectionSummaryRequest.create({
+            common: getWindow(minutes),
+            detectionRuleRef,
+          }),
+          { abort: signal },
+        )
+      ).response,
+  });
+
+export const useDetectionDataPoint = (
+  minutes: number,
+  groupBy: GetDetectionDataPointRequest_GroupBy,
+  detectionRuleRef?: ObjectReference,
+) =>
+  useQuery({
+    queryKey: ["risk", "detectionDataPoint", detectionRuleRef, minutes, groupBy],
+    enabled: hasRef(detectionRuleRef),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) => {
+      const { curFrom, curTo } = buildTimestamps(minutes);
+      return (
+        await getClientVisibilityRisk().getDetectionDataPoint(
+          GetDetectionDataPointRequest.create({
+            from: toTs(curFrom),
+            to: toTs(curTo),
+            groupBy,
+            detectionRuleRef,
+          }),
+          { abort: signal },
+        )
+      ).response;
+    },
+  });
+
+export const useResponsePolicyActionSummary = (
+  minutes: number,
+  responsePolicyRef?: ObjectReference,
+) =>
+  useQuery({
+    queryKey: ["risk", "responseActionSummary", responsePolicyRef, minutes],
+    enabled: hasRef(responsePolicyRef),
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) =>
+      (
+        await getClientVisibilityRisk().getResponseActionSummary(
+          GetResponseActionSummaryRequest.create({
+            common: getWindow(minutes),
+            responsePolicyRef,
           }),
           { abort: signal },
         )
@@ -84,27 +180,23 @@ export const useDetectionEvents = (detectionRef?: ObjectReference) =>
       ).response,
   });
 
-export const useResponseActions = (options: RiskP.ListResponseActionOptions) =>
+export const useEntityRisks = (options: ListEntityRiskOptions) =>
   useQuery({
-    queryKey: [
-      "risk",
-      "responseActions",
-      RiskP.ListResponseActionOptions.toJsonString(options),
-    ],
-    staleTime: 15_000,
-    refetchInterval: 30_000,
+    queryKey: ["risk", "entityRisks", ListEntityRiskOptions.toJsonString(options)],
+    staleTime: 10_000,
     refetchOnWindowFocus: false,
+    placeholderData: keepPreviousData,
     queryFn: async ({ signal }) =>
-      (await getClientRisk().listResponseAction(options, { abort: signal })).response,
+      (await getClientVisibilityRisk().listEntityRisk(options, { abort: signal })).response,
   });
 
-export const useEntityRisks = (options: RiskP.ListEntityRiskOptions) =>
+export const useEntityRiskSummary = () =>
   useQuery({
-    queryKey: ["risk", "entityRisks", RiskP.ListEntityRiskOptions.toJsonString(options)],
+    queryKey: ["risk", "entityRiskSummary"],
     staleTime: 10_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
-      (await getClientRisk().listEntityRisk(options, { abort: signal })).response,
+      (await getClientVisibilityRisk().getEntityRiskSummary({}, { abort: signal })).response,
   });
 
 export const useEntityRisk = (entityRef?: ObjectReference) =>
@@ -125,6 +217,8 @@ export const useEntityRisk = (entityRef?: ObjectReference) =>
 
 export const invalidateRisk = (item?: Resource) => {
   invalidateKey(["risk"]);
+  invalidateKey(["visibility", "risk"]);
+  invalidateKey(["visibility", "cluster", "summary"]);
   if (item) {
     invalidateResource(item);
     invalidateResourceList(item);

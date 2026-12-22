@@ -371,6 +371,11 @@
                     "description": "ClosedAt is the time at which the triage of the Detection was first CLOSED. It is kept if the Detection is reopened: the next matches of its group still create another Detection and the ResponsePolicies still never respond to it.",
                     "format": "date-time"
                 },
+                "triagedAt": {
+                    "type": "string",
+                    "description": "TriagedAt is the time at which the triage of the Detection first left OPEN. It is kept if the triage is set back to OPEN. It is the creation time of the manual Detections.",
+                    "format": "date-time"
+                },
                 "threshold": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Threshold",
                     "additionalProperties": false,

@@ -64,10 +64,6 @@ func (s *Server) ListDetection(ctx context.Context, req *riskv1.ListDetectionOpt
 	return s.c.ListDetection(ctx, req)
 }
 
-func (s *Server) GetDetectionSummary(ctx context.Context, req *riskv1.GetDetectionSummaryRequest) (*riskv1.GetDetectionSummaryResponse, error) {
-	return s.c.GetDetectionSummary(ctx, req)
-}
-
 func (s *Server) ListDetectionEvent(ctx context.Context, req *riskv1.ListDetectionEventOptions) (*riskv1.EventList, error) {
 	return s.c.ListDetectionEvent(ctx, req)
 }

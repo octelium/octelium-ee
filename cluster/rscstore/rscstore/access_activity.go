@@ -18,6 +18,7 @@ import (
 	"github.com/doug-martin/goqu/v9"
 	"github.com/doug-martin/goqu/v9/exp"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vaccessv1"
@@ -254,14 +255,6 @@ func (s *Server) getRequestDataPoint(ctx context.Context,
 		return nil, err
 	}
 
-	limitSeries := int(req.LimitSeries)
-	switch {
-	case limitSeries == 0:
-		limitSeries = accessDataPointDefaultSeries
-	case limitSeries > accessDataPointMaxSeries:
-		limitSeries = accessDataPointMaxSeries
-	}
-
 	timeColumn, err := getRequestDataPointTimeColumn(req.Basis)
 	if err != nil {
 		return nil, err
@@ -291,6 +284,36 @@ func (s *Server) getRequestDataPoint(ctx context.Context,
 		return nil, err
 	}
 
+	items, err := s.queryAccessDataPoints(ctx, filters, timeColumn, interval, group)
+	if err != nil {
+		return nil, err
+	}
+
+	buckets := getAccessDataPointBuckets(from, to, interval)
+
+	ret := &vaccessv1.GetRequestDataPointResponse{
+		Datapoints: toRequestDataPoints(buckets, items, nil),
+	}
+
+	if req.GroupBy == vaccessv1.GetRequestDataPointRequest_GROUP_BY_UNSET {
+		return ret, nil
+	}
+
+	for _, itm := range getAccessDataPointSeries(items, req.LimitSeries) {
+		ret.Series = append(ret.Series, &vaccessv1.GetRequestDataPointResponse_Series{
+			Key:         itm.key,
+			DisplayName: itm.name,
+			Total:       itm.total,
+			Datapoints:  toRequestDataPoints(buckets, items, &itm.key),
+		})
+	}
+
+	return ret, nil
+}
+
+func (s *Server) queryAccessDataPoints(ctx context.Context, filters []exp.Expression,
+	timeColumn string, interval time.Duration, group *accessDataPointGroup) ([]*accessDataPointRow, error) {
+
 	secs := int64(interval / time.Second)
 
 	ds := goqu.From("resources").Where(filters...).
@@ -313,84 +336,82 @@ func (s *Server) getRequestDataPoint(ctx context.Context,
 	}
 	defer rows.Close()
 
-	var items []*accessDataPointRow
+	var ret []*accessDataPointRow
 	for rows.Next() {
 		itm := &accessDataPointRow{}
 		if err := rows.Scan(&itm.bucket, &itm.key, &itm.name, &itm.count); err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
-		items = append(items, itm)
+		ret = append(ret, itm)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	buckets := getAccessDataPointBuckets(from, to, interval)
+	return ret, nil
+}
 
-	ret := &vaccessv1.GetRequestDataPointResponse{
-		Datapoints: toRequestDataPoints(buckets, items, nil),
+type accessDataPointSeries struct {
+	key   string
+	name  string
+	total int64
+}
+
+func getAccessDataPointSeries(items []*accessDataPointRow, limitSeries uint32) []*accessDataPointSeries {
+	limit := int(limitSeries)
+	switch {
+	case limit == 0:
+		limit = accessDataPointDefaultSeries
+	case limit > accessDataPointMaxSeries:
+		limit = accessDataPointMaxSeries
 	}
 
-	if req.GroupBy == vaccessv1.GetRequestDataPointRequest_GROUP_BY_UNSET {
-		return ret, nil
-	}
-
-	type seriesTotal struct {
-		key   string
-		name  string
-		total int64
-	}
-
-	totals := make(map[string]*seriesTotal)
+	totals := make(map[string]*accessDataPointSeries)
 	for _, itm := range items {
 		if itm.key == "" {
 			continue
 		}
 		if _, ok := totals[itm.key]; !ok {
-			totals[itm.key] = &seriesTotal{key: itm.key, name: itm.name}
+			totals[itm.key] = &accessDataPointSeries{key: itm.key, name: itm.name}
 		}
 		totals[itm.key].total += itm.count
 	}
 
-	var series []*seriesTotal
+	var ret []*accessDataPointSeries
 	for _, itm := range totals {
-		series = append(series, itm)
+		ret = append(ret, itm)
 	}
 
-	sort.Slice(series, func(i, j int) bool {
-		if series[i].total != series[j].total {
-			return series[i].total > series[j].total
+	sort.Slice(ret, func(i, j int) bool {
+		if ret[i].total != ret[j].total {
+			return ret[i].total > ret[j].total
 		}
-		return series[i].key < series[j].key
+		return ret[i].key < ret[j].key
 	})
 
-	if len(series) > limitSeries {
-		series = series[:limitSeries]
+	if len(ret) > limit {
+		ret = ret[:limit]
 	}
 
-	for _, itm := range series {
-		key := itm.key
-		ret.Series = append(ret.Series, &vaccessv1.GetRequestDataPointResponse_Series{
-			Key:         itm.key,
-			DisplayName: itm.name,
-			Total:       itm.total,
-			Datapoints:  toRequestDataPoints(buckets, items, &key),
-		})
+	return ret
+}
+
+func getAccessDataPointCounts(items []*accessDataPointRow, key *string) map[int64]int64 {
+	ret := make(map[int64]int64)
+	for _, itm := range items {
+		if key != nil && itm.key != *key {
+			continue
+		}
+		ret[itm.bucket] += itm.count
 	}
 
-	return ret, nil
+	return ret
 }
 
 func toRequestDataPoints(buckets []int64, items []*accessDataPointRow,
 	key *string) []*vaccessv1.GetRequestDataPointResponse_DataPoint {
 
-	counts := make(map[int64]int64)
-	for _, itm := range items {
-		if key != nil && itm.key != *key {
-			continue
-		}
-		counts[itm.bucket] += itm.count
-	}
+	counts := getAccessDataPointCounts(items, key)
 
 	ret := make([]*vaccessv1.GetRequestDataPointResponse_DataPoint, 0, len(buckets))
 	for _, bucket := range buckets {
@@ -528,6 +549,43 @@ func (s *Server) listReviewTop(ctx context.Context,
 func (s *Server) listAccessTop(ctx context.Context, filters []exp.Expression,
 	dim *accessTopDimension, limit uint32) (*vaccessv1.ListTopResponse, error) {
 
+	top, err := s.queryAccessTop(ctx, filters, dim, limit)
+	if err != nil {
+		return nil, err
+	}
+
+	ret := &vaccessv1.ListTopResponse{
+		TotalCount: top.totalCount,
+		TotalOther: top.totalOther,
+	}
+	for _, itm := range top.items {
+		ret.Items = append(ret.Items, &vaccessv1.ListTopResponse_Item{
+			Ref:         itm.ref,
+			DisplayName: itm.displayName,
+			PicURL:      itm.picURL,
+			Count:       itm.count,
+		})
+	}
+
+	return ret, nil
+}
+
+type accessTopItem struct {
+	ref         *metav1.ObjectReference
+	displayName string
+	picURL      string
+	count       uint64
+}
+
+type accessTop struct {
+	items      []*accessTopItem
+	totalCount uint64
+	totalOther uint64
+}
+
+func (s *Server) queryAccessTop(ctx context.Context, filters []exp.Expression,
+	dim *accessTopDimension, limit uint32) (*accessTop, error) {
+
 	source := goqu.From("resources").Where(filters...)
 	if dim.unnestKey != "" {
 		source = goqu.From(goqu.From("resources").Where(filters...).Select(
@@ -560,8 +618,7 @@ func (s *Server) listAccessTop(ctx context.Context, filters []exp.Expression,
 	}
 	defer rows.Close()
 
-	ret := &vaccessv1.ListTopResponse{}
-	var kinds []string
+	ret := &accessTop{}
 	var sum uint64
 
 	for rows.Next() {
@@ -571,16 +628,15 @@ func (s *Server) listAccessTop(ctx context.Context, filters []exp.Expression,
 			return nil, grpcutils.InternalWithErr(err)
 		}
 
-		ret.Items = append(ret.Items, &vaccessv1.ListTopResponse_Item{
-			Ref: &metav1.ObjectReference{
+		ret.items = append(ret.items, &accessTopItem{
+			ref: &metav1.ObjectReference{
 				ApiVersion: getAccessTopAPIVersion(kind),
 				Kind:       kind,
 				Uid:        uid,
 				Name:       name,
 			},
-			Count: uint64(count),
+			count: uint64(count),
 		})
-		kinds = append(kinds, kind)
 		sum += uint64(count)
 	}
 	if err := rows.Err(); err != nil {
@@ -604,13 +660,13 @@ func (s *Server) listAccessTop(ctx context.Context, filters []exp.Expression,
 			return nil, grpcutils.InternalWithErr(err)
 		}
 
-		ret.TotalCount = uint64(totalCount)
+		ret.totalCount = uint64(totalCount)
 		if uint64(total) > sum {
-			ret.TotalOther = uint64(total) - sum
+			ret.totalOther = uint64(total) - sum
 		}
 	}
 
-	if err := s.setAccessTopDisplayInfo(ctx, ret.Items, kinds); err != nil {
+	if err := s.setAccessTopDisplayInfo(ctx, ret.items); err != nil {
 		return nil, err
 	}
 
@@ -621,76 +677,56 @@ func getAccessTopAPIVersion(kind string) string {
 	switch kind {
 	case ucorev1.KindUser, ucorev1.KindService:
 		return ucorev1.APIVersion
+	case uriskv1.KindDetectionRule, uriskv1.KindResponsePolicy:
+		return uriskv1.APIVersion
 	default:
 		return uaccessv1.APIVersion
 	}
 }
 
-func (s *Server) setAccessTopDisplayInfo(ctx context.Context,
-	items []*vaccessv1.ListTopResponse_Item, kinds []string) error {
-
-	uidsByKind := make(map[string][]string)
-	for i, itm := range items {
-		uidsByKind[kinds[i]] = append(uidsByKind[kinds[i]], itm.Ref.Uid)
+func (s *Server) setAccessTopDisplayInfo(ctx context.Context, items []*accessTopItem) error {
+	if len(items) == 0 {
+		return nil
 	}
 
-	type displayInfo struct {
-		displayName string
-		picURL      string
-	}
-
-	infos := make(map[string]*displayInfo)
-
-	for kind, uids := range uidsByKind {
-		api := uaccessv1.API
-		if getAccessTopAPIVersion(kind) == ucorev1.APIVersion {
-			api = ucorev1.API
-		}
-
-		ds := goqu.From("resources").
-			Where(
-				goqu.L(`api`).Eq(api),
-				goqu.L(`kind`).Eq(kind),
-				goqu.L(`uid`).In(uids),
-			).
-			Select(
-				goqu.L(`uid`),
-				goqu.L(fmt.Sprintf(`COALESCE(%s, '')`, colDisplayName)),
-				goqu.L(`COALESCE(json_extract_string(rsc, '$.metadata.picURL'), '')`),
-			)
-
-		sqln, sqlargs, err := ds.ToSQL()
-		if err != nil {
-			return grpcutils.InternalWithErr(err)
-		}
-
-		rows, err := s.db.QueryContext(ctx, sqln, sqlargs...)
-		if err != nil {
-			return grpcutils.InternalWithErr(err)
-		}
-
-		for rows.Next() {
-			var uid string
-			info := &displayInfo{}
-			if err := rows.Scan(&uid, &info.displayName, &info.picURL); err != nil {
-				rows.Close()
-				return grpcutils.InternalWithErr(err)
-			}
-			infos[uid] = info
-		}
-
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return grpcutils.InternalWithErr(err)
-		}
-		rows.Close()
-	}
-
+	itemsByUID := make(map[string]*accessTopItem)
+	uids := make([]string, 0, len(items))
 	for _, itm := range items {
-		if info, ok := infos[itm.Ref.Uid]; ok {
-			itm.DisplayName = info.displayName
-			itm.PicURL = info.picURL
+		itemsByUID[itm.ref.Uid] = itm
+		uids = append(uids, itm.ref.Uid)
+	}
+
+	ds := goqu.From("resources").
+		Where(goqu.L(`uid`).In(uids)).
+		Select(
+			goqu.L(`uid`),
+			goqu.L(fmt.Sprintf(`COALESCE(%s, '')`, colDisplayName)),
+			goqu.L(`COALESCE(json_extract_string(rsc, '$.metadata.picURL'), '')`),
+		)
+
+	sqln, sqlargs, err := ds.ToSQL()
+	if err != nil {
+		return grpcutils.InternalWithErr(err)
+	}
+
+	rows, err := s.db.QueryContext(ctx, sqln, sqlargs...)
+	if err != nil {
+		return grpcutils.InternalWithErr(err)
+	}
+	defer rows.Close()
+
+	for rows.Next() {
+		var uid, displayName, picURL string
+		if err := rows.Scan(&uid, &displayName, &picURL); err != nil {
+			return grpcutils.InternalWithErr(err)
 		}
+
+		itm := itemsByUID[uid]
+		itm.displayName = displayName
+		itm.picURL = picURL
+	}
+	if err := rows.Err(); err != nil {
+		return grpcutils.InternalWithErr(err)
 	}
 
 	return nil

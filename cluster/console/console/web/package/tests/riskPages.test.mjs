@@ -566,12 +566,13 @@ describe("Risk Detection Rules", () => {
 });
 
 describe("Risk Detections", () => {
-  let risk, results, filters;
+  let risk, visibility, results, filters;
   const status = (json) => risk.Detection_Status.fromJson(json);
 
   before(async () => {
-    [risk, results, filters] = await Promise.all([
+    [risk, visibility, results, filters] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
+      modules.load("apis/visibilityv1/risk/vriskv1.ts"),
       modules.load("pages/risk/Detection/result.ts"),
       modules.load("pages/risk/Detection/filters.ts"),
     ]);
@@ -641,7 +642,7 @@ describe("Risk Detections", () => {
 
   it("filters by triage, verdict and lifecycle state independently", () => {
     const options = (search) =>
-      risk.ListDetectionOptions.toJson(filters.getListOptions(new URLSearchParams(search)));
+      visibility.ListDetectionOptions.toJson(filters.getListOptions(new URLSearchParams(search)));
     assert.deepEqual(options(""), {
       common: { itemsPerPage: 25 },
       triageStatuses: ["OPEN", "INVESTIGATING"],
@@ -668,6 +669,35 @@ describe("Risk Detections", () => {
       options("mitreTechniqueIDs[]=t1110&mitreTechniqueIDs[]=x").mitreTechniqueIDs,
       ["T1110"],
     );
+  });
+
+  it("maps the search, the sort and the flags of the inbox", () => {
+    const options = (search) =>
+      visibility.ListDetectionOptions.toJson(filters.getListOptions(new URLSearchParams(search)));
+    assert.deepEqual(options("triage=all&query=%20alice%20&sort=severity&isUnassigned=true&isStale=true"), {
+      common: { itemsPerPage: 25, query: "alice" },
+      isUnassigned: true,
+      isStale: true,
+      orderBy: { type: "SEVERITY", mode: "DESC" },
+    });
+    assert.deepEqual(options("triage=all&sort=oldest").orderBy, { type: "FIRST_MATCH_AT", mode: "ASC" });
+    assert.deepEqual(options("triage=all&isManual=true&isResponded=true"), {
+      common: { itemsPerPage: 25 },
+      origin: "MANUAL",
+      isResponded: true,
+    });
+    assert.deepEqual(options("triage=all&sort=x&isStale=1"), { common: { itemsPerPage: 25 } });
+  });
+
+  it("accepts the ranges of the dashboards", () => {
+    const range = (value) => filters.getRange(new URLSearchParams(value === undefined ? "" : { range: value }));
+    assert.equal(range("1440"), 1440);
+    assert.equal(range("30"), 30);
+    assert.equal(range("43200"), 43200);
+    for (const value of [undefined, "", "24h", "-5", "0", "1.5", "99999999"]) {
+      assert.equal(range(value), undefined, `${value}`);
+    }
+    assert.deepEqual([60, 1440, 43200, 90, 45].map(filters.rangeLabel), ["1h", "24h", "30d", "90m", "45m"]);
   });
 
   it("keeps the filters of the list behind an open Detection", () => {
@@ -1052,11 +1082,12 @@ describe("Risk pages", () => {
     it(`fits every risk page in the ${theme} theme at ${width}px`, async () => {
       await page.setViewportSize({ width, height: 1000 });
       for (const [path, ready] of [
-        ["/risk", () => page.getByText("Raised in the last 24 hours, by severity").waitFor()],
+        ["/risk", () => page.getByText("Critical Detections to triage").waitFor()],
         ["/risk/templates", () => page.getByText("Failed authentications of many Users from one IP address").first().waitFor()],
         ["/risk/entities", () => page.getByText("manual-dave", { exact: true }).waitFor()],
         ["/risk/rules", () => page.getByText("llm-guardrail-violations").first().waitFor()],
         ["/risk/rules/bulk-deletions", overview],
+        ["/risk/responsepolicies", () => page.getByText("Require approval").first().waitFor()],
         ["/risk/rules/bulk-deletions/edit", () => page.getByText("What it detects").waitFor()],
         ["/risk/rules/brute-force-then-success/edit", () => page.getByText("What it detects").waitFor()],
         ["/risk/detections", () => page.getByText("Top Users").waitFor()],
@@ -1080,36 +1111,153 @@ describe("Risk pages", () => {
     });
   }
 
-  it("summarizes the Detections, the decisions and the log sources", async () => {
+  const panel = (title) =>
+    page.locator("section").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+  const widget = async (id) => {
+    const section = page.locator(`#section-${id}`);
+    await section.scrollIntoViewIfNeeded();
+    return section;
+  };
+  const span = (request) => Math.round((Date.now() - Date.parse(request.from)) / 3600_000);
+
+  it("summarizes the risk of the Cluster", async () => {
     await open("/risk");
-    await page.getByText("Raised in the last 24 hours, by severity").waitFor();
-    const first = await waitForCall("getDetectionSummary");
-    const span = (request) => Math.round((Date.now() - Date.parse(request.from)) / 3600_000);
-    assert.equal(span(first), 24);
-    await page.getByText("1 Detection Rule cannot be evaluated.").waitFor();
+    const signals = page.getByRole("region", { name: "Risk signals" });
+    const tile = (label) => signals.getByRole("link", { name: new RegExp(`^${label}`, "i") });
+    await tile("To triage").getByText("oldest 1d 6h").waitFor();
+    assert.match(await tile("To triage").textContent(), /^To triage4/);
+    assert.match(await tile("High-risk entities").textContent(), /^High-risk entities\d/);
+    assert.match(await tile("Detections · 24h").textContent(), /41/);
+    assert.match(await tile("True positives").textContent(), /30%/);
+    assert.match(await tile("Time to triage").textContent(), /45m/);
+    assert.match(await tile("Responses to approve").textContent(), /^Responses to approve1/);
+
+    const summaries = (await calls("getClusterSummary")).map((call) => call.request);
+    const totals = summaries.filter((request) => !request.common);
+    const ranges = summaries.filter((request) => request.common);
+    assert.ok(totals.length > 0 && ranges.length > 0);
+    for (const request of summaries) {
+      assert.deepEqual(request.kinds, [
+        "RISK_DETECTION_RULE",
+        "RISK_DETECTION",
+        "RISK_RESPONSE_POLICY",
+        "RISK_RESPONSE_ACTION",
+      ]);
+    }
+    assert.equal(span(ranges[0].common), 24);
+    assert.equal(ranges[0].common.compareTo, ranges[0].common.from);
+  });
+
+  it("reports what needs attention and the state of the engine", async () => {
+    await open("/risk");
+    const attention = panel("Needs attention");
+    const card = (label) => attention.getByRole("link", { name: new RegExp(label) });
+    await card("Critical Detections to triage").waitFor();
+    await card("Matches that raised no Detection").waitFor();
+    assert.match(await card("Matches that raised no Detection").textContent(), /^12/);
+    assert.equal(
+      await card("Detection Rules failing").getAttribute("href"),
+      "/risk/rules/bulk-deletions",
+    );
+    await attention.getByText("2 active Detections pending", { exact: false }).waitFor();
+    await attention.getByText("Response evaluation timed out").waitFor();
     assert.equal(await page.getByText("The risk is not published to Policies.").count(), 0);
-    const stat = (label) =>
-      page.getByRole("link", { name: new RegExp(`^${label}`, "i") }).first();
-    await page.getByText("Restrict access to payments.production for 4h").waitFor();
-    assert.match(await stat("To triage").textContent(), /4/);
-    assert.match(await stat("To approve").textContent(), /1/);
-    assert.match(await stat("High-risk users").textContent(), /2/);
+    await (await widget("sources")).getByText("~1,820 logs").waitFor();
+  });
+
+  it("starts from the templates when there is no Detection Rule", async () => {
+    await open("/risk", { summary: "empty" });
+    await page.getByText("No Detection Rule yet.").waitFor();
+    assert.equal(
+      await page.getByRole("link", { name: "Start from a built-in Detection Rule" }).getAttribute("href"),
+      "/risk/templates",
+    );
+  });
+
+  it("says when a summary is unavailable", async () => {
+    await open("/risk", { summary: "partial" });
+    await page
+      .getByText("Some summaries could not be loaded, so this list may be incomplete.")
+      .waitFor();
+    const signals = page.getByRole("region", { name: "Risk signals" });
+    assert.equal(
+      await signals.locator('[data-agent-label="Responses to approve"]').getAttribute("data-agent-value"),
+      "unavailable",
+    );
+    assert.equal(
+      await signals.locator('[data-agent-label="To triage"]').getAttribute("data-agent-value"),
+      "4",
+    );
+  });
+
+  it("queues the Detections, the entities and the Response Actions to act on", async () => {
+    await open("/risk");
+    await panel("Detections to triage")
+      .getByText("9 Events of the first step, followed by the last step", { exact: false })
+      .waitFor();
+    await panel("Responses to approve")
+      .getByText("Restrict access to payments.production for 4h")
+      .waitFor();
+    await panel("Entities at risk").getByRole("link", { name: /alice/ }).first().waitFor();
+    assert.deepEqual((await calls("listDetection")).at(-1).request, {
+      common: { itemsPerPage: 6 },
+      triageStatuses: ["OPEN", "INVESTIGATING"],
+      orderBy: { type: "SEVERITY", mode: "DESC" },
+    });
+    assert.deepEqual((await calls("listResponseAction")).at(-1).request, {
+      common: { itemsPerPage: 6 },
+      state: "PENDING_APPROVAL",
+      orderBy: { type: "APPROVAL_EXPIRES_AT", mode: "ASC" },
+    });
+    await panel("Entities at risk").getByRole("link", { name: /alice/ }).first().click();
+    await page.getByRole("searchbox", { name: "Search the entities" }).waitFor();
+    assert.match(await location(), /^\/risk\/entities\?kind=(USER|SESSION)&query=alice/);
+  });
+
+  it("breaks the activity down and opens the Detections behind each number", async () => {
+    await open("/risk?range=10080");
+    const activity = await widget("activity");
+    await activity.getByText("Raised in the last 7d, by severity").waitFor();
+    await activity.getByText("Alice Moreau").waitFor();
+    const points = await waitForCall("getDetectionDataPoint");
+    assert.equal(points.groupBy, "SEVERITY");
+    assert.equal(points.basis, "FIRST_MATCH_AT");
+    assert.equal(span(points), 7 * 24);
+    const link = async (name) =>
+      decodeURIComponent(await activity.getByRole("link", { name }).first().getAttribute("href"));
+    assert.equal(
+      await link(/T1078\.004/),
+      "/risk/detections?triage=all&mitreTechniqueIDs[]=T1078.004&range=10080",
+    );
+    assert.equal(
+      await link(/203\.0\.113\.7/),
+      "/risk/detections?triage=all&sourceIP=203.0.113.7&range=10080",
+    );
+    await activity.getByRole("link", { name: /^High & critical/ }).click();
+    await page.getByRole("searchbox", { name: "Search the Detections" }).waitFor();
     await page.getByText("9 Events of the first step, followed by the last step").waitFor();
-    await page.getByText("~1,820 logs").waitFor();
-    await page.getByText("12 matches raised no Detection", { exact: false }).waitFor();
-    await page.getByText("2 active Detections pending", { exact: false }).waitFor();
-    await page.getByText("Response evaluation timed out").waitFor();
-    assert.match(await stat("Active").textContent(), /14/);
-    await page.locator('label:has-text("7 days")').click();
-    await page.getByText("Raised in the last 7 days, by severity").waitFor();
-    const summaries = await calls("getDetectionSummary");
-    assert.equal(span(summaries.at(-1).request), 7 * 24);
-    await page.getByRole("link", { name: /Benign positive/ }).click();
-    await page.getByText("36 Events", { exact: true }).waitFor();
-    const filtered = (await calls("listDetection")).at(-1).request;
-    assert.deepEqual(filtered.verdicts, ["BENIGN_POSITIVE"]);
-    assert.equal(filtered.triageStatuses, undefined);
-    assert.equal(span(filtered), 7 * 24);
+    const request = (await calls("listDetection")).at(-1).request;
+    assert.deepEqual(request.severities, ["HIGH", "CRITICAL"]);
+    assert.equal(request.triageStatuses, undefined);
+    assert.equal(span(request.common), 7 * 24);
+  });
+
+  it("shows how each Detection Rule was judged and what the responses did", async () => {
+    await open("/risk");
+    const rules = await widget("rules");
+    const row = rules.getByRole("row", { name: /llm-guardrail-violations/ });
+    await row.getByText("63% false: tune this rule").waitFor();
+    assert.equal(await rules.getByText("tune this rule").count(), 1);
+    await rules.getByRole("row", { name: /impossible-travel/ }).getByText("No verdict yet").waitFor();
+
+    const responses = await widget("responses");
+    await responses.getByText("Most affected Users").waitFor();
+    assert.equal((await waitForCall("getResponseActionDataPoint")).groupBy, "EFFECT_TYPE");
+    await responses.getByRole("link", { name: /^restrict-high-risk/ }).click();
+    await page.getByText("Response Policy: ", { exact: false }).first().waitFor();
+    assert.deepEqual((await calls("listResponseAction")).at(-1).request.responsePolicyRef, {
+      name: "restrict-high-risk",
+    });
   });
 
   it("lists the Detections to triage and filters them", async () => {
@@ -1127,6 +1275,35 @@ describe("Risk pages", () => {
     await page.getByText("36 Events", { exact: true }).waitFor();
     await page.getByText("First seen: Country Brazil").waitFor();
     assert.equal(await location(), "/risk/detections?triage=closed");
+  });
+
+  it("searches, sorts and narrows the Detections on the server", async () => {
+    await open("/risk/detections?range=30");
+    await page.getByText("12 Events").waitFor();
+    assert.match(await page.getByRole("combobox", { name: "First match" }).inputValue(), /Last 30m/);
+    await page.getByRole("searchbox", { name: "Search the Detections" }).fill("carol");
+    await page.getByText("9 Events of the first step", { exact: false }).waitFor({ state: "detached" });
+    assert.equal(await location(), "/risk/detections?range=30&query=carol");
+    assert.equal((await calls("listDetection")).at(-1).request.common.query, "carol");
+
+    await page.getByRole("combobox", { name: "Sort by" }).click();
+    await page.getByRole("option", { name: "Highest score" }).click();
+    await page.getByRole("button", { name: "More filters" }).click();
+    await page.getByRole("checkbox", { name: "Without an assignee" }).click();
+    await page.getByRole("button", { name: "Remove the Without an assignee filter" }).waitFor();
+    await page.waitForFunction(() => {
+      const last = window.riskPages.calls.filter((call) => call.method === "listDetection").at(-1);
+      return last.request.isUnassigned && last.request.orderBy?.type === "SCORE";
+    });
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "Remove the Without an assignee filter" }).click();
+    await page.getByRole("searchbox", { name: "Search the Detections" }).fill("");
+    await page.getByText("9 Events of the first step", { exact: false }).waitFor();
+    assert.equal(await location(), "/risk/detections?range=30&sort=score");
+
+    const tops = (await calls("listDetectionTop")).map((call) => call.request);
+    assert.deepEqual([...new Set(tops.map((item) => item.dimension))].sort(), ["DETECTION_RULE", "USER"]);
+    assert.deepEqual(tops.at(-1).triageStatuses, ["OPEN", "INVESTIGATING"]);
   });
 
   it("keeps both of two filter changes made at once", async () => {
@@ -1411,12 +1588,58 @@ describe("Risk pages", () => {
     assert.equal(request.spec.detectionRef.name, "brute-force-then-success-7k2qd");
   });
 
-  it("searches the Detection Rules on the client side", async () => {
+  it("searches and filters the Detection Rules on the server", async () => {
     await open("/risk/rules?common.query=travel");
     await page.getByText("impossible-travel").first().waitFor();
     assert.equal(await page.getByText("bulk-deletions").count(), 0);
-    const request = await waitForCall("listDetectionRule");
-    assert.equal(request.common.itemsPerPage, 100);
+    assert.equal((await waitForCall("listDetectionRule")).common.query, "travel");
+
+    await open("/risk/rules");
+    await page.getByText("bulk-deletions").first().waitFor();
+    await page.getByRole("combobox", { name: "Rule", exact: true }).click();
+    await page.getByRole("option", { name: "Impossible travel" }).click();
+    await page.getByText("bulk-deletions").first().waitFor({ state: "detached" });
+    assert.equal((await calls("listDetectionRule")).at(-1).request.type, "IMPOSSIBLE_TRAVEL");
+    assert.equal(await location(), "/risk/rules?type=IMPOSSIBLE_TRAVEL");
+  });
+
+  it("summarizes the Detection Rules, the Response Policies and the Response Actions", async () => {
+    const link = (name) => page.getByRole("link", { name }).first();
+    await open("/risk/rules");
+    await link(/Impossible travel/).waitFor();
+    assert.equal(
+      await link(/Impossible travel/).getAttribute("href"),
+      "/risk/rules?type=IMPOSSIBLE_TRAVEL",
+    );
+    await open("/risk/responsepolicies");
+    await link(/Restrict access/).waitFor();
+    await open("/risk/responses");
+    await link(/To approve/).waitFor();
+    await link(/Manual/).click();
+    await page.getByText("restrict-high-risk-alice-1").waitFor({ state: "detached" });
+    await page.getByText("manual-carol-revoke").first().waitFor();
+    assert.equal((await calls("listResponseAction")).at(-1).request.origin, "USER");
+    assert.equal((await calls("getResponseActionSummary")).length, 1);
+  });
+
+  it("shows the last 14 days of a Detection Rule and of a Response Policy", async () => {
+    await open("/risk/rules/brute-force-then-success");
+    await overview();
+    await page
+      .getByRole("radiogroup", { name: "Overview content" })
+      .locator('label:has-text("Last 14 days")')
+      .click();
+    await page.getByText("30% true positives").waitFor();
+    const request = await waitForCall("getDetectionSummary");
+    assert.equal(request.detectionRuleRef.name, "brute-force-then-success");
+    assert.equal(span(request.common), 14 * 24);
+
+    await open("/risk/responsepolicies/restrict-high-risk");
+    await page.getByText("8 applied · 2 to approve · 2 simulated · 1 failed").waitFor();
+    assert.equal(
+      (await waitForCall("getResponseActionSummary")).responsePolicyRef.name,
+      "restrict-high-risk",
+    );
   });
 
   it("creates a Detection Rule from a built-in template", async () => {
@@ -1669,6 +1892,30 @@ describe("Risk pages", () => {
     assert.equal(request.severity, "HIGH");
     assert.equal(request.baseScore, undefined);
     await page.getByText("Leaked credentials", { exact: true }).waitFor();
+  });
+
+  it("searches and sorts the entities on the server", async () => {
+    await open("/risk/entities");
+    await page.getByText("manual-dave", { exact: true }).waitFor();
+    await page.getByText("2 Users and 1 Session at risk from 3 active Detections · highest score 90").waitFor();
+    await page.getByRole("searchbox", { name: "Search the entities" }).fill("dave");
+    await page.getByRole("button", { name: "Create a Detection for alice" }).first().waitFor({ state: "detached" });
+    await page.getByRole("combobox", { name: "Sort by" }).click();
+    await page.getByRole("option", { name: "Most Detections" }).click();
+    await page.waitForFunction(() => {
+      const last = window.riskPages.calls.filter((call) => call.method === "listEntityRisk").at(-1);
+      return last.request.common.query === "dave" && last.request.orderBy?.type === "CONTRIBUTION_COUNT";
+    });
+    await page.getByRole("searchbox", { name: "Search the entities" }).fill("nobody");
+    await page.getByText("No User or Session matches the filters").waitFor();
+
+    await open("/risk/entities?detectionRuleRef.name=impossible-travel");
+    const filter = page.getByRole("button", { name: "Remove the Detection Rule filter" });
+    await filter.waitFor();
+    assert.equal((await waitForCall("listEntityRisk")).detectionRuleRef.name, "impossible-travel");
+    await filter.click();
+    await filter.waitFor({ state: "detached" });
+    assert.equal(await location(), "/risk/entities");
   });
 
   it("filters entities by level and creates a manual Detection with a score", async () => {

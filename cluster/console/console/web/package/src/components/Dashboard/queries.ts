@@ -123,7 +123,7 @@ export const isKindAvailable = (
 ) => !summary?.unavailables.some((item) => kinds.includes(item.kind));
 
 export const summaryKindOf = (
-  api: "core" | "access" | "enterprise" | "cordium",
+  api: "core" | "access" | "enterprise" | "cordium" | "risk",
   kind: string,
 ) =>
   GetClusterSummaryRequest_Kind[

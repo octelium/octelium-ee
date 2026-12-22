@@ -40,8 +40,6 @@ import type { GetEntityRiskRequest } from "./riskv1";
 import type { CreateDetectionRequest } from "./riskv1";
 import type { TriageDetectionResponse } from "./riskv1";
 import type { TriageDetectionRequest } from "./riskv1";
-import type { GetDetectionSummaryResponse } from "./riskv1";
-import type { GetDetectionSummaryRequest } from "./riskv1";
 import type { EventList } from "./riskv1";
 import type { ListDetectionEventOptions } from "./riskv1";
 import type { DetectionList } from "./riskv1";
@@ -139,13 +137,6 @@ export interface IMainServiceClient {
      * @generated from protobuf rpc: ListDetectionEvent
      */
     listDetectionEvent(input: ListDetectionEventOptions, options?: RpcOptions): UnaryCall<ListDetectionEventOptions, EventList>;
-    /**
-     * GetDetectionSummary returns aggregated statistics about the Detections
-     * that were first matched within a time range
-     *
-     * @generated from protobuf rpc: GetDetectionSummary
-     */
-    getDetectionSummary(input: GetDetectionSummaryRequest, options?: RpcOptions): UnaryCall<GetDetectionSummaryRequest, GetDetectionSummaryResponse>;
     /**
      * TriageDetection updates the triage of one or more Detections. Either all
      * of the Detections are updated or none of them.
@@ -383,23 +374,13 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<ListDetectionEventOptions, EventList>("unary", this._transport, method, opt, input);
     }
     /**
-     * GetDetectionSummary returns aggregated statistics about the Detections
-     * that were first matched within a time range
-     *
-     * @generated from protobuf rpc: GetDetectionSummary
-     */
-    getDetectionSummary(input: GetDetectionSummaryRequest, options?: RpcOptions): UnaryCall<GetDetectionSummaryRequest, GetDetectionSummaryResponse> {
-        const method = this.methods[10], opt = this._transport.mergeOptions(options);
-        return stackIntercept<GetDetectionSummaryRequest, GetDetectionSummaryResponse>("unary", this._transport, method, opt, input);
-    }
-    /**
      * TriageDetection updates the triage of one or more Detections. Either all
      * of the Detections are updated or none of them.
      *
      * @generated from protobuf rpc: TriageDetection
      */
     triageDetection(input: TriageDetectionRequest, options?: RpcOptions): UnaryCall<TriageDetectionRequest, TriageDetectionResponse> {
-        const method = this.methods[11], opt = this._transport.mergeOptions(options);
+        const method = this.methods[10], opt = this._transport.mergeOptions(options);
         return stackIntercept<TriageDetectionRequest, TriageDetectionResponse>("unary", this._transport, method, opt, input);
     }
     /**
@@ -411,7 +392,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: CreateDetection
      */
     createDetection(input: CreateDetectionRequest, options?: RpcOptions): UnaryCall<CreateDetectionRequest, Detection> {
-        const method = this.methods[12], opt = this._transport.mergeOptions(options);
+        const method = this.methods[11], opt = this._transport.mergeOptions(options);
         return stackIntercept<CreateDetectionRequest, Detection>("unary", this._transport, method, opt, input);
     }
     /**
@@ -422,7 +403,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetEntityRisk
      */
     getEntityRisk(input: GetEntityRiskRequest, options?: RpcOptions): UnaryCall<GetEntityRiskRequest, EntityRisk> {
-        const method = this.methods[13], opt = this._transport.mergeOptions(options);
+        const method = this.methods[12], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetEntityRiskRequest, EntityRisk>("unary", this._transport, method, opt, input);
     }
     /**
@@ -432,7 +413,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListEntityRisk
      */
     listEntityRisk(input: ListEntityRiskOptions, options?: RpcOptions): UnaryCall<ListEntityRiskOptions, EntityRiskList> {
-        const method = this.methods[14], opt = this._transport.mergeOptions(options);
+        const method = this.methods[13], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListEntityRiskOptions, EntityRiskList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -441,7 +422,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: CreateResponsePolicy
      */
     createResponsePolicy(input: ResponsePolicy, options?: RpcOptions): UnaryCall<ResponsePolicy, ResponsePolicy> {
-        const method = this.methods[15], opt = this._transport.mergeOptions(options);
+        const method = this.methods[14], opt = this._transport.mergeOptions(options);
         return stackIntercept<ResponsePolicy, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
@@ -450,7 +431,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetResponsePolicy
      */
     getResponsePolicy(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponsePolicy> {
-        const method = this.methods[16], opt = this._transport.mergeOptions(options);
+        const method = this.methods[15], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetOptions, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
@@ -460,7 +441,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: UpdateResponsePolicy
      */
     updateResponsePolicy(input: ResponsePolicy, options?: RpcOptions): UnaryCall<ResponsePolicy, ResponsePolicy> {
-        const method = this.methods[17], opt = this._transport.mergeOptions(options);
+        const method = this.methods[16], opt = this._transport.mergeOptions(options);
         return stackIntercept<ResponsePolicy, ResponsePolicy>("unary", this._transport, method, opt, input);
     }
     /**
@@ -471,7 +452,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: DeleteResponsePolicy
      */
     deleteResponsePolicy(input: DeleteOptions, options?: RpcOptions): UnaryCall<DeleteOptions, OperationResult> {
-        const method = this.methods[18], opt = this._transport.mergeOptions(options);
+        const method = this.methods[17], opt = this._transport.mergeOptions(options);
         return stackIntercept<DeleteOptions, OperationResult>("unary", this._transport, method, opt, input);
     }
     /**
@@ -480,7 +461,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListResponsePolicy
      */
     listResponsePolicy(input: ListResponsePolicyOptions, options?: RpcOptions): UnaryCall<ListResponsePolicyOptions, ResponsePolicyList> {
-        const method = this.methods[19], opt = this._transport.mergeOptions(options);
+        const method = this.methods[18], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListResponsePolicyOptions, ResponsePolicyList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -489,7 +470,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: CreateResponseAction
      */
     createResponseAction(input: ResponseAction, options?: RpcOptions): UnaryCall<ResponseAction, ResponseAction> {
-        const method = this.methods[20], opt = this._transport.mergeOptions(options);
+        const method = this.methods[19], opt = this._transport.mergeOptions(options);
         return stackIntercept<ResponseAction, ResponseAction>("unary", this._transport, method, opt, input);
     }
     /**
@@ -498,7 +479,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetResponseAction
      */
     getResponseAction(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponseAction> {
-        const method = this.methods[21], opt = this._transport.mergeOptions(options);
+        const method = this.methods[20], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetOptions, ResponseAction>("unary", this._transport, method, opt, input);
     }
     /**
@@ -507,7 +488,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ListResponseAction
      */
     listResponseAction(input: ListResponseActionOptions, options?: RpcOptions): UnaryCall<ListResponseActionOptions, ResponseActionList> {
-        const method = this.methods[22], opt = this._transport.mergeOptions(options);
+        const method = this.methods[21], opt = this._transport.mergeOptions(options);
         return stackIntercept<ListResponseActionOptions, ResponseActionList>("unary", this._transport, method, opt, input);
     }
     /**
@@ -517,7 +498,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: ApproveResponseAction
      */
     approveResponseAction(input: ApproveResponseActionRequest, options?: RpcOptions): UnaryCall<ApproveResponseActionRequest, ResponseAction> {
-        const method = this.methods[23], opt = this._transport.mergeOptions(options);
+        const method = this.methods[22], opt = this._transport.mergeOptions(options);
         return stackIntercept<ApproveResponseActionRequest, ResponseAction>("unary", this._transport, method, opt, input);
     }
     /**
@@ -526,7 +507,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: RejectResponseAction
      */
     rejectResponseAction(input: RejectResponseActionRequest, options?: RpcOptions): UnaryCall<RejectResponseActionRequest, ResponseAction> {
-        const method = this.methods[24], opt = this._transport.mergeOptions(options);
+        const method = this.methods[23], opt = this._transport.mergeOptions(options);
         return stackIntercept<RejectResponseActionRequest, ResponseAction>("unary", this._transport, method, opt, input);
     }
     /**
@@ -535,7 +516,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: RevertResponseAction
      */
     revertResponseAction(input: RevertResponseActionRequest, options?: RpcOptions): UnaryCall<RevertResponseActionRequest, ResponseAction> {
-        const method = this.methods[25], opt = this._transport.mergeOptions(options);
+        const method = this.methods[24], opt = this._transport.mergeOptions(options);
         return stackIntercept<RevertResponseActionRequest, ResponseAction>("unary", this._transport, method, opt, input);
     }
     /**
@@ -546,7 +527,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetStatus
      */
     getStatus(input: GetStatusRequest, options?: RpcOptions): UnaryCall<GetStatusRequest, GetStatusResponse> {
-        const method = this.methods[26], opt = this._transport.mergeOptions(options);
+        const method = this.methods[25], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetStatusRequest, GetStatusResponse>("unary", this._transport, method, opt, input);
     }
     /**
@@ -555,7 +536,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: GetClusterConfig
      */
     getClusterConfig(input: GetClusterConfigRequest, options?: RpcOptions): UnaryCall<GetClusterConfigRequest, ClusterConfig> {
-        const method = this.methods[27], opt = this._transport.mergeOptions(options);
+        const method = this.methods[26], opt = this._transport.mergeOptions(options);
         return stackIntercept<GetClusterConfigRequest, ClusterConfig>("unary", this._transport, method, opt, input);
     }
     /**
@@ -564,7 +545,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * @generated from protobuf rpc: UpdateClusterConfig
      */
     updateClusterConfig(input: ClusterConfig, options?: RpcOptions): UnaryCall<ClusterConfig, ClusterConfig> {
-        const method = this.methods[28], opt = this._transport.mergeOptions(options);
+        const method = this.methods[27], opt = this._transport.mergeOptions(options);
         return stackIntercept<ClusterConfig, ClusterConfig>("unary", this._transport, method, opt, input);
     }
 }
