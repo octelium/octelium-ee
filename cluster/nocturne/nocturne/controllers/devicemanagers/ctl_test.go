@@ -965,3 +965,198 @@ func TestDeviceManagerDeletionReturnsResetFailure(t *testing.T) {
 	env.ctrl.resetter = &failingResetter{}
 	require.NoError(t, env.ctrl.OnDelete(env.ctx, dm))
 }
+
+type tstListEnterpriseClient struct {
+	renterprisev1.ResourceServiceClient
+	isEmptyList bool
+	onGetSecret func()
+}
+
+func (c *tstListEnterpriseClient) ListDeviceManager(ctx context.Context,
+	req *rmetav1.ListOptions, opts ...grpc.CallOption) (*enterprisev1.DeviceManagerList, error) {
+	if c.isEmptyList {
+		return &enterprisev1.DeviceManagerList{}, nil
+	}
+	return c.ResourceServiceClient.ListDeviceManager(ctx, req, opts...)
+}
+
+func (c *tstListEnterpriseClient) GetSecret(ctx context.Context,
+	req *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.Secret, error) {
+	if c.onGetSecret != nil {
+		c.onGetSecret()
+	}
+	return c.ResourceServiceClient.GetSecret(ctx, req, opts...)
+}
+
+type tstListClient struct {
+	octeliumc.ClientInterface
+	enterpriseC *tstListEnterpriseClient
+	coreC       *tstStatusCoreClient
+}
+
+func (c *tstListClient) EnterpriseC() renterprisev1.ResourceServiceClient {
+	return c.enterpriseC
+}
+
+func (c *tstListClient) CoreC() rcorev1.ResourceServiceClient {
+	return c.coreC
+}
+
+func newTstListClient(env *tstEnv) *tstListClient {
+	ret := &tstListClient{
+		ClientInterface: env.octeliumC,
+		enterpriseC: &tstListEnterpriseClient{
+			ResourceServiceClient: env.octeliumC.EnterpriseC(),
+		},
+		coreC: &tstStatusCoreClient{
+			ResourceServiceClient: env.octeliumC.CoreC(),
+		},
+	}
+	env.ctrl.octeliumC = ret
+	return ret
+}
+
+func TestResyncKeepsUnlistedDeviceManager(t *testing.T) {
+	env := newTstEnv(t)
+
+	secretName := utilrand.GetRandomStringCanonical(8)
+	env.createSecret(t, secretName)
+	dm := env.createDeviceManager(t, secretName)
+	uid := dm.Metadata.Uid
+
+	client := newTstListClient(env)
+	require.NoError(t, env.ctrl.Resync(env.ctx))
+	w := env.ctrl.getWorker(uid)
+	require.NotNil(t, w)
+
+	client.enterpriseC.isEmptyList = true
+	require.NoError(t, env.ctrl.Resync(env.ctx))
+	assert.True(t, w == env.ctrl.getWorker(uid))
+	assert.Empty(t, env.resetter.getUIDs(), "a DeviceManager that still exists must keep its Bindings")
+	assert.Len(t, env.getProbeIDs(t), 3)
+
+	_, err := env.octeliumC.EnterpriseC().DeleteDeviceManager(env.ctx, &rmetav1.DeleteOptions{Uid: uid})
+	require.NoError(t, err)
+	require.NoError(t, env.ctrl.Resync(env.ctx))
+	assert.Nil(t, env.ctrl.getWorker(uid))
+	assert.Equal(t, []string{uid}, env.resetter.getUIDs())
+	assert.Empty(t, env.getProbeIDs(t))
+}
+
+func TestResyncLoadsAllDeviceManagers(t *testing.T) {
+	env := newTstEnv(t)
+
+	secretName := utilrand.GetRandomStringCanonical(8)
+	env.createSecret(t, secretName)
+	for range 3 {
+		env.createDeviceManager(t, secretName)
+	}
+
+	client := newTstListClient(env)
+
+	var registered []int
+	client.enterpriseC.onGetSecret = func() {
+		registered = append(registered, len(env.registry.ListOwners()))
+	}
+
+	require.NoError(t, env.ctrl.Resync(env.ctx))
+	require.NotEmpty(t, registered)
+	for _, count := range registered {
+		assert.Equal(t, 3, count, "every DeviceManager must be registered before the first one is built")
+	}
+	assert.Equal(t, 1, client.coreC.updateCalls, "the probes of all the DeviceManagers must be published at once")
+	assert.Len(t, env.getProbeIDs(t), 9)
+}
+
+func TestUpdateSpecKeepsInventory(t *testing.T) {
+	env := newTstEnv(t)
+
+	secretName := utilrand.GetRandomStringCanonical(8)
+	env.createSecret(t, secretName)
+	dm := env.createDeviceManager(t, secretName)
+	uid := dm.Metadata.Uid
+
+	fleet := devicemgrcommon.NewFleet([]*devicemgrcommon.Entry{{ExternalID: "id-1"}})
+	collectedAt := time.Now().Add(-10 * time.Minute)
+	env.registry.SetOwner(devicemgrcommon.NewOwner(&tstManager{}, dm, fleet, collectedAt, time.Hour))
+
+	getOwner := func(fn func(spec *enterprisev1.DeviceManager_Spec)) *devicemgrcommon.Owner {
+		updated, old := env.updateSpec(t, dm, fn)
+		require.NoError(t, env.ctrl.OnUpdate(env.ctx, updated, old))
+		owner, ok := env.registry.GetOwner(uid)
+		require.True(t, ok)
+		return owner
+	}
+
+	owner := getOwner(func(spec *enterprisev1.DeviceManager_Spec) {
+		spec.Polling = &enterprisev1.DeviceManager_Spec_Polling{
+			StaleAfter: &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 30}},
+		}
+		spec.Linking = &enterprisev1.DeviceManager_Spec_Linking{
+			VerificationInterval: &metav1.Duration{Type: &metav1.Duration_Hours{Hours: 1}},
+		}
+	})
+	assert.True(t, owner.Fleet == fleet, "the inventory must not be dropped by a change that does not affect it")
+	assert.True(t, owner.CollectedAt.Equal(collectedAt))
+	assert.WithinDuration(t, collectedAt.Add(30*time.Minute), owner.ExpiresAt, time.Second)
+	assert.NotNil(t, owner.DM.Spec.Linking)
+
+	owner = getOwner(func(spec *enterprisev1.DeviceManager_Spec) {
+		spec.GetFleetDM().BaseURL = "https://127.0.0.1:2"
+	})
+	assert.Nil(t, owner.Fleet)
+	assert.False(t, owner.Fresh(time.Now()))
+}
+
+func TestWorkerRetryAfter(t *testing.T) {
+	env := newTstEnv(t)
+
+	dm := env.createDeviceManager(t, utilrand.GetRandomStringCanonical(8))
+	mgr := &tstManager{
+		err: errors.Wrap(&devicemgrcommon.RetryAfterError{Delay: 20 * time.Minute, StatusCode: 429}, "Could not list hosts"),
+	}
+	w := newWorker(env.ctx, env.octeliumC, env.registry, env.nudger, dm, mgr, "")
+
+	assert.Equal(t, 20*time.Minute, w.poll())
+	assert.Equal(t, enterprisev1.DeviceManager_Status_ERROR, env.getDeviceManager(t, dm).Status.State)
+
+	mgr.err = errors.New("collection error")
+	assert.Zero(t, w.poll())
+
+	mgr.err = nil
+	mgr.fleet = devicemgrcommon.NewFleet(nil)
+	assert.Zero(t, w.poll())
+
+	for _, tc := range []struct {
+		interval   time.Duration
+		elapsed    time.Duration
+		retryAfter time.Duration
+		expected   time.Duration
+	}{
+		{5 * time.Minute, 0, 0, 5 * time.Minute},
+		{5 * time.Minute, time.Minute, 0, 4 * time.Minute},
+		{5 * time.Minute, 10 * time.Minute, 0, minPollInterval},
+		{5 * time.Minute, time.Minute, 20 * time.Minute, 20 * time.Minute},
+		{5 * time.Minute, time.Minute, time.Second, 4 * time.Minute},
+	} {
+		w.interval = tc.interval
+		assert.Equal(t, tc.expected, w.getPollDelay(tc.elapsed, tc.retryAfter))
+	}
+}
+
+func TestWorkerSetStatusReplacedSpec(t *testing.T) {
+	env := newTstEnv(t)
+
+	dm := env.createDeviceManager(t, utilrand.GetRandomStringCanonical(8))
+	w := newWorker(env.ctx, env.octeliumC, env.registry, env.nudger, dm,
+		&tstManager{err: errors.New("previous credentials")}, "")
+
+	env.updateSpec(t, dm, func(spec *enterprisev1.DeviceManager_Spec) {
+		spec.GetFleetDM().BaseURL = "https://127.0.0.1:2"
+	})
+	w.poll()
+
+	cur := env.getDeviceManager(t, dm)
+	assert.Equal(t, enterprisev1.DeviceManager_Status_STATE_UNKNOWN, cur.Status.State)
+	assert.Empty(t, cur.Status.Collection.GetLastError(), "a replaced worker must not set the status of the new spec")
+}

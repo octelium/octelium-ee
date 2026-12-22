@@ -33,6 +33,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/oauth2"
@@ -547,31 +548,20 @@ func TestCollect(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 
 		switch r.URL.Path {
-		case "/devices/queries/devices-scroll/v1":
+		case "/devices/combined/devices/v1":
+			assert.Equal(t, http.MethodGet, r.Method)
+
 			switch mode {
-			case "scrollError":
-				fmt.Fprint(w, `{"meta": {}, "resources": [], "errors": [{"code": 500, "message": "internal"}]}`)
+			case "listError":
+				fmt.Fprint(w, `{"meta": {"pagination": {"total": 0}}, "resources": [], "errors": [{"code": 500, "message": "internal"}]}`)
 			case "empty":
 				fmt.Fprint(w, `{"meta": {"pagination": {"offset": "", "total": 0}}, "resources": [], "errors": []}`)
 			default:
-				fmt.Fprintf(w, `{"meta": {"pagination": {"offset": "", "total": 2}}, "resources": [%q, %q], "errors": []}`,
-					strings.ToUpper(aid1), aid2)
+				fmt.Fprintf(w, `{"meta": {"pagination": {"offset": "", "total": 2}}, "resources": [
+					{"device_id": %q, "status": "normal", "serial_number": "SERIAL-1"},
+					{"device_id": %q, "status": "contained"}
+				], "errors": []}`, strings.ToUpper(aid1), aid2)
 			}
-		case "/devices/entities/devices/v2":
-			assert.Equal(t, http.MethodPost, r.Method)
-
-			req := &models.MsaIdsRequest{}
-			assert.Nil(t, json.NewDecoder(r.Body).Decode(req))
-			assert.Equal(t, []string{strings.ToUpper(aid1), aid2}, req.Ids)
-
-			errs := `[]`
-			if mode == "detailsError" {
-				errs = `[{"code": 404, "message": "not found"}]`
-			}
-			fmt.Fprintf(w, `{"meta": {}, "resources": [
-				{"device_id": %q, "status": "normal", "serial_number": "SERIAL-1"},
-				{"device_id": %q, "status": "contained"}
-			], "errors": %s}`, strings.ToUpper(aid1), aid2, errs)
 		case "/zero-trust-assessment/entities/assessments/v1":
 			if mode == "ztaError" {
 				w.WriteHeader(http.StatusForbidden)
@@ -646,15 +636,7 @@ func TestCollect(t *testing.T) {
 	}
 
 	{
-		mode = "detailsError"
-		fleet, err := m.Collect(context.Background())
-		assert.Nil(t, err)
-		assert.Equal(t, 2, fleet.Len())
-		assert.Contains(t, fleet.DegradedReason(), "not found")
-	}
-
-	{
-		mode = "scrollError"
+		mode = "listError"
 		_, err := m.Collect(context.Background())
 		assert.NotNil(t, err)
 	}
@@ -839,5 +821,162 @@ func TestExplicitCloudRegions(t *testing.T) {
 		{enterprisev1.DeviceManager_Spec_CrowdStrike_US_GOV_2, falcon.CloudUsGov2},
 	} {
 		assert.Equal(t, tc.cloud, cloudFromRegion(tc.region))
+	}
+}
+
+func TestListHosts(t *testing.T) {
+	var pages []string
+	var offsets []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		assert.Equal(t, "/devices/combined/devices/v1", r.URL.Path)
+		assert.Equal(t, "platform_name:'Mac'", q.Get("filter"))
+		assert.Equal(t, "5000", q.Get("limit"))
+
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, pages[min(len(offsets), len(pages)-1)])
+		offsets = append(offsets, q.Get("offset"))
+	}))
+	t.Cleanup(srv.Close)
+
+	c, err := falcon.NewClient(&falcon.ApiConfig{
+		Context:      context.Background(),
+		AccessToken:  "token",
+		HostOverride: strings.TrimPrefix(srv.URL, "http://"),
+		TransportDecorator: func(http.RoundTripper) http.RoundTripper {
+			return tstTransport{}
+		},
+	})
+	require.Nil(t, err)
+
+	m := &Manager{c: c, hostFilter: "platform_name:'Mac'"}
+
+	var fullPage []string
+	for i := range csHostsLimit {
+		fullPage = append(fullPage, fmt.Sprintf(`{"device_id": "id-%d"}`, i))
+	}
+
+	for _, tc := range []struct {
+		name    string
+		pages   []string
+		offsets []string
+		devices int
+		err     string
+	}{
+		{
+			name: "pages",
+			pages: []string{
+				`{"meta": {"pagination": {"next": "p2", "total": 3}}, "resources": [{"device_id": "a"}, {"device_id": "b"}], "errors": []}`,
+				`{"meta": {"pagination": {"next": "p3", "total": 3}}, "resources": [{"device_id": "B"}, {"device_id": "c"}], "errors": []}`,
+				`{"meta": {"pagination": {"total": 3}}, "resources": [], "errors": []}`,
+			},
+			offsets: []string{"", "p2", "p3"},
+			devices: 3,
+		},
+		{
+			name: "same next until the end",
+			pages: []string{
+				`{"meta": {"pagination": {"next": "p", "total": 2}}, "resources": [{"device_id": "a"}], "errors": []}`,
+				`{"meta": {"pagination": {"next": "p", "total": 2}}, "resources": [{"device_id": "b"}], "errors": []}`,
+				`{"meta": {"pagination": {"next": "p", "total": 2}}, "resources": [], "errors": []}`,
+			},
+			offsets: []string{"", "p", "p"},
+			devices: 2,
+		},
+		{
+			name: "repeated page",
+			pages: []string{
+				`{"meta": {"pagination": {"next": "p2", "total": 2}}, "resources": [{"device_id": "a"}], "errors": []}`,
+			},
+			offsets: []string{"", "p2"},
+			err:     "repeated page",
+		},
+		{
+			name: "error in the second page",
+			pages: []string{
+				`{"meta": {"pagination": {"next": "p2", "total": 2}}, "resources": [{"device_id": "a"}], "errors": []}`,
+				`{"meta": {"pagination": {"total": 2}}, "resources": [], "errors": [{"code": 500, "message": "internal"}]}`,
+			},
+			offsets: []string{"", "p2"},
+			err:     "internal",
+		},
+		{
+			name:    "missing resources",
+			pages:   []string{`{"meta": {"pagination": {"total": 2}}, "errors": []}`},
+			offsets: []string{""},
+			err:     "missing resources or pagination",
+		},
+		{
+			name:    "missing pagination",
+			pages:   []string{`{"meta": {}, "resources": [{"device_id": "a"}], "errors": []}`},
+			offsets: []string{""},
+			err:     "missing resources or pagination",
+		},
+		{
+			name: "full page without a next one",
+			pages: []string{
+				fmt.Sprintf(`{"meta": {"pagination": {"total": 5001}}, "resources": [%s], "errors": []}`,
+					strings.Join(fullPage, ",")),
+			},
+			offsets: []string{""},
+			err:     "only 5000 hosts out of 5001",
+		},
+		{
+			name:    "no hosts with a positive total",
+			pages:   []string{`{"meta": {"pagination": {"total": 2}}, "resources": [], "errors": []}`},
+			offsets: []string{""},
+			err:     "no hosts out of 2",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pages = tc.pages
+			offsets = nil
+
+			fleet, err := m.Collect(t.Context())
+			assert.Equal(t, tc.offsets, offsets)
+			if tc.err != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.err)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.devices, fleet.Len())
+			assert.Empty(t, fleet.DegradedReason())
+		})
+	}
+}
+
+type tstDeadlineTransport struct {
+	hosts     []string
+	deadlines []time.Time
+}
+
+func (tr *tstDeadlineTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	deadline, _ := req.Context().Deadline()
+	tr.hosts = append(tr.hosts, req.URL.Host)
+	tr.deadlines = append(tr.deadlines, deadline)
+	return nil, errors.New("unreachable")
+}
+
+func TestGetCloud(t *testing.T) {
+	transport := &tstDeadlineTransport{}
+	defaultTransport := http.DefaultTransport
+	http.DefaultTransport = transport
+	t.Cleanup(func() { http.DefaultTransport = defaultTransport })
+
+	{
+		cloud, err := getCloud(t.Context(), enterprisev1.DeviceManager_Spec_CrowdStrike_EU_1, "client", "secret")
+		require.NoError(t, err)
+		assert.EqualValues(t, falcon.CloudEu1, cloud)
+		assert.Empty(t, transport.hosts, "an explicit region must not be discovered")
+	}
+
+	{
+		_, err := getCloud(t.Context(), enterprisev1.DeviceManager_Spec_CrowdStrike_REGION_UNKNOWN, "client", "secret")
+		require.Error(t, err)
+		require.Len(t, transport.hosts, 1)
+		assert.WithinDuration(t, time.Now().Add(discoveryTimeout), transport.deadlines[0], 5*time.Second,
+			"the discovery must be bounded")
 	}
 }

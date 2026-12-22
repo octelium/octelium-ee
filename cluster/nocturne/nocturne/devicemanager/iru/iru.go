@@ -71,7 +71,7 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		SetResponseBodyLimit(iruMaxRespByte).
 		SetRetryCount(iruMaxRetries).
 		SetRetryWaitTime(2 * time.Second).
-		SetRetryMaxWaitTime(30 * time.Second).
+		SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
 		AddRetryCondition(devicemgrcommon.RetryCondition).
 		SetRetryAfter(devicemgrcommon.RetryAfter).
 		SetRedirectPolicy(devicemgrcommon.RedirectPolicy)
@@ -120,6 +120,7 @@ type apiClient struct {
 
 func (c *apiClient) listDevices(ctx context.Context) ([]*iruDevice, error) {
 	var out []*iruDevice
+	seen := map[string]struct{}{}
 	offset := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -128,6 +129,7 @@ func (c *apiClient) listDevices(ctx context.Context) ([]*iruDevice, error) {
 		q := url.Values{}
 		q.Set("limit", strconv.Itoa(iruPageSize))
 		q.Set("offset", strconv.Itoa(offset))
+		q.Set("ordering", "device_id")
 
 		var page []*iruDevice
 		if err := c.get(ctx, devicesPath+"?"+q.Encode(), &page); err != nil {
@@ -136,7 +138,15 @@ func (c *apiClient) listDevices(ctx context.Context) ([]*iruDevice, error) {
 		if page == nil {
 			return nil, errors.New("Invalid Iru response: missing devices")
 		}
-		out = append(out, page...)
+		for _, itm := range page {
+			if itm != nil && itm.DeviceID != "" {
+				if _, ok := seen[itm.DeviceID]; ok {
+					continue
+				}
+				seen[itm.DeviceID] = struct{}{}
+			}
+			out = append(out, itm)
+		}
 		if len(page) < iruPageSize {
 			break
 		}

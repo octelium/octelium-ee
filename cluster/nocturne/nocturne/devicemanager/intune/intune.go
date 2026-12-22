@@ -45,7 +45,7 @@ const (
 
 var selectFields = strings.Join([]string{
 	"id", "deviceName", "serialNumber", "wiFiMacAddress",
-	"operatingSystem", "osVersion", "complianceState", "managementState",
+	"operatingSystem", "osVersion", "complianceState",
 	"lastSyncDateTime", "manufacturer", "model", "userPrincipalName",
 	"azureADDeviceId", "deviceEnrollmentType", "jailBroken", "isEncrypted", "emailAddress",
 	"managementAgent", "deviceRegistrationState", "partnerReportedThreatState",
@@ -101,7 +101,7 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		SetResponseBodyLimit(graphMaxRespByte).
 		SetRetryCount(graphMaxRetries).
 		SetRetryWaitTime(2 * time.Second).
-		SetRetryMaxWaitTime(30 * time.Second).
+		SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
 		AddRetryCondition(devicemgrcommon.RetryCondition).
 		SetRetryAfter(devicemgrcommon.RetryAfter).
 		SetRedirectPolicy(devicemgrcommon.RedirectPolicy)
@@ -197,6 +197,7 @@ func (g *graphClient) listManagedDevices(ctx context.Context, filter string) ([]
 	}
 
 	var out []*managedDevice
+	seen := map[string]struct{}{}
 	for u != "" {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -212,6 +213,10 @@ func (g *graphClient) listManagedDevices(ctx context.Context, filter string) ([]
 		if page.NextLink != "" && !devicemgrcommon.IsSameOrigin(g.base, page.NextLink) {
 			return nil, errors.Errorf("Intune nextLink is not in the Microsoft Graph origin: %s", page.NextLink)
 		}
+		if _, ok := seen[page.NextLink]; ok {
+			return nil, errors.New("Invalid Intune response: repeated nextLink")
+		}
+		seen[page.NextLink] = struct{}{}
 		u = page.NextLink
 	}
 	return out, nil
@@ -243,7 +248,6 @@ type managedDevice struct {
 	OperatingSystem            string `json:"operatingSystem"`
 	OSVersion                  string `json:"osVersion"`
 	ComplianceState            string `json:"complianceState"`
-	ManagementState            string `json:"managementState"`
 	LastSyncDateTime           string `json:"lastSyncDateTime"`
 	Manufacturer               string `json:"manufacturer"`
 	Model                      string `json:"model"`
@@ -270,7 +274,7 @@ func (m *Manager) toEntry(d *managedDevice) *devicemgrcommon.Entry {
 		DiskEncryption: devicemgrcommon.SignalFromBool(d.IsEncrypted),
 		Compliant:      m.complianceSignal(d.ComplianceState),
 		ThreatFree:     threatSignal(d.PartnerReportedThreatState),
-		Enrolled:       enrolledSignal(d.ManagementState),
+		Enrolled:       enrolledSignal(d.ManagementAgent),
 		OsIntegrity:    osIntegritySignal(osType, d.JailBroken),
 		Os:             devicemgrcommon.ParseOS(osType, d.OSVersion),
 		Ownership:      ownership(d.ManagedDeviceOwnerType),
@@ -325,7 +329,6 @@ func intuneAttrs(d *managedDevice) *structpb.Struct {
 	}
 	put("intuneDeviceId", d.ID)
 	put("complianceState", d.ComplianceState)
-	put("managementState", d.ManagementState)
 	put("managementAgent", d.ManagementAgent)
 	put("deviceEnrollmentType", d.DeviceEnrollmentType)
 	put("deviceRegistrationState", d.DeviceRegistrationState)
@@ -367,14 +370,13 @@ func (m *Manager) complianceSignal(state string) corev1.Device_Status_Posture_Si
 	}
 }
 
-func enrolledSignal(state string) corev1.Device_Status_Posture_SignalState {
-	switch strings.ToLower(strings.TrimSpace(state)) {
-	case "managed":
+func enrolledSignal(agent string) corev1.Device_Status_Posture_SignalState {
+	switch strings.ToLower(strings.TrimSpace(agent)) {
+	case "mdm", "easmdm", "configurationmanagerclientmdm", "configurationmanagerclientmdmeas",
+		"googleclouddevicepolicycontroller":
 		return corev1.Device_Status_Posture_PASS
-	case "", "unknown":
-		return corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN
 	default:
-		return corev1.Device_Status_Posture_FAIL
+		return corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN
 	}
 }
 

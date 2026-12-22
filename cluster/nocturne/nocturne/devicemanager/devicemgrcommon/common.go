@@ -12,6 +12,8 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"fmt"
 	"mime"
 	"net/http"
 	"net/url"
@@ -31,6 +33,7 @@ import (
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/pkg/errors"
+	"golang.org/x/oauth2"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -39,7 +42,7 @@ const (
 	DefaultMaxObservationAge = 7 * 24 * time.Hour
 	AgentOfflineAfter        = 24 * time.Hour
 	MaxClockSkew             = 5 * time.Minute
-	maxRetryAfter            = 5 * time.Minute
+	MaxRetryAfter            = time.Hour
 	maxRedirects             = 10
 )
 
@@ -48,6 +51,16 @@ var ErrRedirectNotAllowed = errors.New("Redirects to another origin are not allo
 var osVersionRe = regexp.MustCompile(`(?:^|[^0-9.])(\d+)\.(\d+)(?:\.(\d+))?(?:\.(\d+))?`)
 
 var RedirectPolicy = resty.RedirectPolicyFunc(CheckRedirect)
+
+type RetryAfterError struct {
+	Delay      time.Duration
+	StatusCode int
+}
+
+func (e *RetryAfterError) Error() string {
+	return fmt.Sprintf("The provider returned the status %d and asks to retry after %s",
+		e.StatusCode, e.Delay.Round(time.Second))
+}
 
 type ManagerOpts struct {
 	DeviceManager *enterprisev1.DeviceManager
@@ -280,16 +293,14 @@ func NewFleet(entries []*Entry) *Fleet {
 	macs := map[string][]*Entry{}
 
 	for _, raw := range entries {
-		entry := cloneEntry(raw)
-		if entry == nil {
+		if raw == nil || strings.TrimSpace(raw.ExternalID) == "" {
 			continue
 		}
 
-		f.entries = append(f.entries, entry)
+		entry := cloneEntry(raw)
 
-		if entry.ExternalID != "" {
-			f.byExternalID.add(entry.ExternalID, entry)
-		}
+		f.entries = append(f.entries, entry)
+		f.byExternalID.add(entry.ExternalID, entry)
 
 		for _, id := range append([]string{entry.ExternalID}, entry.Aliases...) {
 			if normalized := NormalizeID(id); normalized != "" {
@@ -495,6 +506,10 @@ func (f *Fleet) Link(req *LinkRequest) *LinkResult {
 		if entry == nil {
 			return &LinkResult{State: state}
 		}
+	}
+
+	if f.MatchExternalID(entry.ExternalID).State != MatchStateUnique {
+		return &LinkResult{State: LinkStateAmbiguous}
 	}
 
 	if len(entry.OwnerEmails) > 0 && !OwnerEmailMatches(userEmail, entry.OwnerEmails) {
@@ -1233,11 +1248,32 @@ func CheckRedirect(req *http.Request, via []*http.Request) error {
 
 func RetryCondition(r *resty.Response, err error) bool {
 	if err != nil {
-		return !errors.Is(err, ErrRedirectNotAllowed)
+		return isRetryableError(err)
 	}
 
-	switch code := r.StatusCode(); {
-	case code == http.StatusRequestTimeout, code == http.StatusTooManyRequests:
+	return isRetryableStatus(r.StatusCode())
+}
+
+func isRetryableError(err error) bool {
+	var syntaxErr *json.SyntaxError
+	var typeErr *json.UnmarshalTypeError
+	var tokenErr *oauth2.RetrieveError
+
+	switch {
+	case errors.Is(err, ErrRedirectNotAllowed), errors.Is(err, resty.ErrResponseBodyTooLarge):
+		return false
+	case errors.As(err, &syntaxErr), errors.As(err, &typeErr):
+		return false
+	case errors.As(err, &tokenErr) && tokenErr.Response != nil:
+		return isRetryableStatus(tokenErr.Response.StatusCode)
+	default:
+		return true
+	}
+}
+
+func isRetryableStatus(code int) bool {
+	switch code {
+	case http.StatusRequestTimeout, http.StatusTooManyRequests:
 		return true
 	default:
 		return code >= 500
@@ -1249,7 +1285,19 @@ func RetryAfter(c *resty.Client, r *resty.Response) (time.Duration, error) {
 		return 0, nil
 	}
 
-	return ParseRetryAfter(r.Header().Get("Retry-After"), time.Now()), nil
+	now := time.Now()
+	delay := ParseRetryAfter(r.Header().Get("Retry-After"), now)
+
+	if delay > 0 && r.Request != nil {
+		if deadline, ok := r.Request.Context().Deadline(); ok && now.Add(delay).After(deadline) {
+			return 0, &RetryAfterError{
+				Delay:      delay,
+				StatusCode: r.StatusCode(),
+			}
+		}
+	}
+
+	return delay, nil
 }
 
 func ParseRetryAfter(value string, now time.Time) time.Duration {
@@ -1259,16 +1307,11 @@ func ParseRetryAfter(value string, now time.Time) time.Duration {
 	}
 
 	if secs, err := strconv.Atoi(value); err == nil {
-		if secs < 0 || time.Duration(secs)*time.Second > maxRetryAfter {
-			return 0
-		}
-		return time.Duration(secs) * time.Second
+		return time.Duration(min(max(secs, 0), int(MaxRetryAfter/time.Second))) * time.Second
 	}
 
 	if t, err := http.ParseTime(value); err == nil {
-		if d := t.Sub(now); d > 0 && d <= maxRetryAfter {
-			return d
-		}
+		return min(max(t.Sub(now), 0), MaxRetryAfter)
 	}
 
 	return 0

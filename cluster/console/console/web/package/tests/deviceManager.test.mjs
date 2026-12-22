@@ -216,6 +216,18 @@ describe("DeviceManager pages", () => {
     });
   });
 
+  it("reserves the SentinelOne paging keys", async () => {
+    await load("/edit-only", { name: "sentinelone" });
+    await page.getByRole("button", { name: /Advanced options/ }).click();
+    await page.getByRole("button", { name: "Add filter" }).click();
+    for (const key of ["skip", "skipCount", "countOnly"]) {
+      await page.getByLabel("Agent filters 2 key").fill("isActive");
+      await page.getByText("Reserved").waitFor({ state: "detached" });
+      await page.getByLabel("Agent filters 2 key").fill(key);
+      await page.getByText("Reserved").waitFor();
+    }
+  });
+
   it("maps the Fleet team scope to the optional team ID", async () => {
     await load("/edit-only", { name: "fleet" });
     await choose("Hosts", "No team");

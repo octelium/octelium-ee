@@ -82,7 +82,7 @@ func TestToEntry(t *testing.T) {
 			"wiFiMacAddress": "a4bbccddee01",
 			"operatingSystem": "Windows",
 			"complianceState": "compliant",
-			"managementState": "managed",
+			"managementAgent": "mdm",
 			"lastSyncDateTime": "2026-09-28T10:00:00Z",
 			"userPrincipalName": "upn@corp.example.com",
 			"emailAddress": "user@example.com",
@@ -202,8 +202,14 @@ func TestToEntry(t *testing.T) {
 
 	assert.Equal(t, corev1.Device_Status_Posture_OWNERSHIP_UNKNOWN, ownership("unknown"))
 
-	assert.Equal(t, corev1.Device_Status_Posture_FAIL, enrolledSignal("retirePending"))
-	assert.Equal(t, corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN, enrolledSignal("unknown"))
+	for _, agent := range []string{"mdm", "easMdm", "configurationManagerClientMdm",
+		"configurationManagerClientMdmEas", "googleCloudDevicePolicyController"} {
+		assert.Equal(t, corev1.Device_Status_Posture_PASS, enrolledSignal(agent), agent)
+	}
+	for _, agent := range []string{"", "unknown", "eas", "intuneClient", "easIntuneClient",
+		"configurationManagerClient", "jamf", "msSense"} {
+		assert.Equal(t, corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN, enrolledSignal(agent), agent)
+	}
 	assert.Equal(t, corev1.Device_Status_Posture_PASS,
 		osIntegritySignal(corev1.Device_Status_ANDROID, "False"))
 	assert.Equal(t, corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN,
@@ -486,4 +492,33 @@ func TestIntuneMACs(t *testing.T) {
 	assert.Nil(t, intuneMACs(&managedDevice{}))
 	assert.Nil(t, intuneMACs(&managedDevice{WiFiMacAddress: "  "}))
 	assert.Equal(t, []string{"a4bbccddee01"}, intuneMACs(&managedDevice{WiFiMacAddress: "a4bbccddee01"}))
+}
+
+func TestSelectFields(t *testing.T) {
+	assert.NotContains(t, strings.Split(selectFields, ","), "managementState",
+		"managementState only exists in the Microsoft Graph beta API")
+}
+
+func TestListManagedDevicesRepeatedNextLink(t *testing.T) {
+	var srvURL string
+	requests := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprintf(w, `{"value": [{"id": "a"}], "@odata.nextLink": %q}`,
+			srvURL+managedDevicesPath+"?$skiptoken=page-2")
+	}))
+	t.Cleanup(srv.Close)
+	srvURL = srv.URL
+
+	m := &Manager{graph: &graphClient{rc: resty.New(), base: srv.URL}}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := m.Collect(ctx)
+	assert.NotNil(t, err)
+	assert.Contains(t, err.Error(), "repeated nextLink")
+	assert.Equal(t, 2, requests)
 }

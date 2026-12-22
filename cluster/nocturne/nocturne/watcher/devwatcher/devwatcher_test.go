@@ -25,6 +25,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
@@ -133,7 +134,7 @@ func TestSweep(t *testing.T) {
 	ownerRef := umetav1.GetObjectReference(dm)
 	orphanRef := &metav1.ObjectReference{
 		Name: "deleted",
-		Uid:  "00000000-0000-0000-0000-000000000001",
+		Uid:  vutils.UUIDv4(),
 	}
 
 	valid := createDevice(newBinding(ownerRef, corev1.Device_Status_Binding_ACCEPTED, corev1.Device_Status_Binding_VALID))
@@ -402,4 +403,76 @@ func TestSweepCanceledDuringReconciliation(t *testing.T) {
 	cur, err := octeliumC.EnterpriseC().GetDeviceManager(t.Context(), &rmetav1.GetOptions{Uid: dm.Metadata.Uid})
 	require.NoError(t, err)
 	assert.Nil(t, cur.Status.Linking)
+}
+
+type tstEmptyListEnterpriseClient struct {
+	renterprisev1.ResourceServiceClient
+	getErr error
+}
+
+func (c *tstEmptyListEnterpriseClient) ListDeviceManager(context.Context, *rmetav1.ListOptions, ...grpc.CallOption) (*enterprisev1.DeviceManagerList, error) {
+	return &enterprisev1.DeviceManagerList{}, nil
+}
+
+func (c *tstEmptyListEnterpriseClient) GetDeviceManager(ctx context.Context, req *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.DeviceManager, error) {
+	if c.getErr != nil {
+		return nil, c.getErr
+	}
+	return c.ResourceServiceClient.GetDeviceManager(ctx, req, opts...)
+}
+
+type tstEmptyListClient struct {
+	octeliumc.ClientInterface
+	enterpriseC *tstEmptyListEnterpriseClient
+}
+
+func (c *tstEmptyListClient) EnterpriseC() renterprisev1.ResourceServiceClient { return c.enterpriseC }
+
+func TestSweepKeepsUnlistedDeviceManager(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+
+	dm, err := tst.C.OcteliumC.EnterpriseC().CreateDeviceManager(t.Context(), &enterprisev1.DeviceManager{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+		Spec:     &enterprisev1.DeviceManager_Spec{},
+		Status:   &enterprisev1.DeviceManager_Status{},
+	})
+	require.NoError(t, err)
+
+	dev, err := tst.C.OcteliumC.CoreC().CreateDevice(t.Context(), &corev1.Device{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+		Spec:     &corev1.Device_Spec{},
+		Status: &corev1.Device_Status{
+			Binding: &corev1.Device_Status_Binding{
+				Uid:      utilrand.GetRandomStringCanonical(32),
+				OwnerRef: umetav1.GetObjectReference(dm),
+				State:    corev1.Device_Status_Binding_ACCEPTED,
+			},
+		},
+	})
+	require.NoError(t, err)
+
+	reconciler := &tstReconciler{resets: map[string]string{}}
+	enterpriseC := &tstEmptyListEnterpriseClient{ResourceServiceClient: tst.C.OcteliumC.EnterpriseC()}
+	w, err := NewWatcher(&Opts{
+		OcteliumC:  &tstEmptyListClient{ClientInterface: tst.C.OcteliumC, enterpriseC: enterpriseC},
+		Resolver:   devicemgrcommon.NewRegistry(),
+		Reconciler: reconciler,
+	})
+	require.NoError(t, err)
+
+	require.NoError(t, w.doSweep(t.Context()))
+	assert.Empty(t, reconciler.resets, "a DeviceManager that still exists must keep its Bindings")
+
+	_, err = tst.C.OcteliumC.EnterpriseC().DeleteDeviceManager(t.Context(), &rmetav1.DeleteOptions{Uid: dm.Metadata.Uid})
+	require.NoError(t, err)
+
+	enterpriseC.getErr = errors.New("unavailable")
+	require.NoError(t, w.doSweep(t.Context()))
+	assert.Empty(t, reconciler.resets)
+
+	enterpriseC.getErr = nil
+	require.NoError(t, w.doSweep(t.Context()))
+	assert.Equal(t, map[string]string{dev.Metadata.Uid: dev.Status.Binding.Uid}, reconciler.resets)
 }

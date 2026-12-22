@@ -42,14 +42,14 @@ import (
 )
 
 const (
-	csScrollLimit  int64 = 5000
-	csDetailsBatch       = 5000
-	csZTABatch           = 100
+	csHostsLimit int64 = 5000
+	csZTABatch         = 100
 
 	probeTimeoutSeconds = 15
 	probeMaxOutputBytes = 8192
 
 	tokenHTTPTimeout = 30 * time.Second
+	discoveryTimeout = 10 * time.Second
 
 	ztaKeysURL      = "https://assets-public.falcon.crowdstrike.com/zta/jwk.json"
 	ztaMaxKeysBytes = 1 << 20
@@ -91,12 +91,19 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		return nil, err
 	}
 
+	clientSecret := uenterprisev1.ToSecret(sec).GetValueStr()
+
+	cloud, err := getCloud(ctx, spec.Region, spec.ClientID, clientSecret)
+	if err != nil {
+		return nil, err
+	}
+
 	apiClient, err := falcon.NewClient(&falcon.ApiConfig{
 		Context:      tokenContext(ctx),
 		ClientId:     spec.ClientID,
-		ClientSecret: uenterprisev1.ToSecret(sec).GetValueStr(),
+		ClientSecret: clientSecret,
 		MemberCID:    spec.MemberCID,
-		Cloud:        cloudFromRegion(spec.Region),
+		Cloud:        cloud,
 		RetryConfig: &falcon.RetryConfig{
 			MaxTries:        5,
 			InitialInterval: 2 * time.Second,
@@ -114,6 +121,20 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		ztaEnabled: !spec.DisableZeroTrustAssessment,
 		ztaKeysURL: ztaKeysURL,
 	}, nil
+}
+
+func getCloud(ctx context.Context,
+	region enterprisev1.DeviceManager_Spec_CrowdStrike_Region,
+	clientID, clientSecret string) (falcon.CloudType, error) {
+	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
+	defer cancel()
+
+	ret := cloudFromRegion(region)
+	if err := ret.Autodiscover(ctx, clientID, clientSecret); err != nil {
+		return ret, errors.Wrap(err, "Could not discover the CrowdStrike region")
+	}
+
+	return ret, nil
 }
 
 func tokenContext(ctx context.Context) context.Context {
@@ -290,71 +311,62 @@ func extractAID(s string) string {
 }
 
 func (m *Manager) Collect(ctx context.Context) (*devicemgrcommon.Fleet, error) {
+	devices, err := m.listHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if len(devices) == 0 {
+		return devicemgrcommon.NewFleet(nil), nil
+	}
+
+	var degraded string
+	var zta map[string]*models.DomainSignalProperties
 	if m.ztaEnabled {
 		if err := m.refreshZTAKeys(ctx); err != nil {
 			zap.L().Warn("Could not refresh the CrowdStrike ZTA keys", zap.Error(err))
 		}
-	}
 
-	ids, err := m.listHostIDs(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if len(ids) == 0 {
-		return devicemgrcommon.NewFleet(nil), nil
-	}
+		ids := make([]string, 0, len(devices))
+		for _, d := range devices {
+			ids = append(ids, *d.DeviceID)
+		}
 
-	details, warning, err := m.getDetails(ctx, ids)
-	if err != nil {
-		return nil, err
-	}
-
-	var degraded []string
-	if warning != "" {
-		degraded = append(degraded, warning)
-	}
-
-	var zta map[string]*models.DomainSignalProperties
-	if m.ztaEnabled {
-		var zErr error
-		zta, zErr = m.getZTA(ctx, ids)
-		if zErr != nil {
+		zta, err = m.getZTA(ctx, ids)
+		if err != nil {
 			zap.L().Warn("Could not get CrowdStrike ZTA (Zero Trust Assessment Read scope required)",
-				zap.Int("assessments", len(zta)), zap.Error(zErr))
-			degraded = append(degraded, zErr.Error())
+				zap.Int("assessments", len(zta)), zap.Error(err))
+			degraded = err.Error()
 		}
 	}
 
 	now := time.Now()
-	entries := make([]*devicemgrcommon.Entry, 0, len(details))
-	for aid, d := range details {
-		entries = append(entries, toEntry(d, zta[aid], now))
+	entries := make([]*devicemgrcommon.Entry, 0, len(devices))
+	for _, d := range devices {
+		entries = append(entries, toEntry(d, zta[strings.ToLower(*d.DeviceID)], now))
 	}
 
 	fleet := devicemgrcommon.NewFleet(entries)
-	fleet.SetDegraded(strings.Join(degraded, "; "))
+	fleet.SetDegraded(degraded)
 	return fleet, nil
 }
 
-func (m *Manager) listHostIDs(ctx context.Context) ([]string, error) {
-	limit := csScrollLimit
+func (m *Manager) listHosts(ctx context.Context) ([]*models.DeviceapiDeviceSwagger, error) {
+	limit := csHostsLimit
 	var offset *string
-	var out []string
+	var out []*models.DeviceapiDeviceSwagger
+	seen := map[string]struct{}{}
 
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		p := &hosts.QueryDevicesByFilterScrollParams{Context: ctx, Limit: &limit}
+		p := &hosts.CombinedDevicesByFilterParams{Context: ctx, Limit: &limit, Offset: offset}
 		if m.hostFilter != "" {
 			f := m.hostFilter
 			p.Filter = &f
 		}
-		if offset != nil && *offset != "" {
-			p.Offset = offset
-		}
 
-		resp, err := m.c.Hosts.QueryDevicesByFilterScroll(p)
+		resp, err := m.c.Hosts.CombinedDevicesByFilter(p)
 		if err != nil {
 			return nil, errors.Wrap(err, "CrowdStrike list hosts")
 		}
@@ -364,52 +376,39 @@ func (m *Manager) listHostIDs(ctx context.Context) ([]string, error) {
 		if err := getPayloadError(resp.Payload.Errors); err != nil {
 			return nil, errors.Wrap(err, "CrowdStrike list hosts")
 		}
-		out = append(out, resp.Payload.Resources...)
+		if resp.Payload.Resources == nil || resp.Payload.Meta == nil || resp.Payload.Meta.Pagination == nil {
+			return nil, errors.New("CrowdStrike list hosts: missing resources or pagination")
+		}
 
-		var pg *models.DeviceapiDevicePaging
-		if resp.Payload.Meta != nil {
-			pg = resp.Payload.Meta.Pagination
-		}
-		if pg == nil || pg.Offset == nil || *pg.Offset == "" || len(resp.Payload.Resources) == 0 {
-			break
-		}
-		offset = pg.Offset
-		if pg.Total != nil && int64(len(out)) >= *pg.Total {
-			break
-		}
-	}
-	return out, nil
-}
-
-func (m *Manager) getDetails(ctx context.Context,
-	ids []string) (map[string]*models.DeviceapiDeviceSwagger, string, error) {
-	out := make(map[string]*models.DeviceapiDeviceSwagger, len(ids))
-	warning := ""
-	for _, batch := range chunk(ids, csDetailsBatch) {
-		if err := ctx.Err(); err != nil {
-			return nil, "", err
-		}
-		resp, err := m.c.Hosts.PostDeviceDetailsV2(&hosts.PostDeviceDetailsV2Params{
-			Context: ctx,
-			Body:    &models.MsaIdsRequest{Ids: batch},
-		})
-		if err != nil {
-			return nil, "", errors.Wrap(err, "CrowdStrike get device details")
-		}
-		if resp.Payload == nil {
-			return nil, "", errors.New("CrowdStrike get device details: empty response")
-		}
-		if err := getPayloadError(resp.Payload.Errors); err != nil && warning == "" {
-			warning = errors.Wrap(err, "CrowdStrike get device details").Error()
-		}
+		count := len(out)
 		for _, d := range resp.Payload.Resources {
 			if d == nil || d.DeviceID == nil {
 				continue
 			}
-			out[strings.ToLower(*d.DeviceID)] = d
+			aid := strings.ToLower(*d.DeviceID)
+			if _, ok := seen[aid]; ok {
+				continue
+			}
+			seen[aid] = struct{}{}
+			out = append(out, d)
 		}
+
+		pagination := resp.Payload.Meta.Pagination
+		if len(out) == 0 && pagination.Total != nil && *pagination.Total > 0 {
+			return nil, errors.Errorf("CrowdStrike list hosts: no hosts out of %d", *pagination.Total)
+		}
+		if pagination.Next == "" && int64(len(resp.Payload.Resources)) >= limit &&
+			pagination.Total != nil && *pagination.Total > int64(len(out)) {
+			return nil, errors.Errorf("CrowdStrike list hosts: only %d hosts out of %d", len(out), *pagination.Total)
+		}
+		if pagination.Next == "" || len(resp.Payload.Resources) == 0 {
+			return out, nil
+		}
+		if len(out) == count {
+			return nil, errors.New("CrowdStrike list hosts: repeated page")
+		}
+		offset = &pagination.Next
 	}
-	return out, warning, nil
 }
 
 func getPayloadError(errs []*models.MsaAPIError) error {

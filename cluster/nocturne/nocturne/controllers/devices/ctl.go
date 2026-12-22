@@ -37,6 +37,7 @@ import (
 const (
 	itemsPerPage             = 500
 	verificationGracePeriod  = 10 * time.Minute
+	initialProbeGracePeriod  = 30 * time.Second
 	lastSeenRefreshThreshold = 10 * time.Minute
 	claimLockTTLSeconds      = 30
 	claimLockWaitSeconds     = 10
@@ -72,6 +73,8 @@ type Controller struct {
 	resolver  Resolver
 	evaluator ConditionEvaluator
 
+	initialProbeGracePeriod time.Duration
+
 	deviceLocks sync.Map
 }
 
@@ -84,6 +87,8 @@ func NewController(
 		octeliumC: octeliumC,
 		resolver:  resolver,
 		evaluator: evaluator,
+
+		initialProbeGracePeriod: initialProbeGracePeriod,
 	}
 }
 
@@ -117,7 +122,8 @@ func isReconcileRequired(new, old *corev1.Device) bool {
 		return true
 	}
 
-	return newStatus.OsType != oldStatus.OsType ||
+	return new.GetSpec().GetState() != old.GetSpec().GetState() ||
+		newStatus.OsType != oldStatus.OsType ||
 		newStatus.SerialNumber != oldStatus.SerialNumber ||
 		newStatus.Hostname != oldStatus.Hostname ||
 		!slices.Equal(newStatus.MacAddresses, oldStatus.MacAddresses) ||
@@ -147,12 +153,14 @@ type reconcileCache struct {
 	octeliumC octeliumc.ClientInterface
 	cc        *enterprisev1.ClusterConfig
 	users     map[string]*corev1.User
+	owners    map[string]*devicemgrcommon.Owner
 }
 
 func newReconcileCache(octeliumC octeliumc.ClientInterface) *reconcileCache {
 	return &reconcileCache{
 		octeliumC: octeliumC,
 		users:     map[string]*corev1.User{},
+		owners:    map[string]*devicemgrcommon.Owner{},
 	}
 }
 
@@ -190,6 +198,24 @@ func (r *reconcileCache) getUser(ctx context.Context, dev *corev1.Device) (*core
 
 	r.users[ref.Uid] = usr
 	return usr, nil
+}
+
+func (r *reconcileCache) getUnloadedOwner(ctx context.Context, name string) (*devicemgrcommon.Owner, error) {
+	if owner, ok := r.owners[name]; ok {
+		return owner, nil
+	}
+
+	var owner *devicemgrcommon.Owner
+	dm, err := r.octeliumC.EnterpriseC().GetDeviceManager(ctx, &rmetav1.GetOptions{Name: name})
+	switch {
+	case err == nil:
+		owner = devicemgrcommon.NewPendingOwner(dm)
+	case !grpcerr.IsNotFound(err):
+		return nil, errors.Wrap(err, "Could not get DeviceManager")
+	}
+
+	r.owners[name] = owner
+	return owner, nil
 }
 
 func (c *Controller) ReconcileDevice(ctx context.Context, dev *corev1.Device) error {
@@ -304,9 +330,13 @@ func (c *Controller) reconcileUnbound(
 	dev *corev1.Device,
 	now time.Time,
 ) (*candidate, bool, error) {
-	owners, err := c.getOrderedOwners(ctx, cache)
-	if err != nil {
-		return nil, false, err
+	var owners []*devicemgrcommon.Owner
+	if dev.GetSpec().GetState() != corev1.Device_Spec_REJECTED {
+		ret, err := c.getOrderedOwners(ctx, cache)
+		if err != nil {
+			return nil, false, err
+		}
+		owners = ret
 	}
 
 	results := getAttemptResults(dev)
@@ -422,7 +452,7 @@ func (c *Controller) evaluateOwner(
 			message:    fmt.Sprintf("The Device resolves to an inventory entry of the DeviceManager %s that is not owned by the User of the Device", owner.Name()),
 		}
 	case devicemgrcommon.LinkStateOwnerAmbiguous:
-		if isAttemptPending(dev, owner.UID(), now) {
+		if c.isProbePending(dev, owner, now) {
 			return &decision{kind: decisionWait}
 		}
 		return &decision{
@@ -434,7 +464,7 @@ func (c *Controller) evaluateOwner(
 	case devicemgrcommon.LinkStateMatched:
 		switch {
 		case !devicemgrcommon.IsOwnerMatched(link.Evidence) && devicemgrcommon.RequireOwnerMatch(owner.DM):
-		case !devicemgrcommon.HasDeviceEvidence(link.Evidence) && isAttemptPending(dev, owner.UID(), now):
+		case !devicemgrcommon.HasDeviceEvidence(link.Evidence) && c.isProbePending(dev, owner, now):
 			return &decision{kind: decisionWait}
 		default:
 			return &decision{
@@ -444,11 +474,22 @@ func (c *Controller) evaluateOwner(
 		}
 	}
 
-	if isAttemptPending(dev, owner.UID(), now) {
+	if c.isProbePending(dev, owner, now) {
 		return &decision{kind: decisionWait}
 	}
 
 	return &decision{kind: decisionSkip}
+}
+
+func (c *Controller) isProbePending(dev *corev1.Device, owner *devicemgrcommon.Owner, now time.Time) bool {
+	if dev.Status.ProbeAttempt != nil {
+		return isAttemptPending(dev, owner.UID(), now)
+	}
+
+	createdAt := dev.GetMetadata().GetCreatedAt()
+
+	return createdAt.IsValid() && now.Before(createdAt.AsTime().Add(c.initialProbeGracePeriod)) &&
+		devicemgrcommon.HasProbe(owner.Manager, dev.Status.OsType)
 }
 
 func newLinkRequest(
@@ -491,7 +532,12 @@ func (c *Controller) accept(
 	}
 
 	if holder != nil {
-		if holder.Status.Binding.GetValidity() != corev1.Device_Status_Binding_LOST {
+		isReleased, err := c.supersede(ctx, holder, dev)
+		if err != nil {
+			return err
+		}
+
+		if !isReleased {
 			changed := setUnboundBinding(dev, cand.owner, externalID,
 				corev1.Device_Status_Binding_CONFLICT, reasonConflict,
 				fmt.Sprintf("The inventory entry is already bound to the Device %s", holder.Metadata.Name))
@@ -500,10 +546,6 @@ func (c *Controller) accept(
 				return nil
 			}
 			return c.updateDevice(ctx, dev)
-		}
-
-		if err := c.supersede(ctx, holder, dev); err != nil {
-			return err
 		}
 	}
 
@@ -605,12 +647,16 @@ func getVerificationInterval(owner *devicemgrcommon.Owner, dev *corev1.Device) t
 	return interval
 }
 
-func (c *Controller) supersede(ctx context.Context, holder *corev1.Device, dev *corev1.Device) error {
+func (c *Controller) supersede(ctx context.Context, holder *corev1.Device, dev *corev1.Device) (bool, error) {
 	bindingUID := holder.Status.Binding.GetUid()
-	isSuperseded := false
+	if holder.Status.Binding.GetValidity() != corev1.Device_Status_Binding_LOST {
+		return false, nil
+	}
+
+	isReleased := false
 
 	err := retry.OnError(retry.DefaultRetry, grpcerr.IsResourceChanged, func() error {
-		isSuperseded = false
+		isReleased = false
 
 		cur, err := c.octeliumC.CoreC().GetDevice(ctx, &rmetav1.GetOptions{Uid: holder.Metadata.Uid})
 		if err != nil {
@@ -619,6 +665,11 @@ func (c *Controller) supersede(ctx context.Context, holder *corev1.Device, dev *
 
 		binding := cur.Status.Binding
 		if binding.GetUid() != bindingUID || binding.GetState() != corev1.Device_Status_Binding_ACCEPTED {
+			isReleased = true
+			return nil
+		}
+
+		if binding.GetValidity() != corev1.Device_Status_Binding_LOST {
 			return nil
 		}
 
@@ -636,23 +687,22 @@ func (c *Controller) supersede(ctx context.Context, holder *corev1.Device, dev *
 			return err
 		}
 
-		isSuperseded = true
+		isReleased = true
+
+		zap.L().Info("Superseded Device binding",
+			zap.String("device", holder.Metadata.Name),
+			zap.String("supersededBy", dev.Metadata.Name))
+
 		return nil
 	})
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			return nil
+			return true, nil
 		}
-		return errors.Wrap(err, "Could not release the inventory entry of the Device that holds it")
+		return false, errors.Wrap(err, "Could not release the inventory entry of the Device that holds it")
 	}
 
-	if isSuperseded {
-		zap.L().Info("Superseded Device binding",
-			zap.String("device", holder.Metadata.Name),
-			zap.String("supersededBy", dev.Metadata.Name))
-	}
-
-	return nil
+	return isReleased, nil
 }
 
 type verificationResult int
@@ -697,6 +747,7 @@ func (c *Controller) reconcileAccepted(ctx context.Context, cache *reconcileCach
 	message := check.message
 
 	interval := getVerificationInterval(owner, dev)
+	setNextVerificationAt(binding, interval, now)
 
 	if validity == corev1.Device_Status_Binding_VALID {
 		result, isSigned := verifyBinding(dev, owner, now)
@@ -736,13 +787,6 @@ func (c *Controller) reconcileAccepted(ctx context.Context, cache *reconcileCach
 	}
 
 	clearAttempt(dev, now)
-
-	switch {
-	case interval <= 0:
-		binding.NextVerificationAt = nil
-	case !binding.NextVerificationAt.IsValid():
-		binding.NextVerificationAt = pbutils.Timestamp(now.Add(interval))
-	}
 
 	binding.Validity = validity
 	binding.Reason = reason
@@ -908,6 +952,24 @@ func verifyBinding(dev *corev1.Device, owner *devicemgrcommon.Owner, now time.Ti
 	}
 }
 
+func setNextVerificationAt(binding *corev1.Device_Status_Binding, interval time.Duration, now time.Time) {
+	if interval <= 0 {
+		binding.NextVerificationAt = nil
+		return
+	}
+
+	nextAt := now.Add(interval)
+	if cur := binding.NextVerificationAt; cur.IsValid() && cur.AsTime().Before(nextAt) {
+		nextAt = cur.AsTime()
+	}
+
+	if lastAt := binding.LastVerifiedAt; lastAt.IsValid() && nextAt.Before(lastAt.AsTime().Add(interval)) {
+		nextAt = lastAt.AsTime().Add(interval)
+	}
+
+	binding.NextVerificationAt = pbutils.Timestamp(nextAt)
+}
+
 func isVerificationOverdue(binding *corev1.Device_Status_Binding, now time.Time) bool {
 	nextAt := binding.GetNextVerificationAt()
 	if !nextAt.IsValid() {
@@ -980,6 +1042,10 @@ func isPostureRefreshDue(current, desired *corev1.Device_Status_Posture, now tim
 	lastSyncAt := current.LastSyncAt.AsTime()
 	expiresAt := current.ExpiresAt.AsTime()
 
+	if desired.GetExpiresAt().IsValid() && desired.ExpiresAt.AsTime().Before(expiresAt) {
+		return true
+	}
+
 	return !now.Before(lastSyncAt.Add(expiresAt.Sub(lastSyncAt) / 2))
 }
 
@@ -1006,7 +1072,14 @@ func (c *Controller) getOrderedOwners(ctx context.Context, cache *reconcileCache
 
 	ret := make([]*devicemgrcommon.Owner, 0, len(names))
 	for _, name := range names {
-		if owner, ok := byName[name]; ok {
+		owner, ok := byName[name]
+		if !ok {
+			owner, err = cache.getUnloadedOwner(ctx, name)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if owner != nil {
 			ret = append(ret, owner)
 		}
 	}

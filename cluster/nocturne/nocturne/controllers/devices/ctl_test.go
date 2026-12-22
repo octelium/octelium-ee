@@ -23,6 +23,7 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
+	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -188,9 +189,12 @@ func newTstEnv(t *testing.T) *tstEnv {
 
 	registry := devicemgrcommon.NewRegistry()
 
+	ctrl := NewController(tst.C.OcteliumC, registry, &tstEvaluator{})
+	ctrl.initialProbeGracePeriod = 0
+
 	return &tstEnv{
 		ctx:       context.Background(),
-		ctrl:      NewController(tst.C.OcteliumC, registry, &tstEvaluator{}),
+		ctrl:      ctrl,
 		registry:  registry,
 		octeliumC: tst.C.OcteliumC,
 	}
@@ -837,9 +841,19 @@ func TestReconcileDeviceTakeOverLost(t *testing.T) {
 	assert.Equal(t, corev1.Device_Status_Binding_CONFLICT, holder.Status.Binding.State)
 	assert.Equal(t, reasonSuperseded, holder.Status.Binding.Reason)
 
-	assert.Nil(t, env.ctrl.supersede(env.ctx, holder, dev))
+	isReleased, err := env.ctrl.supersede(env.ctx, holder, dev)
+	assert.Nil(t, err)
+	assert.False(t, isReleased)
 	assert.Equal(t, holder.Metadata.ResourceVersion, env.getDevice(t, holder).Metadata.ResourceVersion)
-	assert.Nil(t, env.ctrl.supersede(env.ctx, env.createDeletedDevice(t), dev))
+
+	deleted := env.createDeletedDevice(t)
+	deleted.Status.Binding = &corev1.Device_Status_Binding{
+		State:    corev1.Device_Status_Binding_ACCEPTED,
+		Validity: corev1.Device_Status_Binding_LOST,
+	}
+	isReleased, err = env.ctrl.supersede(env.ctx, deleted, dev)
+	assert.Nil(t, err)
+	assert.True(t, isReleased)
 }
 
 func TestReconcileDeviceHolderKeepsEntry(t *testing.T) {
@@ -1098,6 +1112,7 @@ func TestReconcileDeviceSignedProbe(t *testing.T) {
 
 	t.Run("OverdueDropsIt", func(t *testing.T) {
 		env.updateDevice(t, dev, func(dev *corev1.Device) {
+			dev.Status.Binding.LastVerifiedAt = pbutils.Timestamp(time.Now().Add(-2 * time.Hour))
 			dev.Status.Binding.NextVerificationAt = pbutils.Timestamp(time.Now().Add(-time.Hour))
 		})
 
@@ -1481,11 +1496,13 @@ func TestReconcileDeviceVerification(t *testing.T) {
 		assert.Equal(t, corev1.Device_Status_Binding_VALID, env.reconcile(t, dev).Status.Binding.Validity)
 
 		env.updateDevice(t, dev, func(dev *corev1.Device) {
+			dev.Status.Binding.LastVerifiedAt = pbutils.Timestamp(time.Now().Add(-61 * time.Minute))
 			dev.Status.Binding.NextVerificationAt = pbutils.Timestamp(time.Now().Add(-time.Minute))
 		})
 		assert.Equal(t, corev1.Device_Status_Binding_VALID, env.reconcile(t, dev).Status.Binding.Validity)
 
 		env.updateDevice(t, dev, func(dev *corev1.Device) {
+			dev.Status.Binding.LastVerifiedAt = pbutils.Timestamp(time.Now().Add(-2 * time.Hour))
 			dev.Status.Binding.NextVerificationAt = pbutils.Timestamp(time.Now().Add(-time.Hour))
 		})
 
@@ -2231,4 +2248,193 @@ func TestAttemptHelpers(t *testing.T) {
 
 	clearAttempt(dev, now)
 	assert.Nil(t, dev.Status.ProbeAttempt)
+}
+
+type tstEnterpriseClient struct {
+	renterprisev1.ResourceServiceClient
+	getDeviceManagerErr error
+}
+
+func (c *tstEnterpriseClient) GetDeviceManager(ctx context.Context, req *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.DeviceManager, error) {
+	if c.getDeviceManagerErr != nil {
+		return nil, c.getDeviceManagerErr
+	}
+	return c.ResourceServiceClient.GetDeviceManager(ctx, req, opts...)
+}
+
+type tstDeviceManagerClient struct {
+	octeliumc.ClientInterface
+	enterpriseC *tstEnterpriseClient
+}
+
+func (c *tstDeviceManagerClient) EnterpriseC() renterprisev1.ResourceServiceClient {
+	return c.enterpriseC
+}
+
+func TestReconcileDeviceUnloadedDeviceManager(t *testing.T) {
+	env := newTstEnv(t)
+
+	unloaded, err := env.octeliumC.EnterpriseC().CreateDeviceManager(env.ctx, &enterprisev1.DeviceManager{
+		Metadata: &metav1.Metadata{
+			Name: "dm-a",
+		},
+		Spec:   &enterprisev1.DeviceManager_Spec{},
+		Status: &enterprisev1.DeviceManager_Status{},
+	})
+	assert.Nil(t, err)
+
+	env.setOwner("dm-b", nil, tstEntry("b-1", "serial-1"))
+	env.setDeviceManagers(t, "dm-a", "dm-b")
+
+	enterpriseC := &tstEnterpriseClient{
+		ResourceServiceClient: env.octeliumC.EnterpriseC(),
+	}
+	env.ctrl.octeliumC = &tstDeviceManagerClient{
+		ClientInterface: env.octeliumC,
+		enterpriseC:     enterpriseC,
+	}
+
+	dev := env.reconcile(t, env.createDevice(t, "SERIAL-1", "user@example.com"))
+	assert.Nil(t, dev.Status.Binding,
+		"a Device must not be bound to a DeviceManager while a preceding one is not loaded")
+
+	{
+		enterpriseC.getDeviceManagerErr = status.Error(codes.Unavailable, "unavailable")
+		assert.NotNil(t, env.ctrl.ReconcileDevice(env.ctx, dev))
+		assert.Nil(t, env.getDevice(t, dev).Status.Binding)
+		enterpriseC.getDeviceManagerErr = nil
+	}
+
+	_, err = env.octeliumC.EnterpriseC().DeleteDeviceManager(env.ctx, &rmetav1.DeleteOptions{Uid: unloaded.Metadata.Uid})
+	assert.Nil(t, err)
+
+	dev = env.reconcile(t, dev)
+	assert.Equal(t, corev1.Device_Status_Binding_ACCEPTED, dev.Status.Binding.State)
+	assert.Equal(t, "b-1", dev.Status.Binding.ExternalID)
+}
+
+func TestReconcileDeviceRejected(t *testing.T) {
+	env := newTstEnv(t)
+
+	env.setOwner("dm-a", nil, tstEntry("a-1", "serial-1"))
+
+	rejected := env.createDevice(t, "SERIAL-1", "user@example.com")
+	setState := func(state corev1.Device_Spec_State) *corev1.Device {
+		return env.updateDevice(t, rejected, func(dev *corev1.Device) {
+			dev.Spec.State = state
+		})
+	}
+
+	setState(corev1.Device_Spec_REJECTED)
+	assert.Nil(t, env.reconcile(t, rejected).Status.Binding, "a rejected Device must not claim an inventory entry")
+
+	old := env.getDevice(t, rejected)
+	cur := setState(corev1.Device_Spec_ACTIVE)
+	assert.Nil(t, env.ctrl.OnUpdate(env.ctx, cur, old))
+
+	dev := env.getDevice(t, rejected)
+	assert.Equal(t, corev1.Device_Status_Binding_ACCEPTED, dev.Status.Binding.State)
+
+	setState(corev1.Device_Spec_REJECTED)
+	assert.Equal(t, dev.Status.Binding.Uid, env.reconcile(t, rejected).Status.Binding.Uid,
+		"an accepted Binding is permanent")
+}
+
+func TestReconcileDeviceInitialProbe(t *testing.T) {
+	env := newTstEnv(t)
+	env.ctrl.initialProbeGracePeriod = time.Hour
+
+	owner := env.setOwner("dm-a", nil,
+		tstOwnedEntry("a-1", "serial-1", "user1@example.com"),
+		tstOwnedEntry("a-2", "serial-2", "user2@example.com"),
+		tstOwnedEntry("a-3", "serial-3", "user3@example.com"))
+
+	dev := env.reconcile(t, env.createDevice(t, "SERIAL-1", "user1@example.com"))
+	assert.Equal(t, "a-1", dev.Status.Binding.GetExternalID(),
+		"a Device that has device evidence must not wait for its probes")
+
+	dev = env.reconcile(t, env.createDevice(t, "", "user2@example.com"))
+	assert.Nil(t, dev.Status.Binding, "the User email alone must not precede the first probe attempt")
+
+	env.updateDevice(t, dev, func(dev *corev1.Device) {
+		dev.Status.ProbeAttempt = tstAttempt(owner, corev1.Device_Status_ProbeAttempt_SUBMITTED, time.Now(),
+			tstResult(owner, corev1.Device_Status_ProbeAttempt_Result_NOT_FOUND, ""))
+	})
+	dev = env.reconcile(t, dev)
+	assert.Equal(t, "a-2", dev.Status.Binding.GetExternalID())
+	tstAssertBinding(t, dev.Status.Binding, true, corev1.Device_Status_Binding_OWNER_ONLY)
+
+	dev = env.reconcile(t, env.createDevice(t, "", "user3@example.com"))
+	assert.Nil(t, dev.Status.Binding)
+	env.ctrl.initialProbeGracePeriod = 0
+	assert.Equal(t, "a-3", env.reconcile(t, dev).Status.Binding.GetExternalID(),
+		"a Device whose client does not run probes must be bound once the grace period is over")
+}
+
+func TestSupersedeRecoveredHolder(t *testing.T) {
+	env := newTstEnv(t)
+
+	env.setOwner("dm-a", nil, tstEntry("a-1", "serial-1"))
+
+	holder := env.reconcile(t, env.createDevice(t, "SERIAL-1", "user1@example.com"))
+	dev := env.createDevice(t, "SERIAL-1", "user2@example.com")
+
+	stale := pbutils.Clone(holder).(*corev1.Device)
+	stale.Status.Binding.Validity = corev1.Device_Status_Binding_LOST
+
+	isReleased, err := env.ctrl.supersede(env.ctx, stale, dev)
+	assert.Nil(t, err)
+	assert.False(t, isReleased, "a holder that is no longer lost must keep its inventory entry")
+	assert.Equal(t, holder.Metadata.ResourceVersion, env.getDevice(t, holder).Metadata.ResourceVersion)
+
+	env.updateDevice(t, holder, func(dev *corev1.Device) {
+		dev.Status.Binding = nil
+	})
+	isReleased, err = env.ctrl.supersede(env.ctx, stale, dev)
+	assert.Nil(t, err)
+	assert.True(t, isReleased)
+}
+
+func TestSetNextVerificationAt(t *testing.T) {
+	now := time.Now()
+
+	for _, tc := range []struct {
+		name     string
+		interval time.Duration
+		last     time.Duration
+		next     time.Duration
+		expected time.Duration
+	}{
+		{"Unchanged", 24 * time.Hour, -time.Hour, 23 * time.Hour, 23 * time.Hour},
+		{"Overdue", time.Hour, -3 * time.Hour, -2 * time.Hour, -2 * time.Hour},
+		{"DecreasedInterval", time.Hour, -2 * time.Hour, 22 * time.Hour, time.Hour},
+		{"IncreasedInterval", 24 * time.Hour, -2 * time.Hour, -time.Hour, 22 * time.Hour},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			binding := &corev1.Device_Status_Binding{
+				LastVerifiedAt:     pbutils.Timestamp(now.Add(tc.last)),
+				NextVerificationAt: pbutils.Timestamp(now.Add(tc.next)),
+			}
+			setNextVerificationAt(binding, tc.interval, now)
+			assert.True(t, now.Add(tc.expected).Equal(binding.NextVerificationAt.AsTime()))
+
+			setNextVerificationAt(binding, 0, now)
+			assert.Nil(t, binding.NextVerificationAt)
+
+			setNextVerificationAt(binding, tc.interval, now)
+			assert.True(t, now.Add(tc.interval).Equal(binding.NextVerificationAt.AsTime()),
+				"a new interval must not start overdue")
+		})
+	}
+}
+
+func TestIsPostureRefreshDueEarlierExpiry(t *testing.T) {
+	now := time.Now()
+
+	assert.True(t, isPostureRefreshDue(&corev1.Device_Status_Posture{
+		LastSyncAt: pbutils.Timestamp(now.Add(-time.Minute)),
+		ExpiresAt:  pbutils.Timestamp(now.Add(24 * time.Hour)),
+	}, &corev1.Device_Status_Posture{
+		ExpiresAt: pbutils.Timestamp(now.Add(time.Hour)),
+	}, now), "a shorter staleAfter must not wait for the previous expiry")
 }

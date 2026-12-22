@@ -337,3 +337,30 @@ func TestNoIdentityProbes(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Empty(t, ret)
 }
+
+func TestListDevicesOverlappingPages(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "device_id", r.URL.Query().Get("ordering"))
+
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Query().Get("offset") != "0" {
+			fmt.Fprintf(w, `[{"device_id": "id-%d"}, {"device_id": "last"}]`, iruPageSize-1)
+			return
+		}
+
+		var devices []string
+		for i := range iruPageSize {
+			devices = append(devices, fmt.Sprintf(`{"device_id": "id-%d"}`, i))
+		}
+		fmt.Fprintf(w, "[%s]", strings.Join(devices, ","))
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{api: &apiClient{rc: resty.New().SetBaseURL(srv.URL)}}
+
+	fleet, err := m.Collect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, iruPageSize+1, fleet.Len())
+	assert.Equal(t, devicemgrcommon.MatchStateUnique,
+		fleet.MatchExternalID(fmt.Sprintf("id-%d", iruPageSize-1)).State)
+}

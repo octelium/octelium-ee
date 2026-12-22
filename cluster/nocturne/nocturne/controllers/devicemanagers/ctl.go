@@ -42,6 +42,7 @@ const (
 	minPollInterval     = 30 * time.Second
 	defaultPollTimeout  = 2 * time.Minute
 	resyncInterval      = 1 * time.Minute
+	statusTimeout       = 30 * time.Second
 	itemsPerPage        = 500
 )
 
@@ -106,9 +107,14 @@ func (c *Controller) OnDelete(ctx context.Context, dm *enterprisev1.DeviceManage
 	}
 
 	unlock := c.lock(uid)
-	defer unlock()
+	err := c.doRemove(ctx, uid)
+	unlock()
 
-	return c.doRemove(ctx, uid)
+	if publishErr := c.publishProbeConfig(ctx); err == nil {
+		err = publishErr
+	}
+
+	return err
 }
 
 func (c *Controller) Run(ctx context.Context) {
@@ -137,12 +143,16 @@ func (c *Controller) Resync(ctx context.Context) error {
 		return errors.Wrap(err, "Could not list DeviceManagers")
 	}
 
+	for _, dm := range dms {
+		c.setPendingOwner(dm)
+	}
+
 	existing := make(map[string]struct{}, len(dms))
 	for _, dm := range dms {
 		uid := dm.GetMetadata().GetUid()
 		existing[uid] = struct{}{}
 
-		if err := c.sync(ctx, uid); err != nil {
+		if err := c.doSync(ctx, uid); err != nil {
 			zap.L().Warn("Could not sync DeviceManager",
 				zap.String("name", dm.GetMetadata().GetName()), zap.Error(err))
 		}
@@ -153,11 +163,8 @@ func (c *Controller) Resync(ctx context.Context) error {
 			continue
 		}
 
-		unlock := c.lock(uid)
-		err := c.doRemove(ctx, uid)
-		unlock()
-		if err != nil {
-			zap.L().Warn("Could not remove deleted DeviceManager",
+		if err := c.doSync(ctx, uid); err != nil {
+			zap.L().Warn("Could not sync unlisted DeviceManager",
 				zap.String("uid", uid), zap.Error(err))
 		}
 	}
@@ -173,11 +180,31 @@ func (c *Controller) lock(uid string) func() {
 	return mu.Unlock
 }
 
+func (c *Controller) setPendingOwner(dm *enterprisev1.DeviceManager) {
+	uid := dm.GetMetadata().GetUid()
+
+	unlock := c.lock(uid)
+	defer unlock()
+
+	if _, ok := c.registry.GetOwner(uid); !ok {
+		c.registry.SetOwner(devicemgrcommon.NewPendingOwner(dm))
+	}
+}
+
 func (c *Controller) sync(ctx context.Context, uid string) error {
 	if uid == "" {
 		return errors.New("Invalid DeviceManager")
 	}
 
+	err := c.doSync(ctx, uid)
+	if publishErr := c.publishProbeConfig(ctx); err == nil {
+		err = publishErr
+	}
+
+	return err
+}
+
+func (c *Controller) doSync(ctx context.Context, uid string) error {
 	unlock := c.lock(uid)
 	defer unlock()
 
@@ -200,7 +227,7 @@ func (c *Controller) sync(ctx context.Context, uid string) error {
 		if !wasDisabled && c.nudger != nil {
 			c.nudger.Nudge()
 		}
-		return c.publishProbeConfig(ctx)
+		return nil
 	}
 
 	secretVersion, err := c.getSecretVersion(ctx, dm)
@@ -217,14 +244,14 @@ func (c *Controller) sync(ctx context.Context, uid string) error {
 	}
 
 	c.stopWorker(uid)
-	c.registry.SetOwner(devicemgrcommon.NewPendingOwner(dm))
+	c.registry.SetOwner(c.getInitialOwner(dm))
 
 	mgr, err := buildManager(c.ctx, c.octeliumC, dm)
 	if err != nil {
 		zap.L().Warn("Could not build DeviceManager",
 			zap.String("name", dm.GetMetadata().GetName()), zap.Error(err))
 		c.setStatus(ctx, dm, enterprisev1.DeviceManager_Status_ERROR, err.Error())
-		return c.publishProbeConfig(ctx)
+		return nil
 	}
 
 	replacement := newWorker(
@@ -245,7 +272,33 @@ func (c *Controller) sync(ctx context.Context, uid string) error {
 		zap.String("name", dm.GetMetadata().GetName()),
 		zap.Duration("interval", replacement.interval))
 
-	return c.publishProbeConfig(ctx)
+	return nil
+}
+
+func (c *Controller) getInitialOwner(dm *enterprisev1.DeviceManager) *devicemgrcommon.Owner {
+	previous, ok := c.registry.GetOwner(dm.GetMetadata().GetUid())
+	if !ok || previous.Manager == nil || !isSameInventory(previous.DM, dm) {
+		return devicemgrcommon.NewPendingOwner(dm)
+	}
+
+	return devicemgrcommon.NewOwner(previous.Manager, dm, previous.Fleet,
+		previous.CollectedAt, devicemgrcommon.StaleAfter(dm))
+}
+
+func isSameInventory(a, b *enterprisev1.DeviceManager) bool {
+	return pbutils.IsEqual(getInventorySpec(a), getInventorySpec(b))
+}
+
+func getInventorySpec(dm *enterprisev1.DeviceManager) *enterprisev1.DeviceManager_Spec {
+	ret := pbutils.Clone(dm).(*enterprisev1.DeviceManager)
+	ret.Spec.Polling = nil
+	ret.Spec.Linking = nil
+	ret.Spec.Condition = nil
+	if ref := devicemgrcommon.GetSecretRef(ret); ref != nil {
+		ref.Type = nil
+	}
+
+	return ret.Spec
 }
 
 func (c *Controller) getSecretVersion(ctx context.Context, dm *enterprisev1.DeviceManager) (string, error) {
@@ -269,17 +322,12 @@ func (c *Controller) doRemove(ctx context.Context, uid string) error {
 	c.stopWorker(uid)
 	c.registry.DeleteOwner(uid)
 
-	var resetErr error
-	if c.resetter != nil {
-		resetErr = c.resetter.ResetBindingsForOwner(ctx, uid)
+	if c.resetter == nil {
+		return nil
 	}
 
-	if err := c.publishProbeConfig(ctx); err != nil {
-		return err
-	}
-
-	if resetErr != nil {
-		return errors.Wrap(resetErr, "Could not reset Device bindings for deleted DeviceManager")
+	if err := c.resetter.ResetBindingsForOwner(ctx, uid); err != nil {
+		return errors.Wrap(err, "Could not reset Device bindings for deleted DeviceManager")
 	}
 
 	return nil
@@ -635,22 +683,25 @@ func (w *worker) run() {
 		"",
 	)
 
-	ticker := time.NewTicker(w.interval)
-	defer ticker.Stop()
-
-	w.poll()
-
 	for {
+		startedAt := time.Now()
+		retryAfter := w.poll()
+
+		timer := time.NewTimer(w.getPollDelay(time.Since(startedAt), retryAfter))
 		select {
 		case <-w.ctx.Done():
+			timer.Stop()
 			return
-		case <-ticker.C:
-			w.poll()
+		case <-timer.C:
 		}
 	}
 }
 
-func (w *worker) poll() {
+func (w *worker) getPollDelay(elapsed, retryAfter time.Duration) time.Duration {
+	return max(w.interval-elapsed, min(w.interval, minPollInterval), retryAfter)
+}
+
+func (w *worker) poll() time.Duration {
 	pollCtx, cancel := context.WithTimeout(w.ctx, w.timeout)
 	defer cancel()
 
@@ -659,7 +710,7 @@ func (w *worker) poll() {
 	fleet, err := w.mgr.Collect(pollCtx)
 	if err != nil {
 		if w.ctx.Err() != nil {
-			return
+			return 0
 		}
 
 		zap.L().Warn("Could not collect from DeviceManager",
@@ -673,11 +724,16 @@ func (w *worker) poll() {
 			0,
 			err.Error(),
 		)
-		return
+
+		var retryAfterErr *devicemgrcommon.RetryAfterError
+		if errors.As(err, &retryAfterErr) {
+			return retryAfterErr.Delay
+		}
+		return 0
 	}
 
 	if w.ctx.Err() != nil {
-		return
+		return 0
 	}
 
 	collectedAt := time.Now()
@@ -709,6 +765,8 @@ func (w *worker) poll() {
 		uint32(fleet.Len()),
 		fleet.DegradedReason(),
 	)
+
+	return 0
 }
 
 func (w *worker) setStatus(
@@ -718,13 +776,20 @@ func (w *worker) setStatus(
 	managed uint32,
 	errMsg string,
 ) {
+	ctx, cancel := context.WithTimeout(w.ctx, statusTimeout)
+	defer cancel()
+
 	err := retry.OnError(retry.DefaultRetry, grpcerr.IsResourceChanged, func() error {
 		dm, err := w.octeliumC.EnterpriseC().GetDeviceManager(
-			w.ctx,
+			ctx,
 			&rmetav1.GetOptions{Uid: w.uid},
 		)
 		if err != nil {
 			return err
+		}
+
+		if !pbutils.IsEqual(dm.Spec, w.dm.Spec) {
+			return nil
 		}
 
 		if dm.Status == nil {
@@ -747,7 +812,7 @@ func (w *worker) setStatus(
 			collection.ManagedDevices = managed
 		}
 
-		_, err = w.octeliumC.EnterpriseC().UpdateDeviceManager(w.ctx, dm)
+		_, err = w.octeliumC.EnterpriseC().UpdateDeviceManager(ctx, dm)
 		return err
 	})
 	if err != nil && w.ctx.Err() == nil && !grpcerr.IsNotFound(err) {

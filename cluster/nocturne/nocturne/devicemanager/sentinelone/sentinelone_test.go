@@ -560,3 +560,26 @@ func TestEmptyCollectionAndCanceledRequest(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, before, requests.Load())
 }
+
+func TestListAgentsEmptyPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("cursor") {
+		case "":
+			fmt.Fprint(w, `{"data": [{"uuid": "a"}], "pagination": {"nextCursor": "page-2"}}`)
+		case "page-2":
+			fmt.Fprint(w, `{"data": [], "pagination": {"nextCursor": "page-3"}}`)
+		case "page-3":
+			fmt.Fprint(w, `{"data": [{"uuid": "b"}], "pagination": {"nextCursor": "page-4"}}`)
+		default:
+			fmt.Fprint(w, `{"data": [], "pagination": {"nextCursor": "page-4"}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{api: &apiClient{rc: resty.New().SetBaseURL(srv.URL)}}
+
+	fleet, err := m.Collect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 2, fleet.Len(), "an empty page that has a cursor must not end the listing")
+}

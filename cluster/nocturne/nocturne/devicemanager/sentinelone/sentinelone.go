@@ -82,7 +82,7 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		SetResponseBodyLimit(s1MaxRespByte).
 		SetRetryCount(s1MaxRetries).
 		SetRetryWaitTime(2 * time.Second).
-		SetRetryMaxWaitTime(30 * time.Second).
+		SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
 		AddRetryCondition(devicemgrcommon.RetryCondition).
 		SetRetryAfter(devicemgrcommon.RetryAfter).
 		SetRedirectPolicy(devicemgrcommon.RedirectPolicy)
@@ -222,7 +222,6 @@ type agentsResponse struct {
 	Data       []*s1Agent `json:"data"`
 	Pagination struct {
 		NextCursor string `json:"nextCursor"`
-		TotalItems int    `json:"totalItems"`
 	} `json:"pagination"`
 }
 
@@ -251,10 +250,13 @@ func (c *apiClient) listAgents(ctx context.Context, base url.Values) ([]*s1Agent
 			return nil, errors.New("Invalid SentinelOne response: missing data")
 		}
 		out = append(out, page.Data...)
-		if page.Pagination.NextCursor == "" || len(page.Data) == 0 {
+		if page.Pagination.NextCursor == "" {
 			break
 		}
 		if _, ok := seen[page.Pagination.NextCursor]; ok {
+			if len(page.Data) == 0 {
+				break
+			}
 			return nil, errors.New("Invalid SentinelOne response: repeated pagination cursor")
 		}
 		seen[page.Pagination.NextCursor] = struct{}{}

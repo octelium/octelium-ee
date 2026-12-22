@@ -51,7 +51,15 @@ const DEFAULT_POLL_INTERVAL = 300;
 const MIN_POLL_INTERVAL = 30;
 const DEFAULT_STALE_AFTER = 3600;
 
-const RESERVED_AGENT_FILTERS = ["siteids", "accountids", "cursor", "limit"];
+const RESERVED_AGENT_FILTERS = [
+  "siteids",
+  "accountids",
+  "cursor",
+  "limit",
+  "skip",
+  "skipcount",
+  "countonly",
+];
 
 const createType = (kind: ManagerKind): ManagerType => {
   switch (kind) {
@@ -849,7 +857,7 @@ const PollingSection = (props: {
       <ToggleList>
         <ToggleRow
           label="Collect the inventory periodically"
-          description="A disabled manager keeps its configuration, but no longer reads the provider."
+          description="A disabled manager keeps its configuration, but no longer reads the provider. Its Bindings are suspended and their Devices have no posture."
           checked={!polling?.isDisabled}
           onChange={(checked) => edit((next) => (next.isDisabled = !checked))}
         />
@@ -918,7 +926,7 @@ const LinkingSection = (props: {
         <ToggleList>
           <ToggleRow
             label="Require an owner match"
-            description="Only binds the entries owned by the Device's User. Other entries fall through to the next DeviceManager."
+            description="Only binds the entries owned by the Device's User. An entry without a reported owner falls through to the next DeviceManager, while an entry owned by another User blocks the Device."
             checked={!!spec.linking?.requireOwnerMatch}
             onChange={(checked) =>
               edit((next) => (next.requireOwnerMatch = checked))
@@ -1073,7 +1081,8 @@ const Edit = (props: {
       {!!props.item.metadata?.uid && kind !== initialKind.current && (
         <Callout tone="info" title="The provider changes when you save">
           The Bindings to the entries that the new provider does not report
-          become Lost, and their Devices are selected again.
+          become Lost, and their Devices are not selected again until their
+          Bindings are reset.
         </Callout>
       )}
 

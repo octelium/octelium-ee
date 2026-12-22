@@ -10,6 +10,7 @@ package nocturne
 
 import (
 	"context"
+	"time"
 
 	"go.uber.org/zap"
 	"k8s.io/client-go/kubernetes"
@@ -41,6 +42,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	cwatchers "github.com/octelium/octelium/cluster/common/watchers"
+	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
@@ -269,7 +271,7 @@ func (e *dmConditionEvaluator) MatchesDevice(
 	}
 
 	if usr != nil {
-		ctxMap["user"] = pbutils.MustConvertToMap(usr)
+		ctxMap["user"] = pbutils.MustConvertToMap(ucorev1.GetEffectiveUser(usr, time.Now()))
 	}
 
 	return e.celEngine.EvalCondition(ctx, condition, map[string]any{

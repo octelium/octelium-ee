@@ -444,3 +444,27 @@ func TestEmptyCollectionAndCanceledRequest(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, before, requests.Load())
 }
+
+func TestCollectEmptyPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path + "|" + r.URL.Query().Get("cursor") {
+		case devicesPath + "|":
+			fmt.Fprint(w, `{"data": [], "pagination": {"next_cursor": "c2"}}`)
+		case devicesPath + "|c2":
+			fmt.Fprint(w, `{"data": [{"id": "1", "registered_owner_info": {"identifier": "p1"}}], "pagination": {"next_cursor": ""}}`)
+		case peoplePath + "|":
+			fmt.Fprint(w, `{"data": [], "pagination": {"next_cursor": "c2"}}`)
+		default:
+			fmt.Fprint(w, `{"data": [{"id": "p1", "email": "user@example.com"}], "pagination": {"next_cursor": ""}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{api: &apiClient{rc: resty.New().SetBaseURL(srv.URL)}}
+
+	fleet, err := m.Collect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 1, fleet.Len(), "an empty page that has a cursor must not end the listing")
+	assert.Equal(t, []string{"user@example.com"}, fleet.MatchExternalID("1").Entry.OwnerEmails)
+}

@@ -14,10 +14,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -25,6 +27,7 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -1108,4 +1111,107 @@ func TestResetDeviceBindingReplayPreservesReplacementBinding(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, stored.Status.Binding)
 	assert.Nil(t, stored.Status.Posture)
+}
+
+type tstDeviceConflictCore struct {
+	rcorev1.ResourceServiceClient
+	beforeUpdate func(dev *corev1.Device)
+	updateCalls  int
+}
+
+func (c *tstDeviceConflictCore) UpdateDevice(ctx context.Context, req *corev1.Device, opts ...grpc.CallOption) (*corev1.Device, error) {
+	c.updateCalls++
+
+	cur, err := c.ResourceServiceClient.GetDevice(ctx, &rmetav1.GetOptions{Uid: req.Metadata.Uid})
+	if err != nil {
+		return nil, err
+	}
+	c.beforeUpdate(cur)
+	if _, err := c.ResourceServiceClient.UpdateDevice(ctx, cur); err != nil {
+		return nil, err
+	}
+
+	return c.ResourceServiceClient.UpdateDevice(ctx, req, opts...)
+}
+
+type tstDeviceConflictClient struct {
+	octeliumc.ClientInterface
+	core *tstDeviceConflictCore
+}
+
+func (c *tstDeviceConflictClient) CoreC() rcorev1.ResourceServiceClient { return c.core }
+
+func TestResetDeviceBindingConflict(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+
+	core := &tstDeviceConflictCore{ResourceServiceClient: tst.C.OcteliumC.CoreC()}
+	srv := NewServer(&tstDeviceConflictClient{ClientInterface: tst.C.OcteliumC, core: core})
+
+	reset := func(beforeUpdate func(dev *corev1.Device)) (*corev1.Device, error) {
+		bindingUID := utilrand.GetRandomStringCanonical(32)
+		dev, err := tst.C.OcteliumC.CoreC().CreateDevice(t.Context(), &corev1.Device{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec:     &corev1.Device_Spec{State: corev1.Device_Spec_ACTIVE},
+			Status: &corev1.Device_Status{
+				Binding: &corev1.Device_Status_Binding{Uid: bindingUID, State: corev1.Device_Status_Binding_ACCEPTED},
+			},
+		})
+		require.NoError(t, err)
+
+		core.updateCalls = 0
+		core.beforeUpdate = beforeUpdate
+		_, resetErr := srv.ResetDeviceBinding(t.Context(), &enterprisev1.ResetDeviceBindingRequest{
+			DeviceRef:  umetav1.GetObjectReference(dev),
+			BindingUID: bindingUID,
+		})
+
+		dev, err = tst.C.OcteliumC.CoreC().GetDevice(t.Context(), &rmetav1.GetOptions{Uid: dev.Metadata.Uid})
+		require.NoError(t, err)
+		return dev, resetErr
+	}
+
+	{
+		dev, err := reset(func(dev *corev1.Device) {
+			if core.updateCalls <= 2 {
+				dev.Status.Hostname = fmt.Sprintf("host-%d", core.updateCalls)
+			}
+		})
+		require.NoError(t, err)
+		assert.Nil(t, dev.Status.Binding)
+		assert.Equal(t, "host-2", dev.Status.Hostname)
+		assert.Equal(t, 3, core.updateCalls)
+	}
+
+	{
+		replacementUID := utilrand.GetRandomStringCanonical(32)
+		dev, err := reset(func(dev *corev1.Device) {
+			dev.Status.Binding.Uid = replacementUID
+		})
+		require.Error(t, err)
+		assert.True(t, grpcerr.IsInvalidArg(err))
+		assert.Equal(t, replacementUID, dev.Status.Binding.Uid, "a replaced Binding must not be reset")
+		assert.Equal(t, 1, core.updateCalls)
+	}
+
+	{
+		_, err := reset(func(dev *corev1.Device) {
+			dev.Status.Hostname = fmt.Sprintf("host-%d", core.updateCalls)
+		})
+		require.Error(t, err)
+		assert.Equal(t, maxDeviceBindingResetAttempts, core.updateCalls)
+	}
+}
+
+func TestValidateDeviceManagerAgentFilters(t *testing.T) {
+	srv := &Server{}
+
+	for _, key := range []string{"siteIds", "accountIds", "cursor", "limit", "skip", "skipCount", "countOnly"} {
+		err := srv.validateDeviceManagerAgentFilters(map[string]string{key: "true"})
+		require.Error(t, err, key)
+		assert.True(t, grpcerr.IsInvalidArg(err), key)
+	}
+
+	assert.Nil(t, srv.validateDeviceManagerAgentFilters(map[string]string{"isDecommissioned": "false"}))
 }

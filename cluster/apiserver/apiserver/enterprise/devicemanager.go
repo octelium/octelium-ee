@@ -39,6 +39,8 @@ const (
 	maxDeviceManagerCELBytes    = 10000
 	maxDeviceManagerOPABytes    = 100000
 
+	maxDeviceBindingResetAttempts = 5
+
 	defaultDeviceManagerPollInterval = 5 * time.Minute
 	minDeviceManagerPollInterval     = 30 * time.Second
 	defaultDeviceManagerStaleAfter   = time.Hour
@@ -191,28 +193,33 @@ func (s *Server) ResetDeviceBinding(ctx context.Context, req *enterprisev1.Reset
 		return nil, grpcutils.InvalidArg("Invalid bindingUID")
 	}
 
-	dev, err := s.octeliumC.CoreC().GetDevice(ctx, apivalidation.ObjectReferenceToRGetOptions(req.DeviceRef))
-	if err != nil {
-		return nil, serr.K8sNotFoundOrInternalWithErr(err)
+	for attempt := 1; ; attempt++ {
+		dev, err := s.octeliumC.CoreC().GetDevice(ctx, apivalidation.ObjectReferenceToRGetOptions(req.DeviceRef))
+		if err != nil {
+			return nil, serr.K8sNotFoundOrInternalWithErr(err)
+		}
+
+		if dev.Status.Binding == nil {
+			return &metav1.OperationResult{}, nil
+		}
+
+		if dev.Status.Binding.Uid != req.BindingUID {
+			return nil, grpcutils.InvalidArg("The Device Binding has changed")
+		}
+
+		dev.Status.Binding = nil
+		dev.Status.Posture = nil
+		dev.Status.ProbeAttempt = nil
+
+		_, err = s.octeliumC.CoreC().UpdateDevice(ctx, dev)
+		if err == nil {
+			return &metav1.OperationResult{}, nil
+		}
+
+		if !grpcerr.IsResourceChanged(err) || attempt >= maxDeviceBindingResetAttempts {
+			return nil, serr.K8sInternal(err)
+		}
 	}
-
-	if dev.Status.Binding == nil {
-		return &metav1.OperationResult{}, nil
-	}
-
-	if dev.Status.Binding.Uid != req.BindingUID {
-		return nil, grpcutils.InvalidArg("The Device Binding has changed")
-	}
-
-	dev.Status.Binding = nil
-	dev.Status.Posture = nil
-	dev.Status.ProbeAttempt = nil
-
-	if _, err := s.octeliumC.CoreC().UpdateDevice(ctx, dev); err != nil {
-		return nil, serr.K8sInternal(err)
-	}
-
-	return &metav1.OperationResult{}, nil
 }
 
 func (s *Server) validateDeviceManager(ctx context.Context, req *enterprisev1.DeviceManager) error {
@@ -643,7 +650,7 @@ func (s *Server) validateDeviceManagerAgentFilters(filters map[string]string) er
 		}
 
 		switch strings.ToLower(k) {
-		case "siteids", "accountids", "cursor", "limit":
+		case "siteids", "accountids", "cursor", "limit", "skip", "skipcount", "countonly":
 			return grpcutils.InvalidArg("The agentFilters key %s is not allowed", k)
 		}
 

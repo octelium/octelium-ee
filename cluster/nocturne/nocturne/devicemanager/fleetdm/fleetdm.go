@@ -37,6 +37,8 @@ const (
 	fleetMaxRespByte = 64 << 20
 )
 
+var errInvalidQuery = errors.New("FleetDM rejects the query")
+
 var uuidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 
 var fleetNeverAt = time.Date(2000, time.January, 2, 0, 0, 0, 0, time.UTC)
@@ -76,7 +78,7 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		SetResponseBodyLimit(fleetMaxRespByte).
 		SetRetryCount(fleetMaxRetries).
 		SetRetryWaitTime(2 * time.Second).
-		SetRetryMaxWaitTime(30 * time.Second).
+		SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
 		AddRetryCondition(devicemgrcommon.RetryCondition).
 		SetRetryAfter(devicemgrcommon.RetryAfter).
 		SetRedirectPolicy(devicemgrcommon.RedirectPolicy)
@@ -157,6 +159,30 @@ type hostsResponse struct {
 }
 
 func (c *apiClient) listHosts(ctx context.Context, teamID *uint32) ([]*fleetHost, error) {
+	if teamID == nil {
+		return c.doListHosts(ctx, "", 0)
+	}
+
+	ret, err := c.doListHosts(ctx, "team_id", *teamID)
+	if !errors.Is(err, errInvalidQuery) {
+		return ret, err
+	}
+
+	ret, err = c.doListHosts(ctx, "fleet_id", *teamID)
+	if err != nil {
+		return nil, err
+	}
+
+	for _, h := range ret {
+		if h != nil && h.getFleetID() != *teamID {
+			return nil, errors.Errorf("Invalid FleetDM response: the host %d is not in the fleet %d", h.ID, *teamID)
+		}
+	}
+
+	return ret, nil
+}
+
+func (c *apiClient) doListHosts(ctx context.Context, scopeKey string, scopeID uint32) ([]*fleetHost, error) {
 	var out []*fleetHost
 	page := 0
 	for {
@@ -168,8 +194,8 @@ func (c *apiClient) listHosts(ctx context.Context, teamID *uint32) ([]*fleetHost
 		q.Set("per_page", strconv.Itoa(fleetPageSize))
 		q.Set("order_key", "id")
 		q.Set("order_direction", "asc")
-		if teamID != nil {
-			q.Set("team_id", strconv.FormatUint(uint64(*teamID), 10))
+		if scopeKey != "" {
+			q.Set(scopeKey, strconv.FormatUint(uint64(scopeID), 10))
 		}
 
 		var resp hostsResponse
@@ -198,6 +224,10 @@ func (c *apiClient) get(ctx context.Context, u string, out any) error {
 			return errors.Errorf("FleetDM status %d (check API-only user token): %s",
 				resp.StatusCode(), devicemgrcommon.Snippet(resp.Body()))
 		}
+		if resp.StatusCode() == http.StatusUnprocessableEntity {
+			return errors.Wrapf(errInvalidQuery, "FleetDM status %d: %s",
+				resp.StatusCode(), devicemgrcommon.Snippet(resp.Body()))
+		}
 		return errors.Errorf("FleetDM status %d: %s", resp.StatusCode(), devicemgrcommon.Snippet(resp.Body()))
 	}
 	if err := devicemgrcommon.CheckJSONContentType(resp.Header().Get("Content-Type")); err != nil {
@@ -208,6 +238,8 @@ func (c *apiClient) get(ctx context.Context, u string, out any) error {
 
 type fleetHost struct {
 	ID                    int64        `json:"id"`
+	TeamID                *uint32      `json:"team_id"`
+	FleetID               *uint32      `json:"fleet_id"`
 	Hostname              string       `json:"hostname"`
 	UUID                  string       `json:"uuid"`
 	HardwareSerial        string       `json:"hardware_serial"`
@@ -222,6 +254,17 @@ type fleetHost struct {
 	DiskEncryptionEnabled *bool        `json:"disk_encryption_enabled"`
 	Issues                *fleetIssues `json:"issues"`
 	MDM                   *fleetMDM    `json:"mdm"`
+}
+
+func (h *fleetHost) getFleetID() uint32 {
+	switch {
+	case h.FleetID != nil:
+		return *h.FleetID
+	case h.TeamID != nil:
+		return *h.TeamID
+	default:
+		return 0
+	}
 }
 
 type fleetIssues struct {

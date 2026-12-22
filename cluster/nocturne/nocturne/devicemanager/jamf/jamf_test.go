@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -563,4 +564,79 @@ func TestErrorStatus(t *testing.T) {
 
 		srv.Close()
 	}
+}
+
+func TestListComputersPagination(t *testing.T) {
+	collect := func(pages ...string) (*devicemgrcommon.Fleet, error, int) {
+		requests := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			page, err := strconv.Atoi(r.URL.Query().Get("page"))
+			assert.Nil(t, err)
+			requests++
+
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, pages[min(page, len(pages)-1)])
+		}))
+		defer srv.Close()
+
+		m := &Manager{jamf: &jamfClient{rc: resty.New().SetBaseURL(srv.URL)}}
+		fleet, err := m.Collect(t.Context())
+		return fleet, err, requests
+	}
+
+	{
+		fleet, err, requests := collect(
+			`{"results": [{"id": "1", "udid": "a"}, {"id": "2", "udid": "b"}]}`,
+			`{"results": [{"id": "3", "udid": "c"}]}`,
+			`{"results": []}`)
+		require.NoError(t, err)
+		assert.Equal(t, 3, fleet.Len(), "a missing total must not end the listing")
+		assert.Equal(t, 3, requests)
+	}
+
+	{
+		fleet, err, requests := collect(
+			`{"totalCount": 3, "results": [{"id": "1", "udid": "a"}, {"id": "2", "udid": "b"}]}`,
+			`{"totalCount": 3, "results": [{"id": "2", "udid": "b"}]}`,
+			`{"totalCount": 3, "results": [{"id": "3", "udid": "c"}]}`)
+		require.NoError(t, err)
+		assert.Equal(t, 3, fleet.Len(), "a repeated computer must not count toward the total")
+		assert.Equal(t, devicemgrcommon.MatchStateUnique, fleet.MatchExternalID("b").State)
+		assert.Equal(t, 3, requests)
+	}
+
+	{
+		_, err, _ := collect(`{"totalCount": 3, "results": []}`)
+		assert.NotNil(t, err, "an empty inventory with a positive total must be rejected")
+	}
+}
+
+func TestListComputersNotFoundPage(t *testing.T) {
+	var paths []string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		paths = append(paths, r.URL.Path+"?page="+r.URL.Query().Get("page"))
+		if r.URL.Query().Get("page") != "0" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, `{"totalCount": 2, "results": [{"id": "1", "udid": "a"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{jamf: &jamfClient{rc: resty.New().SetBaseURL(srv.URL)}}
+
+	_, err := m.Collect(t.Context())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "Jamf status 404")
+	assert.Equal(t, []string{inventoryPath + "?page=0", inventoryPath + "?page=1"}, paths,
+		"the legacy API must only be used if the first page does not exist")
+}
+
+func TestComplianceSignalMissingGroups(t *testing.T) {
+	m := &Manager{compliantGroups: []string{"Compliant Macs"}}
+
+	assert.Equal(t, corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN, m.complianceSignal(nil))
+	assert.Equal(t, corev1.Device_Status_Posture_FAIL, m.complianceSignal([]*groupMembership{}))
 }

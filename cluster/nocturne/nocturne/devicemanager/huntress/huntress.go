@@ -12,6 +12,7 @@ import (
 	"context"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -35,6 +36,8 @@ const (
 	huntHTTPTimeout = 60 * time.Second
 	huntMaxRetries  = 4
 	huntMaxRespByte = 64 << 20
+
+	huntRetryWaitTime = 5 * time.Second
 )
 
 type Manager struct {
@@ -75,15 +78,15 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		SetBasicAuth(spec.ApiKey, uenterprisev1.ToSecret(sec).GetValueStr()).
 		SetResponseBodyLimit(huntMaxRespByte).
 		SetRetryCount(huntMaxRetries).
-		SetRetryWaitTime(2 * time.Second).
-		SetRetryMaxWaitTime(30 * time.Second).
+		SetRetryWaitTime(huntRetryWaitTime).
+		SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
 		AddRetryCondition(devicemgrcommon.RetryCondition).
 		SetRetryAfter(devicemgrcommon.RetryAfter).
 		SetRedirectPolicy(devicemgrcommon.RedirectPolicy)
 
 	return &Manager{
 		api:             &apiClient{rc: rc},
-		organizationIDs: spec.OrganizationIDs,
+		organizationIDs: slices.Compact(slices.Sorted(slices.Values(spec.OrganizationIDs))),
 	}, nil
 }
 
@@ -170,10 +173,13 @@ func (c *apiClient) listAgents(ctx context.Context, organizationID int64) ([]*hu
 			return nil, errors.New("Invalid Huntress response: missing agents")
 		}
 		out = append(out, resp.Agents...)
-		if resp.Pagination.NextPageToken == "" || len(resp.Agents) == 0 {
+		if resp.Pagination.NextPageToken == "" {
 			break
 		}
 		if _, ok := seen[resp.Pagination.NextPageToken]; ok {
+			if len(resp.Agents) == 0 {
+				break
+			}
 			return nil, errors.New("Invalid Huntress response: repeated pagination token")
 		}
 		seen[resp.Pagination.NextPageToken] = struct{}{}

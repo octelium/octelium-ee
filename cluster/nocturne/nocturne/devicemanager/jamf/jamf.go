@@ -101,7 +101,7 @@ func New(ctx context.Context, octeliumC octeliumc.ClientInterface, opts *devicem
 		SetResponseBodyLimit(jamfMaxRespByte).
 		SetRetryCount(jamfMaxRetries).
 		SetRetryWaitTime(2 * time.Second).
-		SetRetryMaxWaitTime(30 * time.Second).
+		SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
 		AddRetryCondition(devicemgrcommon.RetryCondition).
 		SetRetryAfter(devicemgrcommon.RetryAfter).
 		SetRedirectPolicy(devicemgrcommon.RedirectPolicy)
@@ -167,7 +167,7 @@ type jamfClient struct {
 }
 
 type inventoryResponse struct {
-	TotalCount int         `json:"totalCount"`
+	TotalCount *int        `json:"totalCount"`
 	Results    []*computer `json:"results"`
 }
 
@@ -181,6 +181,7 @@ func (c *jamfClient) listComputers(ctx context.Context, filter string) ([]*compu
 
 func (c *jamfClient) doListComputers(ctx context.Context, pth, filter string) ([]*computer, error) {
 	var out []*computer
+	seen := map[string]struct{}{}
 	page := 0
 	for {
 		if err := ctx.Err(); err != nil {
@@ -199,13 +200,27 @@ func (c *jamfClient) doListComputers(ctx context.Context, pth, filter string) ([
 
 		var resp inventoryResponse
 		if err := c.get(ctx, pth+"?"+q.Encode(), &resp); err != nil {
+			if page > 0 && errors.Is(err, errNotFound) {
+				return nil, errors.Errorf("Could not get the Jamf page %d: %s", page, err.Error())
+			}
 			return nil, err
 		}
 		if resp.Results == nil {
 			return nil, errors.New("Invalid Jamf response: missing results")
 		}
-		out = append(out, resp.Results...)
-		if len(resp.Results) == 0 || len(out) >= resp.TotalCount {
+		if page == 0 && len(resp.Results) == 0 && resp.TotalCount != nil && *resp.TotalCount > 0 {
+			return nil, errors.Errorf("Invalid Jamf response: no results out of %d", *resp.TotalCount)
+		}
+		for _, itm := range resp.Results {
+			if itm != nil && itm.ID != "" {
+				if _, ok := seen[itm.ID]; ok {
+					continue
+				}
+				seen[itm.ID] = struct{}{}
+			}
+			out = append(out, itm)
+		}
+		if len(resp.Results) == 0 || (resp.TotalCount != nil && len(out) >= *resp.TotalCount) {
 			break
 		}
 		page++
@@ -376,7 +391,7 @@ func (m *Manager) toEntry(c *computer, now time.Time) *devicemgrcommon.Entry {
 }
 
 func (m *Manager) complianceSignal(groups []*groupMembership) corev1.Device_Status_Posture_SignalState {
-	if len(m.compliantGroups) == 0 {
+	if len(m.compliantGroups) == 0 || groups == nil {
 		return corev1.Device_Status_Posture_SIGNAL_STATE_UNKNOWN
 	}
 

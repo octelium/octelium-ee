@@ -11,8 +11,11 @@ package devicemgrcommon
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -27,6 +30,7 @@ import (
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/oauth2"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -1250,12 +1254,15 @@ func TestParseRetryAfter(t *testing.T) {
 		{"0", 0},
 		{" 2 ", 2 * time.Second},
 		{"300", 300 * time.Second},
-		{"301", 0},
+		{"301", 301 * time.Second},
+		{"3600", time.Hour},
+		{"86400", MaxRetryAfter},
 		{"-1", 0},
 		{"invalid", 0},
 		{now.Add(30 * time.Second).Format(http.TimeFormat), 30 * time.Second},
 		{now.Add(-30 * time.Second).Format(http.TimeFormat), 0},
-		{now.Add(time.Hour).Format(http.TimeFormat), 0},
+		{now.Add(10 * time.Minute).Format(http.TimeFormat), 10 * time.Minute},
+		{now.Add(24 * time.Hour).Format(http.TimeFormat), MaxRetryAfter},
 	} {
 		assert.Equal(t, tc.want, ParseRetryAfter(tc.value, now), tc.value)
 	}
@@ -1433,4 +1440,81 @@ func TestFleetInputAndPostureSnapshots(t *testing.T) {
 	posture.Compliant = corev1.Device_Status_Posture_FAIL
 	assert.Equal(t, seenAt, fleet.MatchExternalID("original").Entry.Posture.LastSeenAt.AsTime())
 	assert.Equal(t, corev1.Device_Status_Posture_PASS, fleet.MatchExternalID("original").Entry.Posture.Compliant)
+}
+
+func TestFleetExternalIDs(t *testing.T) {
+	fleet := NewFleet([]*Entry{
+		{ExternalID: "", Serial: "serial-blank-1"},
+		{ExternalID: "  ", Serial: "serial-blank-2"},
+		{ExternalID: "duplicate", Serial: "serial-1"},
+		{ExternalID: "duplicate", Serial: "serial-2"},
+		{ExternalID: "unique", Serial: "serial-3"},
+	})
+
+	assert.Equal(t, 3, fleet.Len())
+
+	for _, tc := range []struct {
+		serial string
+		state  LinkState
+	}{
+		{"serial-blank-1", LinkStateNone},
+		{"serial-blank-2", LinkStateNone},
+		{"serial-1", LinkStateAmbiguous},
+		{"serial-2", LinkStateAmbiguous},
+		{"serial-3", LinkStateMatched},
+	} {
+		assert.Equal(t, tc.state, fleet.Link(&LinkRequest{SerialNumber: tc.serial}).State, tc.serial)
+	}
+}
+
+func TestRetryConditionPermanentErrors(t *testing.T) {
+	var number int
+
+	for _, tc := range []struct {
+		err   error
+		retry bool
+	}{
+		{json.Unmarshal([]byte(`"text"`), &number), false},
+		{json.Unmarshal([]byte(`{`), &number), false},
+		{resty.ErrResponseBodyTooLarge, false},
+		{&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusUnauthorized}}, false},
+		{&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusBadRequest}}, false},
+		{&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusTooManyRequests}}, true},
+		{&oauth2.RetrieveError{Response: &http.Response{StatusCode: http.StatusServiceUnavailable}}, true},
+		{io.ErrUnexpectedEOF, true},
+		{context.DeadlineExceeded, true},
+	} {
+		require.NotNil(t, tc.err)
+		assert.Equal(t, tc.retry, RetryCondition(nil, tc.err), tc.err.Error())
+		assert.Equal(t, tc.retry, RetryCondition(nil, &url.Error{
+			Op:  "Get",
+			URL: "https://api.example.com",
+			Err: tc.err,
+		}), tc.err.Error())
+	}
+}
+
+func TestRetryAfterTransport(t *testing.T) {
+	var requests []time.Time
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests = append(requests, time.Now())
+		if len(requests) == 1 {
+			w.Header().Set("Retry-After", "1")
+			w.WriteHeader(http.StatusTooManyRequests)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	rc := resty.New().SetRetryCount(2).SetRetryWaitTime(time.Millisecond).
+		SetRetryMaxWaitTime(MaxRetryAfter).AddRetryCondition(RetryCondition).SetRetryAfter(RetryAfter)
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	resp, err := rc.R().SetContext(ctx).Get(srv.URL)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusOK, resp.StatusCode())
+	require.Len(t, requests, 2)
+	assert.GreaterOrEqual(t, requests[1].Sub(requests[0]), time.Second)
 }

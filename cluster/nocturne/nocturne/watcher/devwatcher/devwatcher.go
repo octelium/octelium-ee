@@ -250,7 +250,7 @@ func (w *Watcher) sweepDevice(
 	ownerUID := binding.GetOwnerRef().GetUid()
 
 	if dmUIDs != nil && ownerUID != "" {
-		if _, ok := dmUIDs[ownerUID]; !ok {
+		if _, ok := dmUIDs[ownerUID]; !ok && w.isDeviceManagerDeleted(ctx, ownerUID) {
 			if err := w.reconciler.ResetDeviceBinding(ctx, dev.GetMetadata().GetUid(), binding.GetUid()); err != nil {
 				zap.L().Warn("Could not reset the Device binding of a deleted DeviceManager",
 					zap.String("device", dev.GetMetadata().GetName()),
@@ -277,6 +277,16 @@ func (w *Watcher) sweepDevice(
 	}
 
 	return true
+}
+
+func (w *Watcher) isDeviceManagerDeleted(ctx context.Context, uid string) bool {
+	_, err := w.octeliumC.EnterpriseC().GetDeviceManager(ctx, &rmetav1.GetOptions{Uid: uid})
+	if err != nil && !grpcerr.IsNotFound(err) {
+		zap.L().Warn("Could not get the DeviceManager of a Device binding",
+			zap.String("uid", uid), zap.Error(err))
+	}
+
+	return grpcerr.IsNotFound(err)
 }
 
 func (w *Watcher) updateLinkingStatus(

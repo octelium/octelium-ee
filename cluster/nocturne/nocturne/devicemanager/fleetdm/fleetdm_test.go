@@ -493,3 +493,126 @@ func TestErrorStatus(t *testing.T) {
 		srv.Close()
 	}
 }
+
+func TestListHostsFleetID(t *testing.T) {
+	var queries []string
+	var body string
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		q := r.URL.Query()
+		queries = append(queries, fmt.Sprintf("%s|%s", q.Get("team_id"), q.Get("fleet_id")))
+
+		if q.Has("team_id") {
+			w.WriteHeader(http.StatusUnprocessableEntity)
+			fmt.Fprint(w, `{"message": "team_id was removed in Fleet 5"}`)
+			return
+		}
+
+		w.Header().Set("Content-Type", "application/json")
+		fmt.Fprint(w, body)
+	}))
+	t.Cleanup(srv.Close)
+
+	c := &apiClient{rc: resty.New().SetBaseURL(srv.URL)}
+
+	for _, tc := range []struct {
+		id    uint32
+		body  string
+		isErr bool
+	}{
+		{7, `{"hosts": [{"id": 1, "uuid": "uuid-1", "fleet_id": 7}]}`, false},
+		{7, `{"hosts": [{"id": 1, "uuid": "uuid-1", "fleet_id": 8}]}`, true},
+		{7, `{"hosts": [{"id": 1, "uuid": "uuid-1"}]}`, true},
+		{0, `{"hosts": [{"id": 1, "uuid": "uuid-1", "fleet_id": null}]}`, false},
+		{0, `{"hosts": [{"id": 1, "uuid": "uuid-1", "team_id": 3}]}`, true},
+		{0, `{"hosts": []}`, false},
+	} {
+		queries = nil
+		body = tc.body
+
+		ret, err := c.listHosts(t.Context(), &tc.id)
+		assert.Equal(t, []string{fmt.Sprintf("%d|", tc.id), fmt.Sprintf("|%d", tc.id)}, queries,
+			"the scope must be sent with every request")
+		if tc.isErr {
+			assert.NotNil(t, err, tc.body)
+			assert.Empty(t, ret, "the hosts of the other fleets must not be collected")
+			continue
+		}
+		assert.Nil(t, err, tc.body)
+	}
+
+	{
+		queries = nil
+		body = `{"hosts": [{"id": 1, "uuid": "uuid-1", "fleet_id": 8}]}`
+		ret, err := c.listHosts(t.Context(), nil)
+		assert.Nil(t, err)
+		assert.Len(t, ret, 1)
+		assert.Equal(t, []string{"|"}, queries)
+	}
+}
+
+func TestInvalidJSONIsNotRetried(t *testing.T) {
+	requests := 0
+	body := ""
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Content-Type", "application/json")
+		if requests == 1 {
+			fmt.Fprint(w, body)
+			return
+		}
+		fmt.Fprint(w, `{"hosts": [{"id": 2, "uuid": "uuid-2"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{
+		api: &apiClient{rc: resty.New().SetBaseURL(srv.URL).SetRetryCount(2).
+			SetRetryWaitTime(time.Millisecond).AddRetryCondition(devicemgrcommon.RetryCondition)},
+	}
+
+	for _, body = range []string{
+		`{"hosts": [{"id": "wrong-type", "uuid": "uuid-1", "hostname": "host-1"}]}`,
+		`{"hosts": [{"id": 1, "uuid": "uuid-1"`,
+	} {
+		requests = 0
+		_, err := m.Collect(t.Context())
+		assert.NotNil(t, err, body)
+		assert.Equal(t, 1, requests, body)
+	}
+
+	fleet, err := m.Collect(t.Context())
+	require.NoError(t, err)
+	assert.Empty(t, fleet.MatchExternalID("uuid-2").Entry.Hostname)
+}
+
+func TestRetryAfterBeyondDeadline(t *testing.T) {
+	requests := 0
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.Header().Set("Retry-After", "600")
+		w.WriteHeader(http.StatusTooManyRequests)
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{
+		api: &apiClient{rc: resty.New().SetBaseURL(srv.URL).SetRetryCount(fleetMaxRetries).
+			SetRetryMaxWaitTime(devicemgrcommon.MaxRetryAfter).
+			AddRetryCondition(devicemgrcommon.RetryCondition).
+			SetRetryAfter(devicemgrcommon.RetryAfter)},
+	}
+
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	_, err := m.Collect(ctx)
+	require.Error(t, err)
+	assert.Nil(t, ctx.Err(), "the collection must not wait for a delay that exceeds its timeout")
+	assert.Equal(t, 1, requests)
+
+	var retryAfterErr *devicemgrcommon.RetryAfterError
+	require.ErrorAs(t, err, &retryAfterErr)
+	assert.Equal(t, 10*time.Minute, retryAfterErr.Delay)
+	assert.Equal(t, http.StatusTooManyRequests, retryAfterErr.StatusCode)
+}

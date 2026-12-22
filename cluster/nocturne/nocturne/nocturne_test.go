@@ -16,6 +16,7 @@ import (
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
@@ -28,6 +29,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -198,4 +200,33 @@ func TestOIDCSecretResourceErrors(t *testing.T) {
 	}
 	assert.ErrorContains(t, doSetOIDCSecret(t.Context(), nil, fake.NewSimpleClientset()), "client set")
 	require.NoError(t, doInit(t.Context(), nil, fake.NewSimpleClientset()))
+}
+
+func TestDeviceConditionExpiredRisk(t *testing.T) {
+	engine, err := celengine.New(t.Context(), nil)
+	require.NoError(t, err)
+	evaluator := &dmConditionEvaluator{celEngine: engine}
+	dev := &corev1.Device{Metadata: &metav1.Metadata{Name: "device"}, Status: &corev1.Device_Status{}}
+	condition := &corev1.Condition{Type: &corev1.Condition_Match{Match: "has(ctx.user.status.risk)"}}
+
+	for _, tc := range []struct {
+		expiresAt time.Time
+		want      bool
+	}{
+		{time.Now().Add(time.Hour), true},
+		{time.Now().Add(-time.Hour), false},
+	} {
+		match, err := evaluator.MatchesDevice(t.Context(), condition, dev, &corev1.User{
+			Metadata: &metav1.Metadata{Name: "user"},
+			Spec:     &corev1.User_Spec{},
+			Status: &corev1.User_Status{
+				Risk: &corev1.RiskState{
+					Level:     corev1.RiskState_HIGH,
+					ExpiresAt: pbutils.Timestamp(tc.expiresAt),
+				},
+			},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, tc.want, match, "an expired risk must not be evaluated")
+	}
 }

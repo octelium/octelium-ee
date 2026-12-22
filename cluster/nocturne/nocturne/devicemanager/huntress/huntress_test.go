@@ -414,3 +414,59 @@ func TestNoIdentityProbes(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Empty(t, ret)
 }
+
+func TestListAgentsEmptyPage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Query().Get("page_token") {
+		case "":
+			fmt.Fprint(w, `{"agents": [{"id": 1}], "pagination": {"next_page_token": "t2"}}`)
+		case "t2":
+			fmt.Fprint(w, `{"agents": [], "pagination": {"next_page_token": "t3"}}`)
+		default:
+			fmt.Fprint(w, `{"agents": [{"id": 2}], "pagination": {}}`)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	m := &Manager{api: &apiClient{rc: resty.New().SetBaseURL(srv.URL)}}
+
+	fleet, err := m.Collect(t.Context())
+	require.NoError(t, err)
+	assert.Equal(t, 2, fleet.Len(), "an empty page that has a token must not end the listing")
+}
+
+func TestRepeatedOrganizationIDs(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	_, err = tst.C.OcteliumC.EnterpriseC().CreateSecret(t.Context(), &enterprisev1.Secret{
+		Metadata: &metav1.Metadata{Name: "provider-credential"},
+		Spec:     &enterprisev1.Secret_Spec{},
+		Data:     &enterprisev1.Secret_Data{Type: &enterprisev1.Secret_Data_Value{Value: "test-token"}},
+	})
+	require.NoError(t, err)
+
+	manager, err := New(t.Context(), tst.C.OcteliumC, &devicemgrcommon.ManagerOpts{
+		DeviceManager: &enterprisev1.DeviceManager{
+			Metadata: &metav1.Metadata{Name: "huntress"},
+			Spec: &enterprisev1.DeviceManager_Spec{
+				Type: &enterprisev1.DeviceManager_Spec_Huntress_{
+					Huntress: &enterprisev1.DeviceManager_Spec_Huntress{
+						ApiKey: "key",
+						ApiSecret: &enterprisev1.DeviceManager_Spec_SecretRef{
+							Type: &enterprisev1.DeviceManager_Spec_SecretRef_FromSecret{
+								FromSecret: "provider-credential",
+							},
+						},
+						OrganizationIDs: []int64{2, 1, 2},
+					},
+				},
+			},
+		},
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { manager.Close() })
+
+	assert.Equal(t, []int64{1, 2}, manager.organizationIDs)
+}
