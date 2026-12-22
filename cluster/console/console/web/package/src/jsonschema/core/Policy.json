@@ -317,12 +317,78 @@
                 "priority": {
                     "type": "integer",
                     "description": "Priority is an integer that sets the rule priority level. The lower the number, the higher the priority. Currently the range of numbers is between -4 (i.e. the highest priority) and 4 (i.e. the lowest priority)."
+                },
+                "action": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Action",
+                    "additionalProperties": false,
+                    "description": "Action is an optional additional action that is taken once the rule matches."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Rule",
             "description": "Rule is a single access control rule of the Policy"
+        },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Action": {
+            "properties": {
+                "stepUp": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp",
+                    "additionalProperties": false,
+                    "description": "StepUp requires the Session to have recently authenticated via an Authenticator"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "stepUp"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "stepUp"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Action",
+            "description": "Action is an additional action that is taken once the Rule matches"
+        },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp": {
+            "properties": {
+                "types": {
+                    "items": {
+                        "enum": [
+                            "TYPE_UNKNOWN",
+                            "FIDO",
+                            "TOTP",
+                            "TPM"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Type",
+                    "description": "Type is the type of the Authenticator"
+                },
+                "maxAge": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "MaxAge is the maximum duration since the Session was last authenticated via any of the Types. It cannot be shorter than 1 minute. If not set, then any of the authentications that are still recorded by the Session satisfies the StepUp."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Step Up",
+            "description": "StepUp requires the Session to have recently authenticated via an Authenticator. The Rule is ignored if the Session satisfies the StepUp. Otherwise, the request is denied and the User is asked to authenticate whenever that is enough to have the request allowed. It can only be used with the DENY effect."
         },
         "octelium.api.main.core.v1.Policy.Status": {
             "properties": {
@@ -336,6 +402,124 @@
             "type": "object",
             "title": "Status",
             "description": "Status is the current status of the Policy"
+        },
+        "octelium.api.main.meta.v1.Duration": {
+            "properties": {
+                "milliseconds": {
+                    "type": "integer",
+                    "description": "Milliseconds is the duration set in milliseconds"
+                },
+                "seconds": {
+                    "type": "integer",
+                    "description": "Seconds is the duration set in seconds"
+                },
+                "minutes": {
+                    "type": "integer",
+                    "description": "Minutes is the duration set in minutes"
+                },
+                "hours": {
+                    "type": "integer",
+                    "description": "Hours is the duration set in hours"
+                },
+                "days": {
+                    "type": "integer",
+                    "description": "Days is the duration set in days"
+                },
+                "weeks": {
+                    "type": "integer",
+                    "description": "Weeks is the duration set in weeks"
+                },
+                "months": {
+                    "type": "integer",
+                    "description": "Months is the duration set in months"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "milliseconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "seconds"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "minutes"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "hours"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "days"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "weeks"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "months"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "milliseconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "seconds"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "minutes"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "hours"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "days"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "weeks"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "months"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Duration",
+            "description": "Duration is a length of time that is expressed in a single unit of choice. Exactly one of the units is set (e.g. `seconds: 30`)."
         },
         "octelium.api.main.meta.v1.Metadata": {
             "properties": {

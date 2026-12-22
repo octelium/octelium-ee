@@ -505,6 +505,11 @@
                 "priority": {
                     "type": "integer",
                     "description": "Priority is the priority level of the Policy rule that matched"
+                },
+                "stepUp": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp",
+                    "additionalProperties": false,
+                    "description": "StepUp is the StepUp of the Policy rule that matched. It is only set if satisfying it is enough to have the request allowed."
                 }
             },
             "additionalProperties": false,
@@ -2640,6 +2645,32 @@
             "type": "object",
             "title": "Timezone",
             "description": "Timezone is the timezone of the IP address"
+        },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp": {
+            "properties": {
+                "types": {
+                    "items": {
+                        "enum": [
+                            "TYPE_UNKNOWN",
+                            "FIDO",
+                            "TOTP",
+                            "TPM"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Type",
+                    "description": "Type is the type of the Authenticator"
+                },
+                "maxAge": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "MaxAge is the maximum duration since the Session was last authenticated via any of the Types. It cannot be shorter than 1 minute. If not set, then any of the authentications that are still recorded by the Session satisfies the StepUp."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Step Up",
+            "description": "StepUp requires the Session to have recently authenticated via an Authenticator. The Rule is ignored if the Session satisfies the StepUp. Otherwise, the request is denied and the User is asked to authenticate whenever that is enough to have the request allowed. It can only be used with the DENY effect."
         },
         "octelium.api.main.core.v1.Session.Status.Authentication": {
             "properties": {

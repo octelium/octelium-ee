@@ -252,8 +252,11 @@ func TestActionSessionActions(t *testing.T) {
 		Metadata: &metav1.Metadata{
 			Name: utilrand.GetRandomStringCanonical(8),
 		},
-		Spec: &corev1.Authenticator_Spec{},
+		Spec: &corev1.Authenticator_Spec{
+			State: corev1.Authenticator_Spec_ACTIVE,
+		},
 		Status: &corev1.Authenticator_Status{
+			Type:         corev1.Authenticator_Status_TOTP,
 			UserRef:      umetav1.GetObjectReference(usr),
 			IsRegistered: true,
 		},
@@ -270,6 +273,9 @@ func TestActionSessionActions(t *testing.T) {
 	sessG, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
 	require.Nil(t, err)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sessG.Status.AuthenticatorAction)
+	assert.Equal(t, reauth.Metadata.Uid, sessG.Status.AuthenticatorRequirement.OwnerRef.Uid)
+	assert.Equal(t, uriskv1.KindResponseAction, sessG.Status.AuthenticatorRequirement.OwnerRef.Kind)
+	assert.True(t, sessG.Status.AuthenticatorRequirement.CreatedAt.IsValid())
 
 	revoke := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(sess)), &riskv1.ResponseAction_Status{
 		State:   riskv1.ResponseAction_Status_APPROVED,
@@ -660,8 +666,11 @@ func TestActionUserSessions(t *testing.T) {
 		Metadata: &metav1.Metadata{
 			Name: utilrand.GetRandomStringCanonical(8),
 		},
-		Spec: &corev1.Authenticator_Spec{},
+		Spec: &corev1.Authenticator_Spec{
+			State: corev1.Authenticator_Spec_ACTIVE,
+		},
 		Status: &corev1.Authenticator_Status{
+			Type:         corev1.Authenticator_Status_TOTP,
 			UserRef:      umetav1.GetObjectReference(usr),
 			IsRegistered: true,
 		},
@@ -760,8 +769,11 @@ func (e *tstEnv) createAuthenticator(t *testing.T, usr *corev1.User) *corev1.Aut
 		Metadata: &metav1.Metadata{
 			Name: utilrand.GetRandomStringCanonical(8),
 		},
-		Spec: &corev1.Authenticator_Spec{},
+		Spec: &corev1.Authenticator_Spec{
+			State: corev1.Authenticator_Spec_ACTIVE,
+		},
 		Status: &corev1.Authenticator_Status{
+			Type:         corev1.Authenticator_Status_TOTP,
 			UserRef:      umetav1.GetObjectReference(usr),
 			IsRegistered: true,
 		},
@@ -838,6 +850,7 @@ func TestActionRetryReauthentication(t *testing.T) {
 	completed = getSession(completed)
 	require.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, completed.Status.AuthenticatorAction)
 	completed.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET
+	completed.Status.AuthenticatorRequirement = nil
 	completed.Status.LastAuthentications = []*corev1.Session_Status_Authentication{
 		{
 			SetAt: pbutils.Now(),
@@ -873,6 +886,136 @@ func TestActionRetryReauthentication(t *testing.T) {
 	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, time.Now()).Status.State)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(completed).Status.AuthenticatorAction)
 	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(fresh).Status.AuthenticatorAction)
+}
+
+func TestCanReauthenticate(t *testing.T) {
+	const fido = corev1.Authenticator_Status_FIDO
+	const totp = corev1.Authenticator_Status_TOTP
+	const tpm = corev1.Authenticator_Status_TPM
+
+	device := &metav1.ObjectReference{Uid: "device"}
+	newAuthenticator := func(typ corev1.Authenticator_Status_Type) *corev1.Authenticator {
+		ret := &corev1.Authenticator{
+			Metadata: &metav1.Metadata{Uid: typ.String()},
+			Spec:     &corev1.Authenticator_Spec{State: corev1.Authenticator_Spec_ACTIVE},
+			Status:   &corev1.Authenticator_Status{Type: typ, IsRegistered: true},
+		}
+		if typ == tpm {
+			ret.Status.DeviceRef = device
+		}
+		return ret
+	}
+
+	for _, tc := range []struct {
+		name   string
+		status *corev1.Session_Status
+		types  []corev1.Authenticator_Status_Type
+	}{
+		{"browser", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS, IsBrowser: true},
+			[]corev1.Authenticator_Status_Type{fido, totp}},
+		{"bound browser", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS, IsBrowser: true,
+			RequiredAuthenticatorRef: &metav1.ObjectReference{Uid: fido.String()}},
+			[]corev1.Authenticator_Status_Type{fido}},
+		{"passkey browser", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS, IsBrowser: true,
+			InitialAuthentication: &corev1.Session_Status_Authentication{
+				Info: &corev1.Session_Status_Authentication_Info{
+					Type: corev1.Session_Status_Authentication_Info_AUTHENTICATOR,
+					Details: &corev1.Session_Status_Authentication_Info_Authenticator_{
+						Authenticator: &corev1.Session_Status_Authentication_Info_Authenticator{
+							AuthenticatorRef: &metav1.ObjectReference{Uid: fido.String()},
+							Type:             fido,
+						},
+					},
+				},
+			}}, []corev1.Authenticator_Status_Type{fido}},
+		{"clientless", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS}, nil},
+		{"client", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT},
+			[]corev1.Authenticator_Status_Type{totp}},
+		{"client with a Device", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT, DeviceRef: device},
+			[]corev1.Authenticator_Status_Type{totp, tpm}},
+		{"client with another Device", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT,
+			DeviceRef: &metav1.ObjectReference{Uid: "other"}},
+			[]corev1.Authenticator_Status_Type{totp}},
+		{"bound client", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT, DeviceRef: device,
+			RequiredAuthenticatorRef: &metav1.ObjectReference{Uid: tpm.String()}},
+			[]corev1.Authenticator_Status_Type{tpm}},
+		{"internal client", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT, DeviceRef: device,
+			InitialAuthentication: &corev1.Session_Status_Authentication{
+				Info: &corev1.Session_Status_Authentication_Info{
+					Type: corev1.Session_Status_Authentication_Info_INTERNAL,
+				},
+			}}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var types []corev1.Authenticator_Status_Type
+			for _, typ := range []corev1.Authenticator_Status_Type{fido, totp, tpm} {
+				authn := newAuthenticator(typ)
+				if canReauthenticate(&corev1.Session{Status: tc.status}, []*corev1.Authenticator{authn}) {
+					types = append(types, typ)
+				}
+
+				authn.Spec.State = corev1.Authenticator_Spec_REJECTED
+				assert.False(t, canReauthenticate(&corev1.Session{Status: tc.status}, []*corev1.Authenticator{authn}))
+
+				authn = newAuthenticator(typ)
+				authn.Status.IsRegistered = false
+				assert.False(t, canReauthenticate(&corev1.Session{Status: tc.status}, []*corev1.Authenticator{authn}))
+			}
+			assert.Equal(t, tc.types, types)
+		})
+	}
+}
+
+func TestActionReauthenticationUnusable(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := newActionController(e.octeliumC, nil)
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	e.createAuthenticator(t, usr)
+	usable, enforced, internal := e.createSession(t, usr), e.createSession(t, usr), e.createSession(t, usr)
+
+	getSession := func(sess *corev1.Session) *corev1.Session {
+		ret, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
+		require.Nil(t, err)
+		return ret
+	}
+
+	enforced.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATION_REQUIRED
+	_, err := e.octeliumC.CoreC().UpdateSession(e.ctx, enforced)
+	require.Nil(t, err)
+
+	internal.Status.InitialAuthentication = &corev1.Session_Status_Authentication{
+		SetAt: pbutils.Now(),
+		Info: &corev1.Session_Status_Authentication_Info{
+			Type: corev1.Session_Status_Authentication_Info_INTERNAL,
+		},
+	}
+	_, err = e.octeliumC.CoreC().UpdateSession(e.ctx, internal)
+	require.Nil(t, err)
+
+	action := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(internal)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	action = e.reconcile(t, ctl, action, time.Now())
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
+	assert.Equal(t, "The Session cannot use any of the Authenticators of the User", action.Status.Message)
+
+	action = e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
+		State:   riskv1.ResponseAction_Status_APPROVED,
+		UserRef: umetav1.GetObjectReference(usr),
+	})
+	action = e.reconcile(t, ctl, action, time.Now())
+	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
+	assert.Contains(t, action.Status.Message, "1 of 3 Sessions were not changed")
+
+	for _, sess := range []*corev1.Session{usable, enforced} {
+		sess = getSession(sess)
+		assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sess.Status.AuthenticatorAction)
+		assert.Equal(t, action.Metadata.Uid, sess.Status.AuthenticatorRequirement.GetOwnerRef().GetUid())
+	}
+	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(internal).Status.AuthenticatorAction)
+	assert.Nil(t, getSession(internal).Status.AuthenticatorRequirement)
 }
 
 func TestActionResumeProtected(t *testing.T) {

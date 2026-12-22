@@ -515,12 +515,78 @@
                 "priority": {
                     "type": "integer",
                     "description": "Priority is an integer that sets the rule priority level. The lower the number, the higher the priority. Currently the range of numbers is between -4 (i.e. the highest priority) and 4 (i.e. the lowest priority)."
+                },
+                "action": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Action",
+                    "additionalProperties": false,
+                    "description": "Action is an optional additional action that is taken once the rule matches."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Rule",
             "description": "Rule is a single access control rule of the Policy"
+        },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Action": {
+            "properties": {
+                "stepUp": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp",
+                    "additionalProperties": false,
+                    "description": "StepUp requires the Session to have recently authenticated via an Authenticator"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "stepUp"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "stepUp"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Action",
+            "description": "Action is an additional action that is taken once the Rule matches"
+        },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp": {
+            "properties": {
+                "types": {
+                    "items": {
+                        "enum": [
+                            "TYPE_UNKNOWN",
+                            "FIDO",
+                            "TOTP",
+                            "TPM"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Type",
+                    "description": "Type is the type of the Authenticator"
+                },
+                "maxAge": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "MaxAge is the maximum duration since the Session was last authenticated via any of the Types. It cannot be shorter than 1 minute. If not set, then any of the authentications that are still recorded by the Session satisfies the StepUp."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Step Up",
+            "description": "StepUp requires the Session to have recently authenticated via an Authenticator. The Rule is ignored if the Session satisfies the StepUp. Otherwise, the request is denied and the User is asked to authenticate whenever that is enough to have the request allowed. It can only be used with the DENY effect."
         },
         "octelium.api.main.core.v1.RiskState": {
             "properties": {
@@ -941,6 +1007,11 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.RiskState",
                     "additionalProperties": false,
                     "description": "Risk is the current risk of the Session, if any."
+                },
+                "authenticatorRequirement": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement",
+                    "additionalProperties": false,
+                    "description": "AuthenticatorRequirement is the currently pending requirement, if any. It is only meaningful while the AuthenticatorAction is AUTHENTICATION_REQUIRED and it is removed once the Session authenticates via an Authenticator. It is not set if the AuthenticatorAction is the outcome of the ClusterConfig's enforcement rules."
                 }
             },
             "additionalProperties": false,
@@ -1307,6 +1378,24 @@
             "type": "object",
             "title": "Identity Provider",
             "description": "IdentityProvider is the information of an IdentityProvider-based authentication"
+        },
+        "octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement": {
+            "properties": {
+                "ownerRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "OwnerRef is the reference of the resource that set the requirement, if any"
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the timestamp at which the requirement was set. An authentication that began before it does not satisfy the requirement.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Authenticator Requirement",
+            "description": "AuthenticatorRequirement is a requirement that was explicitly set by the Cluster, at any time after the creation of the Session, to authenticate via an Authenticator before the Session can be used again (i.e. a step-up)"
         },
         "octelium.api.main.core.v1.Session.Status.Connection": {
             "properties": {

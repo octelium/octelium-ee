@@ -1107,6 +1107,15 @@ export interface ConnectResponse {
          */
         state: ConnectionState;
     } | {
+        oneofKind: "reauthenticate";
+        /**
+         * Reauthenticate is the event to authenticate via an Authenticator since
+         * the Session cannot access any Service until it does so.
+         *
+         * @generated from protobuf field: octelium.api.main.user.v1.ConnectResponse.Reauthenticate reauthenticate = 12
+         */
+        reauthenticate: ConnectResponse_Reauthenticate;
+    } | {
         oneofKind: undefined;
     };
 }
@@ -1209,6 +1218,11 @@ export interface ConnectResponse_DeleteService {
      * @generated from protobuf field: string name = 1
      */
     name: string;
+}
+/**
+ * @generated from protobuf message octelium.api.main.user.v1.ConnectResponse.Reauthenticate
+ */
+export interface ConnectResponse_Reauthenticate {
 }
 /**
  * @generated from protobuf message octelium.api.main.user.v1.SetServiceConfigsRequest
@@ -3628,7 +3642,8 @@ class ConnectResponse$Type extends MessageType<ConnectResponse> {
             { no: 7, name: "addService", kind: "message", oneof: "event", T: () => ConnectResponse_AddService },
             { no: 8, name: "updateService", kind: "message", oneof: "event", T: () => ConnectResponse_UpdateService },
             { no: 9, name: "deleteService", kind: "message", oneof: "event", T: () => ConnectResponse_DeleteService },
-            { no: 10, name: "state", kind: "message", oneof: "event", T: () => ConnectionState }
+            { no: 10, name: "state", kind: "message", oneof: "event", T: () => ConnectionState },
+            { no: 12, name: "reauthenticate", kind: "message", oneof: "event", T: () => ConnectResponse_Reauthenticate }
         ]);
     }
     create(value?: PartialMessage<ConnectResponse>): ConnectResponse {
@@ -3706,6 +3721,12 @@ class ConnectResponse$Type extends MessageType<ConnectResponse> {
                         state: ConnectionState.internalBinaryRead(reader, reader.uint32(), options, (message.event as any).state)
                     };
                     break;
+                case /* octelium.api.main.user.v1.ConnectResponse.Reauthenticate reauthenticate */ 12:
+                    message.event = {
+                        oneofKind: "reauthenticate",
+                        reauthenticate: ConnectResponse_Reauthenticate.internalBinaryRead(reader, reader.uint32(), options, (message.event as any).reauthenticate)
+                    };
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -3751,6 +3772,9 @@ class ConnectResponse$Type extends MessageType<ConnectResponse> {
         /* google.protobuf.Timestamp createdAt = 11; */
         if (message.createdAt)
             Timestamp.internalBinaryWrite(message.createdAt, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.user.v1.ConnectResponse.Reauthenticate reauthenticate = 12; */
+        if (message.event.oneofKind === "reauthenticate")
+            ConnectResponse_Reauthenticate.internalBinaryWrite(message.event.reauthenticate, writer.tag(12, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -4179,6 +4203,44 @@ class ConnectResponse_DeleteService$Type extends MessageType<ConnectResponse_Del
  * @generated MessageType for protobuf message octelium.api.main.user.v1.ConnectResponse.DeleteService
  */
 export const ConnectResponse_DeleteService = new ConnectResponse_DeleteService$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ConnectResponse_Reauthenticate$Type extends MessageType<ConnectResponse_Reauthenticate> {
+    constructor() {
+        super("octelium.api.main.user.v1.ConnectResponse.Reauthenticate", []);
+    }
+    create(value?: PartialMessage<ConnectResponse_Reauthenticate>): ConnectResponse_Reauthenticate {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ConnectResponse_Reauthenticate>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ConnectResponse_Reauthenticate): ConnectResponse_Reauthenticate {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ConnectResponse_Reauthenticate, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.user.v1.ConnectResponse.Reauthenticate
+ */
+export const ConnectResponse_Reauthenticate = new ConnectResponse_Reauthenticate$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class SetServiceConfigsRequest$Type extends MessageType<SetServiceConfigsRequest> {
     constructor() {

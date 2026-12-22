@@ -8901,6 +8901,16 @@ export interface Session_Status {
      * @generated from protobuf field: octelium.api.main.core.v1.RiskState risk = 20
      */
     risk?: RiskState;
+    /**
+     * AuthenticatorRequirement is the currently pending requirement, if any. It
+     * is only meaningful while the AuthenticatorAction is
+     * AUTHENTICATION_REQUIRED and it is removed once the Session authenticates
+     * via an Authenticator. It is not set if the AuthenticatorAction is the
+     * outcome of the ClusterConfig's enforcement rules.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement authenticatorRequirement = 21
+     */
+    authenticatorRequirement?: Session_Status_AuthenticatorRequirement;
 }
 /**
  * Connection is the information of the currently connected client of a
@@ -9804,6 +9814,30 @@ export enum Session_Status_DeviceProof_Type {
      * @generated from protobuf enum value: VENDOR_SIGNED = 3;
      */
     VENDOR_SIGNED = 3
+}
+/**
+ * AuthenticatorRequirement is a requirement that was explicitly set by the
+ * Cluster, at any time after the creation of the Session, to authenticate
+ * via an Authenticator before the Session can be used again (i.e. a
+ * step-up)
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement
+ */
+export interface Session_Status_AuthenticatorRequirement {
+    /**
+     * OwnerRef is the reference of the resource that set the requirement, if
+     * any
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference ownerRef = 1
+     */
+    ownerRef?: ObjectReference;
+    /**
+     * CreatedAt is the timestamp at which the requirement was set. An
+     * authentication that began before it does not satisfy the requirement.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 2
+     */
+    createdAt?: Timestamp;
 }
 /**
  * Type is the type of the Session
@@ -12250,6 +12284,66 @@ export interface Policy_Spec_Rule {
      * @generated from protobuf field: int32 priority = 4
      */
     priority: number;
+    /**
+     * Action is an optional additional action that is taken once the rule
+     * matches.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Policy.Spec.Rule.Action action = 5
+     */
+    action?: Policy_Spec_Rule_Action;
+}
+/**
+ * Action is an additional action that is taken once the Rule matches
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Policy.Spec.Rule.Action
+ */
+export interface Policy_Spec_Rule_Action {
+    /**
+     * Type sets the type of the Action
+     *
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "stepUp";
+        /**
+         * StepUp requires the Session to have recently authenticated via an
+         * Authenticator
+         *
+         * @generated from protobuf field: octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp stepUp = 1
+         */
+        stepUp: Policy_Spec_Rule_Action_StepUp;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * StepUp requires the Session to have recently authenticated via an
+ * Authenticator. The Rule is ignored if the Session satisfies the
+ * StepUp. Otherwise, the request is denied and the User is asked to
+ * authenticate whenever that is enough to have the request allowed. It
+ * can only be used with the DENY effect.
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp
+ */
+export interface Policy_Spec_Rule_Action_StepUp {
+    /**
+     * Types is the list of the Authenticator types that satisfy the
+     * StepUp. At least one type must be set. Note that a TPM
+     * Authenticator proves the presence of the Device but not the
+     * presence of the User.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.Authenticator.Status.Type types = 1
+     */
+    types: Authenticator_Status_Type[];
+    /**
+     * MaxAge is the maximum duration since the Session was last
+     * authenticated via any of the Types. It cannot be shorter than 1
+     * minute. If not set, then any of the authentications that are still
+     * recorded by the Session satisfies the StepUp.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration maxAge = 2
+     */
+    maxAge?: Duration;
 }
 /**
  * Effect is the decision of the Rule once its Condition matches
@@ -15660,6 +15754,13 @@ export interface AccessLog_Entry_Common_Reason_Details_PolicyMatch {
      * @generated from protobuf field: int32 priority = 4
      */
     priority: number;
+    /**
+     * StepUp is the StepUp of the Policy rule that matched. It is only
+     * set if satisfying it is enough to have the request allowed.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp stepUp = 5
+     */
+    stepUp?: Policy_Spec_Rule_Action_StepUp;
 }
 /**
  * InlinePolicy is the inline Policy whose rule matched
@@ -17947,6 +18048,20 @@ export interface ClusterConfig_Spec_Authentication_Login {
      * @generated from protobuf field: octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon icon = 1
      */
     icon?: ClusterConfig_Spec_Authentication_Login_Icon;
+    /**
+     * DefaultService names the Service that Users visit after web login
+     * when no explicit redirect or client callback applies. Use a short
+     * name (e.g. dashboard) for the default Namespace or a full name
+     * (e.g. dashboard.team). The Service must be public and use WEB,
+     * HTTP or RDP_WEB mode. The authentication Service (default.default)
+     * cannot be used. If this field is unset or the Service is missing
+     * or no longer eligible, Users go to the Octelium Portal
+     * (portal.default). The destination Service's access policies still
+     * apply.
+     *
+     * @generated from protobuf field: string defaultService = 2
+     */
+    defaultService: string;
 }
 /**
  * Icon overrides the default Octelium logo that is shown on top of the
@@ -33017,7 +33132,8 @@ class Session_Status$Type extends MessageType<Session_Status> {
             { no: 17, name: "authenticatorAction", kind: "enum", T: () => ["octelium.api.main.core.v1.Session.Status.AuthenticatorAction", Session_Status_AuthenticatorAction] },
             { no: 18, name: "requiredAuthenticatorRef", kind: "message", T: () => ObjectReference },
             { no: 19, name: "deviceProof", kind: "message", T: () => Session_Status_DeviceProof },
-            { no: 20, name: "risk", kind: "message", T: () => RiskState }
+            { no: 20, name: "risk", kind: "message", T: () => RiskState },
+            { no: 21, name: "authenticatorRequirement", kind: "message", T: () => Session_Status_AuthenticatorRequirement }
         ]);
     }
     create(value?: PartialMessage<Session_Status>): Session_Status {
@@ -33101,6 +33217,9 @@ class Session_Status$Type extends MessageType<Session_Status> {
                     break;
                 case /* octelium.api.main.core.v1.RiskState risk */ 20:
                     message.risk = RiskState.internalBinaryRead(reader, reader.uint32(), options, message.risk);
+                    break;
+                case /* octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement authenticatorRequirement */ 21:
+                    message.authenticatorRequirement = Session_Status_AuthenticatorRequirement.internalBinaryRead(reader, reader.uint32(), options, message.authenticatorRequirement);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -33194,6 +33313,9 @@ class Session_Status$Type extends MessageType<Session_Status> {
         /* octelium.api.main.core.v1.RiskState risk = 20; */
         if (message.risk)
             RiskState.internalBinaryWrite(message.risk, writer.tag(20, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement authenticatorRequirement = 21; */
+        if (message.authenticatorRequirement)
+            Session_Status_AuthenticatorRequirement.internalBinaryWrite(message.authenticatorRequirement, writer.tag(21, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -34455,6 +34577,59 @@ class Session_Status_DeviceProof$Type extends MessageType<Session_Status_DeviceP
  * @generated MessageType for protobuf message octelium.api.main.core.v1.Session.Status.DeviceProof
  */
 export const Session_Status_DeviceProof = new Session_Status_DeviceProof$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Session_Status_AuthenticatorRequirement$Type extends MessageType<Session_Status_AuthenticatorRequirement> {
+    constructor() {
+        super("octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement", [
+            { no: 1, name: "ownerRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "createdAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<Session_Status_AuthenticatorRequirement>): Session_Status_AuthenticatorRequirement {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<Session_Status_AuthenticatorRequirement>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Session_Status_AuthenticatorRequirement): Session_Status_AuthenticatorRequirement {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference ownerRef */ 1:
+                    message.ownerRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.ownerRef);
+                    break;
+                case /* google.protobuf.Timestamp createdAt */ 2:
+                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Session_Status_AuthenticatorRequirement, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference ownerRef = 1; */
+        if (message.ownerRef)
+            ObjectReference.internalBinaryWrite(message.ownerRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp createdAt = 2; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Session.Status.AuthenticatorRequirement
+ */
+export const Session_Status_AuthenticatorRequirement = new Session_Status_AuthenticatorRequirement$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class SessionList$Type extends MessageType<SessionList> {
     constructor() {
@@ -38159,7 +38334,8 @@ class Policy_Spec_Rule$Type extends MessageType<Policy_Spec_Rule> {
             { no: 1, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 2, name: "condition", kind: "message", T: () => Condition },
             { no: 3, name: "effect", kind: "enum", T: () => ["octelium.api.main.core.v1.Policy.Spec.Rule.Effect", Policy_Spec_Rule_Effect] },
-            { no: 4, name: "priority", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+            { no: 4, name: "priority", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 5, name: "action", kind: "message", T: () => Policy_Spec_Rule_Action }
         ]);
     }
     create(value?: PartialMessage<Policy_Spec_Rule>): Policy_Spec_Rule {
@@ -38188,6 +38364,9 @@ class Policy_Spec_Rule$Type extends MessageType<Policy_Spec_Rule> {
                 case /* int32 priority */ 4:
                     message.priority = reader.int32();
                     break;
+                case /* octelium.api.main.core.v1.Policy.Spec.Rule.Action action */ 5:
+                    message.action = Policy_Spec_Rule_Action.internalBinaryRead(reader, reader.uint32(), options, message.action);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -38212,6 +38391,9 @@ class Policy_Spec_Rule$Type extends MessageType<Policy_Spec_Rule> {
         /* int32 priority = 4; */
         if (message.priority !== 0)
             writer.tag(4, WireType.Varint).int32(message.priority);
+        /* octelium.api.main.core.v1.Policy.Spec.Rule.Action action = 5; */
+        if (message.action)
+            Policy_Spec_Rule_Action.internalBinaryWrite(message.action, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -38222,6 +38404,118 @@ class Policy_Spec_Rule$Type extends MessageType<Policy_Spec_Rule> {
  * @generated MessageType for protobuf message octelium.api.main.core.v1.Policy.Spec.Rule
  */
 export const Policy_Spec_Rule = new Policy_Spec_Rule$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Policy_Spec_Rule_Action$Type extends MessageType<Policy_Spec_Rule_Action> {
+    constructor() {
+        super("octelium.api.main.core.v1.Policy.Spec.Rule.Action", [
+            { no: 1, name: "stepUp", kind: "message", oneof: "type", T: () => Policy_Spec_Rule_Action_StepUp }
+        ]);
+    }
+    create(value?: PartialMessage<Policy_Spec_Rule_Action>): Policy_Spec_Rule_Action {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Policy_Spec_Rule_Action>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Policy_Spec_Rule_Action): Policy_Spec_Rule_Action {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp stepUp */ 1:
+                    message.type = {
+                        oneofKind: "stepUp",
+                        stepUp: Policy_Spec_Rule_Action_StepUp.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).stepUp)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Policy_Spec_Rule_Action, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp stepUp = 1; */
+        if (message.type.oneofKind === "stepUp")
+            Policy_Spec_Rule_Action_StepUp.internalBinaryWrite(message.type.stepUp, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Policy.Spec.Rule.Action
+ */
+export const Policy_Spec_Rule_Action = new Policy_Spec_Rule_Action$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Policy_Spec_Rule_Action_StepUp$Type extends MessageType<Policy_Spec_Rule_Action_StepUp> {
+    constructor() {
+        super("octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp", [
+            { no: 1, name: "types", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.core.v1.Authenticator.Status.Type", Authenticator_Status_Type] },
+            { no: 2, name: "maxAge", kind: "message", T: () => Duration }
+        ]);
+    }
+    create(value?: PartialMessage<Policy_Spec_Rule_Action_StepUp>): Policy_Spec_Rule_Action_StepUp {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.types = [];
+        if (value !== undefined)
+            reflectionMergePartial<Policy_Spec_Rule_Action_StepUp>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Policy_Spec_Rule_Action_StepUp): Policy_Spec_Rule_Action_StepUp {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* repeated octelium.api.main.core.v1.Authenticator.Status.Type types */ 1:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.types.push(reader.int32());
+                    else
+                        message.types.push(reader.int32());
+                    break;
+                case /* octelium.api.main.meta.v1.Duration maxAge */ 2:
+                    message.maxAge = Duration.internalBinaryRead(reader, reader.uint32(), options, message.maxAge);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Policy_Spec_Rule_Action_StepUp, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* repeated octelium.api.main.core.v1.Authenticator.Status.Type types = 1; */
+        if (message.types.length) {
+            writer.tag(1, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.types.length; i++)
+                writer.int32(message.types[i]);
+            writer.join();
+        }
+        /* octelium.api.main.meta.v1.Duration maxAge = 2; */
+        if (message.maxAge)
+            Duration.internalBinaryWrite(message.maxAge, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp
+ */
+export const Policy_Spec_Rule_Action_StepUp = new Policy_Spec_Rule_Action_StepUp$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Policy_Spec_EnforcementRule$Type extends MessageType<Policy_Spec_EnforcementRule> {
     constructor() {
@@ -42386,7 +42680,8 @@ class AccessLog_Entry_Common_Reason_Details_PolicyMatch$Type extends MessageType
             { no: 1, name: "policy", kind: "message", oneof: "type", T: () => AccessLog_Entry_Common_Reason_Details_PolicyMatch_Policy },
             { no: 2, name: "inlinePolicy", kind: "message", oneof: "type", T: () => AccessLog_Entry_Common_Reason_Details_PolicyMatch_InlinePolicy },
             { no: 3, name: "ruleName", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 4, name: "priority", kind: "scalar", T: 5 /*ScalarType.INT32*/ }
+            { no: 4, name: "priority", kind: "scalar", T: 5 /*ScalarType.INT32*/ },
+            { no: 5, name: "stepUp", kind: "message", T: () => Policy_Spec_Rule_Action_StepUp }
         ]);
     }
     create(value?: PartialMessage<AccessLog_Entry_Common_Reason_Details_PolicyMatch>): AccessLog_Entry_Common_Reason_Details_PolicyMatch {
@@ -42421,6 +42716,9 @@ class AccessLog_Entry_Common_Reason_Details_PolicyMatch$Type extends MessageType
                 case /* int32 priority */ 4:
                     message.priority = reader.int32();
                     break;
+                case /* octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp stepUp */ 5:
+                    message.stepUp = Policy_Spec_Rule_Action_StepUp.internalBinaryRead(reader, reader.uint32(), options, message.stepUp);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -42445,6 +42743,9 @@ class AccessLog_Entry_Common_Reason_Details_PolicyMatch$Type extends MessageType
         /* int32 priority = 4; */
         if (message.priority !== 0)
             writer.tag(4, WireType.Varint).int32(message.priority);
+        /* octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp stepUp = 5; */
+        if (message.stepUp)
+            Policy_Spec_Rule_Action_StepUp.internalBinaryWrite(message.stepUp, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -46609,11 +46910,13 @@ export const ClusterConfig_Spec_Authentication_Geolocation_MMDB_Upstream_Auth_Qu
 class ClusterConfig_Spec_Authentication_Login$Type extends MessageType<ClusterConfig_Spec_Authentication_Login> {
     constructor() {
         super("octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login", [
-            { no: 1, name: "icon", kind: "message", T: () => ClusterConfig_Spec_Authentication_Login_Icon }
+            { no: 1, name: "icon", kind: "message", T: () => ClusterConfig_Spec_Authentication_Login_Icon },
+            { no: 2, name: "defaultService", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<ClusterConfig_Spec_Authentication_Login>): ClusterConfig_Spec_Authentication_Login {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.defaultService = "";
         if (value !== undefined)
             reflectionMergePartial<ClusterConfig_Spec_Authentication_Login>(this, message, value);
         return message;
@@ -46625,6 +46928,9 @@ class ClusterConfig_Spec_Authentication_Login$Type extends MessageType<ClusterCo
             switch (fieldNo) {
                 case /* octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon icon */ 1:
                     message.icon = ClusterConfig_Spec_Authentication_Login_Icon.internalBinaryRead(reader, reader.uint32(), options, message.icon);
+                    break;
+                case /* string defaultService */ 2:
+                    message.defaultService = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -46641,6 +46947,9 @@ class ClusterConfig_Spec_Authentication_Login$Type extends MessageType<ClusterCo
         /* octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon icon = 1; */
         if (message.icon)
             ClusterConfig_Spec_Authentication_Login_Icon.internalBinaryWrite(message.icon, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string defaultService = 2; */
+        if (message.defaultService !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.defaultService);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

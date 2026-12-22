@@ -6927,7 +6927,8 @@ export interface DeviceManager_Spec_SentinelOne {
     /**
      * AgentFilters is a map of additional agent listing filters (e.g.
      * `isDecommissioned: "false"`). The keys used for scoping and paging
-     * (i.e. `siteIds`, `accountIds`, `cursor`, `limit`) are not allowed.
+     * (i.e. `siteIds`, `accountIds`, `cursor`, `limit`, `skip`,
+     * `skipCount`, `countOnly`) are not allowed.
      *
      * @generated from protobuf field: map<string, string> agentFilters = 5
      */
@@ -7200,7 +7201,9 @@ export interface DeviceManager_Spec_Polling {
      */
     staleAfter?: Duration;
     /**
-     * IsDisabled disables the periodic collection.
+     * IsDisabled disables the periodic collection. The Bindings of the
+     * DeviceManager are SUSPENDED, their posture is removed, and the
+     * DeviceManager is skipped when new Devices are bound.
      *
      * @generated from protobuf field: bool isDisabled = 4
      */

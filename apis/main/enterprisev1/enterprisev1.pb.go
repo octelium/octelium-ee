@@ -22381,7 +22381,8 @@ type DeviceManager_Spec_SentinelOne struct {
 	AccountIDs []string `protobuf:"bytes,4,rep,name=accountIDs,proto3" json:"accountIDs,omitempty"`
 	// AgentFilters is a map of additional agent listing filters (e.g.
 	// `isDecommissioned: "false"`). The keys used for scoping and paging
-	// (i.e. `siteIds`, `accountIds`, `cursor`, `limit`) are not allowed.
+	// (i.e. `siteIds`, `accountIds`, `cursor`, `limit`, `skip`,
+	// `skipCount`, `countOnly`) are not allowed.
 	AgentFilters  map[string]string `protobuf:"bytes,5,rep,name=agentFilters,proto3" json:"agentFilters,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -22918,7 +22919,9 @@ type DeviceManager_Spec_Polling struct {
 	// Devices or to refresh their posture. It must be longer than the
 	// polling interval.
 	StaleAfter *metav1.Duration `protobuf:"bytes,3,opt,name=staleAfter,proto3" json:"staleAfter,omitempty"`
-	// IsDisabled disables the periodic collection.
+	// IsDisabled disables the periodic collection. The Bindings of the
+	// DeviceManager are SUSPENDED, their posture is removed, and the
+	// DeviceManager is skipped when new Devices are bound.
 	IsDisabled bool `protobuf:"varint,4,opt,name=isDisabled,proto3" json:"isDisabled,omitempty"`
 	// MaxObservationAge is the maximum age of the provider's own last
 	// observation of a device (e.g. its agent's last check-in) after which

@@ -594,19 +594,90 @@ func (c *ActionController) requireReauthentication(ctx context.Context,
 	startedAt := itm.Status.StartedAt.AsTime()
 
 	var errs []error
+	var skipped int
 	for _, sess := range sessions {
-		if sess.Status.AuthenticatorAction == corev1.Session_Status_AUTHENTICATION_REQUIRED ||
-			hasReauthenticated(sess, startedAt) {
+		if hasAuthenticatorRequirement(sess) || hasReauthenticated(sess, startedAt) {
+			continue
+		}
+
+		if !canReauthenticate(sess, authList.Items) {
+			skipped++
 			continue
 		}
 
 		sess.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATION_REQUIRED
+		sess.Status.AuthenticatorRequirement = &corev1.Session_Status_AuthenticatorRequirement{
+			OwnerRef:  getOwnerRef(itm),
+			CreatedAt: pbutils.Now(),
+		}
 		if _, err := c.octeliumC.CoreC().UpdateSession(ctx, sess); err != nil && !grpcerr.IsNotFound(err) {
 			errs = append(errs, err)
 		}
 	}
 
-	return errors.Join(errs...)
+	if len(errs) > 0 {
+		return errors.Join(errs...)
+	}
+
+	switch {
+	case skipped == 0:
+		return nil
+	case itm.Spec.EntityRef.GetKind() == ucorev1.KindSession:
+		return errFailed("The Session cannot use any of the Authenticators of the User")
+	default:
+		return errFailed("%d of %d Sessions were not changed since they cannot use any of the Authenticators of the User",
+			skipped, len(sessions))
+	}
+}
+
+func hasAuthenticatorRequirement(sess *corev1.Session) bool {
+	return sess.Status.AuthenticatorAction == corev1.Session_Status_AUTHENTICATION_REQUIRED &&
+		sess.Status.AuthenticatorRequirement != nil
+}
+
+func canReauthenticate(sess *corev1.Session, authenticators []*corev1.Authenticator) bool {
+	initialInfo := sess.Status.InitialAuthentication.GetInfo()
+	if initialInfo.GetType() == corev1.Session_Status_Authentication_Info_INTERNAL {
+		return false
+	}
+
+	requiredRef := sess.Status.RequiredAuthenticatorRef
+	if requiredRef == nil && initialInfo.GetAuthenticator().GetType() == corev1.Authenticator_Status_FIDO {
+		requiredRef = initialInfo.GetAuthenticator().AuthenticatorRef
+	}
+
+	return slices.ContainsFunc(authenticators, func(authn *corev1.Authenticator) bool {
+		if !authn.Status.IsRegistered || authn.Spec.State != corev1.Authenticator_Spec_ACTIVE {
+			return false
+		}
+
+		if requiredRef != nil && requiredRef.Uid != authn.Metadata.Uid {
+			return false
+		}
+
+		isClient := sess.Status.Type == corev1.Session_Status_CLIENT
+
+		switch authn.Status.Type {
+		case corev1.Authenticator_Status_TOTP:
+			return isClient || sess.Status.IsBrowser
+		case corev1.Authenticator_Status_FIDO:
+			return !isClient && sess.Status.IsBrowser
+		case corev1.Authenticator_Status_TPM:
+			return isClient && sess.Status.DeviceRef != nil &&
+				sess.Status.DeviceRef.Uid == authn.Status.DeviceRef.GetUid()
+		default:
+			return false
+		}
+	})
+}
+
+func getOwnerRef(itm *riskv1.ResponseAction) *metav1.ObjectReference {
+	return &metav1.ObjectReference{
+		ApiVersion: uriskv1.APIVersion,
+		Kind:       uriskv1.KindResponseAction,
+		Uid:        itm.Metadata.Uid,
+		Name:       itm.Metadata.Name,
+	}
 }
 
 func getPolicyTriggerExpiry(pt *corev1.PolicyTrigger) *timestamppb.Timestamp {
@@ -698,12 +769,7 @@ func (c *ActionController) buildPolicyTrigger(ctx context.Context,
 		},
 		Spec: &corev1.PolicyTrigger_Spec{},
 		Status: &corev1.PolicyTrigger_Status{
-			OwnerRef: &metav1.ObjectReference{
-				ApiVersion: uriskv1.APIVersion,
-				Kind:       uriskv1.KindResponseAction,
-				Uid:        itm.Metadata.Uid,
-				Name:       itm.Metadata.Name,
-			},
+			OwnerRef: getOwnerRef(itm),
 			PreCondition: &corev1.PolicyTrigger_Status_PreCondition{
 				Type: &corev1.PolicyTrigger_Status_PreCondition_All_{
 					All: &corev1.PolicyTrigger_Status_PreCondition_All{

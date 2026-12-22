@@ -629,7 +629,7 @@
                 },
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled disables the periodic collection."
+                    "description": "IsDisabled disables the periodic collection. The Bindings of the DeviceManager are SUSPENDED, their posture is removed, and the DeviceManager is skipped when new Devices are bound."
                 },
                 "maxObservationAge": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
@@ -706,7 +706,7 @@
                         "type": "string"
                     },
                     "type": "object",
-                    "description": "AgentFilters is a map of additional agent listing filters (e.g. `isDecommissioned: \"false\"`). The keys used for scoping and paging (i.e. `siteIds`, `accountIds`, `cursor`, `limit`) are not allowed."
+                    "description": "AgentFilters is a map of additional agent listing filters (e.g. `isDecommissioned: \"false\"`). The keys used for scoping and paging (i.e. `siteIds`, `accountIds`, `cursor`, `limit`, `skip`, `skipCount`, `countOnly`) are not allowed."
                 }
             },
             "additionalProperties": false,
