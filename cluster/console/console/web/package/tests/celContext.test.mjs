@@ -21,6 +21,7 @@ const variables = {
   volumeSnapshotClass: ["template", "workspace"],
   volumeStorageClass: ["volume"],
   notification: ["event"],
+  notificationPayload: ["event"],
   responsePolicy: ["detection", "session", "user"],
   detectionRule: ["accessLog", "auditLog", "authenticationLog"],
   collectorExporter: ["accessLog", "auditLog", "authenticationLog", "componentLog"],
@@ -131,6 +132,7 @@ describe("CEL contexts", () => {
       ["workspaceStorageClass", "ctx.workspace.spec.", "isEphemeral"],
       ["volumeSnapshotClass", "ctx.template.spec.", "image"],
       ["volumeStorageClass", "ctx.volume.spec.", "accessMode"],
+      ["notificationPayload", "ctx.event.data.", "resourceRef"],
     ]) {
       assert.ok((await labels(context, expression)).includes(label), `${context}: ${expression}${label}`);
     }

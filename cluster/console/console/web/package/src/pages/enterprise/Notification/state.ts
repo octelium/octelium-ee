@@ -106,9 +106,21 @@ export const getAuthLabel = (
     .with("custom", () => "Custom header")
     .otherwise(() => undefined);
 
+export const getPayloadKind = (
+  payload?: EnterpriseP.Notification_Spec_Webhook_Payload,
+) =>
+  match(payload?.type)
+    .with({ oneofKind: "eval" }, () => "custom" as const)
+    .with({ oneofKind: "mode", mode: PayloadMode.THIN }, () => "thin" as const)
+    .otherwise(() => "full" as const);
+
 export const getPayloadLabel = (
-  mode?: EnterpriseP.Notification_Spec_Webhook_Payload_Mode,
-) => (mode === PayloadMode.THIN ? "Thin" : "Full");
+  payload?: EnterpriseP.Notification_Spec_Webhook_Payload,
+) =>
+  match(getPayloadKind(payload))
+    .with("custom", () => "Custom")
+    .with("thin", () => "Thin")
+    .otherwise(() => "Full");
 
 export const getNotificationPresentation = (item: EnterpriseP.Notification) => {
   const webhook = getWebhook(item);
@@ -123,7 +135,7 @@ export const getNotificationPresentation = (item: EnterpriseP.Notification) => {
     endpointID: item.status?.endpointID,
     auth: getAuthLabel(webhook?.auth),
     hasHMAC: !!webhook?.signature?.hmac,
-    payload: getPayloadLabel(webhook?.payload?.mode),
+    payload: getPayloadLabel(webhook?.payload),
   };
 };
 

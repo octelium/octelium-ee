@@ -29,6 +29,7 @@ export type CELContext =
   | "volumeSnapshotClass"
   | "volumeStorageClass"
   | "notification"
+  | "notificationPayload"
   | "responsePolicy"
   | "detectionRule"
   | "collectorExporter";
@@ -658,6 +659,42 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       {
         title: "Production Services",
         expr: 'ctx.event.subject.endsWith(".production")',
+      },
+    ],
+  },
+  notificationPayload: {
+    schema: inputSchema(
+      "Ctx is the input of the custom payload of the Notification. The result must be a map.",
+      {
+        event: {
+          ...notificationEvent,
+          description:
+            "Event is the full CloudEvent. The data of the test and events_dropped events has no resource.",
+        },
+      },
+      [],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "Text message",
+        expr: '{\n  "text": ctx.event.type + " " + ctx.event.subject\n}',
+      },
+      {
+        title: "Flat fields",
+        expr: '{\n  "id": ctx.event.id,\n  "type": ctx.event.type,\n  "resource": ctx.event.subject,\n  "time": ctx.event.time\n}',
+      },
+      {
+        title: "User that made the change",
+        expr: '{\n  "text": ctx.event.subject,\n  "user": has(ctx.event.data.actor) && has(ctx.event.data.actor.userRef)\n    ? ctx.event.data.actor.userRef.name\n    : "cluster"\n}',
+      },
+      {
+        title: "Changed fields",
+        expr: '{\n  "resource": ctx.event.subject,\n  "changes": has(ctx.event.data.changedPaths) ? ctx.event.data.changedPaths : []\n}',
+      },
+      {
+        title: "Different payload for deletions",
+        expr: 'ctx.event.type.endsWith(".deleted")\n  ? {"action": "close", "alias": ctx.event.subject}\n  : {"action": "create", "alias": ctx.event.subject, "message": ctx.event.type}',
       },
     ],
   },

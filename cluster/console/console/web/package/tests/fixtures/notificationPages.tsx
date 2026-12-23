@@ -120,7 +120,10 @@ const notifications: Record<string, EnterpriseP.Notification> = {
         webhook: EnterpriseP.Notification_Spec_Webhook.create({
           url: "https://audit.example.net/events",
           payload: {
-            mode: EnterpriseP.Notification_Spec_Webhook_Payload_Mode.THIN,
+            type: {
+              oneofKind: "mode",
+              mode: EnterpriseP.Notification_Spec_Webhook_Payload_Mode.THIN,
+            },
           },
         }),
       },
@@ -142,6 +145,25 @@ const notifications: Record<string, EnterpriseP.Notification> = {
       },
     },
     { state: State.FAILING, message: "HTTP 503" },
+  ),
+  "chat-custom": notification(
+    "chat-custom",
+    {
+      filter: Filter.fromJson({ matchAny: true }),
+      type: {
+        oneofKind: "webhook",
+        webhook: EnterpriseP.Notification_Spec_Webhook.create({
+          url: "https://chat.example.com/hook",
+          payload: {
+            type: {
+              oneofKind: "eval",
+              eval: '{"text": ctx.event.data.object.metadata.name}',
+            },
+          },
+        }),
+      },
+    },
+    { state: State.ACTIVE },
   ),
   paused: notification(
     "paused",
@@ -315,6 +337,24 @@ const deliveries = [
   ),
 ];
 
+const PAYLOAD_ERROR =
+  "Could not evaluate the payload: no such key: object";
+
+const customDeliveries = [
+  delivery("msg_0193f6b1-0011", DeliveryState.FAILED, [], {
+    error: PAYLOAD_ERROR,
+    payload: "",
+  }),
+  delivery(
+    "msg_0193f6b1-0010",
+    DeliveryState.SUCCEEDED,
+    [{ statusCode: 200 }],
+    { payload: '{"text":"my-api.production"}' },
+  ),
+];
+
+const allDeliveries = [...deliveries, ...customDeliveries];
+
 const secrets = ["ops-token", "ops-hmac", "siem-token"].map((name) =>
   EnterpriseP.Secret.create({
     apiVersion: "enterprise/v1",
@@ -347,7 +387,11 @@ const handlers: Record<string, (request: any) => unknown> = {
     EnterpriseP.GetNotificationSummaryResponse.create(),
   listNotificationDelivery: (request) => {
     const states: number[] = request?.states ?? [];
-    const items = deliveries.filter(
+    const items = (
+      request?.notificationRef?.name === "chat-custom"
+        ? customDeliveries
+        : deliveries
+    ).filter(
       (item) => states.length === 0 || states.includes(item.state),
     );
     const start = request?.cursor
@@ -360,19 +404,27 @@ const handlers: Record<string, (request: any) => unknown> = {
     });
   },
   getNotificationDelivery: (request) =>
-    deliveries.find((item) => item.id === request?.id),
+    allDeliveries.find((item) => item.id === request?.id),
   redeliverNotificationDelivery: (request) => {
-    const item = deliveries.find((entry) => entry.id === request?.id);
+    const item = allDeliveries.find((entry) => entry.id === request?.id);
+    if (item?.error && !params.get("fixed")) return item;
     return item
       ? EnterpriseP.NotificationDelivery.create({
           ...item,
           state: DeliveryState.PENDING,
           nextAttemptAt: Timestamp.now(),
+          error: "",
         })
       : undefined;
   },
   testNotification: (request) =>
-    request?.notificationRef?.name === "siem"
+    request?.notificationRef?.name === "chat-custom"
+      ? delivery("msg_test-payload", DeliveryState.FAILED, [], {
+          isTest: true,
+          error: PAYLOAD_ERROR,
+          payload: "",
+        })
+      : request?.notificationRef?.name === "siem"
       ? delivery("msg_test-failed", DeliveryState.FAILED, [
           {
             statusCode: 0,

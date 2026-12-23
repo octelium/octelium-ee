@@ -81,6 +81,14 @@ export const formatMilliseconds = (attempt?: Attempt) => {
     : `${seconds.toFixed(seconds < 10 ? 2 : 1)} s`;
 };
 
+export const getPayloadTitle = (payload: string) => {
+  try {
+    return JSON.parse(payload)?.specversion ? "CloudEvent" : "JSON body";
+  } catch {
+    return "Body";
+  }
+};
+
 export const prettyPayload = (payload: string) => {
   try {
     return JSON.stringify(JSON.parse(payload), null, 2);
@@ -159,10 +167,18 @@ const useRedeliver = (delivery?: Delivery) => {
         })
       ).response,
     onSuccess: (response) => {
-      notifications.show({
-        color: "green",
-        message: "The delivery is queued again",
-      });
+      notifications.show(
+        response.error
+          ? {
+              color: "red",
+              title: "The delivery failed again",
+              message: response.error,
+            }
+          : {
+              color: "green",
+              message: "The delivery is queued again",
+            },
+      );
       queryClient.setQueryData(
         ["enterprise.notification.delivery", response.id],
         response,
@@ -263,6 +279,21 @@ const DeliveryDetails = (props: { delivery: Delivery }) => {
         </div>
       </Panel>
 
+      {delivery.error && (
+        <div
+          role="alert"
+          className="flex min-w-0 flex-col gap-1 rounded-xl border border-red-200 bg-red-50 px-3 py-2.5 text-xs leading-5 text-red-700"
+        >
+          <span className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+            {delivery.error}
+          </span>
+          <span className="text-slate-700">
+            Nothing was sent. Fix the payload expression of the Notification,
+            then redeliver to evaluate it again.
+          </span>
+        </div>
+      )}
+
       <Panel title="Attempts">
         {attempts.length > 0 ? (
           <HistoryList
@@ -323,7 +354,9 @@ const DeliveryDetails = (props: { delivery: Delivery }) => {
           <>
             <Code
               value={value}
-              label={view === "pretty" ? "CloudEvent" : "Signed body"}
+              label={
+                view === "pretty" ? getPayloadTitle(payload) : "Signed body"
+              }
             />
             <span className="text-micro leading-4 text-slate-500">
               {view === "raw"
@@ -334,7 +367,11 @@ const DeliveryDetails = (props: { delivery: Delivery }) => {
         ) : query.isLoading ? (
           <Loader size="sm" />
         ) : (
-          <MutedValue>The payload is no longer available.</MutedValue>
+          <MutedValue>
+            {delivery.error
+              ? "The payload could not be evaluated."
+              : "The payload is no longer available."}
+          </MutedValue>
         )}
       </Panel>
     </div>
@@ -437,6 +474,7 @@ const DeliveryRow = (props: { delivery: Delivery; onOpen: () => void }) => {
           {attempt && (
             <span className="tabular-nums">{getAttemptLabel(attempt)}</span>
           )}
+          {delivery.error && <span>Payload error</span>}
           <span className="tabular-nums">
             {delivery.attemptCount}{" "}
             {delivery.attemptCount === 1 ? "attempt" : "attempts"}

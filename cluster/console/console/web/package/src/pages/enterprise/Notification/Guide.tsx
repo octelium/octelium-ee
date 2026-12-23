@@ -418,6 +418,7 @@ const Guide = (props: {
     state === State.ERROR;
   const delivered = !!summary?.lastSuccessAt;
   const hasHMAC = p.hasHMAC;
+  const isCustom = p.payload === "Custom";
 
   const steps: Step[] = [
     {
@@ -443,8 +444,12 @@ const Guide = (props: {
         <>
           <P>
             Octelium sends one <Code>POST</Code> per event with a{" "}
-            <Code>application/cloudevents+json; charset=utf-8</Code> body and
-            the <Code>Octelium-Notification/1.0</Code> user agent. Read the raw
+            <Code>
+              {isCustom
+                ? "application/json"
+                : "application/cloudevents+json; charset=utf-8"}
+            </Code>{" "}
+            body and the <Code>Octelium-Notification/1.0</Code> user agent. Read the raw
             body before parsing it: the signatures cover the exact bytes.
           </P>
           <Table
@@ -598,9 +603,11 @@ const Guide = (props: {
             </Code>
             , and the subject is{" "}
             <Code>&lt;apiVersion&gt;/&lt;Kind&gt;/&lt;name&gt;</Code>.{" "}
-            {p.payload === "Thin"
-              ? "With the thin payload, the events carry the references, the actor and the changed fields, without the objects."
-              : "With the full payload, the events also carry the object and, for updates, the previous object. Secrets only carry their metadata."}
+            {isCustom
+              ? "The custom payload is evaluated against the full event below, as ctx.event, and only its result is sent."
+              : p.payload === "Thin"
+                ? "With the thin payload, the events carry the references, the actor and the changed fields, without the objects."
+                : "With the full payload, the events also carry the object and, for updates, the previous object. Secrets only carry their metadata."}
           </P>
           <CodeBlock
             code={SAMPLE_EVENT}
@@ -647,24 +654,41 @@ const Guide = (props: {
             process it in the background. Slow answers time out and are retried.
           </Bullet>
           <Bullet>
-            Deduplicate by <Code>webhook-id</Code>, or by the event{" "}
-            <Code>id</Code>, and keep the IDs for at least 4 days: a retry or a
-            redelivery sends the same event again.
+            Deduplicate by <Code>webhook-id</Code>
+            {!isCustom && (
+              <>
+                , or by the event <Code>id</Code>
+              </>
+            )}
+            , and keep the IDs for at least 4 days: a retry or a redelivery
+            sends the same event again.
           </Bullet>
           <Bullet>
-            Do not rely on the order of the deliveries. Compare the{" "}
+            Do not rely on the order of the deliveries.{" "}
+            {isCustom ? "Send and compare" : "Compare"} the{" "}
             <Code>resourceVersion</Code> of the references when it matters.
           </Bullet>
           <Bullet>
             Handle{" "}
             <Code>com.octelium.enterprise.v1.Notification.events_dropped</Code>:
             it reports the events that could not be queued, with their count and
-            reason. It is delivered whatever the filter.
+            reason. It is delivered whatever the filter
+            {isCustom && ", and uses your payload expression too"}.
           </Bullet>
           <Bullet>
-            Events larger than 256 KiB lose their previous object, then their
-            object, and are marked with <Code>data.isTruncated</Code>. Read the
-            resource from the API when you need all of it.
+            {isCustom ? (
+              <>
+                A delivery fails without a request when the expression cannot be
+                evaluated or its result is larger than 256 KiB. Fix the
+                expression, then redeliver it from the Deliveries tab.
+              </>
+            ) : (
+              <>
+                Events larger than 256 KiB lose their previous object, then
+                their object, and are marked with <Code>data.isTruncated</Code>.
+                Read the resource from the API when you need all of it.
+              </>
+            )}
           </Bullet>
         </Bullets>
       ),
@@ -687,7 +711,8 @@ const Guide = (props: {
                 Receive and verify the webhooks
               </h2>
               <div className="mt-1 max-w-2xl text-body leading-6 text-slate-600">
-                Octelium sends a signed CloudEvent to your endpoint for every
+                Octelium sends a signed {isCustom ? "request" : "CloudEvent"} to
+                your endpoint for every
                 matching change of your Cluster's resources. Verify each request
                 with the Cluster's public keys, answer quickly, and process the
                 events idempotently.
@@ -751,7 +776,9 @@ const Guide = (props: {
               },
               {
                 icon: <Send size={15} className="text-slate-600" />,
-                title: "Octelium POSTs a CloudEvent",
+                title: isCustom
+                  ? "Octelium POSTs your payload"
+                  : "Octelium POSTs a CloudEvent",
                 caption:
                   "Signed with Ed25519, and retried with backoff for about 3 days.",
               },

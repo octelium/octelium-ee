@@ -259,6 +259,12 @@ func TestNotificationValidation(t *testing.T) {
 		return ret
 	}
 
+	evalPayload := func(exp string) *enterprisev1.Notification_Spec_Webhook_Payload {
+		return &enterprisev1.Notification_Spec_Webhook_Payload{
+			Type: &enterprisev1.Notification_Spec_Webhook_Payload_Eval{Eval: exp},
+		}
+	}
+
 	withDelivery := func(delivery *enterprisev1.Notification_Spec_Delivery) *enterprisev1.Notification_Spec {
 		ret := tstNotificationSpec("https://example.com", resourceFilter)
 		ret.Delivery = delivery
@@ -430,7 +436,49 @@ func TestNotificationValidation(t *testing.T) {
 			}
 		})},
 		{name: "InvalidPayloadMode", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
-			w.Payload = &enterprisev1.Notification_Spec_Webhook_Payload{Mode: 100}
+			w.Payload = &enterprisev1.Notification_Spec_Webhook_Payload{
+				Type: &enterprisev1.Notification_Spec_Webhook_Payload_Mode_{Mode: 100},
+			}
+		})},
+		{name: "ThinPayload", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = &enterprisev1.Notification_Spec_Webhook_Payload{
+				Type: &enterprisev1.Notification_Spec_Webhook_Payload_Mode_{
+					Mode: enterprisev1.Notification_Spec_Webhook_Payload_THIN,
+				},
+			}
+		}), valid: true},
+		{name: "EmptyPayload", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = &enterprisev1.Notification_Spec_Webhook_Payload{}
+		}), valid: true},
+		{name: "PayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload("{\n  \"text\": ctx.event.subject, // subject\n  \"n\": 1\n} // end")
+		}), valid: true},
+		{name: "PayloadEvalDyn", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`ctx.event.data`)
+		}), valid: true},
+		{name: "PayloadEvalConditional", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`ctx.event.type.endsWith(".deleted") ? {"a": 1} : {"b": 2}`)
+		}), valid: true},
+		{name: "EmptyPayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(" ")
+		})},
+		{name: "InvalidPayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`{"text": ctx.event.subject`)
+		})},
+		{name: "UnknownVariablePayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`{"text": event.subject}`)
+		})},
+		{name: "StringPayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`"text"`)
+		})},
+		{name: "ListPayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`[ctx.event]`)
+		})},
+		{name: "UnbalancedPayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`{"a": 1}) || ({"b": 1}`)
+		})},
+		{name: "LongPayloadEval", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Payload = evalPayload(`{"a": "` + strings.Repeat("a", maxNotificationPayloadCELBytes) + `"}`)
 		})},
 		{name: "Headers", spec: withWebhook("https://example.com", func(w *enterprisev1.Notification_Spec_Webhook) {
 			w.Headers = []*enterprisev1.Notification_Spec_Webhook_Header{{Key: "X-Team", Value: "platform"}}

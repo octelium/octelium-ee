@@ -90,6 +90,7 @@ func toDeliveryPB(n *enterprisev1.Notification, d *delivery, lastAttempt *attemp
 		IsTest:       d.isTest,
 		CreatedAt:    pbutils.Timestamp(d.createdAt),
 		AttemptCount: d.attemptCount,
+		Error:        d.err,
 		Events: []*enterprisev1.NotificationDelivery_Event{
 			{
 				Id:      d.eventID,
@@ -149,7 +150,10 @@ func (s *srvMain) TestNotification(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	d := newDelivery(n.uid(), info, payload, true, now)
+	d, err := s.s.newSystemDelivery(ctx, n, info, payload, true, now)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
 	d.nextAttemptAt = time.Time{}
 
 	if err := s.s.withTx(ctx, func(tx *sql.Tx) error {
@@ -157,6 +161,10 @@ func (s *srvMain) TestNotification(ctx context.Context,
 		return err
 	}); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	if d.err != "" {
+		return toDeliveryPB(n.n, d, nil), nil
 	}
 
 	a, err := s.s.attemptDelivery(context.WithoutCancel(ctx), n, d)
@@ -310,13 +318,29 @@ func (s *srvMain) RedeliverNotificationDelivery(ctx context.Context,
 		return nil, grpcutils.InvalidArg("The delivery id must be set")
 	}
 
+	d, err := getDelivery(ctx, s.s.db, req.Id)
+	if err != nil {
+		if errors.Is(err, errDeliveryNotFound) {
+			return nil, grpcutils.NotFound("Delivery not found")
+		}
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	n := s.s.getNotification(d.notificationUID)
+	if d.err != "" {
+		n, err = s.s.resolveNotification(ctx, &metav1.ObjectReference{Uid: d.notificationUID}, true)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	if err := s.s.withTx(ctx, func(tx *sql.Tx) error {
 		d, err := getDelivery(ctx, tx, req.Id)
 		if err != nil {
 			return err
 		}
 
-		if s.s.getNotification(d.notificationUID) == nil {
+		if n == nil {
 			return errDeliveryNotFound
 		}
 
@@ -327,6 +351,15 @@ func (s *srvMain) RedeliverNotificationDelivery(ctx context.Context,
 		d.state = enterprisev1.NotificationDelivery_PENDING
 		d.nextAttemptAt = s.s.now()
 		d.updatedAt = s.s.now()
+
+		if d.err != "" {
+			if err := s.s.reevaluatePayload(ctx, n, d); err != nil {
+				return err
+			}
+			if err := updateDeliveryPayload(ctx, tx, d); err != nil {
+				return err
+			}
+		}
 
 		return updateDelivery(ctx, tx, d)
 	}); err != nil {

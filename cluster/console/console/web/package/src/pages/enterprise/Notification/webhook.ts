@@ -192,3 +192,16 @@ export const secretNameFor = (name?: string) => {
 };
 
 const SECRET_NAME = /^[a-z][a-z0-9-]{0,38}[a-z0-9]$/;
+
+export const MAX_PAYLOAD_EVAL_BYTES = 8192;
+
+export const DEFAULT_PAYLOAD_EVAL = `{
+  "text": ctx.event.type + " " + ctx.event.subject
+}`;
+
+export const payloadEvalError = (exp: string) => {
+  if (!exp.trim()) return "Write an expression that returns a map";
+  if (new TextEncoder().encode(exp).length > MAX_PAYLOAD_EVAL_BYTES)
+    return "Use 8 KiB at most";
+  return undefined;
+};

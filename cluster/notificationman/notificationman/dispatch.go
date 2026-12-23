@@ -521,7 +521,11 @@ func (s *Server) newRequest(ctx context.Context,
 		return nil, err
 	}
 
-	req.Header.Set("Content-Type", contentType)
+	if d.isCustom {
+		req.Header.Set("Content-Type", customContentType)
+	} else {
+		req.Header.Set("Content-Type", contentType)
+	}
 	req.Header.Set("User-Agent", userAgent)
 	req.Header.Set("Webhook-Id", d.id)
 	req.Header.Set("Webhook-Timestamp", strconv.FormatInt(timestamp, 10))

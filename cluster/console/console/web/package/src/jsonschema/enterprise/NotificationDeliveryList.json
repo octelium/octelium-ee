@@ -87,6 +87,10 @@
                     "$ref": "#/definitions/octelium.api.main.enterprise.v1.NotificationDelivery.Attempt",
                     "additionalProperties": false,
                     "description": "LastAttempt is the last attempt, if any."
+                },
+                "error": {
+                    "type": "string",
+                    "description": "Error describes why the payload could not be evaluated, if that is why the delivery FAILED. Such a delivery has no attempts and no payload. Its payload is evaluated again when it is redelivered."
                 }
             },
             "additionalProperties": false,

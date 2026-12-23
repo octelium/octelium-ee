@@ -74,6 +74,7 @@ type resourceEvent struct {
 	actorErr     error
 	changedPaths []string
 
+	event       []byte
 	fullPayload []byte
 	thinPayload []byte
 }
@@ -311,27 +312,25 @@ func (e *resourceEvent) marshal(data *enterprisev1.NotificationEvent_ResourceDat
 	return marshalCloudEvent(&e.eventInfo, e.source, dataBytes)
 }
 
+func (e *resourceEvent) getEvent() ([]byte, error) {
+	if e.event == nil {
+		event, err := e.marshal(e.data)
+		if err != nil {
+			return nil, err
+		}
+		e.event = event
+	}
+
+	return e.event, nil
+}
+
 func (e *resourceEvent) getCELInput() (map[string]any, error) {
-	dataBytes, err := marshalData(e.data)
+	event, err := e.getEvent()
 	if err != nil {
 		return nil, err
 	}
 
-	envelope, err := marshalCloudEvent(&e.eventInfo, e.source, dataBytes)
-	if err != nil {
-		return nil, err
-	}
-
-	eventMap := make(map[string]any)
-	if err := json.Unmarshal(envelope, &eventMap); err != nil {
-		return nil, err
-	}
-
-	return map[string]any{
-		"ctx": map[string]any{
-			"event": eventMap,
-		},
-	}, nil
+	return newCELInput(event)
 }
 
 func newSystemEventInfo(n *enterprisev1.Notification, action string, now time.Time) *eventInfo {

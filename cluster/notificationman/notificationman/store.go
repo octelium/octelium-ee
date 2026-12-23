@@ -34,6 +34,9 @@ type delivery struct {
 	isTest          bool
 	state           enterprisev1.NotificationDelivery_State
 	payload         []byte
+	isCustom        bool
+	event           []byte
+	err             string
 	attemptCount    uint32
 	nextAttemptAt   time.Time
 	createdAt       time.Time
@@ -142,16 +145,17 @@ func deleteCursor(ctx context.Context, q dbQuerier, stream string) error {
 }
 
 const deliveryColumns = `id, notification_uid, event_id, event_type, event_subject, event_time, is_test,
-state, payload, attempt_count, next_attempt_at, created_at, updated_at`
+state, payload, is_custom, event, error, attempt_count, next_attempt_at, created_at, updated_at`
 
 const deliveryInfoColumns = `id, notification_uid, event_id, event_type, event_subject, event_time, is_test,
-state, NULL, attempt_count, next_attempt_at, created_at, updated_at`
+state, NULL, is_custom, NULL, error, attempt_count, next_attempt_at, created_at, updated_at`
 
 func insertDelivery(ctx context.Context, q dbQuerier, d *delivery) (bool, error) {
 	res, err := q.ExecContext(ctx, `INSERT INTO delivery (`+deliveryColumns+`)
-VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
+VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT DO NOTHING`,
 		d.id, d.notificationUID, d.eventID, d.eventType, d.eventSubject, d.eventTime.UTC(), d.isTest,
-		uint8(d.state), d.payload, d.attemptCount, toNullTime(d.nextAttemptAt), d.createdAt.UTC(), d.updatedAt.UTC())
+		uint8(d.state), d.payload, d.isCustom, d.event, d.err,
+		d.attemptCount, toNullTime(d.nextAttemptAt), d.createdAt.UTC(), d.updatedAt.UTC())
 	if err != nil {
 		return false, err
 	}
@@ -169,12 +173,15 @@ func scanDelivery(scan func(dest ...any) error) (*delivery, error) {
 	var state uint8
 	var eventTime, createdAt, updatedAt time.Time
 	var nextAttemptAt sql.NullTime
+	var errStr sql.NullString
 
 	if err := scan(&ret.id, &ret.notificationUID, &ret.eventID, &ret.eventType, &ret.eventSubject, &eventTime,
-		&ret.isTest, &state, &ret.payload, &ret.attemptCount, &nextAttemptAt, &createdAt, &updatedAt); err != nil {
+		&ret.isTest, &state, &ret.payload, &ret.isCustom, &ret.event, &errStr,
+		&ret.attemptCount, &nextAttemptAt, &createdAt, &updatedAt); err != nil {
 		return nil, err
 	}
 
+	ret.err = errStr.String
 	ret.state = enterprisev1.NotificationDelivery_State(state)
 	ret.eventTime = eventTime.UTC()
 	ret.createdAt = createdAt.UTC()
@@ -276,6 +283,13 @@ func updateDelivery(ctx context.Context, q dbQuerier, d *delivery) error {
 	_, err := q.ExecContext(ctx,
 		`UPDATE delivery SET state = ?, attempt_count = ?, next_attempt_at = ?, updated_at = ? WHERE id = ?`,
 		uint8(d.state), d.attemptCount, toNullTime(d.nextAttemptAt), d.updatedAt.UTC(), d.id)
+	return err
+}
+
+func updateDeliveryPayload(ctx context.Context, q dbQuerier, d *delivery) error {
+	_, err := q.ExecContext(ctx,
+		`UPDATE delivery SET payload = ?, is_custom = ?, event = ?, error = ? WHERE id = ?`,
+		d.payload, d.isCustom, d.event, d.err, d.id)
 	return err
 }
 

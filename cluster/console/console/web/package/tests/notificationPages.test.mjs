@@ -424,6 +424,20 @@ describe("Notification filter model", () => {
     const context = celContext.celContexts.notification;
     assert.ok(context.schema.properties.ctx.properties.event.properties.data);
     assert.ok(context.examples.length > 0);
+    const payload = celContext.celContexts.notificationPayload;
+    assert.ok(payload.schema.properties.ctx.properties.event.properties.data);
+    assert.ok(payload.examples.length > 0);
+  });
+
+  it("checks the payload expression", () => {
+    assert.equal(
+      webhook.payloadEvalError(webhook.DEFAULT_PAYLOAD_EVAL),
+      undefined,
+    );
+    assert.ok(webhook.payloadEvalError(" \n"));
+    assert.equal(webhook.payloadEvalError("a".repeat(8192)), undefined);
+    assert.ok(webhook.payloadEvalError("a".repeat(8193)));
+    assert.ok(webhook.payloadEvalError("é".repeat(4097)));
   });
 });
 
@@ -789,6 +803,114 @@ describe("Notification pages", () => {
     assert.equal((await value()).spec.webhook.payload, undefined);
   });
 
+  it("builds a custom payload with a CEL expression", async () => {
+    await loadEdit();
+    await choose("Content", "Custom");
+    const editor = page.getByRole("textbox", { name: "Payload expression" });
+    await editor.waitFor();
+    await page
+      .getByText("Each request is the JSON object that your expression returns.")
+      .waitFor();
+    assert.deepEqual((await value()).spec.webhook.payload, {
+      eval: '{\n  "text": ctx.event.type + " " + ctx.event.subject\n}',
+    });
+
+    await editor.fill("");
+    await page.getByText("Write an expression that returns a map").waitFor();
+    assert.equal(await editor.getAttribute("aria-invalid"), "true");
+
+    await editor.fill('{"id": ctx.event.id}');
+    await page.waitForFunction(
+      () =>
+        window.notification.value.spec.webhook.payload.eval ===
+        '{"id": ctx.event.id}',
+    );
+    assert.equal(await editor.getAttribute("aria-invalid"), "false");
+
+    await choose("Content", "Thin");
+    assert.deepEqual((await value()).spec.webhook.payload, { mode: "THIN" });
+    assert.equal(await editor.count(), 0);
+    await choose("Content", "Custom");
+    assert.deepEqual((await value()).spec.webhook.payload, {
+      eval: '{"id": ctx.event.id}',
+    });
+  });
+
+  it("keeps the saved payload expression", async () => {
+    await loadEdit({ name: "chat-custom" });
+    const editor = page.getByRole("textbox", { name: "Payload expression" });
+    assert.equal(
+      await editor.innerText(),
+      '{"text": ctx.event.data.object.metadata.name}',
+    );
+    await choose("Content", "Full");
+    assert.equal((await value()).spec.webhook.payload, undefined);
+    await choose("Content", "Custom");
+    assert.deepEqual((await value()).spec.webhook.payload, {
+      eval: '{"text": ctx.event.data.object.metadata.name}',
+    });
+  });
+
+  it("shows why a custom payload could not be evaluated", async () => {
+    await loadOverview("chat-custom");
+    await page.getByText("Custom payload", { exact: true }).waitFor();
+    await page.getByText("Custom (CEL expression)").waitFor();
+    await page.getByRole("button", { name: "Send test event" }).click();
+    await page
+      .getByText("Could not evaluate the payload: no such key: object")
+      .waitFor();
+
+    await segment("Overview content", "Deliveries");
+    const row = page.getByRole("button", {
+      name: "Delivery msg_0193f6b1-0011",
+    });
+    await row.getByText("Payload error").waitFor();
+    await row.click();
+    const drawer = page
+      .getByRole("dialog")
+      .filter({ hasText: "msg_0193f6b1-0011" })
+      .last();
+    await drawer
+      .getByRole("alert")
+      .getByText("Could not evaluate the payload: no such key: object")
+      .waitFor();
+    await drawer.getByText("No attempt was made.").waitFor();
+    await drawer.getByText("The payload could not be evaluated.").waitFor();
+    await drawer.getByRole("button", { name: "Redeliver" }).click();
+    await page.getByText("The delivery failed again").waitFor();
+  });
+
+  it("queues a fixed payload again and shows the custom body", async () => {
+    await open("/enterprise/notifications/chat-custom", { fixed: "true" });
+    await segment("Overview content", "Deliveries");
+    await page
+      .getByRole("button", { name: "Delivery msg_0193f6b1-0011" })
+      .click();
+    await page.getByRole("button", { name: "Redeliver" }).click();
+    await page.getByText("The delivery is queued again").waitFor();
+
+    await loadOverview("chat-custom");
+    await segment("Overview content", "Deliveries");
+    await page
+      .getByRole("button", { name: "Delivery msg_0193f6b1-0010" })
+      .click();
+    await page.getByText("JSON body", { exact: true }).waitFor();
+    await page.getByText('"text": "my-api.production"').waitFor();
+  });
+
+  it("guides the receivers of a custom payload", async () => {
+    await loadOverview("chat-custom");
+    await segment("Overview content", "Setup guide");
+    await page.getByText("Octelium POSTs your payload").waitFor();
+    await page
+      .locator("#notification-guide-endpoint")
+      .getByText("application/json", { exact: true })
+      .waitFor();
+    await page
+      .getByText(/evaluated against the full event below, as ctx\.event/)
+      .waitFor();
+  });
+
   it("generates an HMAC secret in the browser and shows it once", async () => {
     await loadEdit();
     await page.getByRole("switch", { name: /HMAC signature/ }).click();
@@ -996,6 +1118,7 @@ describe("Notification pages", () => {
     await ops.getByText("Active").waitFor();
     await page.getByTestId("audit-sink").getByText("Suspended").waitFor();
     await page.getByTestId("audit-sink").getByText("Thin").waitFor();
+    await page.getByTestId("chat-custom").getByText("Custom").waitFor();
     await page
       .getByTestId("audit-sink")
       .getByText("Any core/v1 resource deleted")
@@ -1008,6 +1131,8 @@ describe("Notification pages", () => {
     ["light", 1440, "/enterprise/notifications/ops-webhook/edit"],
     ["dark", 1440, "/enterprise/notifications/ops-webhook/edit"],
     ["light", 390, "/enterprise/notifications/ops-webhook/edit"],
+    ["dark", 1440, "/enterprise/notifications/chat-custom/edit"],
+    ["light", 390, "/enterprise/notifications/chat-custom/edit"],
     ["light", 1440, "/enterprise/notifications/ops-webhook"],
     ["dark", 1440, "/enterprise/notifications/audit-sink"],
     ["light", 390, "/enterprise/notifications/ops-webhook"],

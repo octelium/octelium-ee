@@ -723,7 +723,7 @@
                 "payload": {
                     "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload",
                     "additionalProperties": false,
-                    "description": "Payload sets the content of the events."
+                    "description": "Payload sets the content of the requests."
                 },
                 "headers": {
                     "items": {
@@ -742,7 +742,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Webhook",
-            "description": "Webhook sends the events as CloudEvents over HTTP requests that are signed according to the Standard Webhooks specification"
+            "description": "Webhook sends the events over HTTP requests that are signed according to the Standard Webhooks specification. The events are sent as CloudEvents unless a custom payload is set"
         },
         "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth": {
             "properties": {
@@ -972,12 +972,48 @@
                     "type": "string",
                     "title": "Mode",
                     "description": "Mode is the payload mode"
+                },
+                "eval": {
+                    "type": "string",
+                    "description": "Eval sends a custom JSON body instead of the CloudEvent. It is a CEL expression that is evaluated against the full event (i.e. `ctx.event`) and whose result must be a map (e.g. `{\"text\": ctx.event.type + \" \" + ctx.event.subject}`). It is evaluated once per event, which means that all the attempts of a delivery send the same body. It is also used for the `test` and `events_dropped` events, whose data has no resource objects. If the evaluation fails, nothing is sent and the delivery is FAILED."
                 }
             },
             "additionalProperties": false,
             "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "mode"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "eval"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "mode"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "eval"
+                            ]
+                        }
+                    ]
+                }
+            ],
             "title": "Payload",
-            "description": "Payload sets the content of the events"
+            "description": "Payload sets the content of the requests"
         },
         "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Signature": {
             "properties": {

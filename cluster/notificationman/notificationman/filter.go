@@ -38,6 +38,15 @@ var resourceActions = []string{
 	notificationutils.ActionCreated, notificationutils.ActionUpdated, notificationutils.ActionDeleted,
 }
 
+func (i *filterInput) getCELInput() (map[string]any, error) {
+	if !i.celDone {
+		i.celDone = true
+		i.celInput, i.celErr = i.event.getCELInput()
+	}
+
+	return i.celInput, i.celErr
+}
+
 func compileFilter(f *enterprisev1.Notification_Spec_Filter) *compiledFilter {
 	return &compiledFilter{
 		f: f,
@@ -283,16 +292,12 @@ func (s *Server) matchFilterCondition(ctx context.Context, cond *corev1.Conditio
 		return false, errFilterOPA
 	}
 
-	if !in.celDone {
-		in.celDone = true
-		in.celInput, in.celErr = in.event.getCELInput()
+	input, err := in.getCELInput()
+	if err != nil {
+		return false, err
 	}
 
-	if in.celErr != nil {
-		return false, in.celErr
-	}
-
-	return s.celEngine.EvalCondition(ctx, cond, in.celInput)
+	return s.celEngine.EvalCondition(ctx, cond, input)
 }
 
 func hasOPACondition(cond *corev1.Condition) bool {

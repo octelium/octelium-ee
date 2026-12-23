@@ -1,4 +1,6 @@
 import * as EnterpriseP from "@/apis/enterprisev1/enterprisev1";
+import { looksComplete } from "@/components/Condition/cel";
+import { CELEditor } from "@/components/Condition/Editor";
 import { durationSeconds } from "@/components/ResourceLayout/overview";
 import { onError } from "@/utils";
 import { getClientEnterprise } from "@/utils/client";
@@ -55,11 +57,13 @@ import {
   DEFAULT_MAX_ATTEMPTS,
   DEFAULT_MAX_CONCURRENT_REQUESTS,
   DEFAULT_TIMEOUT_SECONDS,
+  getPayloadKind,
   PayloadMode,
   useEventTypes,
 } from "./state";
 import {
   caPEMError,
+  DEFAULT_PAYLOAD_EVAL,
   generateHMACSecret,
   getURLReach,
   headerNameError,
@@ -69,6 +73,7 @@ import {
   MAX_HEADERS,
   MAX_TIMEOUT_SECONDS,
   MIN_TIMEOUT_SECONDS,
+  payloadEvalError,
   secretNameError,
   secretNameFor,
   usernameError,
@@ -653,15 +658,29 @@ const EventsSection = (props: {
 
 const PayloadSection = (props: { webhook: Webhook; update: Update }) => {
   const { webhook, update } = props;
+  const type = webhook.payload?.type;
+  const exp = type?.oneofKind === "eval" ? type.eval : undefined;
+  const lastExp = React.useRef(DEFAULT_PAYLOAD_EVAL);
+  const error = exp === undefined ? undefined : payloadEvalError(exp);
+  const setEval = (next: string) => {
+    lastExp.current = next;
+    webhook.payload = { type: { oneofKind: "eval", eval: next } };
+    update();
+  };
+
   return (
     <FormSection
       icon={FileJson}
       title="Payload"
-      description="Each request is a CloudEvents 1.0 JSON event."
+      description={
+        exp === undefined
+          ? "Each request is a CloudEvents 1.0 JSON event."
+          : "Each request is the JSON object that your expression returns."
+      }
     >
-      <ChoiceGroup<"full" | "thin">
+      <ChoiceGroup<"full" | "thin" | "custom">
         label="Content"
-        value={webhook.payload?.mode === PayloadMode.THIN ? "thin" : "full"}
+        value={getPayloadKind(webhook.payload)}
         options={[
           {
             value: "full",
@@ -673,13 +692,49 @@ const PayloadSection = (props: { webhook: Webhook; update: Update }) => {
             label: "Thin",
             hint: "The reference, the actor and the changed fields only. Your receiver reads the resource when it needs it.",
           },
+          {
+            value: "custom",
+            label: "Custom",
+            hint: "A JSON object that you build from the event with a CEL expression, for receivers that expect their own schema.",
+          },
         ]}
         onChange={(next) => {
+          if (next === "custom") {
+            setEval(lastExp.current);
+            return;
+          }
+          if (exp !== undefined) lastExp.current = exp;
           webhook.payload =
-            next === "thin" ? { mode: PayloadMode.THIN } : undefined;
+            next === "thin"
+              ? { type: { oneofKind: "mode", mode: PayloadMode.THIN } }
+              : undefined;
           update();
         }}
       />
+      {exp !== undefined && (
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <CELEditor
+            label="Payload expression"
+            context="notificationPayload"
+            invalid={!!error || !looksComplete(exp)}
+            exp={exp}
+            placeholder="Return a map, or type ctx.event. to browse fields"
+            onChange={setEval}
+          />
+          {error && (
+            <span role="alert" className="text-xs text-red-700">
+              {error}
+            </span>
+          )}
+          <p className="text-xs leading-5 text-slate-500">
+            The expression must return a map. Reading a field that the event
+            does not have fails the delivery, so check it with{" "}
+            <code className="font-mono">has()</code> first. The test events and
+            the notices about dropped events use the same expression, and their
+            data has no resource.
+          </p>
+        </div>
+      )}
     </FormSection>
   );
 };

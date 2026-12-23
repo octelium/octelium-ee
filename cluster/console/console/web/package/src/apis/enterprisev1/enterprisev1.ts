@@ -8023,8 +8023,9 @@ export interface Notification_Spec_Delivery_Retry {
     maxAttempts: number;
 }
 /**
- * Webhook sends the events as CloudEvents over HTTP requests that are
- * signed according to the Standard Webhooks specification
+ * Webhook sends the events over HTTP requests that are signed according to
+ * the Standard Webhooks specification. The events are sent as CloudEvents
+ * unless a custom payload is set
  *
  * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook
  */
@@ -8049,7 +8050,7 @@ export interface Notification_Spec_Webhook {
      */
     signature?: Notification_Spec_Webhook_Signature;
     /**
-     * Payload sets the content of the events.
+     * Payload sets the content of the requests.
      *
      * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload payload = 5
      */
@@ -8247,17 +8248,43 @@ export interface Notification_Spec_Webhook_Signature_HMAC {
     previousSecret?: Notification_Spec_SecretRef;
 }
 /**
- * Payload sets the content of the events
+ * Payload sets the content of the requests
  *
  * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload
  */
 export interface Notification_Spec_Webhook_Payload {
     /**
-     * Mode is the payload mode.
+     * Type sets how the request body is built. The default is the FULL
+     * Mode.
      *
-     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode = 1
+     * @generated from protobuf oneof: type
      */
-    mode: Notification_Spec_Webhook_Payload_Mode;
+    type: {
+        oneofKind: "mode";
+        /**
+         * Mode sends the event itself as a CloudEvent.
+         *
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode = 1
+         */
+        mode: Notification_Spec_Webhook_Payload_Mode;
+    } | {
+        oneofKind: "eval";
+        /**
+         * Eval sends a custom JSON body instead of the CloudEvent. It is a
+         * CEL expression that is evaluated against the full event (i.e.
+         * `ctx.event`) and whose result must be a map (e.g.
+         * `{"text": ctx.event.type + " " + ctx.event.subject}`). It is
+         * evaluated once per event, which means that all the attempts of a
+         * delivery send the same body. It is also used for the `test` and
+         * `events_dropped` events, whose data has no resource objects. If
+         * the evaluation fails, nothing is sent and the delivery is FAILED.
+         *
+         * @generated from protobuf field: string eval = 2
+         */
+        eval: string;
+    } | {
+        oneofKind: undefined;
+    };
 }
 /**
  * Mode is the payload mode
@@ -8541,6 +8568,14 @@ export interface NotificationDelivery {
      * @generated from protobuf field: octelium.api.main.enterprise.v1.NotificationDelivery.Attempt lastAttempt = 11
      */
     lastAttempt?: NotificationDelivery_Attempt;
+    /**
+     * Error describes why the payload could not be evaluated, if that is why the
+     * delivery FAILED. Such a delivery has no attempts and no payload. Its
+     * payload is evaluated again when it is redelivered.
+     *
+     * @generated from protobuf field: string error = 12
+     */
+    error: string;
 }
 /**
  * Event is an event of the delivery
@@ -8641,7 +8676,8 @@ export enum NotificationDelivery_State {
      */
     SUCCEEDED = 2,
     /**
-     * FAILED means that all the attempts failed.
+     * FAILED means that all the attempts failed or that the payload could not
+     * be evaluated.
      *
      * @generated from protobuf enum value: FAILED = 3;
      */
@@ -29304,12 +29340,13 @@ export const Notification_Spec_Webhook_Signature_HMAC = new Notification_Spec_We
 class Notification_Spec_Webhook_Payload$Type extends MessageType<Notification_Spec_Webhook_Payload> {
     constructor() {
         super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload", [
-            { no: 1, name: "mode", kind: "enum", T: () => ["octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode", Notification_Spec_Webhook_Payload_Mode] }
+            { no: 1, name: "mode", kind: "enum", oneof: "type", T: () => ["octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode", Notification_Spec_Webhook_Payload_Mode] },
+            { no: 2, name: "eval", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<Notification_Spec_Webhook_Payload>): Notification_Spec_Webhook_Payload {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.mode = 0;
+        message.type = { oneofKind: undefined };
         if (value !== undefined)
             reflectionMergePartial<Notification_Spec_Webhook_Payload>(this, message, value);
         return message;
@@ -29320,7 +29357,16 @@ class Notification_Spec_Webhook_Payload$Type extends MessageType<Notification_Sp
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
                 case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode */ 1:
-                    message.mode = reader.int32();
+                    message.type = {
+                        oneofKind: "mode",
+                        mode: reader.int32()
+                    };
+                    break;
+                case /* string eval */ 2:
+                    message.type = {
+                        oneofKind: "eval",
+                        eval: reader.string()
+                    };
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -29335,8 +29381,11 @@ class Notification_Spec_Webhook_Payload$Type extends MessageType<Notification_Sp
     }
     internalBinaryWrite(message: Notification_Spec_Webhook_Payload, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
         /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Payload.Mode mode = 1; */
-        if (message.mode !== 0)
-            writer.tag(1, WireType.Varint).int32(message.mode);
+        if (message.type.oneofKind === "mode")
+            writer.tag(1, WireType.Varint).int32(message.type.mode);
+        /* string eval = 2; */
+        if (message.type.oneofKind === "eval")
+            writer.tag(2, WireType.LengthDelimited).string(message.type.eval);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -29657,7 +29706,8 @@ class NotificationDelivery$Type extends MessageType<NotificationDelivery> {
             { no: 8, name: "attemptCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
             { no: 9, name: "attempts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => NotificationDelivery_Attempt },
             { no: 10, name: "payload", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 11, name: "lastAttempt", kind: "message", T: () => NotificationDelivery_Attempt }
+            { no: 11, name: "lastAttempt", kind: "message", T: () => NotificationDelivery_Attempt },
+            { no: 12, name: "error", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<NotificationDelivery>): NotificationDelivery {
@@ -29669,6 +29719,7 @@ class NotificationDelivery$Type extends MessageType<NotificationDelivery> {
         message.attemptCount = 0;
         message.attempts = [];
         message.payload = "";
+        message.error = "";
         if (value !== undefined)
             reflectionMergePartial<NotificationDelivery>(this, message, value);
         return message;
@@ -29710,6 +29761,9 @@ class NotificationDelivery$Type extends MessageType<NotificationDelivery> {
                     break;
                 case /* octelium.api.main.enterprise.v1.NotificationDelivery.Attempt lastAttempt */ 11:
                     message.lastAttempt = NotificationDelivery_Attempt.internalBinaryRead(reader, reader.uint32(), options, message.lastAttempt);
+                    break;
+                case /* string error */ 12:
+                    message.error = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -29756,6 +29810,9 @@ class NotificationDelivery$Type extends MessageType<NotificationDelivery> {
         /* octelium.api.main.enterprise.v1.NotificationDelivery.Attempt lastAttempt = 11; */
         if (message.lastAttempt)
             NotificationDelivery_Attempt.internalBinaryWrite(message.lastAttempt, writer.tag(11, WireType.LengthDelimited).fork(), options).join();
+        /* string error = 12; */
+        if (message.error !== "")
+            writer.tag(12, WireType.LengthDelimited).string(message.error);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

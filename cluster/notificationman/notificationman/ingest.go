@@ -49,10 +49,6 @@ func newDelivery(uid string, info *eventInfo, payload []byte, isTest bool, now t
 	}
 }
 
-func (n *notification) getPayloadMode() enterprisev1.Notification_Spec_Webhook_Payload_Mode {
-	return n.n.GetSpec().GetWebhook().GetPayload().GetMode()
-}
-
 func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.WatchEvent) error {
 	if ev.Event == nil {
 		r.setCursor(ev.Id)
@@ -107,13 +103,33 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 	}
 
 	now := s.now()
+	deliveries := make(map[string]*delivery, len(matched))
+	for _, n := range matched {
+		if n.isSuspended() || s.isBacklogFull(n.uid()) {
+			continue
+		}
+
+		d, err := s.newResourceDelivery(ctx, n, in, now)
+		if err != nil {
+			return err
+		}
+
+		if d.err != "" {
+			zap.L().Debug("Could not evaluate Notification payload",
+				zap.String("notification", n.n.Metadata.Name), zap.String("err", d.err))
+		}
+
+		deliveries[n.uid()] = d
+	}
+
 	var inserted []string
 
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		inserted = nil
 
 		for _, n := range matched {
-			if n.isSuspended() || s.isBacklogFull(n.uid()) {
+			d, ok := deliveries[n.uid()]
+			if !ok {
 				reason := enterprisev1.NotificationEvent_EventsDroppedData_QUEUE_FULL
 				if n.isSuspended() {
 					reason = enterprisev1.NotificationEvent_EventsDroppedData_SUSPENDED
@@ -137,16 +153,11 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 				continue
 			}
 
-			payload, err := rev.getPayload(n.getPayloadMode())
+			isInserted, err := insertDelivery(ctx, tx, d)
 			if err != nil {
 				return err
 			}
-
-			isInserted, err := insertDelivery(ctx, tx, newDelivery(n.uid(), &rev.eventInfo, payload, false, now))
-			if err != nil {
-				return err
-			}
-			if isInserted {
+			if isInserted && d.state == enterprisev1.NotificationDelivery_PENDING {
 				inserted = append(inserted, n.uid())
 			}
 		}
@@ -299,6 +310,11 @@ func (s *Server) insertEventsDropped(ctx context.Context, tx *sql.Tx, n *notific
 		return err
 	}
 
-	_, err = insertDelivery(ctx, tx, newDelivery(n.uid(), info, payload, false, now))
+	d, err := s.newSystemDelivery(ctx, n, info, payload, false, now)
+	if err != nil {
+		return err
+	}
+
+	_, err = insertDelivery(ctx, tx, d)
 	return err
 }

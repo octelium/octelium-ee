@@ -46,6 +46,7 @@ const (
 	maxNotificationHeaders          = 10
 	maxNotificationHeaderValueBytes = 1024
 	maxNotificationCELBytes         = 4096
+	maxNotificationPayloadCELBytes  = 8192
 	maxNotificationMaxAttempts      = 10
 	maxNotificationConcurrency      = 16
 	maxNotificationAllowedNetworks  = 64
@@ -589,6 +590,39 @@ func validateNotificationDelivery(delivery *enterprisev1.Notification_Spec_Deliv
 	return nil
 }
 
+func validateNotificationPayload(ctx context.Context, payload *enterprisev1.Notification_Spec_Webhook_Payload) error {
+	switch payload.GetType().(type) {
+	case *enterprisev1.Notification_Spec_Webhook_Payload_Mode_:
+		if _, ok := enterprisev1.Notification_Spec_Webhook_Payload_Mode_name[int32(payload.GetMode())]; !ok {
+			return grpcutils.InvalidArg("Invalid payload mode")
+		}
+	case *enterprisev1.Notification_Spec_Webhook_Payload_Eval:
+		exp := payload.GetEval()
+		if strings.TrimSpace(exp) == "" {
+			return grpcutils.InvalidArg("Empty payload CEL expression")
+		}
+
+		if len(exp) > maxNotificationPayloadCELBytes {
+			return grpcutils.InvalidArg("The payload CEL expression is too long")
+		}
+
+		engine, err := celengine.New(ctx, &celengine.Opts{})
+		if err != nil {
+			return grpcutils.InternalWithErr(err)
+		}
+
+		if err := engine.AddPolicyMapAny(ctx, exp); err != nil {
+			return grpcutils.InvalidArgWithErr(err)
+		}
+
+		if err := engine.AddPolicy(ctx, fmt.Sprintf("(\n%s\n) == {}", exp)); err != nil {
+			return grpcutils.InvalidArg("The result of the payload CEL expression must be a map")
+		}
+	}
+
+	return nil
+}
+
 func (s *Server) validateNotificationWebhook(ctx context.Context,
 	webhook *enterprisev1.Notification_Spec_Webhook, skipRefs bool) error {
 	if webhook == nil {
@@ -619,10 +653,8 @@ func (s *Server) validateNotificationWebhook(ctx context.Context,
 		}
 	}
 
-	if webhook.Payload != nil {
-		if _, ok := enterprisev1.Notification_Spec_Webhook_Payload_Mode_name[int32(webhook.Payload.Mode)]; !ok {
-			return grpcutils.InvalidArg("Invalid payload mode")
-		}
+	if err := validateNotificationPayload(ctx, webhook.Payload); err != nil {
+		return err
 	}
 
 	if len(webhook.Headers) > maxNotificationHeaders {

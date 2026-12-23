@@ -112,6 +112,7 @@ const SendTestButton = (props: { item: EnterpriseP.Notification }) => {
           color: "red",
           title: "The test delivery failed",
           message:
+            delivery.error ||
             attempt?.error ||
             (attempt?.statusCode
               ? `Your endpoint answered HTTP ${attempt.statusCode}.`
@@ -456,9 +457,11 @@ export const MainInfo = (props: {
         label: "Payload",
         group: "Destination",
         value:
-          p.payload === "Thin"
-            ? "Thin (references only)"
-            : "Full (with the resources)",
+          p.payload === "Custom"
+            ? "Custom (CEL expression)"
+            : p.payload === "Thin"
+              ? "Thin (references only)"
+              : "Full (with the resources)",
       },
       ...(webhook?.headers.length
         ? [

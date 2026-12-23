@@ -217,7 +217,9 @@ func TestIngestPayloadModes(t *testing.T) {
 	full := tst.addNotification(t, "full", newWebhookSpec("https://example.com", svcFilter()))
 	thinSpec := newWebhookSpec("https://example.com", svcFilter())
 	thinSpec.GetWebhook().Payload = &enterprisev1.Notification_Spec_Webhook_Payload{
-		Mode: enterprisev1.Notification_Spec_Webhook_Payload_THIN,
+		Type: &enterprisev1.Notification_Spec_Webhook_Payload_Mode_{
+			Mode: enterprisev1.Notification_Spec_Webhook_Payload_THIN,
+		},
 	}
 	thin := tst.addNotification(t, "thin", thinSpec)
 

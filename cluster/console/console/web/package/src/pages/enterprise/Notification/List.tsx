@@ -86,8 +86,8 @@ export const LabelComponent = (props: { item: EnterpriseP.Notification }) => {
           {filter}
         </span>
       </ResourceListLabel>
-      {p.payload === "Thin" && (
-        <ResourceListLabel label="Payload">Thin</ResourceListLabel>
+      {p.payload !== "Full" && (
+        <ResourceListLabel label="Payload">{p.payload}</ResourceListLabel>
       )}
       {!p.isDisabled && <LastDelivery item={props.item} />}
     </ResourceListLabelWrap>

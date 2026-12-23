@@ -28,6 +28,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -542,4 +543,51 @@ func TestInitDBExisting(t *testing.T) {
 	_, err = tst.srv.db.ExecContext(tst.ctx, `DROP TABLE attempt`)
 	require.Nil(t, err)
 	require.NotNil(t, tst.srv.initDB(tst.ctx))
+}
+
+func TestInitDBMigrate(t *testing.T) {
+	tst := newTestServer(t)
+
+	db, err := sql.Open("duckdb", "")
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		db.Close()
+	})
+
+	const newColumns = "\tis_custom BOOLEAN NOT NULL,\n\tevent BLOB,\n\terror VARCHAR,\n"
+
+	_, err = db.ExecContext(tst.ctx, `CREATE TABLE schema_meta (key VARCHAR PRIMARY KEY, value VARCHAR NOT NULL)`)
+	require.Nil(t, err)
+	_, err = db.ExecContext(tst.ctx, `INSERT INTO schema_meta (key, value) VALUES ('version', '1')`)
+	require.Nil(t, err)
+	require.Contains(t, schemaQueries[1], newColumns)
+	for _, query := range schemaQueries {
+		_, err = db.ExecContext(tst.ctx, strings.Replace(query, newColumns, "", 1))
+		require.Nil(t, err)
+	}
+
+	n := tst.addNotification(t, "n1", newWebhookSpec("https://example.com", nil))
+	_, err = db.ExecContext(tst.ctx, `INSERT INTO delivery (id, notification_uid, event_id, event_type, event_subject,
+event_time, is_test, state, payload, attempt_count, next_attempt_at, created_at, updated_at)
+VALUES ('msg_1', ?, 'e1', 't1', 's1', ?, false, 1, ?, 0, ?, ?, ?)`,
+		n.uid(), testBase, []byte("{}"), testBase, testBase, testBase)
+	require.Nil(t, err)
+
+	tst.srv.db = db
+	require.Nil(t, tst.srv.initDB(tst.ctx))
+	require.Nil(t, tst.srv.initDB(tst.ctx))
+
+	var version string
+	require.Nil(t, db.QueryRowContext(tst.ctx, `SELECT value FROM schema_meta WHERE key = 'version'`).Scan(&version))
+	assert.Equal(t, schemaVersion, version)
+
+	d := getStoredDelivery(t, tst, "msg_1")
+	assert.Equal(t, enterprisev1.NotificationDelivery_PENDING, d.state)
+	assert.Equal(t, []byte("{}"), d.payload)
+	assert.False(t, d.isCustom)
+	assert.Empty(t, d.event)
+	assert.Empty(t, d.err)
+
+	inserted := insertTestDelivery(t, tst, n)
+	assert.Equal(t, inserted.payload, getStoredDelivery(t, tst, inserted.id).payload)
 }

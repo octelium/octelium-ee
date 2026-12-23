@@ -15,7 +15,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "1"
+const schemaVersion = "2"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS source_cursor (
@@ -33,6 +33,9 @@ var schemaQueries = []string{
 	is_test BOOLEAN NOT NULL,
 	state UTINYINT NOT NULL,
 	payload BLOB NOT NULL,
+	is_custom BOOLEAN NOT NULL,
+	event BLOB,
+	error VARCHAR,
 	attempt_count UINTEGER NOT NULL,
 	next_attempt_at TIMESTAMP,
 	created_at TIMESTAMP NOT NULL,
@@ -63,6 +66,12 @@ var schemaQueries = []string{
 )`,
 }
 
+var schemaV2Queries = []string{
+	`ALTER TABLE delivery ADD COLUMN is_custom BOOLEAN DEFAULT false`,
+	`ALTER TABLE delivery ADD COLUMN event BLOB`,
+	`ALTER TABLE delivery ADD COLUMN error VARCHAR`,
+}
+
 var schemaTables = []string{
 	"source_cursor", "delivery", "attempt", "notification_state",
 }
@@ -88,10 +97,20 @@ func (s *Server) initDB(ctx context.Context) error {
 			}
 		case err != nil:
 			return err
-		case version != schemaVersion:
+		case version != "1" && version != schemaVersion:
 			return errors.Errorf("Unsupported NotificationMan database schema version: %s", version)
 		case tables != len(schemaTables):
 			return errors.Errorf("The NotificationMan database schema is incomplete")
+		case version == "1":
+			for _, query := range schemaV2Queries {
+				if _, err := tx.ExecContext(ctx, query); err != nil {
+					return err
+				}
+			}
+
+			_, err := tx.ExecContext(ctx, `UPDATE schema_meta SET value = ? WHERE key = 'version'`, schemaVersion)
+
+			return err
 		default:
 			return nil
 		}
