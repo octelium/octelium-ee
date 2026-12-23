@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -1279,4 +1280,67 @@ func TestCollectorExporterKafkaOptions(t *testing.T) {
 	} {
 		assert.True(t, grpcerr.IsInvalidArg(validateCollectorExporterKafkaProducer(arg)))
 	}
+}
+
+func TestCollectorExporterLogCondition(t *testing.T) {
+	client, _ := newEnterpriseAPI(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+	defer cancel()
+
+	match := func(exp string) *corev1.Condition {
+		return &corev1.Condition{Type: &corev1.Condition_Match{Match: exp}}
+	}
+	valid := &corev1.Condition{Type: &corev1.Condition_All_{All: &corev1.Condition_All{Of: []*corev1.Condition{
+		match(`ctx.accessLog.entry.common.namespaceRef.name == "production"`),
+		{Type: &corev1.Condition_Not{Not: `ctx.accessLog.entry.common.mode == "DNS"`}},
+	}}}}
+
+	arg := tstCollectorExporter(utilrand.GetRandomStringCanonical(8))
+	arg.Spec.LogCondition = valid
+	created, err := client.CreateCollectorExporter(ctx, arg)
+	require.Nil(t, err, "%+v", err)
+	assert.True(t, proto.Equal(valid, created.Spec.LogCondition))
+
+	for name, condition := range map[string]*corev1.Condition{
+		"NoType":     {},
+		"EmptyMatch": match(""),
+		"InvalidCEL": match("ctx.accessLog.entry =="),
+		"NotBool":    match("1 + 1"),
+		"EmptyAll":   {Type: &corev1.Condition_All_{All: &corev1.Condition_All{}}},
+		"InvalidOPA": {Type: &corev1.Condition_Opa{Opa: &corev1.Condition_OPA{Type: &corev1.Condition_OPA_Inline{Inline: "invalid"}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			arg := tstCollectorExporter(utilrand.GetRandomStringCanonical(8))
+			arg.Spec.LogCondition = condition
+			_, err := client.CreateCollectorExporter(ctx, arg)
+			assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+
+			invalid := proto.Clone(created).(*enterprisev1.CollectorExporter)
+			invalid.Spec.LogCondition = condition
+			_, err = client.UpdateCollectorExporter(ctx, invalid)
+			assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+		})
+	}
+
+	stored, err := client.GetCollectorExporter(ctx, &metav1.GetOptions{Uid: created.Metadata.Uid})
+	require.Nil(t, err)
+	assert.True(t, proto.Equal(valid, stored.Spec.LogCondition))
+
+	stored.Spec.LogCondition = nil
+	updated, err := client.UpdateCollectorExporter(ctx, stored)
+	require.Nil(t, err)
+	assert.Nil(t, updated.Spec.LogCondition)
+
+	arg = tstCollectorExporter(utilrand.GetRandomStringCanonical(8))
+	arg.Spec.Type = &enterprisev1.CollectorExporter_Spec_PrometheusRemoteWrite_{
+		PrometheusRemoteWrite: &enterprisev1.CollectorExporter_Spec_PrometheusRemoteWrite{
+			Endpoint: "https://metrics.example.com/api/v1/write",
+		},
+	}
+	arg.Spec.LogCondition = valid
+	_, err = client.CreateCollectorExporter(ctx, arg)
+	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	arg.Spec.LogCondition = nil
+	_, err = client.CreateCollectorExporter(ctx, arg)
+	assert.Nil(t, err, "%+v", err)
 }

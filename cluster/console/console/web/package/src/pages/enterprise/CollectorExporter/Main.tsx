@@ -1,3 +1,4 @@
+import type { Condition } from "@/apis/corev1/corev1";
 import { CollectorExporter } from "@/apis/enterprisev1/enterprisev1";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import CopyText from "@/components/CopyText";
@@ -9,7 +10,8 @@ import { cloneResource } from "@/utils/pb";
 import { twMerge } from "@/lib/utils";
 import { getDestination, getType } from "./List";
 import { OverviewNotice } from "@/components/ResourceLayout/overview";
-import { Ban, KeyRound, Radio, Send, SlidersHorizontal } from "lucide-react";
+import { Ban, Filter, KeyRound, Radio, Send, SlidersHorizontal } from "lucide-react";
+import { getProvider } from "./providers";
 
 const secretLabel = (name: string) => <ResourceListLabel itemRef={ObjectReference.create({ apiVersion: "enterprise/v1", kind: "Secret", name })} />;
 
@@ -39,6 +41,30 @@ const getAuthInfo = (item: CollectorExporter) => {
   return undefined;
 };
 
+const expression = (value: string) => <code className="font-mono text-xs [overflow-wrap:anywhere]">{value}</code>;
+
+const conditionSummary = (condition?: Condition) => {
+  const type = condition?.type;
+  switch (type?.oneofKind) {
+    case undefined:
+      return "Every log";
+    case "matchAny":
+      return type.matchAny ? "Every log" : "No logs";
+    case "match":
+      return expression(type.match);
+    case "not":
+      return expression(`!(${type.not})`);
+    case "all":
+      return `All of ${type.all.of.length} conditions`;
+    case "any":
+      return `Any of ${type.any.of.length} conditions`;
+    case "none":
+      return `None of ${type.none.of.length} conditions`;
+    case "opa":
+      return "Evaluated by an OPA policy";
+  }
+};
+
 export default (_props: { item: CollectorExporter }) => <></>;
 
 export const MainInfo = (props: { item: CollectorExporter }): ResourceMainInfo => {
@@ -51,6 +77,7 @@ export const MainInfo = (props: { item: CollectorExporter }): ResourceMainInfo =
     { label: "Authentication", primary: true, icon: KeyRound, value: auth?.method ?? <span className="text-slate-500">None</span> },
     ...(auth?.secret ? [{ label: "Credential", primary: true, icon: KeyRound, value: secretLabel(auth.secret) }] : []),
     ...(destination ? [{ label: "Destination", group: "Destination", value: <CopyText value={destination} />, span: "full" as const }] : []),
+    ...(getProvider(type?.oneofKind)?.signals.includes("logs") ? [{ label: "Exported logs", group: "Exported logs", value: conditionSummary(item.spec?.logCondition), span: "full" as const }] : []),
   ];
 
   const settings: NonNullable<ResourceMainInfo["items"]> = [];
@@ -72,6 +99,7 @@ export const MainInfo = (props: { item: CollectorExporter }): ResourceMainInfo =
     ) : undefined,
     groupOrder: [
       { title: "Destination", icon: Send },
+      { title: "Exported logs", icon: Filter },
       { title: "Settings", icon: SlidersHorizontal },
     ],
     items: [...items, ...settings.map((entry) => ({ ...entry, group: "Settings" }))],

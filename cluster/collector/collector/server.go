@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumdecoupleprocessor"
+	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumfilterprocessor"
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumotlpexporter"
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumotlpreceiver"
 	"github.com/octelium/octelium-ee/cluster/common/collectorutils"
@@ -128,6 +129,7 @@ func getFactories(o *octeliumotlpexporter.Opts) (otelcol.Factories, error) {
 		attributesprocessor.NewFactory(),
 		intervalprocessor.NewFactory(),
 		octeliumdecoupleprocessor.NewFactory(),
+		octeliumfilterprocessor.NewFactory(),
 	)
 	if err != nil {
 		return factories, err

@@ -23,6 +23,7 @@ const variables = {
   notification: ["event"],
   responsePolicy: ["detection", "session", "user"],
   detectionRule: ["accessLog", "auditLog", "authenticationLog"],
+  collectorExporter: ["accessLog", "auditLog", "authenticationLog", "componentLog"],
 };
 
 describe("CEL contexts", () => {
@@ -98,6 +99,11 @@ describe("CEL contexts", () => {
       ["detectionRule", "ctx.accessLog.entry.info.kubernetes.", "verb"],
       ["detectionRule", "ctx.authenticationLog.entry.authentication.info.", "identityProvider"],
       ["detectionRule", "ctx.auditLog.entry.", "method"],
+      ["collectorExporter", "ctx.accessLog.entry.common.", "serviceRef"],
+      ["collectorExporter", 'ctx.accessLog.entry.common.mode == "', "SSH"],
+      ["collectorExporter", "ctx.authenticationLog.entry.", "status"],
+      ["collectorExporter", "ctx.auditLog.entry.", "method"],
+      ["collectorExporter", "ctx.componentLog.entry.", "level"],
       ["authenticatorEnforcement", "ctx.identityProvider.spec.", "oidc"],
       ["authenticatorEnforcement", "ctx.authenticatorList.items[0].status.", "type"],
       ["authenticatorEnforcement", "ctx.session.status.", "isBrowser"],
@@ -153,6 +159,7 @@ describe("CEL contexts", () => {
       ["workspaceStorageClass", "ctx.user."],
       ["volumeStorageClass", "ctx.workspace."],
       ["detectionRule", "ctx.request."],
+      ["collectorExporter", "ctx.request."],
     ]) {
       assert.equal(await complete(context, expression), null, `${context}: ${expression}`);
     }

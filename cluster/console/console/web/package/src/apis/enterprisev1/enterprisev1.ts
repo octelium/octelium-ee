@@ -39,7 +39,6 @@ import { User_Spec_Type } from "../corev1/corev1";
 import { AccessLog_Entry_Common_Reason } from "../corev1/corev1";
 import { InlinePolicy } from "../corev1/corev1";
 import { RequestContext_Request } from "../corev1/corev1";
-import { Condition as Condition$ } from "../corev1/corev1";
 import { LogMetadata } from "../metav1/metav1";
 import { ObjectReference } from "../metav1/metav1";
 import { Timestamp } from "../google/protobuf/timestamp";
@@ -48,6 +47,7 @@ import { Workspace_Spec_Limit } from "../cordiumv1/cordiumv1";
 import { Workspace_Spec_Image } from "../cordiumv1/cordiumv1";
 import { ListResponseMeta } from "../metav1/metav1";
 import { Duration } from "../metav1/metav1";
+import { Condition as Condition$ } from "../corev1/corev1";
 import { Metadata } from "../metav1/metav1";
 import { CommonListOptions } from "../metav1/metav1";
 /**
@@ -126,6 +126,24 @@ export interface CollectorExporter_Spec {
      * @generated from protobuf field: bool isDisabled = 1
      */
     isDisabled: boolean;
+    /**
+     * LogCondition restricts the logs that are exported by the
+     * CollectorExporter. Its input contains the log as `ctx.accessLog`,
+     * `ctx.authenticationLog`, `ctx.auditLog` or `ctx.componentLog` depending
+     * on its kind (e.g.
+     * `ctx.accessLog.entry.common.serviceRef.name == "api.default"`). A
+     * CollectorExporter without a LogCondition exports every log. An
+     * expression that uses a field that the log does not have (e.g.
+     * `ctx.accessLog` for an AuditLog) does not match. A log whose LogCondition
+     * cannot be evaluated is not exported. It only applies to the logs routed
+     * by the Pipelines of the ClusterConfig, i.e. it affects neither the
+     * metrics, nor the logs that are stored by the Cluster itself, nor the
+     * pipelines of the additionalInlineConfig. It is only supported by the
+     * types that export logs.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Condition logCondition = 14
+     */
+    logCondition?: Condition$;
     /**
      * @generated from protobuf oneof: type
      */
@@ -14691,6 +14709,7 @@ class CollectorExporter_Spec$Type extends MessageType<CollectorExporter_Spec> {
     constructor() {
         super("octelium.api.main.enterprise.v1.CollectorExporter.Spec", [
             { no: 1, name: "isDisabled", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 14, name: "logCondition", kind: "message", T: () => Condition$ },
             { no: 2, name: "otlp", kind: "message", oneof: "type", T: () => CollectorExporter_Spec_OTLP },
             { no: 3, name: "otlpHTTP", kind: "message", oneof: "type", T: () => CollectorExporter_Spec_OTLPHTTP },
             { no: 4, name: "clickhouse", kind: "message", oneof: "type", T: () => CollectorExporter_Spec_Clickhouse },
@@ -14720,6 +14739,9 @@ class CollectorExporter_Spec$Type extends MessageType<CollectorExporter_Spec> {
             switch (fieldNo) {
                 case /* bool isDisabled */ 1:
                     message.isDisabled = reader.bool();
+                    break;
+                case /* octelium.api.main.core.v1.Condition logCondition */ 14:
+                    message.logCondition = Condition$.internalBinaryRead(reader, reader.uint32(), options, message.logCondition);
                     break;
                 case /* octelium.api.main.enterprise.v1.CollectorExporter.Spec.OTLP otlp */ 2:
                     message.type = {
@@ -14844,6 +14866,9 @@ class CollectorExporter_Spec$Type extends MessageType<CollectorExporter_Spec> {
         /* octelium.api.main.enterprise.v1.CollectorExporter.Spec.PrometheusRemoteWrite prometheusRemoteWrite = 13; */
         if (message.type.oneofKind === "prometheusRemoteWrite")
             CollectorExporter_Spec_PrometheusRemoteWrite.internalBinaryWrite(message.type.prometheusRemoteWrite, writer.tag(13, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.core.v1.Condition logCondition = 14; */
+        if (message.logCondition)
+            Condition$.internalBinaryWrite(message.logCondition, writer.tag(14, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

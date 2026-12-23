@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumfilterprocessor"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/confmap"
@@ -97,6 +99,56 @@ func (c *provider) validateExporterInfo(info *exporterInfo) error {
 	}
 
 	return confmap.Validate(cfg)
+}
+
+func (c *provider) setLogFilter(info *exporterInfo) error {
+	condition := info.Exporter.Spec.LogCondition
+	if condition == nil || !info.HasLogs {
+		return nil
+	}
+
+	conditionMap, err := pbutils.ConvertToMap(condition)
+	if err != nil {
+		return err
+	}
+
+	filter := mt{
+		"log_condition": conditionMap,
+	}
+
+	cfg := octeliumfilterprocessor.NewFactory().CreateDefaultConfig()
+	if err := confmap.NewFromStringMap(filter).Unmarshal(cfg); err != nil {
+		return err
+	}
+
+	if err := confmap.Validate(cfg); err != nil {
+		return err
+	}
+
+	info.logFilter, _ = escapeConfigValue(filter).(map[string]any)
+
+	return nil
+}
+
+func escapeConfigValue(val any) any {
+	switch val := val.(type) {
+	case string:
+		return strings.ReplaceAll(val, "$", "$$")
+	case map[string]any:
+		ret := make(map[string]any, len(val))
+		for k, v := range val {
+			ret[k] = escapeConfigValue(v)
+		}
+		return ret
+	case []any:
+		ret := make([]any, len(val))
+		for i, v := range val {
+			ret[i] = escapeConfigValue(v)
+		}
+		return ret
+	default:
+		return val
+	}
 }
 
 func (c *provider) mergeInlineConfig(ctx context.Context, cfg map[string]any, inline string) (map[string]any, error) {

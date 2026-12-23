@@ -18,12 +18,14 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/octelium/octelium-ee/cluster/common/logcondition"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	apisrvcommon "github.com/octelium/octelium/cluster/apiserver/apiserver/common"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
+	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -161,6 +163,12 @@ func (s *Server) validateCollectorExporter(ctx context.Context, req *enterprisev
 		return grpcutils.InvalidArg("Nil spec")
 	}
 
+	if spec.LogCondition != nil {
+		if err := s.validateCollectorExporterLogCondition(ctx, spec); err != nil {
+			return err
+		}
+	}
+
 	switch spec.Type.(type) {
 	case *enterprisev1.CollectorExporter_Spec_AzureDataExplorer_:
 		return s.validateCollectorExporterAzureDataExplorer(ctx, spec.GetAzureDataExplorer())
@@ -201,6 +209,27 @@ func (s *Server) validateCollectorExporter(ctx context.Context, req *enterprisev
 	default:
 		return grpcutils.InvalidArg("Invalid CollectorExporter type")
 	}
+}
+
+func (s *Server) validateCollectorExporterLogCondition(
+	ctx context.Context,
+	spec *enterprisev1.CollectorExporter_Spec,
+) error {
+	switch spec.Type.(type) {
+	case *enterprisev1.CollectorExporter_Spec_PrometheusRemoteWrite_:
+		return grpcutils.InvalidArg("logCondition is not supported by PrometheusRemoteWrite since it does not export logs")
+	}
+
+	celEngine, err := celengine.New(ctx, &celengine.Opts{})
+	if err != nil {
+		return grpcutils.InternalWithErr(err)
+	}
+
+	if err := logcondition.Validate(ctx, celEngine, spec.LogCondition); err != nil {
+		return grpcutils.InvalidArg("Invalid logCondition: %s", err)
+	}
+
+	return nil
 }
 
 func (s *Server) validateCollectorExporterOTLP(

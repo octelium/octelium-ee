@@ -7,6 +7,7 @@ import Volume from "@/jsonschema/cordium/Volume.json";
 import Workspace from "@/jsonschema/cordium/Workspace.json";
 import AccessLog from "@/jsonschema/core/AccessLog.json";
 import AuthenticatorList from "@/jsonschema/core/AuthenticatorList.json";
+import ComponentLog from "@/jsonschema/core/ComponentLog.json";
 import IdentityProvider from "@/jsonschema/core/IdentityProvider.json";
 import RequestContext from "@/jsonschema/core/RequestContext.json";
 import AuditLog from "@/jsonschema/enterprise/AuditLog.json";
@@ -29,7 +30,8 @@ export type CELContext =
   | "volumeStorageClass"
   | "notification"
   | "responsePolicy"
-  | "detectionRule";
+  | "detectionRule"
+  | "collectorExporter";
 
 export type CELExample = { title: string; expr: string };
 
@@ -68,6 +70,7 @@ const riskDetection = {
 const accessLog = AccessLog as JSONSchema7;
 const authenticationLog = AuthenticationLog as JSONSchema7;
 const auditLog = AuditLog as JSONSchema7;
+const componentLog = ComponentLog as JSONSchema7;
 
 const core = (kind: string, description: string): JSONSchema7 => ({
   $ref: `#/definitions/octelium.api.main.core.v1.${kind}`,
@@ -745,6 +748,69 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       {
         title: "Deletions of Cluster resources",
         expr: 'ctx.auditLog.entry.method.startsWith("Delete")',
+      },
+    ],
+  },
+  collectorExporter: {
+    schema: inputSchema(
+      "Ctx is the log that is about to be exported. Only one of its logs is set.",
+      {
+        accessLog: resource(
+          accessLog,
+          "AccessLog is the log of a request to a Service.",
+        ),
+        authenticationLog: resource(
+          authenticationLog,
+          "AuthenticationLog is the log of an authentication of a Session.",
+        ),
+        auditLog: resource(
+          auditLog,
+          "AuditLog is the log of a change to a Cluster resource.",
+        ),
+        componentLog: resource(
+          componentLog,
+          "ComponentLog is a log of a Cluster component.",
+        ),
+      },
+      [accessLog, authenticationLog, auditLog, componentLog],
+    ),
+    blocks: false,
+    examples: [
+      {
+        title: "Access logs of a Service",
+        expr: 'ctx.accessLog.entry.common.serviceRef.name == "api.default"',
+      },
+      {
+        title: "Access logs of a Namespace",
+        expr: 'ctx.accessLog.entry.common.namespaceRef.name == "production"',
+      },
+      {
+        title: "Access logs of a User",
+        expr: 'ctx.accessLog.entry.common.userRef.name == "alice"',
+      },
+      {
+        title: "Access logs of a Service mode",
+        expr: 'ctx.accessLog.entry.common.mode in ["SSH", "KUBERNETES", "POSTGRES"]',
+      },
+      {
+        title: "Denied requests",
+        expr: 'ctx.accessLog.entry.common.status == "DENIED"',
+      },
+      {
+        title: "Failed authentications",
+        expr: 'ctx.authenticationLog.entry.status == "FAILURE"',
+      },
+      {
+        title: "Deletions of Cluster resources",
+        expr: 'ctx.auditLog.entry.method.startsWith("Delete")',
+      },
+      {
+        title: "Component errors",
+        expr: 'ctx.componentLog.entry.level in ["ERROR", "PANIC", "FATAL"]',
+      },
+      {
+        title: "Every log but the component logs",
+        expr: "!has(ctx.componentLog)",
       },
     ],
   },

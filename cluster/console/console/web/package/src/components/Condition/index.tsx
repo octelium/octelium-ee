@@ -53,6 +53,7 @@ const Cond = (props: {
   item?: Condition;
   context: CELContext;
   requiredFor?: string;
+  emptyText?: string;
   onChange: (condition: Condition) => void;
 }) => {
   const [node, setNode] = React.useState<ConditionNode | undefined>(() =>
@@ -91,6 +92,7 @@ const Cond = (props: {
         value={node}
         onChange={change}
         context={props.context}
+        emptyText={props.emptyText}
       />
     </div>
   );

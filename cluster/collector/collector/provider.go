@@ -13,6 +13,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -1000,6 +1001,14 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 			continue
 		}
 
+		if err := c.setLogFilter(info); err != nil {
+			zap.L().Warn("Invalid exporter logCondition. Ignoring the exporter...",
+				zap.String("name", exp.Metadata.Name),
+				zap.Error(err),
+			)
+			continue
+		}
+
 		exporterInfoList = append(exporterInfoList, info)
 		zap.L().Debug("Exporter added", zap.String("name", info.Exporter.Metadata.Name))
 		exportersMap[c.getTypeName(info.Exporter)] = info.exporterMap
@@ -1033,38 +1042,42 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 			continue
 		}
 
-		exporters := func() []string {
-			var ret []string
-			for _, exp := range pipeline.Exporters {
-				info := getExporterInfo(exp)
-				if info == nil {
-					continue
-				}
-				switch {
-				case pipeline.Type == enterprisev1.ClusterConfig_Spec_Collector_Pipeline_LOGS && !info.HasLogs:
-					continue
-				case pipeline.Type == enterprisev1.ClusterConfig_Spec_Collector_Pipeline_METRICS && !info.HasMetrics:
-					continue
-				}
-				ret = append(ret, c.getTypeName(info.Exporter))
+		addPipeline := func(name string, exporters []string, processors ...string) {
+			decoupleProcessor := fmt.Sprintf("%s/%s-%s", decoupleProcessorType, pipelineType, name)
+			processorsMap[decoupleProcessor] = c.getDecoupleProcessorConfig()
+
+			pipelinesMap[fmt.Sprintf("%s/%s", pipelineType, name)] = mt{
+				"receivers":  []string{"octelium_otlp"},
+				"exporters":  exporters,
+				"processors": slices.Concat([]string{decoupleProcessor, exportersMemoryLimiter}, processors, []string{"batch"}),
 			}
-			return ret
-		}()
-
-		if len(exporters) < 1 {
-			continue
 		}
 
-		decoupleProcessor := fmt.Sprintf("%s/%s-%s", decoupleProcessorType, pipelineType, pipeline.Name)
-		processorsMap[decoupleProcessor] = c.getDecoupleProcessorConfig()
-
-		pipelineMap := mt{
-			"receivers":  []string{"octelium_otlp"},
-			"exporters":  exporters,
-			"processors": []string{decoupleProcessor, exportersMemoryLimiter, "batch"},
+		var exporters []string
+		for _, exp := range pipeline.Exporters {
+			info := getExporterInfo(exp)
+			if info == nil {
+				continue
+			}
+			switch {
+			case pipeline.Type == enterprisev1.ClusterConfig_Spec_Collector_Pipeline_LOGS && !info.HasLogs:
+				continue
+			case pipeline.Type == enterprisev1.ClusterConfig_Spec_Collector_Pipeline_METRICS && !info.HasMetrics:
+				continue
+			case pipeline.Type == enterprisev1.ClusterConfig_Spec_Collector_Pipeline_LOGS && info.logFilter != nil:
+				uid := info.Exporter.Metadata.Uid
+				filterProcessor := fmt.Sprintf("%s/%s", filterProcessorType, uid)
+				processorsMap[filterProcessor] = info.logFilter
+				addPipeline(fmt.Sprintf("%s/%s", pipeline.Name, uid),
+					[]string{c.getTypeName(info.Exporter)}, filterProcessor)
+				continue
+			}
+			exporters = append(exporters, c.getTypeName(info.Exporter))
 		}
 
-		pipelinesMap[fmt.Sprintf("%s/%s", pipelineType, pipeline.Name)] = pipelineMap
+		if len(exporters) > 0 {
+			addPipeline(pipeline.Name, exporters)
+		}
 	}
 
 	isValidated := false
@@ -1122,6 +1135,7 @@ const (
 	decoupleProcessorQueueSize               = 128
 	decoupleProcessorMaxQueuedBytes          = 32 << 20
 	decoupleProcessorShutdownTimeout         = "5s"
+	filterProcessorType                      = "octelium_filter"
 	internalMemoryLimiter                    = "memory_limiter"
 	exportersMemoryLimiter                   = "memory_limiter/exporters"
 	memoryLimiterCheckInterval               = "500ms"
@@ -1299,6 +1313,7 @@ type exporterInfo struct {
 	HasMetrics   bool
 	exporterMap  map[string]any
 	extensionMap map[string]any
+	logFilter    map[string]any
 }
 
 func (p *provider) getInternalLogstoreEndpoint() string {

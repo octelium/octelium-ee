@@ -1,7 +1,10 @@
+import * as CoreP from "@/apis/corev1/corev1";
 import * as EnterpriseP from "@/apis/enterprisev1/enterprisev1";
+import Cond from "@/components/Condition";
 import { Select, Switch, TagsInput, Textarea, TextInput } from "@mantine/core";
 import {
   Database,
+  Filter,
   KeyRound,
   Network,
   Power,
@@ -34,7 +37,7 @@ import {
   ToggleRow,
   urlError,
 } from "./fields";
-import { ExporterKind } from "./providers";
+import { ExporterKind, getProvider } from "./providers";
 
 type ExporterType = EnterpriseP.CollectorExporter_Spec["type"];
 
@@ -3551,6 +3554,53 @@ const TypeForm = (props: { type: ExporterType; update: Update }) => {
   }
 };
 
+type LogsMode = "every" | "matching";
+
+const LogConditionSection = (props: {
+  spec: EnterpriseP.CollectorExporter_Spec;
+  update: Update;
+}) => {
+  const { spec, update } = props;
+  return (
+    <FormSection
+      icon={Filter}
+      title="Exported logs"
+      description="The logs that are sent to this destination. Metrics are not affected. The expression can use ctx.accessLog, ctx.authenticationLog, ctx.auditLog and ctx.componentLog."
+    >
+      <ChoiceGroup<LogsMode>
+        label="Logs"
+        value={spec.logCondition ? "matching" : "every"}
+        options={[
+          { value: "every", label: "Every log" },
+          { value: "matching", label: "Logs that match a condition" },
+        ]}
+        onChange={(next) => {
+          if ((next === "matching") === !!spec.logCondition) return;
+          spec.logCondition =
+            next === "every"
+              ? undefined
+              : CoreP.Condition.create({
+                  type: { oneofKind: "match", match: "" },
+                });
+          update();
+        }}
+      />
+      {spec.logCondition && (
+        <Cond
+          item={spec.logCondition}
+          context="collectorExporter"
+          requiredFor="Exported logs"
+          emptyText="Write CEL that selects the logs to export, or combine several conditions."
+          onChange={(value) => {
+            spec.logCondition = value;
+            update();
+          }}
+        />
+      )}
+    </FormSection>
+  );
+};
+
 const Edit = (props: {
   item: EnterpriseP.CollectorExporter;
   onUpdate: (item: EnterpriseP.CollectorExporter) => void;
@@ -3562,11 +3612,13 @@ const Edit = (props: {
   const itemKey =
     props.item.metadata?.uid || props.item.apiVersion || props.item.kind;
   const initialKind = React.useRef(req.spec?.type.oneofKind);
+  const logCondition = React.useRef<CoreP.Condition | undefined>(undefined);
 
   React.useEffect(() => {
     const next = cloneForEdit(props.item);
     setReq(next);
     configurations.current = {};
+    logCondition.current = undefined;
     initialKind.current = next.spec?.type.oneofKind;
   }, [itemKey]);
 
@@ -3579,6 +3631,8 @@ const Edit = (props: {
   if (!req.spec) return null;
   const spec = req.spec;
   const kind = spec.type.oneofKind;
+  const exportsLogs = (value?: string) =>
+    !!getProvider(value)?.signals.includes("logs");
 
   const changeType = (next: ExporterKind) => {
     if (next === kind) return;
@@ -3586,6 +3640,13 @@ const Edit = (props: {
     spec.type = structuredClone(
       configurations.current[next] ?? createType(next),
     );
+    if (!exportsLogs(next)) {
+      logCondition.current = spec.logCondition ?? logCondition.current;
+      spec.logCondition = undefined;
+    } else if (!exportsLogs(kind)) {
+      spec.logCondition = logCondition.current;
+      logCondition.current = undefined;
+    }
     updateReq();
   };
 
@@ -3601,6 +3662,10 @@ const Edit = (props: {
       )}
 
       <TypeForm key={kind} type={spec.type} update={updateReq} />
+
+      {exportsLogs(kind) && (
+        <LogConditionSection spec={spec} update={updateReq} />
+      )}
 
       <FormSection
         icon={spec.isDisabled ? Power : Radio}

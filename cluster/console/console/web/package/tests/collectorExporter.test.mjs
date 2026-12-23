@@ -256,6 +256,70 @@ describe("CollectorExporter edit", () => {
     assert.equal((await value()).spec.kafka.auth, undefined);
   });
 
+  it("restricts the exported logs to a condition only on request", async () => {
+    await load("/edit-only", { name: "otlp-tempo" });
+    await choose("Logs", "Logs that match a condition");
+    assert.deepEqual((await value()).spec.logCondition, { match: "" });
+    await choose("Logs", "Every log");
+    assert.equal((await value()).spec.logCondition, undefined);
+
+    await load("/edit-only", { name: "splunk-audit" });
+    await page
+      .getByRole("radio", { name: "Logs that match a condition" })
+      .and(page.locator('[aria-checked="true"]'))
+      .waitFor();
+    await choose("Logs", "Logs that match a condition");
+    assert.equal(await value(), undefined);
+  });
+
+  it("completes the log condition with the logs of the Cluster", async () => {
+    await load("/edit-only", { name: "otlp-tempo" });
+    await choose("Logs", "Logs that match a condition");
+    const id = await page
+      .getByRole("radio", { name: "CEL", exact: true })
+      .getAttribute("id");
+    await page.locator(`label[for="${id}"]`).click();
+    const editor = page.getByRole("textbox", {
+      name: "Condition as CEL",
+      exact: true,
+    });
+    await editor.fill("ctx.");
+    await editor.press("Control+Space");
+    const menu = page.locator(".cm-tooltip-autocomplete");
+    await menu.getByText("componentLog", { exact: true }).waitFor();
+    assert.deepEqual(
+      (await menu.locator(".cm-completionLabel").allTextContents()).sort(),
+      ["accessLog", "auditLog", "authenticationLog", "componentLog"],
+    );
+    await editor.fill('ctx.auditLog.entry.method == "DeleteUser"');
+    await page.waitForFunction(
+      () =>
+        window.exporter.value?.spec.logCondition?.match ===
+        'ctx.auditLog.entry.method == "DeleteUser"',
+    );
+  });
+
+  it("drops the log condition of a destination without logs until switching back", async () => {
+    await load("/edit-only", { name: "splunk-audit" });
+    const condition = { match: "has(ctx.auditLog)" };
+    await pickDestination("mimir");
+    assert.ok((await value()).spec.prometheusRemoteWrite);
+    assert.equal((await value()).spec.logCondition, undefined);
+    assert.equal(await page.getByText("Exported logs", { exact: true }).count(), 0);
+
+    await pickDestination("splunk");
+    assert.deepEqual((await value()).spec.logCondition, condition);
+    await pickDestination("grpc");
+    assert.deepEqual((await value()).spec.logCondition, condition);
+  });
+
+  it("summarizes the exported logs in the item page", async () => {
+    await load("/enterprise/collectorexporters/splunk-audit");
+    await page.getByText("has(ctx.auditLog)", { exact: true }).waitFor();
+    await load("/enterprise/collectorexporters/otlp-tempo");
+    await page.getByText("Every log", { exact: true }).waitFor();
+  });
+
   it("saves the edited exporter from the item drawer", async () => {
     await load("/enterprise/collectorexporters/splunk/edit");
     await page.getByLabel("Index").fill("security");

@@ -1,5 +1,6 @@
 import "@/index.css";
 import "@mantine/core/styles.layer.css";
+import type { Condition } from "@/apis/corev1/corev1";
 import * as EnterpriseP from "@/apis/enterprisev1/enterprisev1";
 import ResourceCreatePage from "@/components/ResourceLayout/ResourceCreate";
 import ResourceEditPage from "@/components/ResourceLayout/ResourceEdit";
@@ -41,12 +42,13 @@ const exporter = (
   name: string,
   type: EnterpriseP.CollectorExporter_Spec["type"],
   isDisabled = false,
+  logCondition?: Condition,
 ) =>
   EnterpriseP.CollectorExporter.create({
     apiVersion: "enterprise/v1",
     kind: "CollectorExporter",
     metadata: { name, uid: `uid-${name}`, resourceVersion: "1" },
-    spec: { isDisabled, type },
+    spec: { isDisabled, logCondition, type },
     status: {},
   });
 
@@ -153,6 +155,19 @@ const exporters: Record<string, EnterpriseP.CollectorExporter> = {
       index: "octelium",
     }),
   }),
+  "splunk-audit": exporter(
+    "splunk-audit",
+    {
+      oneofKind: "splunk",
+      splunk: EnterpriseP.CollectorExporter_Spec_Splunk.create({
+        endpoint: "https://splunk.example.com:8088/services/collector",
+        token: secret("splunk-hec-token"),
+        index: "audit",
+      }),
+    },
+    false,
+    { type: { oneofKind: "match", match: "has(ctx.auditLog)" } },
+  ),
   influxdb: exporter("influxdb", {
     oneofKind: "influxDB",
     influxDB: EnterpriseP.CollectorExporter_Spec_InfluxDB.create({
