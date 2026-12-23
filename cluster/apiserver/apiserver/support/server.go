@@ -26,6 +26,7 @@ import (
 	"sync"
 	"time"
 	"unicode"
+	"unicode/utf16"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -949,13 +950,17 @@ func cleanText(arg string) string {
 	return strings.TrimSpace(arg)
 }
 
+func getTextLen(arg string) int {
+	return len(utf16.Encode([]rune(arg)))
+}
+
 func getText(arg string, name string, minLen, maxLen int) (string, error) {
 	if !utf8.ValidString(arg) {
 		return "", grpcutils.InvalidArg("%s is not valid UTF-8", name)
 	}
 
 	ret := cleanText(arg)
-	l := utf8.RuneCountInString(ret)
+	l := getTextLen(ret)
 	if l < minLen {
 		if minLen <= 1 {
 			return "", grpcutils.InvalidArg("%s is required", name)
@@ -1043,7 +1048,7 @@ func getReporter(i *userctx.UserCtx) map[string]string {
 			name = strings.TrimSpace(i.User.Metadata.Name)
 		}
 	}
-	if name = cleanText(name); name != "" && utf8.RuneCountInString(name) <= maxReporterNameLen {
+	if name = cleanText(name); name != "" && getTextLen(name) <= maxReporterNameLen {
 		ret["name"] = name
 	}
 
