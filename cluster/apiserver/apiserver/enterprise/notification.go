@@ -13,8 +13,6 @@ import (
 	"crypto/x509"
 	"fmt"
 	"net/netip"
-	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -41,7 +39,6 @@ import (
 
 const (
 	maxNotifications                = 100
-	maxNotificationURLBytes         = 2048
 	maxNotificationCAPEMBytes       = 64 * 1024
 	maxNotificationHeaders          = 10
 	maxNotificationHeaderValueBytes = 1024
@@ -629,7 +626,7 @@ func (s *Server) validateNotificationWebhook(ctx context.Context,
 		return grpcutils.InvalidArg("Nil webhook")
 	}
 
-	if err := s.validateNotificationURL(ctx, webhook.Url); err != nil {
+	if err := s.validateNotificationEndpoint(ctx, webhook.Endpoint, skipRefs); err != nil {
 		return err
 	}
 
@@ -693,38 +690,22 @@ func (s *Server) validateNotificationWebhook(ctx context.Context,
 	return nil
 }
 
-func (s *Server) validateNotificationURL(ctx context.Context, arg string) error {
-	if arg == "" {
-		return grpcutils.InvalidArg("The webhook URL is required")
-	}
-
-	if len(arg) > maxNotificationURLBytes {
-		return grpcutils.InvalidArg("The webhook URL is too long")
-	}
-
-	u, err := url.Parse(arg)
-	if err != nil || u.Host == "" || u.Hostname() == "" {
-		return grpcutils.InvalidArg("Invalid webhook URL")
-	}
-
-	if u.User != nil {
-		return grpcutils.InvalidArg("The webhook URL must not contain credentials")
-	}
-
-	if u.Fragment != "" {
-		return grpcutils.InvalidArg("The webhook URL must not contain a fragment")
-	}
-
-	if port := u.Port(); port != "" {
-		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
-			return grpcutils.InvalidArg("Invalid webhook URL port: %s", port)
-		}
-	}
-
-	switch u.Scheme {
-	case "https", "http":
+func (s *Server) validateNotificationEndpoint(ctx context.Context,
+	endpoint *enterprisev1.Notification_Spec_Webhook_Endpoint, skipRefs bool) error {
+	switch endpoint.GetType().(type) {
+	case *enterprisev1.Notification_Spec_Webhook_Endpoint_Url:
+		return s.validateNotificationURL(ctx, endpoint.GetUrl())
+	case *enterprisev1.Notification_Spec_Webhook_Endpoint_FromSecret:
+		return s.validateNotificationSecret(ctx, endpoint, skipRefs)
 	default:
-		return grpcutils.InvalidArg("The webhook URL must use https")
+		return grpcutils.InvalidArg("The webhook endpoint is required")
+	}
+}
+
+func (s *Server) validateNotificationURL(ctx context.Context, arg string) error {
+	u, err := notificationutils.ParseWebhookURL(arg)
+	if err != nil {
+		return grpcutils.InvalidArgWithErr(err)
 	}
 
 	host := strings.ToLower(u.Hostname())

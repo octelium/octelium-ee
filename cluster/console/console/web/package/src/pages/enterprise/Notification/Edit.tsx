@@ -57,6 +57,8 @@ import {
   DEFAULT_MAX_ATTEMPTS,
   DEFAULT_MAX_CONCURRENT_REQUESTS,
   DEFAULT_TIMEOUT_SECONDS,
+  getEndpointSecret,
+  getEndpointURL,
   getPayloadKind,
   PayloadMode,
   useEventTypes,
@@ -121,7 +123,23 @@ const DestinationSection = (props: {
   const { spec, webhook, update } = props;
   const config = useNotificationConfig();
   const networks = config?.allowedPrivateNetworks ?? [];
-  const reach = getURLReach(webhook.url);
+  const type = webhook.endpoint?.type;
+  const isSecret = type?.oneofKind === "fromSecret";
+  const url = getEndpointURL(webhook.endpoint) ?? "";
+  const urlSecret = getEndpointSecret(webhook.endpoint) ?? "";
+  const reach = getURLReach(url);
+  const lastURL = React.useRef(url);
+  const lastSecret = React.useRef(urlSecret);
+  const setURL = (next: string) => {
+    lastURL.current = next;
+    webhook.endpoint = { type: { oneofKind: "url", url: next } };
+    update();
+  };
+  const setSecret = (next: string) => {
+    lastSecret.current = next;
+    webhook.endpoint = { type: { oneofKind: "fromSecret", fromSecret: next } };
+    update();
+  };
 
   return (
     <FormSection
@@ -146,18 +164,46 @@ const DestinationSection = (props: {
           }}
         />
       </ToggleList>
-      <TextInput
-        required
-        label="Webhook URL"
-        description="Redirects are never followed. A 410 Gone response suspends the Notification."
-        placeholder="https://hooks.example.com/octelium"
-        value={webhook.url}
-        error={webhookURLError(webhook.url)}
-        onChange={(event) => {
-          webhook.url = event.currentTarget.value;
-          update();
-        }}
+      <ChoiceGroup<"url" | "fromSecret">
+        label="URL source"
+        value={isSecret ? "fromSecret" : "url"}
+        options={[
+          {
+            value: "url",
+            label: "Plain URL",
+            hint: "Stored in the Notification. Everyone who can read it sees the URL.",
+          },
+          {
+            value: "fromSecret",
+            label: "From a Secret",
+            hint: "For the URLs that contain a token, such as the ones of Slack, Discord, Microsoft Teams and Google Chat.",
+          },
+        ]}
+        onChange={(next) =>
+          next === "fromSecret"
+            ? setSecret(lastSecret.current)
+            : setURL(lastURL.current)
+        }
       />
+      {isSecret ? (
+        <SecretField
+          required
+          label="URL Secret"
+          description="An enterprise Secret whose value is the full https:// URL. It is checked when a request is sent. Redirects are never followed, and a 410 Gone response suspends the Notification."
+          value={urlSecret}
+          onChange={setSecret}
+        />
+      ) : (
+        <TextInput
+          required
+          label="Webhook URL"
+          description="Redirects are never followed. A 410 Gone response suspends the Notification."
+          placeholder="https://hooks.example.com/octelium"
+          value={url}
+          error={webhookURLError(url)}
+          onChange={(event) => setURL(event.currentTarget.value)}
+        />
+      )}
       {reach === "http" &&
         (networks.length > 0 ? (
           <Callout title="The events are sent unencrypted">

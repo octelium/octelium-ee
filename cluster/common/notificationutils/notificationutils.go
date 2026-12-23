@@ -11,8 +11,10 @@ package notificationutils
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/asaskevich/govalidator"
@@ -38,6 +40,8 @@ const (
 	JWKSSecretName        = "sys:notification-jwks"
 
 	EventTypePrefix = "com.octelium"
+
+	maxWebhookURLBytes = 2048
 
 	ActionCreated       = "created"
 	ActionUpdated       = "updated"
@@ -521,6 +525,43 @@ var blockedPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("240.0.0.0/4"),
 	netip.MustParsePrefix("64:ff9b:1::/48"),
 	netip.MustParsePrefix("2001:db8::/32"),
+}
+
+func ParseWebhookURL(arg string) (*url.URL, error) {
+	if arg == "" {
+		return nil, errors.Errorf("The webhook URL is required")
+	}
+
+	if len(arg) > maxWebhookURLBytes {
+		return nil, errors.Errorf("The webhook URL is too long")
+	}
+
+	ret, err := url.Parse(arg)
+	if err != nil || ret.Host == "" || ret.Hostname() == "" {
+		return nil, errors.Errorf("Invalid webhook URL")
+	}
+
+	if ret.User != nil {
+		return nil, errors.Errorf("The webhook URL must not contain credentials")
+	}
+
+	if ret.Fragment != "" {
+		return nil, errors.Errorf("The webhook URL must not contain a fragment")
+	}
+
+	if port := ret.Port(); port != "" {
+		if n, err := strconv.Atoi(port); err != nil || n < 1 || n > 65535 {
+			return nil, errors.Errorf("Invalid webhook URL port: %s", port)
+		}
+	}
+
+	switch ret.Scheme {
+	case "https", "http":
+	default:
+		return nil, errors.Errorf("The webhook URL must use https")
+	}
+
+	return ret, nil
 }
 
 var nat64Prefix = netip.MustParsePrefix("64:ff9b::/96")

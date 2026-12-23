@@ -180,11 +180,11 @@ func TestNotification(t *testing.T) {
 		setState(state)
 		ret := update(func(n *enterprisev1.Notification) {
 			n.Status = nil
-			n.Spec.GetWebhook().Url = "https://hooks.example.com/other"
+			n.Spec.GetWebhook().Endpoint = tstNotificationEndpoint("https://hooks.example.com/other")
 		})
 		assert.Equal(t, state, ret.Status.State)
 		assert.Equal(t, "msg", ret.Status.Message)
-		assert.Equal(t, "https://hooks.example.com/other", ret.Spec.GetWebhook().Url)
+		assert.Equal(t, "https://hooks.example.com/other", ret.Spec.GetWebhook().GetEndpoint().GetUrl())
 	}
 
 	{
@@ -198,7 +198,7 @@ func TestNotification(t *testing.T) {
 	{
 		cur, err := srv.GetNotification(ctx, &metav1.GetOptions{Uid: item.Metadata.Uid})
 		require.Nil(t, err)
-		cur.Spec.GetWebhook().Url = "ftp://hooks.example.com"
+		cur.Spec.GetWebhook().Endpoint = tstNotificationEndpoint("ftp://hooks.example.com")
 		_, err = srv.UpdateNotification(ctx, cur)
 		assert.True(t, grpcerr.IsInvalidArg(err))
 	}
@@ -257,6 +257,12 @@ func TestNotificationValidation(t *testing.T) {
 		ret := tstNotificationSpec(url, resourceFilter)
 		fn(ret.GetWebhook())
 		return ret
+	}
+
+	secretEndpoint := func(name string) *enterprisev1.Notification_Spec_Webhook_Endpoint {
+		return &enterprisev1.Notification_Spec_Webhook_Endpoint{
+			Type: &enterprisev1.Notification_Spec_Webhook_Endpoint_FromSecret{FromSecret: name},
+		}
 	}
 
 	evalPayload := func(exp string) *enterprisev1.Notification_Spec_Webhook_Payload {
@@ -331,6 +337,21 @@ func TestNotificationValidation(t *testing.T) {
 		{name: "ClusterActor", spec: tstNotificationSpec("https://example.com", actorFilter(&enterprisev1.Notification_Spec_Filter_Actor{
 			Type: &enterprisev1.Notification_Spec_Filter_Actor_Cluster_{Cluster: &enterprisev1.Notification_Spec_Filter_Actor_Cluster{}},
 		})), valid: true},
+		{name: "NilEndpoint", spec: withWebhook("", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Endpoint = nil
+		})},
+		{name: "EmptyEndpoint", spec: withWebhook("", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Endpoint = &enterprisev1.Notification_Spec_Webhook_Endpoint{}
+		})},
+		{name: "SecretURL", spec: withWebhook("", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Endpoint = secretEndpoint(sec.Metadata.Name)
+		}), valid: true},
+		{name: "MissingSecretURL", spec: withWebhook("", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Endpoint = secretEndpoint(utilrand.GetRandomStringCanonical(8))
+		})},
+		{name: "EmptySecretURL", spec: withWebhook("", func(w *enterprisev1.Notification_Spec_Webhook) {
+			w.Endpoint = secretEndpoint("")
+		})},
 		{name: "EmptyURL", spec: tstNotificationSpec("", resourceFilter)},
 		{name: "RelativeURL", spec: tstNotificationSpec("/hook", resourceFilter)},
 		{name: "FTPURL", spec: tstNotificationSpec("ftp://example.com", resourceFilter)},
@@ -751,12 +772,18 @@ func TestGetNotificationState(t *testing.T) {
 	}
 }
 
+func tstNotificationEndpoint(url string) *enterprisev1.Notification_Spec_Webhook_Endpoint {
+	return &enterprisev1.Notification_Spec_Webhook_Endpoint{
+		Type: &enterprisev1.Notification_Spec_Webhook_Endpoint_Url{Url: url},
+	}
+}
+
 func tstNotificationSpec(url string, filter *enterprisev1.Notification_Spec_Filter) *enterprisev1.Notification_Spec {
 	return &enterprisev1.Notification_Spec{
 		Filter: filter,
 		Type: &enterprisev1.Notification_Spec_Webhook_{
 			Webhook: &enterprisev1.Notification_Spec_Webhook{
-				Url: url,
+				Endpoint: tstNotificationEndpoint(url),
 			},
 		},
 	}

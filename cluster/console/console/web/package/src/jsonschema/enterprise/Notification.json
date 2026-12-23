@@ -706,9 +706,10 @@
         },
         "octelium.api.main.enterprise.v1.Notification.Spec.Webhook": {
             "properties": {
-                "url": {
-                    "type": "string",
-                    "description": "URL is the URL of the HTTP endpoint (e.g. `https://example.com/hook`). Required."
+                "endpoint": {
+                    "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint",
+                    "additionalProperties": false,
+                    "description": "Endpoint sets the HTTP endpoint that receives the requests. Required."
                 },
                 "auth": {
                     "$ref": "#/definitions/octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth",
@@ -944,6 +945,54 @@
             ],
             "title": "Value",
             "description": "Value is the value of the custom request header"
+        },
+        "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint": {
+            "properties": {
+                "url": {
+                    "type": "string",
+                    "description": "URL is the URL of the HTTP endpoint (e.g. `https://example.com/hook`). It can be read by whoever can read the Notification, including the receivers of the Notification events. Use `fromSecret` instead if the URL contains a credential."
+                },
+                "fromSecret": {
+                    "type": "string",
+                    "description": "FromSecret sets the name of the Secret whose value contains the URL of the HTTP endpoint (e.g. a Slack incoming webhook URL). The URL is validated whenever a request is sent."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "url"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "fromSecret"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "url"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "fromSecret"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Endpoint",
+            "description": "Endpoint is the HTTP endpoint that receives the requests"
         },
         "octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Header": {
             "properties": {

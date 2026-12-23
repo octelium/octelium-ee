@@ -88,6 +88,20 @@ export const getKeyStateMeta = (
 export const getWebhook = (item: EnterpriseP.Notification) =>
   item.spec?.type.oneofKind === "webhook" ? item.spec.type.webhook : undefined;
 
+export const getEndpointURL = (
+  endpoint?: EnterpriseP.Notification_Spec_Webhook_Endpoint,
+) =>
+  endpoint?.type.oneofKind === "url"
+    ? endpoint.type.url || undefined
+    : undefined;
+
+export const getEndpointSecret = (
+  endpoint?: EnterpriseP.Notification_Spec_Webhook_Endpoint,
+) =>
+  endpoint?.type.oneofKind === "fromSecret"
+    ? endpoint.type.fromSecret || undefined
+    : undefined;
+
 export const getHost = (url?: string) => {
   if (!url) return undefined;
   try {
@@ -124,11 +138,15 @@ export const getPayloadLabel = (
 
 export const getNotificationPresentation = (item: EnterpriseP.Notification) => {
   const webhook = getWebhook(item);
+  const url = getEndpointURL(webhook?.endpoint);
+  const urlSecret = getEndpointSecret(webhook?.endpoint);
   return {
     webhook,
-    url: webhook?.url,
-    host: getHost(webhook?.url),
-    isInsecure: !!webhook?.url.startsWith("http://"),
+    url,
+    urlSecret,
+    destination:
+      getHost(url) ?? (urlSecret ? `From Secret ${urlSecret}` : undefined),
+    isInsecure: !!url?.startsWith("http://"),
     state: getStateMeta(item.status?.state),
     isDisabled: !!item.spec?.isDisabled,
     isSuspended: item.status?.state === State.SUSPENDED,

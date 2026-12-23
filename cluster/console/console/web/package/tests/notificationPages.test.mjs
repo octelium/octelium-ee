@@ -739,10 +739,55 @@ describe("Notification pages", () => {
     await page.getByText("Private address", { exact: true }).waitFor();
     await url.fill("https://hooks.example.com/octelium");
     assert.equal(
-      (await value()).spec.webhook.url,
+      (await value()).spec.webhook.endpoint.url,
       "https://hooks.example.com/octelium",
     );
     assert.equal(await page.getByRole("note").count(), 0);
+  });
+
+  it("reads the webhook URL from a Secret", async () => {
+    await loadEdit();
+    await field("Webhook URL").fill("http://10.1.2.3/hook");
+    await page.getByText("The events are sent unencrypted").waitFor();
+    await choose("URL source", "From a Secret");
+    assert.equal(await field("Webhook URL").count(), 0);
+    assert.equal(await page.getByRole("note").count(), 0);
+    await page.getByRole("button", { name: /Select a Secret/ }).click();
+    await page
+      .getByRole("dialog")
+      .getByText("chat-url", { exact: true })
+      .first()
+      .click();
+    await page.waitForFunction(
+      () =>
+        window.notification.value.spec.webhook.endpoint.fromSecret ===
+        "chat-url",
+    );
+    assert.deepEqual((await value()).spec.webhook.endpoint, {
+      fromSecret: "chat-url",
+    });
+
+    await choose("URL source", "Plain URL");
+    assert.deepEqual((await value()).spec.webhook.endpoint, {
+      url: "http://10.1.2.3/hook",
+    });
+    await choose("URL source", "From a Secret");
+    assert.deepEqual((await value()).spec.webhook.endpoint, {
+      fromSecret: "chat-url",
+    });
+  });
+
+  it("shows the Secret of the webhook URL", async () => {
+    await loadOverview("chat-custom");
+    await page
+      .getByText("From Secret chat-url", { exact: true })
+      .first()
+      .waitFor();
+    await page.getByRole("link", { name: /chat-url/ }).waitFor();
+    await segment("Overview content", "Setup guide");
+    const endpoint = page.locator("#notification-guide-endpoint");
+    await endpoint.getByText("Secret with the URL").waitFor();
+    await endpoint.getByText("chat-url", { exact: true }).waitFor();
   });
 
   it("rejects http URLs when no private network is allowed", async () => {
@@ -1119,6 +1164,10 @@ describe("Notification pages", () => {
     await page.getByTestId("audit-sink").getByText("Suspended").waitFor();
     await page.getByTestId("audit-sink").getByText("Thin").waitFor();
     await page.getByTestId("chat-custom").getByText("Custom").waitFor();
+    await page
+      .getByTestId("chat-custom")
+      .getByText("From Secret chat-url")
+      .waitFor();
     await page
       .getByTestId("audit-sink")
       .getByText("Any core/v1 resource deleted")

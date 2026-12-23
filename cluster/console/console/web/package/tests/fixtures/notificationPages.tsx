@@ -47,6 +47,10 @@ const secret = (fromSecret: string) => ({
   type: { oneofKind: "fromSecret" as const, fromSecret },
 });
 
+const endpoint = (url: string) => ({
+  type: { oneofKind: "url" as const, url },
+});
+
 const ago = (seconds: number) =>
   Timestamp.fromDate(new Date(Date.now() - seconds * 1000));
 
@@ -98,7 +102,7 @@ const notifications: Record<string, EnterpriseP.Notification> = {
       type: {
         oneofKind: "webhook",
         webhook: EnterpriseP.Notification_Spec_Webhook.create({
-          url: "https://hooks.example.com/octelium",
+          endpoint: endpoint("https://hooks.example.com/octelium"),
           auth: {
             type: { oneofKind: "bearer", bearer: secret("ops-token") },
           },
@@ -118,7 +122,7 @@ const notifications: Record<string, EnterpriseP.Notification> = {
       type: {
         oneofKind: "webhook",
         webhook: EnterpriseP.Notification_Spec_Webhook.create({
-          url: "https://audit.example.net/events",
+          endpoint: endpoint("https://audit.example.net/events"),
           payload: {
             type: {
               oneofKind: "mode",
@@ -140,7 +144,7 @@ const notifications: Record<string, EnterpriseP.Notification> = {
       type: {
         oneofKind: "webhook",
         webhook: EnterpriseP.Notification_Spec_Webhook.create({
-          url: "http://10.0.0.5:8080/hook",
+          endpoint: endpoint("http://10.0.0.5:8080/hook"),
         }),
       },
     },
@@ -153,7 +157,7 @@ const notifications: Record<string, EnterpriseP.Notification> = {
       type: {
         oneofKind: "webhook",
         webhook: EnterpriseP.Notification_Spec_Webhook.create({
-          url: "https://chat.example.com/hook",
+          endpoint: secret("chat-url"),
           payload: {
             type: {
               oneofKind: "eval",
@@ -175,7 +179,7 @@ const notifications: Record<string, EnterpriseP.Notification> = {
       type: {
         oneofKind: "webhook",
         webhook: EnterpriseP.Notification_Spec_Webhook.create({
-          url: "https://paused.example.com/hook",
+          endpoint: endpoint("https://paused.example.com/hook"),
         }),
       },
     },
@@ -355,7 +359,7 @@ const customDeliveries = [
 
 const allDeliveries = [...deliveries, ...customDeliveries];
 
-const secrets = ["ops-token", "ops-hmac", "siem-token"].map((name) =>
+const secrets = ["ops-token", "ops-hmac", "siem-token", "chat-url"].map((name) =>
   EnterpriseP.Secret.create({
     apiVersion: "enterprise/v1",
     kind: "Secret",

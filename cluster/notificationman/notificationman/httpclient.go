@@ -15,7 +15,6 @@ import (
 	"net"
 	"net/http"
 	"net/netip"
-	"net/url"
 	"sync"
 	"syscall"
 	"time"
@@ -90,19 +89,10 @@ func getDialControl(cfg *clusterConfig, requireAllowed bool) func(network, addre
 	}
 }
 
-func newHTTPClient(n *notification, cfg *clusterConfig) (*http.Client, error) {
+func newHTTPClient(n *notification, scheme string, cfg *clusterConfig) (*http.Client, error) {
 	webhook := n.n.GetSpec().GetWebhook()
 	if webhook == nil {
 		return nil, newConfigError("The Notification has no webhook")
-	}
-
-	u, err := url.Parse(webhook.Url)
-	if err != nil {
-		return nil, newConfigError("Invalid webhook URL")
-	}
-
-	if u.Scheme != "https" && u.Scheme != "http" {
-		return nil, newConfigError("Invalid webhook URL scheme: %s", u.Scheme)
 	}
 
 	tlsConfig := &tls.Config{
@@ -120,7 +110,7 @@ func newHTTPClient(n *notification, cfg *clusterConfig) (*http.Client, error) {
 	dialer := &net.Dialer{
 		Timeout:   dialTimeout,
 		KeepAlive: 30 * time.Second,
-		Control:   getDialControl(cfg, u.Scheme == "http"),
+		Control:   getDialControl(cfg, scheme == "http"),
 	}
 
 	timeout := n.getTimeout()
@@ -147,6 +137,7 @@ func newHTTPClient(n *notification, cfg *clusterConfig) (*http.Client, error) {
 
 type cachedClient struct {
 	resourceVersion string
+	scheme          string
 	client          *http.Client
 }
 
@@ -163,15 +154,16 @@ func newClientCache(s *Server) *clientCache {
 	}
 }
 
-func (c *clientCache) get(n *notification) (*http.Client, error) {
+func (c *clientCache) get(n *notification, scheme string) (*http.Client, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	if cur, ok := c.clients[n.uid()]; ok && cur.resourceVersion == n.n.Metadata.ResourceVersion {
+	if cur, ok := c.clients[n.uid()]; ok &&
+		cur.resourceVersion == n.n.Metadata.ResourceVersion && cur.scheme == scheme {
 		return cur.client, nil
 	}
 
-	client, err := newHTTPClient(n, c.s.getClusterConfig())
+	client, err := newHTTPClient(n, scheme, c.s.getClusterConfig())
 	if err != nil {
 		return nil, err
 	}
@@ -182,6 +174,7 @@ func (c *clientCache) get(n *notification) (*http.Client, error) {
 
 	c.clients[n.uid()] = &cachedClient{
 		resourceVersion: n.n.Metadata.ResourceVersion,
+		scheme:          scheme,
 		client:          client,
 	}
 

@@ -11,14 +11,22 @@ type NotificationListRequest = {
   common?: CommonListOptions & { query?: string };
 };
 
+const getEndpoint = (item: Notification) => {
+  if (item.spec?.type.oneofKind !== "webhook") return undefined;
+  const type = item.spec.type.webhook.endpoint?.type;
+  return type?.oneofKind === "url"
+    ? type.url
+    : type?.oneofKind === "fromSecret"
+      ? type.fromSecret
+      : undefined;
+};
+
 const matches = (item: Notification, query: string) =>
   [
     item.metadata?.name,
     item.metadata?.displayName,
     item.metadata?.description,
-    item.spec?.type.oneofKind === "webhook"
-      ? item.spec.type.webhook.url
-      : undefined,
+    getEndpoint(item),
   ].some((value) => value?.toLowerCase().includes(query));
 
 export const listAllNotifications = async (

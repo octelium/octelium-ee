@@ -55,7 +55,7 @@ func TestHTTPClientSSRF(t *testing.T) {
 	}
 
 	t.Run("blocked", func(t *testing.T) {
-		client, err := newHTTPClient(newN(srv.URL), &clusterConfig{})
+		client, err := newHTTPClient(newN(srv.URL), "http", &clusterConfig{})
 		require.Nil(t, err)
 
 		_, err = client.Post(srv.URL, "text/plain", nil)
@@ -65,7 +65,7 @@ func TestHTTPClientSSRF(t *testing.T) {
 
 	t.Run("localhost name", func(t *testing.T) {
 		u := strings.Replace(srv.URL, "127.0.0.1", "localhost", 1)
-		client, err := newHTTPClient(newN(u), &clusterConfig{})
+		client, err := newHTTPClient(newN(u), "http", &clusterConfig{})
 		require.Nil(t, err)
 
 		_, err = client.Post(u, "text/plain", nil)
@@ -74,7 +74,7 @@ func TestHTTPClientSSRF(t *testing.T) {
 	})
 
 	t.Run("allowed", func(t *testing.T) {
-		client, err := newHTTPClient(newN(srv.URL), &clusterConfig{
+		client, err := newHTTPClient(newN(srv.URL), "http", &clusterConfig{
 			allowed: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
 		})
 		require.Nil(t, err)
@@ -86,7 +86,7 @@ func TestHTTPClientSSRF(t *testing.T) {
 	})
 
 	t.Run("always blocked", func(t *testing.T) {
-		client, err := newHTTPClient(newN(srv.URL), &clusterConfig{
+		client, err := newHTTPClient(newN(srv.URL), "http", &clusterConfig{
 			allowed: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/8")},
 			blocked: []netip.Prefix{netip.MustParsePrefix("127.0.0.0/24")},
 		})
@@ -98,12 +98,9 @@ func TestHTTPClientSSRF(t *testing.T) {
 	})
 
 	t.Run("invalid", func(t *testing.T) {
-		_, err := newHTTPClient(newN("ftp://example.com"), &clusterConfig{})
-		assert.True(t, isConfigError(err))
-
 		n := newN("https://example.com")
 		n.n.Spec.GetWebhook().Tls = &enterprisev1.Notification_Spec_Webhook_TLS{CaPEM: "invalid"}
-		_, err = newHTTPClient(n, &clusterConfig{})
+		_, err := newHTTPClient(n, "https", &clusterConfig{})
 		assert.True(t, isConfigError(err))
 	})
 }

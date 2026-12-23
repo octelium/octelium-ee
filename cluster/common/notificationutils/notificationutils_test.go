@@ -394,6 +394,28 @@ func TestIsReservedHeader(t *testing.T) {
 	}
 }
 
+func TestParseWebhookURL(t *testing.T) {
+	for _, arg := range []string{
+		"https://example.com", "https://example.com:8443/hook?a=b", "http://10.0.0.1/hook", "https://[2606:4700:4700::1111]/hook",
+		"https://hooks.example.com/services/T000/B000/a%2Fb",
+	} {
+		res, err := ParseWebhookURL(arg)
+		assert.Nil(t, err, arg)
+		assert.Equal(t, arg, res.String())
+	}
+
+	for _, arg := range []string{
+		"", "/hook", "example.com/hook", "ftp://example.com/token", "https:///token", "https://user:token@example.com",
+		"https://example.com/#token", "https://example.com:0/token", "https://example.com:99999/token",
+		"https://example.com:x/token", "https://example.com/token\n", " https://example.com/token",
+		"https://example.com/token" + strings.Repeat("a", maxWebhookURLBytes),
+	} {
+		_, err := ParseWebhookURL(arg)
+		assert.NotNil(t, err, arg)
+		assert.NotContains(t, err.Error(), "token", arg)
+	}
+}
+
 func TestIsPublicAddr(t *testing.T) {
 	for _, arg := range []string{
 		"1.1.1.1", "8.8.8.8", "93.184.216.34", "2606:4700:4700::1111", "::ffff:1.1.1.1", "64:ff9b::808:808",

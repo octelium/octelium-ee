@@ -422,7 +422,9 @@ func newWebhookSpec(url string, filter *enterprisev1.Notification_Spec_Filter) *
 		Filter: filter,
 		Type: &enterprisev1.Notification_Spec_Webhook_{
 			Webhook: &enterprisev1.Notification_Spec_Webhook{
-				Url: url,
+				Endpoint: &enterprisev1.Notification_Spec_Webhook_Endpoint{
+					Type: &enterprisev1.Notification_Spec_Webhook_Endpoint_Url{Url: url},
+				},
 			},
 		},
 	}

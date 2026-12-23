@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -440,7 +441,7 @@ func (s *Server) send(ctx context.Context, n *notification, d *delivery, started
 		return &attemptResult{err: err}
 	}
 
-	client, err := s.clients.get(n)
+	client, err := s.clients.get(n, req.URL.Scheme)
 	if err != nil {
 		return &attemptResult{err: err}
 	}
@@ -450,6 +451,11 @@ func (s *Server) send(ctx context.Context, n *notification, d *delivery, started
 		var cerr *configError
 		if errors.As(err, &cerr) {
 			return &attemptResult{err: cerr}
+		}
+
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			err = uerr.Err
 		}
 		return &attemptResult{err: err}
 	}
@@ -465,6 +471,33 @@ func (s *Server) send(ctx context.Context, n *notification, d *delivery, started
 	}
 }
 
+func (s *Server) getEndpointURL(ctx context.Context,
+	endpoint *enterprisev1.Notification_Spec_Webhook_Endpoint) (*url.URL, error) {
+	switch endpoint.GetType().(type) {
+	case *enterprisev1.Notification_Spec_Webhook_Endpoint_Url:
+		ret, err := notificationutils.ParseWebhookURL(endpoint.GetUrl())
+		if err != nil {
+			return nil, &configError{err: err}
+		}
+
+		return ret, nil
+	case *enterprisev1.Notification_Spec_Webhook_Endpoint_FromSecret:
+		value, err := s.secrets.get(ctx, endpoint.GetFromSecret())
+		if err != nil {
+			return nil, err
+		}
+
+		ret, err := notificationutils.ParseWebhookURL(strings.TrimSpace(value))
+		if err != nil {
+			return nil, newConfigError("Invalid Secret %s: %s", endpoint.GetFromSecret(), err)
+		}
+
+		return ret, nil
+	default:
+		return nil, newConfigError("The webhook endpoint is not set")
+	}
+}
+
 func (s *Server) newRequest(ctx context.Context,
 	n *notification, d *delivery, startedAt time.Time) (*http.Request, error) {
 	webhook := n.n.GetSpec().GetWebhook()
@@ -477,9 +510,14 @@ func (s *Server) newRequest(ctx context.Context,
 		return nil, errors.Errorf("The Notification signing keys are not ready yet")
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, webhook.Url, bytes.NewReader(d.payload))
+	u, err := s.getEndpointURL(ctx, webhook.Endpoint)
 	if err != nil {
-		return nil, newConfigError("Invalid webhook URL: %s", err)
+		return nil, err
+	}
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(d.payload))
+	if err != nil {
+		return nil, newConfigError("Invalid webhook URL")
 	}
 
 	for _, hdr := range webhook.Headers {

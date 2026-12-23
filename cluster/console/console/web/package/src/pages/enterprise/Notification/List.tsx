@@ -75,7 +75,7 @@ export const LabelComponent = (props: { item: EnterpriseP.Notification }) => {
     <ResourceListLabelWrap>
       <ResourceListLabel label="Webhook">
         <Webhook size={11} className="text-slate-500" />
-        {p.host ?? "Not configured"}
+        {p.destination ?? "Not configured"}
       </ResourceListLabel>
       <ResourceListLabel label="State">
         <StateIcon state={props.item.status?.state} />

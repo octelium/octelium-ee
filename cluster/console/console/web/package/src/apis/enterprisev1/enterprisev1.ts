@@ -8031,12 +8031,11 @@ export interface Notification_Spec_Delivery_Retry {
  */
 export interface Notification_Spec_Webhook {
     /**
-     * URL is the URL of the HTTP endpoint (e.g. `https://example.com/hook`).
-     * Required.
+     * Endpoint sets the HTTP endpoint that receives the requests. Required.
      *
-     * @generated from protobuf field: string url = 1
+     * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint endpoint = 1
      */
-    url: string;
+    endpoint?: Notification_Spec_Webhook_Endpoint;
     /**
      * Auth sets the credentials of the requests.
      *
@@ -8067,6 +8066,40 @@ export interface Notification_Spec_Webhook {
      * @generated from protobuf field: octelium.api.main.enterprise.v1.Notification.Spec.Webhook.TLS tls = 7
      */
     tls?: Notification_Spec_Webhook_TLS;
+}
+/**
+ * Endpoint is the HTTP endpoint that receives the requests
+ *
+ * @generated from protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint
+ */
+export interface Notification_Spec_Webhook_Endpoint {
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "url";
+        /**
+         * URL is the URL of the HTTP endpoint (e.g.
+         * `https://example.com/hook`). It can be read by whoever can read
+         * the Notification, including the receivers of the Notification
+         * events. Use `fromSecret` instead if the URL contains a credential.
+         *
+         * @generated from protobuf field: string url = 1
+         */
+        url: string;
+    } | {
+        oneofKind: "fromSecret";
+        /**
+         * FromSecret sets the name of the Secret whose value contains the
+         * URL of the HTTP endpoint (e.g. a Slack incoming webhook URL). The
+         * URL is validated whenever a request is sent.
+         *
+         * @generated from protobuf field: string fromSecret = 2
+         */
+        fromSecret: string;
+    } | {
+        oneofKind: undefined;
+    };
 }
 /**
  * Auth sets the credentials of the requests
@@ -28830,7 +28863,7 @@ export const Notification_Spec_Delivery_Retry = new Notification_Spec_Delivery_R
 class Notification_Spec_Webhook$Type extends MessageType<Notification_Spec_Webhook> {
     constructor() {
         super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook", [
-            { no: 1, name: "url", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 1, name: "endpoint", kind: "message", T: () => Notification_Spec_Webhook_Endpoint },
             { no: 2, name: "auth", kind: "message", T: () => Notification_Spec_Webhook_Auth },
             { no: 3, name: "signature", kind: "message", T: () => Notification_Spec_Webhook_Signature },
             { no: 5, name: "payload", kind: "message", T: () => Notification_Spec_Webhook_Payload },
@@ -28840,7 +28873,6 @@ class Notification_Spec_Webhook$Type extends MessageType<Notification_Spec_Webho
     }
     create(value?: PartialMessage<Notification_Spec_Webhook>): Notification_Spec_Webhook {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.url = "";
         message.headers = [];
         if (value !== undefined)
             reflectionMergePartial<Notification_Spec_Webhook>(this, message, value);
@@ -28851,8 +28883,8 @@ class Notification_Spec_Webhook$Type extends MessageType<Notification_Spec_Webho
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* string url */ 1:
-                    message.url = reader.string();
+                case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint endpoint */ 1:
+                    message.endpoint = Notification_Spec_Webhook_Endpoint.internalBinaryRead(reader, reader.uint32(), options, message.endpoint);
                     break;
                 case /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth auth */ 2:
                     message.auth = Notification_Spec_Webhook_Auth.internalBinaryRead(reader, reader.uint32(), options, message.auth);
@@ -28881,9 +28913,9 @@ class Notification_Spec_Webhook$Type extends MessageType<Notification_Spec_Webho
         return message;
     }
     internalBinaryWrite(message: Notification_Spec_Webhook, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* string url = 1; */
-        if (message.url !== "")
-            writer.tag(1, WireType.LengthDelimited).string(message.url);
+        /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint endpoint = 1; */
+        if (message.endpoint)
+            Notification_Spec_Webhook_Endpoint.internalBinaryWrite(message.endpoint, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
         /* octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Auth auth = 2; */
         if (message.auth)
             Notification_Spec_Webhook_Auth.internalBinaryWrite(message.auth, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
@@ -28909,6 +28941,66 @@ class Notification_Spec_Webhook$Type extends MessageType<Notification_Spec_Webho
  * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook
  */
 export const Notification_Spec_Webhook = new Notification_Spec_Webhook$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Notification_Spec_Webhook_Endpoint$Type extends MessageType<Notification_Spec_Webhook_Endpoint> {
+    constructor() {
+        super("octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint", [
+            { no: 1, name: "url", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "fromSecret", kind: "scalar", oneof: "type", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Notification_Spec_Webhook_Endpoint>): Notification_Spec_Webhook_Endpoint {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<Notification_Spec_Webhook_Endpoint>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Notification_Spec_Webhook_Endpoint): Notification_Spec_Webhook_Endpoint {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string url */ 1:
+                    message.type = {
+                        oneofKind: "url",
+                        url: reader.string()
+                    };
+                    break;
+                case /* string fromSecret */ 2:
+                    message.type = {
+                        oneofKind: "fromSecret",
+                        fromSecret: reader.string()
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Notification_Spec_Webhook_Endpoint, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string url = 1; */
+        if (message.type.oneofKind === "url")
+            writer.tag(1, WireType.LengthDelimited).string(message.type.url);
+        /* string fromSecret = 2; */
+        if (message.type.oneofKind === "fromSecret")
+            writer.tag(2, WireType.LengthDelimited).string(message.type.fromSecret);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.enterprise.v1.Notification.Spec.Webhook.Endpoint
+ */
+export const Notification_Spec_Webhook_Endpoint = new Notification_Spec_Webhook_Endpoint$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Notification_Spec_Webhook_Auth$Type extends MessageType<Notification_Spec_Webhook_Auth> {
     constructor() {

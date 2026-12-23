@@ -258,7 +258,7 @@ const NotificationHero = (props: {
     <OverviewHero
       tone={p.state.tone}
       icon={<Webhook size={20} strokeWidth={2.1} />}
-      title={p.host ?? "Webhook"}
+      title={p.destination ?? "Webhook"}
       detail={
         <>
           {p.state.label}
@@ -412,11 +412,7 @@ export const MainInfo = (props: {
         label: "URL",
         group: "Destination",
         span: "full",
-        value: p.url ? (
-          <CopyText value={p.url} />
-        ) : (
-          <MutedValue>Not set</MutedValue>
-        ),
+        value: p.url ? <CopyText value={p.url} /> : secret(p.urlSecret),
       },
       {
         label: "Authentication",

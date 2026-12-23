@@ -12,6 +12,7 @@ import (
 	"crypto/ed25519"
 	"database/sql"
 	"encoding/base64"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -39,6 +40,7 @@ type testReceiver struct {
 }
 
 type receivedRequest struct {
+	uri    string
 	header http.Header
 	body   []byte
 }
@@ -49,7 +51,11 @@ func newTestReceiver(t *testing.T) *testReceiver {
 		body, _ := io.ReadAll(r.Body)
 
 		ret.mu.Lock()
-		ret.requests = append(ret.requests, &receivedRequest{header: r.Header.Clone(), body: body})
+		ret.requests = append(ret.requests, &receivedRequest{
+			uri:    r.URL.RequestURI(),
+			header: r.Header.Clone(),
+			body:   body,
+		})
 		handler := ret.handler
 		ret.mu.Unlock()
 
@@ -518,6 +524,147 @@ func TestDeliveryConfigError(t *testing.T) {
 	require.Nil(t, err)
 	assert.Empty(t, a.err)
 	assert.Equal(t, enterprisev1.Notification_Status_ACTIVE, tst.enterpriseC.getNotification(n.uid()).Status.State)
+}
+
+func newSecretEndpoint(name string) *enterprisev1.Notification_Spec_Webhook_Endpoint {
+	return &enterprisev1.Notification_Spec_Webhook_Endpoint{
+		Type: &enterprisev1.Notification_Spec_Webhook_Endpoint_FromSecret{FromSecret: name},
+	}
+}
+
+func TestDeliveryEndpointSecret(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	spec := newWebhookSpec("", nil)
+	spec.GetWebhook().Endpoint = newSecretEndpoint("hook-url")
+	n := tst.addNotification(t, "n1", spec)
+	d := insertTestDelivery(t, tst, n)
+
+	attempt := func() *attemptRecord {
+		tst.clock.add(secretCacheTTL + time.Second)
+		a, err := tst.srv.attemptDelivery(tst.ctx, tst.srv.getNotification(n.uid()), getStoredDelivery(t, tst, d.id))
+		require.Nil(t, err)
+		return a
+	}
+
+	a := attempt()
+	assert.Equal(t, "The Secret hook-url does not exist", a.err)
+	assert.Equal(t, enterprisev1.Notification_Status_ERROR, tst.enterpriseC.getNotification(n.uid()).Status.State)
+
+	for _, value := range []string{
+		"", "hook-token", "ftp://example.com/hook-token", "https://user:hook-token@example.com",
+		"https://example.com:x/hook-token", "https://example.com/\nhook-token",
+	} {
+		tst.enterpriseC.setSecretValue("hook-url", value)
+		a = attempt()
+		assert.Contains(t, a.err, "Invalid Secret hook-url: ", value)
+		assert.NotContains(t, a.err, "hook-token", value)
+		assert.Zero(t, a.statusCode)
+
+		st := tst.enterpriseC.getNotification(n.uid()).Status
+		assert.Equal(t, enterprisev1.Notification_Status_ERROR, st.State)
+		assert.NotContains(t, st.Message, "hook-token")
+	}
+	assert.Empty(t, rcv.getRequests())
+
+	tst.enterpriseC.setSecretValue("hook-url", rcv.srv.URL+"/services/T1/hook-token?a=b\n")
+	a = attempt()
+	assert.Empty(t, a.err)
+	assert.Equal(t, http.StatusNoContent, a.statusCode)
+	require.Len(t, rcv.getRequests(), 1)
+	assert.Equal(t, "/services/T1/hook-token?a=b", rcv.getRequests()[0].uri)
+	assert.Equal(t, enterprisev1.Notification_Status_ACTIVE, tst.enterpriseC.getNotification(n.uid()).Status.State)
+
+	d = insertTestDelivery(t, tst, n)
+	tst.enterpriseC.setSecretValue("hook-url", rcv.srv.URL+"/services/T1/rotated")
+	a = attempt()
+	assert.Empty(t, a.err)
+	require.Len(t, rcv.getRequests(), 2)
+	assert.Equal(t, "/services/T1/rotated", rcv.getRequests()[1].uri)
+}
+
+func TestDeliveryEndpointNotSet(t *testing.T) {
+	tst := newTestServer(t)
+
+	for i, endpoint := range []*enterprisev1.Notification_Spec_Webhook_Endpoint{
+		nil, {},
+	} {
+		spec := newWebhookSpec("", nil)
+		spec.GetWebhook().Endpoint = endpoint
+		n := tst.addNotification(t, fmt.Sprintf("n%d", i), spec)
+
+		a, err := tst.srv.attemptDelivery(tst.ctx, n, insertTestDelivery(t, tst, n))
+		require.Nil(t, err)
+		assert.Equal(t, "The webhook endpoint is not set", a.err)
+		assert.Equal(t, enterprisev1.Notification_Status_ERROR, tst.enterpriseC.getNotification(n.uid()).Status.State)
+	}
+}
+
+func TestDeliveryErrorOmitsURL(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+	rcv.srv.Close()
+
+	u := rcv.srv.URL + "/services/T1/hook-token"
+	tst.enterpriseC.setSecretValue("hook-url", u)
+
+	secretSpec := newWebhookSpec("", nil)
+	secretSpec.GetWebhook().Endpoint = newSecretEndpoint("hook-url")
+
+	for name, spec := range map[string]*enterprisev1.Notification_Spec{
+		"url":    newWebhookSpec(u, nil),
+		"secret": secretSpec,
+	} {
+		n := tst.addNotification(t, name, spec)
+		d := insertTestDelivery(t, tst, n)
+
+		for range failingThreshold {
+			a, err := tst.srv.attemptDelivery(tst.ctx, tst.srv.getNotification(n.uid()), getStoredDelivery(t, tst, d.id))
+			require.Nil(t, err)
+			assert.Contains(t, a.err, "connection refused")
+			assert.NotContains(t, a.err, "hook-token")
+		}
+
+		st, err := getNotificationState(tst.ctx, tst.srv.db, n.uid())
+		require.Nil(t, err)
+		assert.NotContains(t, st.lastError, "hook-token")
+
+		status := tst.enterpriseC.getNotification(n.uid()).Status
+		assert.Equal(t, enterprisev1.Notification_Status_FAILING, status.State)
+		assert.Contains(t, status.Message, "connection refused")
+		assert.NotContains(t, status.Message, "hook-token")
+	}
+}
+
+func TestDeliveryEndpointSecretScheme(t *testing.T) {
+	tst := newTestServer(t)
+	rcv := newTestReceiver(t)
+
+	spec := newWebhookSpec("", nil)
+	spec.GetWebhook().Endpoint = newSecretEndpoint("hook-url")
+	n := tst.addNotification(t, "n1", spec)
+
+	getClient := func(value string) *http.Client {
+		tst.enterpriseC.setSecretValue("hook-url", value)
+		tst.clock.add(secretCacheTTL + time.Second)
+
+		req, err := tst.srv.newRequest(tst.ctx, n, insertTestDelivery(t, tst, n), tst.clock.get())
+		require.Nil(t, err)
+		assert.Equal(t, value, req.URL.String())
+
+		ret, err := tst.srv.clients.get(n, req.URL.Scheme)
+		require.Nil(t, err)
+		return ret
+	}
+
+	httpsClient := getClient("https://example.com/hook")
+	assert.Same(t, httpsClient, getClient("https://example.com/other"))
+
+	httpClient := getClient(rcv.srv.URL)
+	assert.NotSame(t, httpsClient, httpClient)
+	assert.Same(t, httpClient, getClient(rcv.srv.URL+"/other"))
+	assert.NotSame(t, httpClient, getClient("https://example.com/hook"))
 }
 
 func TestDeliveryTimeout(t *testing.T) {

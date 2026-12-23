@@ -419,6 +419,7 @@ const Guide = (props: {
   const delivered = !!summary?.lastSuccessAt;
   const hasHMAC = p.hasHMAC;
   const isCustom = p.payload === "Custom";
+  const hasEndpoint = !!p.url || !!p.urlSecret;
 
   const steps: Step[] = [
     {
@@ -426,14 +427,14 @@ const Guide = (props: {
       title: "Expose a receiver endpoint",
       summary:
         "An HTTPS endpoint that accepts a POST and answers 2xx within the timeout.",
-      status: !p.url
+      status: !hasEndpoint
         ? "todo"
         : isFailing
           ? "attention"
           : delivered
             ? "done"
             : "manual",
-      statusLabel: !p.url
+      statusLabel: !hasEndpoint
         ? "Set the URL"
         : isFailing
           ? p.state.label
@@ -470,9 +471,17 @@ const Guide = (props: {
               ],
             ]}
           />
-          {p.url && (
+          {hasEndpoint && (
             <Fields
-              fields={[{ label: "Current URL", value: p.url, placeholder: "" }]}
+              fields={[
+                p.url
+                  ? { label: "Current URL", value: p.url, placeholder: "" }
+                  : {
+                      label: "Secret with the URL",
+                      value: p.urlSecret,
+                      placeholder: "",
+                    },
+              ]}
             />
           )}
           {isFailing && (
