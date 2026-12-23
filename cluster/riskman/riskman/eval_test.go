@@ -385,6 +385,74 @@ func TestScheduleCatchUp(t *testing.T) {
 	assert.False(t, ts.srv.isDue(rule.Metadata.Uid, getRuleRevision(rule), now))
 }
 
+func TestRunRuleManyEvents(t *testing.T) {
+	ts := newTestServer(t)
+	rule := newTestRule("rule", newFailureThresholdSpec(3))
+	ts.activate(t, rule, testBase)
+
+	var records []*eventRecord
+	for i := range 60 {
+		records = append(records, newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.insert(t, records...)
+
+	expected := ts.evaluate(t, rule.Spec, testBase, testBase.Add(time.Hour))
+	require.Len(t, expected, 1)
+
+	now := testBase.Add(time.Hour)
+	ts.setWatermarks(t, now)
+	ts.srv.maxRunEvents = 25
+
+	for _, tst := range []struct {
+		offset   time.Duration
+		isBehind bool
+	}{
+		{offset: 25 * time.Minute, isBehind: true},
+		{offset: 50 * time.Minute, isBehind: true},
+		{offset: time.Hour},
+	} {
+		isBehind, err := ts.srv.prepareAndRunRule(ts.ctx, rule, now)
+		require.Nil(t, err)
+		assert.Equal(t, tst.isBehind, isBehind)
+		assert.Equal(t, testBase.Add(tst.offset), ts.getRuleState(t, rule.Metadata.Uid).evaluatedThrough)
+	}
+
+	detections := ts.getDetections(t, rule.Metadata.Uid)
+	require.Len(t, detections, 1)
+	assert.Equal(t, expected[0].Status.MatchCount, detections[0].item.Status.MatchCount)
+	assert.Equal(t, expected[0].Status.LastMatchAt.AsTime(), detections[0].item.Status.LastMatchAt.AsTime())
+}
+
+func TestGetRunEnd(t *testing.T) {
+	ts := newTestServer(t)
+	ts.srv.maxRunEvents = 5
+
+	var records []*eventRecord
+	for i := range 20 {
+		records = append(records, newTestAuth(testBase.Add(time.Duration(i)*time.Second), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.insert(t, records...)
+	ts.insert(t, newTestEvent(riskv1.Event_ACCESS, testBase.Add(2*time.Hour), "alice", riskv1.Event_DENIED))
+
+	for _, tst := range []struct {
+		spec *riskv1.DetectionRule_Spec
+		from time.Time
+		to   time.Time
+		end  time.Time
+	}{
+		{spec: newFailureThresholdSpec(3), from: testBase, to: testBase, end: testBase},
+		{spec: newFailureThresholdSpec(3), from: testBase, to: testBase.Add(30 * time.Second), end: testBase.Add(30 * time.Second)},
+		{spec: newFailureThresholdSpec(3), from: testBase, to: testBase.Add(time.Hour), end: testBase.Add(time.Minute)},
+		{spec: newFailureThresholdSpec(3), from: testBase.Add(-time.Hour), to: testBase.Add(time.Hour), end: testBase.Add(5 * time.Second)},
+		{spec: newFailureThresholdSpec(3), from: testBase.Add(time.Minute), to: testBase.Add(72 * time.Hour), end: testBase.Add(24*time.Hour + time.Minute)},
+		{spec: newNewCountrySpec(), from: testBase.Add(-time.Hour), to: testBase.Add(time.Hour), end: testBase.Add(time.Hour)},
+	} {
+		end, err := ts.srv.getRunEnd(ts.ctx, ts.srv.db, tst.spec, tst.from, tst.to)
+		require.Nil(t, err)
+		assert.Equal(t, tst.end, end)
+	}
+}
+
 func TestRunRuleUsers(t *testing.T) {
 	ts := newTestServer(t)
 

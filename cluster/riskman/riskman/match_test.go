@@ -305,6 +305,35 @@ func TestBackfillMatches(t *testing.T) {
 	assert.Equal(t, testBase.Add(4*time.Minute+time.Microsecond), from)
 }
 
+func TestBackfillMatchesRequiredFields(t *testing.T) {
+	ts := newTestServer(t)
+	now := testBase.Add(time.Hour)
+
+	items := newSessionMatchItems()
+	items[3].GetAuthenticationLog().Entry.UserRef = nil
+	ts.insertTailItems(t, items...)
+	ts.setWatermarks(t, testBase.Add(10*time.Minute))
+	ts.setLogStore(items[:3]...)
+
+	spec := newSessionMatchSpec()
+	mc, err := ts.srv.registerExprs(ts.ctx, []string{testSessionMatch}, now, false)
+	require.Nil(t, err)
+
+	from, err := ts.srv.backfillMatches(ts.ctx, spec, mc, testBase, time.Time{}, 3)
+	require.Nil(t, err)
+	assert.Equal(t, testBase, from)
+	assert.Equal(t, []string{"auth-1/1", "auth-2/1"}, ts.getMatchHits(t))
+
+	resp, err := ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
+		Spec: spec,
+		From: pbutils.Timestamp(testBase),
+		To:   pbutils.Timestamp(testBase.Add(10 * time.Minute)),
+	}, now)
+	require.Nil(t, err)
+	assert.False(t, resp.IsPartial)
+	assert.Len(t, resp.Items, 1)
+}
+
 func TestBackfillMatchesReset(t *testing.T) {
 	ts := newTestServer(t)
 	now := testBase.Add(11 * time.Minute)

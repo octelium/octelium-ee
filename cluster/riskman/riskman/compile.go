@@ -364,23 +364,33 @@ func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time
 
 	var fields, counts, countNames []string
 	conds := []string{fmt.Sprintf("ts >= %s", q.lo), fmt.Sprintf("c >= %d", threshold.MinCount)}
+	groupConds := []string{fmt.Sprintf("MAX(e.ts) >= %s", q.lo), fmt.Sprintf("COUNT(*) >= %d", threshold.MinCount)}
 	for i, item := range threshold.DistinctCounts {
+		groupConds = append(groupConds, fmt.Sprintf("COUNT(DISTINCT e.%s) >= %d", fieldCols[item.Field].col, item.Min))
 		fields = append(fields, fmt.Sprintf("e.%s AS d%d", fieldCols[item.Field].col, i))
 		counts = append(counts, fmt.Sprintf("COUNT(DISTINCT d%d) OVER win AS c%d", i, i))
 		countNames = append(countNames, fmt.Sprintf("c%d", i))
 		conds = append(conds, fmt.Sprintf("c%d >= %d", i, item.Min))
 	}
 
+	var groupCols []string
+	for i, field := range groupBy {
+		groupCols = append(groupCols, fmt.Sprintf("CAST(e.%s AS VARCHAR) AS g%d", fieldCols[field].col, i))
+	}
+	keys := strings.Join(fieldKeys("g", len(groupBy)), ", ")
+
 	query := fmt.Sprintf(`WITH s AS (SELECT %s FROM %s WHERE %s),
+g AS (SELECT %s FROM %s WHERE %s GROUP BY ALL HAVING %s),
 w AS (
-	SELECT %s FROM s
+	SELECT %s FROM s SEMI JOIN g USING (%s)
 	WINDOW win AS (PARTITION BY %s ORDER BY ts RANGE BETWEEN %s PRECEDING AND CURRENT ROW)
 )
 SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 		joinCols([]string{"e.id", "e.ts"}, selectFields("g", groupBy), selectRefs(), fields),
 		q.from(), q.where,
+		strings.Join(groupCols, ", "), q.from(), q.where, strings.Join(groupConds, " AND "),
 		joinCols([]string{"*", "COUNT(*) OVER win AS c", "MIN(ts) OVER win AS first_at"}, counts),
-		strings.Join(fieldKeys("g", len(groupBy)), ", "),
+		keys, keys,
 		intervalLiteral(window-time.Microsecond),
 		joinCols([]string{"id", "ts", "first_at", "c"}, countNames, fieldNames("g", groupBy), refCols),
 		strings.Join(conds, " AND "))
@@ -458,15 +468,15 @@ func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 	SELECT %s FROM %s WHERE %s AND e.ts >= %s
 	QUALIFY row_number() OVER (PARTITION BY %s ORDER BY e.ts, e.id) = 1
 ), hist AS (
-	SELECT %s, CAST(e.ts AS DATE) AS d, MIN(e.ts) AS mn, MAX(e.ts) AS mx,
+	SELECT %s, CAST(e.ts AS DATE) AS d, MAX(e.ts) AS mx,
 		MAX(e.ts) FILTER (WHERE e.ts < %s) AS prev_mx
 	FROM %s WHERE %s AND (%s) IN (SELECT (%s) FROM cur) GROUP BY ALL
 ), days AS (
-	SELECT %s, d, MIN(mn) AS mn, MAX(mx) AS mx FROM hist GROUP BY ALL
+	SELECT %s, d, MAX(mx) AS mx FROM hist GROUP BY ALL
 )
 SELECT %s FROM cur
 WHERE NOT EXISTS (SELECT 1 FROM hist WHERE %s AND %s AND hist.prev_mx >= %s)
-AND (SELECT COUNT(*) FROM days WHERE %s AND days.mx >= %s AND days.mn < cur.ts) >= %d
+AND (SELECT COUNT(*) FROM days WHERE %s AND days.mx >= %s AND days.d < CAST(cur.ts AS DATE)) >= %d
 ORDER BY cur.ts, cur.id`,
 		joinCols([]string{"e.id", "e.ts"}, selectFields("g", groupBy), selectFields("v", nv.Fields), selectRefs()),
 		from, q.where, q.lo, strings.Join(keys, ", "),

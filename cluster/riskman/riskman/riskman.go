@@ -52,6 +52,8 @@ type Server struct {
 	eventRetention     time.Duration
 	detectionRetention time.Duration
 	tailLimit          uint32
+	maxRunEvents       int
+	maxPreviewMatches  int
 
 	dbMu sync.Mutex
 
@@ -86,6 +88,8 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		eventRetention:     riskutils.MaxLearningPeriod + 24*time.Hour,
 		detectionRetention: 90 * 24 * time.Hour,
 		tailLimit:          1000,
+		maxRunEvents:       100000,
+		maxPreviewMatches:  200000,
 		sourceErrors:       make(map[riskv1.Event_Kind]string),
 		policyErrors:       make(map[string]string),
 		attempts:           make(map[string]*ruleAttempt),

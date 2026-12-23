@@ -466,7 +466,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 			Condition: matchAll(
 				matchMode(corev1.Service_Spec_KUBERNETES),
 				matchOutcome(riskv1.Event_ALLOWED),
-				matchCEL(`ctx.accessLog.entry.info.kubernetes.resource == "pods" && ctx.accessLog.entry.info.kubernetes.namespace == "kube-system" && ctx.accessLog.entry.info.kubernetes.subresource in ["exec", "attach", "ephemeralcontainers"]`),
+				matchCEL(`ctx.accessLog.entry.info.kubernetes.resource == "pods" && ctx.accessLog.entry.info.kubernetes.namespace == "kube-system" && ctx.accessLog.entry.info.kubernetes.subresource in ["exec", "attach", "ephemeralcontainers"] && (!has(ctx.accessLog.entry.info.kubernetes.type) || ctx.accessLog.entry.info.kubernetes.type != "STREAM_END")`),
 			),
 			Risk: userRisk(),
 			Type: countEvents(1, 60, riskv1.Event_USER, riskv1.Event_SERVICE),

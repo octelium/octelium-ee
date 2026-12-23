@@ -29,6 +29,7 @@ const (
 	scheduleInterval = 10 * time.Second
 	runInterval      = time.Minute
 	runIntervalNew   = 5 * time.Minute
+	minRunRange      = time.Minute
 	maxRunRange      = 24 * time.Hour
 	maxBackoff       = 10 * time.Minute
 )
@@ -263,29 +264,37 @@ func (s *Server) activateRule(ctx context.Context, tx *sql.Tx, uid, revision str
 	})
 }
 
-func getRelevantConds(b *builder, spec *riskv1.DetectionRule_Spec) ([]string, error) {
+func getRequiredConds(spec *riskv1.DetectionRule_Spec) []string {
 	var ret []string
 	fields := getGroupFields(spec)
 
 	switch spec.Type.(type) {
 	case *riskv1.DetectionRule_Spec_NewValue_:
 		fields = append(fields, spec.GetNewValue().Fields...)
-	case *riskv1.DetectionRule_Spec_Sequence_:
-		first, err := b.filter(spec.GetSequence().First)
-		if err != nil {
-			return nil, err
-		}
-		last, err := b.filter(spec.GetSequence().Last)
-		if err != nil {
-			return nil, err
-		}
-		ret = append(ret, fmt.Sprintf("(%s OR %s)", first, last))
 	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
 		ret = append(ret, getTravelConds()...)
 	}
 
 	for _, field := range fields {
 		ret = append(ret, fmt.Sprintf("e.%s IS NOT NULL", fieldCols[field].col))
+	}
+
+	return ret
+}
+
+func getRelevantConds(b *builder, spec *riskv1.DetectionRule_Spec) ([]string, error) {
+	ret := getRequiredConds(spec)
+
+	if seq := spec.GetSequence(); seq != nil {
+		first, err := b.filter(seq.First)
+		if err != nil {
+			return nil, err
+		}
+		last, err := b.filter(seq.Last)
+		if err != nil {
+			return nil, err
+		}
+		ret = append(ret, fmt.Sprintf("(%s OR %s)", first, last))
 	}
 
 	return ret, nil
@@ -469,11 +478,12 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 		hi = frontier
 	}
 
-	isBehind := false
-	if limit := frontier.Add(maxRunRange); hi.After(limit) {
-		hi = limit
-		isBehind = true
+	end, err := s.getRunEnd(ctx, tx, rule.Spec, frontier, hi)
+	if err != nil {
+		return false, err
 	}
+	isBehind := end.Before(hi)
+	hi = end
 
 	lateGroups, scannedThrough, err := s.getLateGroups(ctx, tx, rule.Spec, mc, state.scannedThrough, frontier, now)
 	if err != nil {
@@ -500,6 +510,35 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 	state.lastError = warning
 
 	return isBehind, saveRuleState(ctx, tx, state)
+}
+
+func (s *Server) getRunEnd(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
+	from, to time.Time) (time.Time, error) {
+	if limit := from.Add(maxRunRange); to.After(limit) {
+		to = limit
+	}
+
+	limit := from.Add(minRunRange)
+	if spec.GetNewValue() != nil || !to.After(limit) {
+		return to, nil
+	}
+
+	b := &builder{}
+	ret := to
+	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT ts FROM event WHERE %s AND ts >= %s AND ts < %s
+ORDER BY ts LIMIT 1 OFFSET %d`,
+		b.in("kind", enumArgs(riskutils.GetKinds(spec))), b.p(from.UTC()), b.p(to.UTC()), s.maxRunEvents), b.args,
+		func(row rowScanner) error {
+			return row.Scan(&ret)
+		}); err != nil {
+		return time.Time{}, err
+	}
+
+	if ret.Before(limit) {
+		return limit, nil
+	}
+
+	return ret.UTC(), nil
 }
 
 func getLimitWarning(dropped uint64, limit int) string {

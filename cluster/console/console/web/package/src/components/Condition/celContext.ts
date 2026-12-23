@@ -675,7 +675,7 @@ export const celContexts: Record<CELContext, CELContextDef> = {
     examples: [
       {
         title: "User is not in a Group",
-        expr: '!("break-glass" in ctx.user.spec.groups)',
+        expr: '!has(ctx.user.spec.groups) || !("break-glass" in ctx.user.spec.groups)',
       },
       { title: "Human Users", expr: 'ctx.user.spec.type == "HUMAN"' },
       {

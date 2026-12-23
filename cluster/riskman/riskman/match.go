@@ -513,6 +513,7 @@ func (s *Server) backfillMatches(ctx context.Context, spec *riskv1.DetectionRule
 		b.in("e.kind", enumArgs(riskutils.GetKinds(spec))),
 		nec,
 	}
+	conds = append(conds, getRequiredConds(spec)...)
 	if !to.IsZero() {
 		conds = append(conds, fmt.Sprintf("e.ts < %s", b.p(to.UTC())))
 	}

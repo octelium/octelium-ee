@@ -657,7 +657,6 @@ func (s *Server) getSourceStatus(ctx context.Context, tx *sql.Tx, kind riskv1.Ev
 	ret := &riskv1.GetStatusResponse_Source{
 		Kind:       kind,
 		IsCaughtUp: state.exists && state.cursor >= state.headSeq,
-		EventCount: state.eventCount,
 		LastError:  s.getSourceError(kind),
 	}
 	if !state.watermark.IsZero() {
@@ -669,7 +668,7 @@ func (s *Server) getSourceStatus(ctx context.Context, tx *sql.Tx, kind riskv1.Ev
 
 	var oldest sql.NullTime
 	if err := tx.QueryRowContext(ctx,
-		`SELECT MIN(ts) FROM event WHERE kind = ?`, int32(kind)).Scan(&oldest); err != nil {
+		`SELECT COUNT(*), MIN(ts) FROM event WHERE kind = ?`, int32(kind)).Scan(&ret.EventCount, &oldest); err != nil {
 		return nil, err
 	}
 	ret.OldestEventAt = toTimestamp(oldest)
@@ -767,10 +766,10 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 	}, "", from, maxPreviewDetections, to)
 
 	var matches []*match
-	for lo := from; lo.Before(to); lo = lo.Add(maxRunRange) {
-		hi := lo.Add(maxRunRange)
-		if hi.After(to) {
-			hi = to
+	for lo := from; lo.Before(to); {
+		hi, err := s.getRunEnd(ctx, tx, req.Spec, lo, to)
+		if err != nil {
+			return nil, grpcutils.InternalWithErr(err)
 		}
 
 		items, err := s.evaluate(ctx, tx, req.Spec, mc, gaps, lo, hi)
@@ -778,6 +777,12 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 			return nil, grpcutils.InternalWithErr(err)
 		}
 		matches = append(matches, items...)
+		if len(matches) > s.maxPreviewMatches {
+			return nil, grpcutils.InvalidArg(
+				"The preview has more than %d matches. Narrow down the DetectionRule or the time range",
+				s.maxPreviewMatches)
+		}
+		lo = hi
 	}
 
 	sw.run(matches)

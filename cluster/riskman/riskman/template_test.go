@@ -349,6 +349,46 @@ func (ts *testServer) countTemplateDetections(t *testing.T, spec *riskv1.Detecti
 	return len(sw.touched)
 }
 
+func TestTemplateKubernetesExecStream(t *testing.T) {
+	var spec *riskv1.DetectionRule_Spec
+	for _, tmpl := range riskutils.GetTemplates() {
+		if tmpl.Name == "kubernetes-system-pod-exec" {
+			spec = tmpl.Spec
+		}
+	}
+	require.NotNil(t, spec)
+
+	newLog := func(typ corev1.AccessLog_Entry_Info_Kubernetes_Type) *templateLog {
+		return newK8sLog(200, &corev1.AccessLog_Entry_Info_Kubernetes{
+			Type: typ, Verb: "get", ApiVersion: "v1", Namespace: "kube-system",
+			Resource: "pods", Subresource: "exec", Name: "coredns",
+		})
+	}
+
+	for _, tst := range []struct {
+		logs  []*templateLog
+		count int
+	}{
+		{
+			logs: []*templateLog{
+				newLog(corev1.AccessLog_Entry_Info_Kubernetes_STREAM_START),
+				newLog(corev1.AccessLog_Entry_Info_Kubernetes_STREAM_END).after(3 * time.Hour),
+			},
+			count: 1,
+		},
+		{
+			logs:  []*templateLog{newLog(corev1.AccessLog_Entry_Info_Kubernetes_COMPLETE)},
+			count: 1,
+		},
+		{
+			logs:  []*templateLog{newLog(corev1.AccessLog_Entry_Info_Kubernetes_TYPE_UNSET)},
+			count: 1,
+		},
+	} {
+		assert.Equal(t, tst.count, newTestServer(t).countTemplateDetections(t, spec, tst.logs))
+	}
+}
+
 func TestTemplates(t *testing.T) {
 	const (
 		credential    = corev1.Session_Status_Authentication_Info_CREDENTIAL

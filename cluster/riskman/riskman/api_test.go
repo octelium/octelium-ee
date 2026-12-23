@@ -233,6 +233,33 @@ func TestGetStatus(t *testing.T) {
 	assert.Nil(t, resp.ResponseState.LastRunAt)
 }
 
+func TestGetStatusEventCount(t *testing.T) {
+	ts := newTestServer(t)
+
+	getSource := func() *riskv1.GetStatusResponse_Source {
+		resp, err := ts.srv.getStatus(ts.ctx)
+		require.Nil(t, err)
+		for _, src := range resp.Sources {
+			if src.Kind == riskv1.Event_AUTHENTICATION {
+				return src
+			}
+		}
+		return nil
+	}
+
+	assert.Equal(t, uint64(0), getSource().EventCount)
+
+	ts.insert(t,
+		newTestAuth(testBase.Add(-40*24*time.Hour), "alice", riskv1.Event_FAILURE, ""),
+		newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
+	assert.Equal(t, uint64(2), getSource().EventCount)
+	assert.Equal(t, testBase.Add(-40*24*time.Hour), getSource().OldestEventAt.AsTime())
+
+	require.Nil(t, ts.srv.cleanup(ts.ctx, testBase))
+	assert.Equal(t, uint64(1), getSource().EventCount)
+	assert.Equal(t, testBase, getSource().OldestEventAt.AsTime())
+}
+
 func TestPreviewDetectionRule(t *testing.T) {
 	ts, _, _ := newTestDetections(t)
 
@@ -338,6 +365,33 @@ func TestPreviewDetectionRuleMatchesRuns(t *testing.T) {
 		assert.Equal(t, det.item.Status.MatchCount, item.Status.MatchCount)
 		assert.Equal(t, det.item.Status.GetThreshold().Count, item.Status.GetThreshold().Count)
 	}
+}
+
+func TestPreviewDetectionRuleManyMatches(t *testing.T) {
+	ts := newTestServer(t)
+
+	var records []*eventRecord
+	for i := range 60 {
+		records = append(records, newTestAuth(testBase.Add(time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
+	}
+	ts.insert(t, records...)
+	ts.setWatermarks(t, testBase.Add(time.Hour))
+
+	req := &riskv1.PreviewDetectionRuleRequest{
+		Spec: newFailureThresholdSpec(1),
+		From: pbutils.Timestamp(testBase),
+		To:   pbutils.Timestamp(testBase.Add(time.Hour)),
+	}
+
+	ts.srv.maxRunEvents = 25
+	resp, err := ts.srv.previewDetectionRule(ts.ctx, req, testBase.Add(time.Hour))
+	require.Nil(t, err)
+	require.Len(t, resp.Items, 1)
+	assert.Equal(t, uint32(60), resp.Items[0].Status.MatchCount)
+
+	ts.srv.maxPreviewMatches = 59
+	_, err = ts.srv.previewDetectionRule(ts.ctx, req, testBase.Add(time.Hour))
+	assert.True(t, grpcerr.IsInvalidArg(err))
 }
 
 func TestPreviewDetectionRuleUsers(t *testing.T) {

@@ -326,6 +326,40 @@ func TestNewValue(t *testing.T) {
 	assert.Len(t, ts.evaluate(t, spec, testBase, testBase.Add(10*time.Minute)), 0)
 }
 
+func TestNewValueMinActiveDays(t *testing.T) {
+	ts := newTestServer(t)
+	day := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
+
+	ts.insert(t,
+		newTestLocatedAuth(day.Add(9*time.Hour), "alice", "FR", 48.85, 2.35),
+		newTestLocatedAuth(day.Add(10*time.Hour), "alice", "US", 40.7, -74),
+		newTestLocatedAuth(day.Add(34*time.Hour), "alice", "DE", 52.5, 13.4),
+		newTestLocatedAuth(day.Add(35*time.Hour), "alice", "GB", 51.5, -0.12),
+		newTestLocatedAuth(day.Add(58*time.Hour), "alice", "ES", 40.4, -3.7),
+	)
+
+	for _, tst := range []struct {
+		minActiveDays uint32
+		values        []string
+	}{
+		{minActiveDays: 1, values: []string{"DE", "GB", "ES"}},
+		{minActiveDays: 2, values: []string{"ES"}},
+		{minActiveDays: 3},
+	} {
+		spec := newNewCountrySpec()
+		spec.GetNewValue().MinActiveDays = tst.minActiveDays
+
+		var values []string
+		for i := range 3 {
+			lo := day.Add(time.Duration(i) * 24 * time.Hour)
+			for _, m := range ts.getMatches(t, spec, lo, lo.Add(24*time.Hour)) {
+				values = append(values, getNewValues(&riskv1.Detection{Status: m.status})...)
+			}
+		}
+		assert.Equal(t, tst.values, values)
+	}
+}
+
 func newBruteForceSpec() *riskv1.DetectionRule_Spec {
 	return &riskv1.DetectionRule_Spec{
 		Severity: riskv1.Severity_HIGH,
@@ -596,6 +630,32 @@ func TestThresholdEvents(t *testing.T) {
 	assert.Equal(t, uint32(75), detections[0].Status.GetThreshold().Count)
 	assert.Equal(t, uint32(3), detections[0].Status.GetThreshold().DistinctCounts[0].Count)
 	assert.Equal(t, testBase.Add(74*time.Second), detections[0].Status.LastMatchAt.AsTime())
+}
+
+func TestThresholdGroupTotals(t *testing.T) {
+	ts := newTestServer(t)
+
+	insert := func(user string, asn int64, offsets ...int) {
+		for _, offset := range offsets {
+			record := newTestAuth(testBase.Add(time.Duration(offset)*time.Minute), user, riskv1.Event_FAILURE, "")
+			record.ev.Asn = asn
+			ts.insert(t, record)
+		}
+	}
+	insert("alice", 64500, 1, 2, 3)
+	insert("bob", 64501, 1, 7, 13)
+	insert("carol", 64502, -4, -3, -2)
+	insert("dave", 64503, -3, -2, 1)
+	insert("erin", 0, 1, 2, 3)
+
+	spec := newFailureThresholdSpec(3)
+	spec.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_ASN, riskv1.Event_USER}
+
+	var actual []string
+	for _, m := range ts.getMatches(t, spec, testBase, testBase.Add(20*time.Minute)) {
+		actual = append(actual, fmt.Sprintf("%s:%s:%d", m.refs.userName, m.at.Format(time.TimeOnly), m.status.GetThreshold().Count))
+	}
+	assert.Equal(t, []string{"dave:12:01:00:3", "alice:12:03:00:3"}, actual)
 }
 
 func TestThresholdSessionOwner(t *testing.T) {
