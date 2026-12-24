@@ -378,13 +378,21 @@ func (s *server) getUserFromSCIM(i *resourceUser, dp *enterprisev1.DirectoryProv
 
 	for _, email := range i.Emails {
 		if email.Primary && email.Value != "" {
-			ret.Spec.Email = email.Value
+			ret.Spec.Email = getUserEmail(email.Value)
 			break
 		}
 	}
 
 	return ret, nil
 
+}
+
+func getUserEmail(arg string) string {
+	if !govalidator.IsASCII(arg) {
+		return arg
+	}
+
+	return strings.ToLower(arg)
 }
 
 func (s *server) toUserSCIM(i *enterprisev1.DirectoryProviderUser) (*resourceUser, error) {

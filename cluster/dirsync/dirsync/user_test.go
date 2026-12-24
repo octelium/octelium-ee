@@ -29,6 +29,7 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	utils_types "github.com/octelium/octelium/pkg/utils/types"
@@ -861,4 +862,144 @@ func TestSCIMUserListFilterCompatibility(t *testing.T) {
 			assert.Equal(t, tc.count, res.TotalResults)
 		})
 	}
+}
+
+func TestSCIMUserEmailCase(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	bodyFor := func(userName, email string) string {
+		return fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":%q,"userName":%q,"active":true,"emails":[{"value":%q,"type":"work","primary":true}]}`,
+			userName, userName, email)
+	}
+	getUserUID := func(t *testing.T, scimID string) string {
+		t.Helper()
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		return link.Status.UserRef.Uid
+	}
+	getUser := func(t *testing.T, scimID string) *corev1.User {
+		t.Helper()
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: getUserUID(t, scimID)})
+		require.NoError(t, err)
+		return usr
+	}
+	assertEmail := func(t *testing.T, body []byte, email string) resourceUser {
+		t.Helper()
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(body, &scimUsr))
+		require.Len(t, scimUsr.Emails, 1)
+		assert.Equal(t, email, scimUsr.Emails[0].Value)
+		return scimUsr
+	}
+	create := func(t *testing.T, userName, email string) string {
+		t.Helper()
+		w := request(http.MethodPost, srv.getUserPrefix(dp), bodyFor(userName, email))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		return assertEmail(t, w.Body.Bytes(), email).ID
+	}
+
+	t.Run("Create", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, email, coreEmail string
+		}{
+			{"mixed", "Jane.Doe@Contoso.com", "jane.doe@contoso.com"},
+			{"upper", "BOB@CONTOSO.COM", "bob@contoso.com"},
+			{"lower", "carol@contoso.com", "carol@contoso.com"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				scimID := create(t, tc.email, tc.email)
+				assert.Equal(t, tc.coreEmail, getUser(t, scimID).Spec.Email)
+
+				w := request(http.MethodGet, srv.getUserPrefix(dp)+"/"+scimID, "")
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				assert.Equal(t, tc.email, assertEmail(t, w.Body.Bytes(), tc.email).UserName)
+
+				query := url.Values{}
+				query.Set("filter", fmt.Sprintf(`userName eq "%s"`, tc.email))
+				w = request(http.MethodGet, srv.getUserPrefix(dp)+"?"+query.Encode(), "")
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				res := &responseUserList{}
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), res))
+				require.Len(t, res.Resources, 1)
+				assert.Equal(t, scimID, res.Resources[0].ID)
+			})
+		}
+	})
+
+	t.Run("Update", func(t *testing.T) {
+		scimID := create(t, "update-user", "update@contoso.com")
+		path := srv.getUserPrefix(dp) + "/" + scimID
+
+		w := request(http.MethodPut, path, bodyFor("update-user", "Update.PUT@Contoso.com"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assertEmail(t, w.Body.Bytes(), "Update.PUT@Contoso.com")
+		assert.Equal(t, "update.put@contoso.com", getUser(t, scimID).Spec.Email)
+
+		w = request(http.MethodPatch, path, `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[
+			{"op":"Replace","path":"displayName","value":"Pvlo"},
+			{"op":"Replace","path":"emails[type eq \"work\"].value","value":"TestBcwqnm@test.microsoft.com"},
+			{"op":"Replace","path":"name.givenName","value":"Gtfd"},
+			{"op":"Replace","path":"name.familyName","value":"Pkqf"},
+			{"op":"Replace","path":"externalId","value":"Eqpj"},
+			{"op":"Replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:employeeNumber","value":"Eqpj"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assertEmail(t, w.Body.Bytes(), "TestBcwqnm@test.microsoft.com")
+		usr := getUser(t, scimID)
+		assert.Equal(t, "testbcwqnm@test.microsoft.com", usr.Spec.Email)
+		assert.Equal(t, "Pvlo", usr.Metadata.DisplayName)
+		assert.Equal(t, "Gtfd", usr.Spec.Info.FirstName)
+		assert.Equal(t, "Pkqf", usr.Spec.Info.LastName)
+
+		w = request(http.MethodPatch, path, `{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"replace","value":{"active":false}}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assertEmail(t, w.Body.Bytes(), "TestBcwqnm@test.microsoft.com")
+		usr = getUser(t, scimID)
+		assert.True(t, usr.Spec.IsDisabled)
+		assert.Equal(t, "testbcwqnm@test.microsoft.com", usr.Spec.Email)
+	})
+
+	t.Run("LinkExisting", func(t *testing.T) {
+		existing, err := admin.NewServer(&admin.Opts{OcteliumC: srv.octeliumC, IsEmbedded: true}).
+			CreateUser(t.Context(), &corev1.User{
+				Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+				Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Email: "existing@contoso.com"},
+			})
+		require.NoError(t, err)
+
+		scimID := create(t, "link-user", "Existing@Contoso.com")
+		assert.Equal(t, existing.Metadata.Uid, getUserUID(t, scimID))
+		assert.Equal(t, "existing@contoso.com", getUser(t, scimID).Spec.Email)
+	})
+
+	t.Run("AnotherUserEmail", func(t *testing.T) {
+		create(t, "owner-user", "owner@contoso.com")
+		scimID := create(t, "other-user", "other@contoso.com")
+
+		w := request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID,
+			`{"Operations":[{"op":"Replace","path":"emails[type eq \"work\"].value","value":"Owner@Contoso.com"}]}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Equal(t, "other@contoso.com", getUser(t, scimID).Spec.Email)
+	})
+
+	t.Run("NonASCII", func(t *testing.T) {
+		scimID := create(t, "kevin-admin", "kevin-admin@contoso.com")
+
+		for idx, email := range []string{"\u212Aevin-admin@contoso.com", "kevin-adm\u0130n@contoso.com"} {
+			require.Equal(t, "kevin-admin@contoso.com", strings.ToLower(email))
+
+			w := request(http.MethodPost, srv.getUserPrefix(dp), bodyFor(fmt.Sprintf("non-ascii-%d", idx), email))
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+
+			w = request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID,
+				fmt.Sprintf(`{"Operations":[{"op":"Replace","path":"emails[type eq \"work\"].value","value":%q}]}`, email))
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.Equal(t, "kevin-admin@contoso.com", getUser(t, scimID).Spec.Email)
+		}
+	})
 }
