@@ -21,6 +21,8 @@ import (
 	"go.uber.org/zap"
 )
 
+const itemsPerPage = 500
+
 type Controller struct {
 	octeliumC octeliumc.ClientInterface
 }
@@ -35,8 +37,11 @@ func NewController(
 }
 
 func (c *Controller) OnAdd(ctx context.Context, itm *enterprisev1.DirectoryProvider) error {
+	if err := c.cleanupUsers(ctx, itm); err != nil {
+		return err
+	}
 
-	return nil
+	return c.cleanupGroups(ctx, itm)
 }
 
 func (c *Controller) OnUpdate(ctx context.Context, new, old *enterprisev1.DirectoryProvider) error {
@@ -136,4 +141,130 @@ func (c *Controller) OnGroupDelete(ctx context.Context, grp *corev1.Group) error
 	}
 
 	return nil
+}
+
+func (c *Controller) cleanupUsers(ctx context.Context, dp *enterprisev1.DirectoryProvider) error {
+	itmList, err := c.listDirectoryProviderUsers(ctx, dp)
+	if err != nil {
+		return err
+	}
+
+	for _, itm := range itmList {
+		userUID := itm.Status.GetUserRef().GetUid()
+		if userUID == "" {
+			continue
+		}
+
+		_, err := c.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{
+			Uid: userUID,
+		})
+		if err == nil {
+			continue
+		}
+		if !grpcerr.IsNotFound(err) {
+			return err
+		}
+
+		if _, err := c.octeliumC.EnterpriseC().DeleteDirectoryProviderUser(ctx, &rmetav1.DeleteOptions{
+			Uid: itm.Metadata.Uid,
+		}); err != nil && !grpcerr.IsNotFound(err) {
+			return err
+		}
+
+		zap.L().Info("Removed a directoryProviderUser whose User was deleted",
+			zap.String("name", itm.Metadata.Name), zap.String("userUID", userUID))
+	}
+
+	return nil
+}
+
+func (c *Controller) cleanupGroups(ctx context.Context, dp *enterprisev1.DirectoryProvider) error {
+	itmList, err := c.listDirectoryProviderGroups(ctx, dp)
+	if err != nil {
+		return err
+	}
+
+	for _, itm := range itmList {
+		groupUID := itm.Status.GetGroupRef().GetUid()
+		if groupUID == "" {
+			continue
+		}
+
+		_, err := c.octeliumC.CoreC().GetGroup(ctx, &rmetav1.GetOptions{
+			Uid: groupUID,
+		})
+		if err == nil {
+			continue
+		}
+		if !grpcerr.IsNotFound(err) {
+			return err
+		}
+
+		if _, err := c.octeliumC.EnterpriseC().DeleteDirectoryProviderGroup(ctx, &rmetav1.DeleteOptions{
+			Uid: itm.Metadata.Uid,
+		}); err != nil && !grpcerr.IsNotFound(err) {
+			return err
+		}
+
+		zap.L().Info("Removed a directoryProviderGroup whose Group was deleted",
+			zap.String("name", itm.Metadata.Name), zap.String("groupUID", groupUID))
+	}
+
+	return nil
+}
+
+func (c *Controller) listDirectoryProviderUsers(ctx context.Context,
+	dp *enterprisev1.DirectoryProvider) ([]*enterprisev1.DirectoryProviderUser, error) {
+	var ret []*enterprisev1.DirectoryProviderUser
+	var page uint32
+
+	for {
+		itmList, err := c.octeliumC.EnterpriseC().ListDirectoryProviderUser(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+			},
+			Paginate:     true,
+			ItemsPerPage: itemsPerPage,
+			Page:         page,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		ret = append(ret, itmList.Items...)
+
+		if itmList.ListResponseMeta == nil || !itmList.ListResponseMeta.HasMore {
+			return ret, nil
+		}
+
+		page = page + 1
+	}
+}
+
+func (c *Controller) listDirectoryProviderGroups(ctx context.Context,
+	dp *enterprisev1.DirectoryProvider) ([]*enterprisev1.DirectoryProviderGroup, error) {
+	var ret []*enterprisev1.DirectoryProviderGroup
+	var page uint32
+
+	for {
+		itmList, err := c.octeliumC.EnterpriseC().ListDirectoryProviderGroup(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+			},
+			Paginate:     true,
+			ItemsPerPage: itemsPerPage,
+			Page:         page,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		ret = append(ret, itmList.Items...)
+
+		if itmList.ListResponseMeta == nil || !itmList.ListResponseMeta.HasMore {
+			return ret, nil
+		}
+
+		page = page + 1
+	}
 }
