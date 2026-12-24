@@ -722,6 +722,8 @@ func (s *server) addGroupToUser(ctx context.Context, userUID string, grp *corev1
 		return grpcutils.NotFound("")
 	}
 
+	defer s.lockUser(dpUsr.Status.GetUserRef().GetUid())()
+
 	usr, err := s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{
 		Uid: dpUsr.Status.GetUserRef().GetUid(),
 	})
@@ -752,6 +754,8 @@ func (s *server) removeGroupFromUser(ctx context.Context, userUID string, grp *c
 	if err != nil {
 		return err
 	}
+
+	defer s.lockUser(dpUsr.Status.UserRef.Uid)()
 
 	usr, err := s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{
 		Uid: dpUsr.Status.UserRef.Uid,
@@ -801,6 +805,7 @@ const maxRemoveGroupAttempts = 5
 
 func (s *server) removeGroupNameFromUser(ctx context.Context, usr *corev1.User, name string) error {
 	uid := usr.Metadata.Uid
+	defer s.lockUser(uid)()
 
 	for attempt := 1; ; attempt++ {
 		if !ucorev1.ToUser(usr).HasGroupName(name) {

@@ -46,6 +46,7 @@ type server struct {
 		sync.RWMutex
 		dpMap map[string]*enterprisev1.DirectoryProvider
 	}
+	userLocks [256]sync.Mutex
 }
 
 func newServer(ctx context.Context,

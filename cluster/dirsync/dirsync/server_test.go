@@ -12,10 +12,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +26,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -441,4 +445,218 @@ func TestSCIMListResponseRequiredFields(t *testing.T) {
 			assertOne(url.Values{"filter": {tc.match}, "startIndex": {"1"}, "count": {"100"}}, "100")
 		})
 	}
+}
+
+func TestSCIMConcurrentUserUpdates(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+
+	type scimRequest struct {
+		method, path, body string
+		status             int
+	}
+
+	const rounds = 8
+
+	request := func(req scimRequest) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(req.method, req.path, strings.NewReader(req.body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	requestAll := func(t *testing.T, reqs ...scimRequest) {
+		t.Helper()
+		responses := make([]*httptest.ResponseRecorder, len(reqs))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, req := range reqs {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				responses[i] = request(req)
+			}()
+		}
+		close(start)
+		wg.Wait()
+		for i, w := range responses {
+			assert.Equal(t, reqs[i].status, w.Code, "%s %s %s", reqs[i].method, reqs[i].path, w.Body.String())
+		}
+	}
+	createUser := func(t *testing.T, body string) (string, string) {
+		t.Helper()
+		w := request(scimRequest{method: http.MethodPost, path: srv.getUserPrefix(dp), body: body})
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimUsr.ID})
+		require.NoError(t, err)
+		return scimUsr.ID, link.Status.UserRef.Uid
+	}
+	createGroup := func(t *testing.T, memberIDs ...string) (string, string) {
+		t.Helper()
+		members := []resourceGroupMember{}
+		for _, id := range memberIDs {
+			members = append(members, resourceGroupMember{Value: id})
+		}
+		body, err := json.Marshal(&resourceGroup{DisplayName: utilrand.GetRandomStringCanonical(8), Members: members})
+		require.NoError(t, err)
+		w := request(scimRequest{method: http.MethodPost, path: srv.getGroupPrefix(dp), body: string(body)})
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimGrp resourceGroup
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimGrp))
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimGrp.ID})
+		require.NoError(t, err)
+		return scimGrp.ID, link.Status.GroupRef.Name
+	}
+	getUser := func(t *testing.T, uid string) *corev1.User {
+		t.Helper()
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: uid})
+		require.NoError(t, err)
+		return usr
+	}
+	patchUser := func(scimID, op string) scimRequest {
+		return scimRequest{http.MethodPatch, srv.getUserPrefix(dp) + "/" + scimID,
+			fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, op), http.StatusOK}
+	}
+	patchGroup := func(scimID, op string) scimRequest {
+		return scimRequest{http.MethodPatch, srv.getGroupPrefix(dp) + "/" + scimID,
+			fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, op), http.StatusNoContent}
+	}
+	const disableOp = `{"op":"replace","value":{"active":false}}`
+
+	t.Run("DisableAndGroups", func(t *testing.T) {
+		for i := range rounds {
+			name := utilrand.GetRandomStringCanonical(8)
+			usrID, usrUID := createUser(t, fmt.Sprintf(`{"userName":%q,"active":true}`, name))
+
+			disableReq := patchUser(usrID, disableOp)
+			if i%2 == 1 {
+				disableReq = scimRequest{http.MethodPut, srv.getUserPrefix(dp) + "/" + usrID,
+					fmt.Sprintf(`{"userName":%q,"active":false}`, name), http.StatusOK}
+			}
+			reqs := []scimRequest{disableReq}
+			var expected []string
+			for range 3 {
+				grpID, grpName := createGroup(t)
+				reqs = append(reqs, patchGroup(grpID, fmt.Sprintf(`{"op":"add","path":"members","value":[{"value":%q}]}`, usrID)))
+				expected = append(expected, grpName)
+
+				grpID, _ = createGroup(t, usrID)
+				reqs = append(reqs, patchGroup(grpID, fmt.Sprintf(`{"op":"remove","path":"members[value eq \"%s\"]"}`, usrID)))
+			}
+			grpID, _ := createGroup(t, usrID)
+			reqs = append(reqs, scimRequest{http.MethodDelete, srv.getGroupPrefix(dp) + "/" + grpID, "", http.StatusNoContent})
+
+			requestAll(t, reqs...)
+
+			usr := getUser(t, usrUID)
+			assert.True(t, usr.Spec.IsDisabled)
+			assert.ElementsMatch(t, expected, usr.Spec.Groups)
+		}
+	})
+
+	t.Run("UserAttributes", func(t *testing.T) {
+		for range rounds {
+			usrID, usrUID := createUser(t, fmt.Sprintf(`{"userName":%q,"active":true}`, utilrand.GetRandomStringCanonical(8)))
+
+			requestAll(t,
+				patchUser(usrID, disableOp),
+				patchUser(usrID, `{"op":"Replace","path":"displayName","value":"Concurrent"}`),
+				patchUser(usrID, `{"op":"Replace","path":"name.givenName","value":"First"}`),
+				patchUser(usrID, `{"op":"Replace","path":"name.familyName","value":"Last"}`),
+			)
+
+			usr := getUser(t, usrUID)
+			assert.True(t, usr.Spec.IsDisabled)
+			assert.Equal(t, "Concurrent", usr.Metadata.DisplayName)
+			assert.Equal(t, "First", usr.Spec.Info.FirstName)
+			assert.Equal(t, "Last", usr.Spec.Info.LastName)
+
+			w := request(scimRequest{method: http.MethodGet, path: srv.getUserPrefix(dp) + "/" + usrID})
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			var scimUsr resourceUser
+			require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+			require.NotNil(t, scimUsr.Active)
+			assert.False(t, *scimUsr.Active)
+			assert.Equal(t, "Concurrent", scimUsr.DisplayName)
+			assert.Equal(t, resourceUserName{GivenName: "First", FamilyName: "Last"}, scimUsr.Name)
+		}
+	})
+
+	t.Run("LinkAndGroups", func(t *testing.T) {
+		for range rounds {
+			name := utilrand.GetRandomStringCanonical(8)
+			body := func(userName string) string {
+				return fmt.Sprintf(`{"userName":%q,"active":true,"emails":[{"value":"%s@example.com","primary":true}]}`, userName, name)
+			}
+			usrID, usrUID := createUser(t, body(name))
+
+			var reqs []scimRequest
+			var expected []string
+			for range 3 {
+				grpID, grpName := createGroup(t)
+				reqs = append(reqs, patchGroup(grpID, fmt.Sprintf(`{"op":"add","path":"members","value":[{"value":%q}]}`, usrID)))
+				expected = append(expected, grpName)
+			}
+			reqs = append(reqs, scimRequest{http.MethodPost, srv.getUserPrefix(dp), body(name + "-alias"), http.StatusCreated})
+
+			requestAll(t, reqs...)
+
+			assert.ElementsMatch(t, expected, getUser(t, usrUID).Spec.Groups)
+		}
+	})
+
+	t.Run("SlowBody", func(t *testing.T) {
+		usrID, usrUID := createUser(t, fmt.Sprintf(`{"userName":%q,"active":true}`, utilrand.GetRandomStringCanonical(8)))
+
+		for _, method := range []string{http.MethodPut, http.MethodPatch} {
+			body, bodyWriter := io.Pipe()
+			slowDone := make(chan struct{})
+			go func() {
+				defer close(slowDone)
+				r := httptest.NewRequest(method, srv.getUserPrefix(dp)+"/"+usrID, body)
+				r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+				handler.ServeHTTP(httptest.NewRecorder(), r)
+			}()
+			_, err := bodyWriter.Write([]byte("{"))
+			require.NoError(t, err)
+
+			done := make(chan int, 1)
+			go func() {
+				done <- request(patchUser(usrID, disableOp)).Code
+			}()
+			select {
+			case code := <-done:
+				assert.Equal(t, http.StatusOK, code)
+			case <-time.After(10 * time.Second):
+				t.Errorf("Blocked by a slow %s request", method)
+			}
+
+			require.NoError(t, bodyWriter.Close())
+			<-slowDone
+		}
+
+		assert.True(t, getUser(t, usrUID).Spec.IsDisabled)
+	})
+
+	t.Run("OtherUsers", func(t *testing.T) {
+		grpID, grpName := createGroup(t)
+		var reqs []scimRequest
+		var usrUIDs []string
+		for range 20 {
+			usrID, usrUID := createUser(t, fmt.Sprintf(`{"userName":%q,"active":true}`, utilrand.GetRandomStringCanonical(8)))
+			usrUIDs = append(usrUIDs, usrUID)
+			reqs = append(reqs, patchUser(usrID, disableOp),
+				patchGroup(grpID, fmt.Sprintf(`{"op":"add","path":"members","value":[{"value":%q}]}`, usrID)))
+		}
+
+		requestAll(t, reqs...)
+
+		for _, uid := range usrUIDs {
+			usr := getUser(t, uid)
+			assert.True(t, usr.Spec.IsDisabled)
+			assert.True(t, slices.Equal([]string{grpName}, usr.Spec.Groups))
+		}
+	})
 }

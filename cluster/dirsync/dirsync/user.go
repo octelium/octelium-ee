@@ -12,6 +12,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"hash/crc32"
 	"io"
 	"net/http"
 	"strings"
@@ -110,7 +111,14 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if len(usrList.Items) > 0 {
-			usr = usrList.Items[0]
+			defer s.lockUser(usrList.Items[0].Metadata.Uid)()
+
+			usr, err = s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Uid: usrList.Items[0].Metadata.Uid})
+			if err != nil {
+				s.setErrorInternal(w, err)
+				return
+			}
+
 			directoryOwned = s.isDirectoryOwnedUser(ctx, usr.Metadata.Uid)
 			if err := s.setUser(ctx, scimUser, dpUser, usr, reqCtx.DirectoryProvider); err != nil {
 				s.setErrorInternal(w, err)
@@ -181,6 +189,14 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	scimUser, err := s.unmarshalUserSCIMFromReqBody(r, w)
 	if err != nil {
 		s.setErrorBadRequestWithErr(w, err)
+		return
+	}
+
+	defer s.lockUser(dpUsr.Status.GetUserRef().GetUid())()
+
+	dpUsr, err = s.getDPUserFromPath(r)
+	if err != nil {
+		s.setErrorFromAPI(w, err)
 		return
 	}
 
@@ -521,26 +537,6 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usr, err := s.getUserFromDPUser(ctx, dpUsr)
-	if err != nil {
-		if grpcerr.IsNotFound(err) {
-			s.setError(w, 404, "User not found")
-			return
-		}
-		s.setErrorInternal(w, err)
-		return
-	}
-
-	scimUsr, err := s.toUserSCIM(dpUsr)
-	if err != nil {
-		s.setErrorInternal(w, err)
-		return
-	}
-	if err := s.validateUserSCIM(scimUsr); err != nil {
-		s.setErrorInternal(w, err)
-		return
-	}
-
 	defer r.Body.Close()
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	b, err := io.ReadAll(r.Body)
@@ -569,6 +565,34 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 
 	if len(req.Operations) > 1000 {
 		s.setErrorBadRequestWithErr(w, errors.Errorf("Too many Operations found"))
+		return
+	}
+
+	defer s.lockUser(dpUsr.Status.GetUserRef().GetUid())()
+
+	dpUsr, err = s.getDPUserFromPath(r)
+	if err != nil {
+		s.setErrorFromAPI(w, err)
+		return
+	}
+
+	usr, err := s.getUserFromDPUser(ctx, dpUsr)
+	if err != nil {
+		if grpcerr.IsNotFound(err) {
+			s.setError(w, 404, "User not found")
+			return
+		}
+		s.setErrorInternal(w, err)
+		return
+	}
+
+	scimUsr, err := s.toUserSCIM(dpUsr)
+	if err != nil {
+		s.setErrorInternal(w, err)
+		return
+	}
+	if err := s.validateUserSCIM(scimUsr); err != nil {
+		s.setErrorInternal(w, err)
 		return
 	}
 
@@ -762,6 +786,13 @@ func parseSCIMEqFilter(filter, attr string) (string, bool) {
 	arg = strings.TrimSuffix(arg, `"`)
 
 	return arg, true
+}
+
+func (s *server) lockUser(uid string) func() {
+	mu := &s.userLocks[crc32.ChecksumIEEE([]byte(uid))%uint32(len(s.userLocks))]
+	mu.Lock()
+
+	return mu.Unlock
 }
 
 func (s *server) getUserFromDPUser(ctx context.Context, dpu *enterprisev1.DirectoryProviderUser) (*corev1.User, error) {
