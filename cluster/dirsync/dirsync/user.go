@@ -702,7 +702,7 @@ func (s *server) applyUserPatchOperation(scimUsr *resourceUser, op patchRequestO
 }
 
 func (s *server) setUserPatchAttr(scimUsr *resourceUser, op, path string, value any) error {
-	path = getUserPatchPath(path)
+	path = getPatchPath(path, userSchemaPrefix)
 	getStr := func() (string, error) {
 		val, ok := value.(string)
 		if !ok {
@@ -795,7 +795,7 @@ func (s *server) setUserPatchAttr(scimUsr *resourceUser, op, path string, value 
 }
 
 func (s *server) removeUserPatchAttr(scimUsr *resourceUser, op patchRequestOperations) error {
-	path := getUserPatchPath(op.Path)
+	path := getPatchPath(op.Path, userSchemaPrefix)
 
 	switch strings.ToLower(path) {
 	case "externalid", "displayname", "locale", "name.givenname", "name.familyname", "name.formatted":
@@ -819,10 +819,10 @@ func (s *server) removeUserPatchAttr(scimUsr *resourceUser, op patchRequestOpera
 	return nil
 }
 
-func getUserPatchPath(path string) string {
+func getPatchPath(path, schemaPrefix string) string {
 	path = strings.TrimSpace(path)
-	if len(path) > len(userSchemaPrefix) && strings.EqualFold(path[:len(userSchemaPrefix)], userSchemaPrefix) {
-		return path[len(userSchemaPrefix):]
+	if len(path) > len(schemaPrefix) && strings.EqualFold(path[:len(schemaPrefix)], schemaPrefix) {
+		return path[len(schemaPrefix):]
 	}
 
 	return path

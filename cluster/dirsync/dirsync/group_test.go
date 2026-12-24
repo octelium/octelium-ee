@@ -31,6 +31,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -1039,5 +1040,334 @@ func TestSCIMGroupDeleteMembership(t *testing.T) {
 
 		disable(t, usrID, usrUID)
 		assert.Equal(t, []string{second.Metadata.Name}, getUser(t, usrUID).Spec.Groups)
+	})
+}
+
+func TestSCIMGroupPatchOperations(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	octeliumC := srv.octeliumC
+	coreC := &groupTestCoreClient{ResourceServiceClient: octeliumC.CoreC()}
+	srv.octeliumC = &groupTestClient{ClientInterface: octeliumC, coreC: coreC}
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+
+	type member struct {
+		scimID, uid string
+	}
+	members := map[string]*member{}
+	replacements := []string{"$UNKNOWN", vutils.UUIDv4()}
+	for _, name := range []string{"alice", "bob", "carol"} {
+		w := request(http.MethodPost, srv.getUserPrefix(dp), fmt.Sprintf(`{"externalId":%q,"userName":%q,"active":true}`, name, name))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimUsr.ID})
+		require.NoError(t, err)
+		members[name] = &member{scimID: scimUsr.ID, uid: link.Status.UserRef.Uid}
+		replacements = append(replacements, "$"+strings.ToUpper(name), scimUsr.ID)
+	}
+	replacer := strings.NewReplacer(replacements...)
+
+	type testGroup struct {
+		scimID, displayName string
+		grp                 *corev1.Group
+		manualUID           string
+	}
+	createGroup := func(t *testing.T) *testGroup {
+		t.Helper()
+		ret := &testGroup{displayName: utilrand.GetRandomStringCanonical(8)}
+		w := request(http.MethodPost, srv.getGroupPrefix(dp), replacer.Replace(
+			fmt.Sprintf(`{"externalId":"before","displayName":%q,"members":[{"value":"$ALICE"},{"value":"$BOB"}]}`, ret.displayName)))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimGrp resourceGroup
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimGrp))
+		ret.scimID = scimGrp.ID
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimGrp.ID})
+		require.NoError(t, err)
+		ret.grp, err = octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: link.Status.GroupRef.Uid})
+		require.NoError(t, err)
+		manual, err := octeliumC.CoreC().CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec: &corev1.User_Spec{
+				Type:   corev1.User_Spec_HUMAN,
+				Groups: []string{ret.grp.Metadata.Name},
+			},
+			Status: &corev1.User_Status{},
+		})
+		require.NoError(t, err)
+		ret.manualUID = manual.Metadata.Uid
+		return ret
+	}
+	patchGroup := func(grp *testGroup, operations string) *httptest.ResponseRecorder {
+		return request(http.MethodPatch, srv.getGroupPrefix(dp)+"/"+grp.scimID, replacer.Replace(
+			fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, operations)))
+	}
+	assertMembers := func(t *testing.T, grp *testGroup, names ...string) {
+		t.Helper()
+		for name, itm := range members {
+			usr, err := octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: itm.uid})
+			require.NoError(t, err)
+			assert.Equal(t, slices.Contains(names, name), slices.Contains(usr.Spec.Groups, grp.grp.Metadata.Name), name)
+		}
+		manual, err := octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: grp.manualUID})
+		require.NoError(t, err)
+		assert.Equal(t, []string{grp.grp.Metadata.Name}, manual.Spec.Groups)
+	}
+	assertAttrs := func(t *testing.T, grp *testGroup, displayName, externalID string) {
+		t.Helper()
+		w := request(http.MethodGet, srv.getGroupPrefix(dp)+"/"+grp.scimID, "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var scimGrp resourceGroup
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimGrp))
+		assert.Equal(t, grp.scimID, scimGrp.ID)
+		assert.Equal(t, displayName, scimGrp.DisplayName)
+		assert.Equal(t, externalID, scimGrp.ExternalID)
+		updated, err := octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: grp.grp.Metadata.Uid})
+		require.NoError(t, err)
+		assert.Equal(t, displayName, updated.Metadata.DisplayName)
+		assert.Equal(t, grp.grp.Metadata.Name, updated.Metadata.Name)
+	}
+
+	type testStep struct {
+		operations  string
+		displayName string
+		externalID  string
+		members     []string
+	}
+	for _, tc := range []struct {
+		name  string
+		steps []testStep
+	}{
+		{"Okta", []testStep{
+			{`{"op":"replace","value":{"id":"$ALICE","displayName":"Okta Group"}}`, "Okta Group", "before", []string{"alice", "bob"}},
+			{`{"op":"remove","path":"members[value eq \"$ALICE\"]"},{"op":"add","path":"members","value":[{"value":"$CAROL","display":"carol"}]}`,
+				"Okta Group", "before", []string{"bob", "carol"}},
+			{`{"op":"replace","path":"members","value":[{"value":"$ALICE","display":"alice"},{"value":"$CAROL","display":"carol"}]}`,
+				"Okta Group", "before", []string{"alice", "carol"}},
+		}},
+		{"EntraID", []testStep{
+			{`{"op":"Replace","path":"displayName","value":"Entra Group"}`, "Entra Group", "before", []string{"alice", "bob"}},
+			{`{"op":"Replace","path":"externalId","value":"8aa1a0c0-c4c3-4bc0-b4a5-2ef676900159"}`,
+				"Entra Group", "8aa1a0c0-c4c3-4bc0-b4a5-2ef676900159", []string{"alice", "bob"}},
+			{`{"op":"Add","path":"members","value":[{"$ref":null,"value":"$CAROL"}]}`,
+				"Entra Group", "8aa1a0c0-c4c3-4bc0-b4a5-2ef676900159", []string{"alice", "bob", "carol"}},
+			{`{"op":"Remove","path":"members","value":[{"$ref":null,"value":"$ALICE"}]}`,
+				"Entra Group", "8aa1a0c0-c4c3-4bc0-b4a5-2ef676900159", []string{"bob", "carol"}},
+		}},
+		{"EntraIDCompliant", []testStep{
+			{`{"op":"replace","value":{"displayName":"QZ8VBENMYTC0","externalId":"dfbf417d-687d-4f93-9211-d6e5110fa616"}}`,
+				"QZ8VBENMYTC0", "dfbf417d-687d-4f93-9211-d6e5110fa616", []string{"alice", "bob"}},
+			{`{"op":"remove","path":"members[value eq \"$ALICE\"]"}`,
+				"QZ8VBENMYTC0", "dfbf417d-687d-4f93-9211-d6e5110fa616", []string{"bob"}},
+		}},
+		{"Authentik", []testStep{
+			{`{"op":"replace","value":{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"authentik","displayName":"Authentik Group"}}`,
+				"Authentik Group", "authentik", []string{"alice", "bob"}},
+			{`{"op":"replace","path":"displayName","value":"Authentik AWS"},{"op":"replace","path":"externalId","value":"authentik-aws"}`,
+				"Authentik AWS", "authentik-aws", []string{"alice", "bob"}},
+			{`{"op":"add","path":"members","value":[{"value":"$CAROL"}]},{"op":"remove","path":"members[value eq \"$BOB\"]"}`,
+				"Authentik AWS", "authentik-aws", []string{"alice", "carol"}},
+		}},
+		{"SailPointIdentityIQ", []testStep{
+			{`{"op":"add","value":{"members":{"value":"$CAROL"}}}`, "", "before", []string{"alice", "bob", "carol"}},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grp := createGroup(t)
+			for _, step := range tc.steps {
+				w := patchGroup(grp, step.operations)
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				assert.Empty(t, w.Body.String())
+				displayName := step.displayName
+				if displayName == "" {
+					displayName = grp.displayName
+				}
+				assertAttrs(t, grp, displayName, step.externalID)
+				assertMembers(t, grp, step.members...)
+			}
+		})
+	}
+
+	for _, tc := range []struct {
+		name, operations string
+		members          []string
+	}{
+		{"AddObject", `{"op":"add","path":"members","value":{"value":"$CAROL"}}`, []string{"alice", "bob", "carol"}},
+		{"AddStrings", `{"op":"add","path":"members","value":["$CAROL"]}`, []string{"alice", "bob", "carol"}},
+		{"AddNoPathList", `{"op":"Add","value":{"members":[{"value":"$CAROL"}]}}`, []string{"alice", "bob", "carol"}},
+		{"AddExisting", `{"op":"add","value":{"members":{"value":"$ALICE"}}}`, []string{"alice", "bob"}},
+		{"AddPrefix", `{"op":"add","path":"urn:ietf:params:scim:schemas:core:2.0:Group:members","value":[{"value":"$CAROL"}]}`,
+			[]string{"alice", "bob", "carol"}},
+		{"AddNoPathPrefix", `{"op":"add","value":{"URN:ietf:params:scim:schemas:core:2.0:Group:Members":[{"value":"$CAROL"}]}}`,
+			[]string{"alice", "bob", "carol"}},
+		{"RemoveObject", `{"op":"remove","path":"members","value":{"value":"$ALICE"}}`, []string{"bob"}},
+		{"RemoveStrings", `{"op":"remove","path":"members","value":["$ALICE","$BOB"]}`, nil},
+		{"RemoveNoPathObject", `{"op":"remove","value":{"members":{"value":"$ALICE"}}}`, []string{"bob"}},
+		{"RemoveNoPathList", `{"op":"Remove","value":{"Members":[{"value":"$ALICE"},{"value":"$BOB"}]}}`, nil},
+		{"RemoveNotMember", `{"op":"remove","path":"members","value":[{"value":"$CAROL"}]}`, []string{"alice", "bob"}},
+		{"RemoveFilterSpaces", `{"op":"remove","path":" Members [ value  EQ  \"$ALICE\" ] "}`, []string{"bob"}},
+		{"RemoveFilterNoSpace", `{"op":"remove","path":"members[value eq\"$ALICE\"]"}`, []string{"bob"}},
+		{"RemoveFilterSingleQuotes", `{"op":"remove","path":"members[ value eq '$ALICE' ]"}`, []string{"bob"}},
+		{"RemoveFilterPrefix", `{"op":"remove","path":"urn:ietf:params:scim:schemas:core:2.0:Group:members[value eq \"$ALICE\"]"}`, []string{"bob"}},
+		{"RemoveFilterNullValue", `{"op":"remove","path":"members[value eq \"$ALICE\"]","value":null}`, []string{"bob"}},
+		{"RemoveAll", `{"op":"remove","path":"members"}`, nil},
+		{"RemoveAllNull", `{"op":"Remove","path":"Members","value":null}`, nil},
+		{"RemoveAllAndAdd", `{"op":"remove","path":"members"},{"op":"add","path":"members","value":[{"value":"$ALICE"},{"value":"$CAROL"}]}`,
+			[]string{"alice", "carol"}},
+		{"AddAndRemoveAll", `{"op":"add","path":"members","value":[{"value":"$CAROL"}]},{"op":"remove","path":"members"}`, nil},
+		{"AddAndRemove", `{"op":"add","path":"members","value":[{"value":"$CAROL"}]},{"op":"remove","path":"members[value eq \"$CAROL\"]"}`,
+			[]string{"alice", "bob"}},
+		{"RemoveAndAdd", `{"op":"remove","path":"members[value eq \"$ALICE\"]"},{"op":"add","path":"members","value":[{"value":"$ALICE"}]}`,
+			[]string{"alice", "bob"}},
+		{"ReplaceAndRemove", `{"op":"replace","path":"members","value":[{"value":"$ALICE"},{"value":"$CAROL"}]},{"op":"remove","path":"members[value eq \"$ALICE\"]"}`,
+			[]string{"carol"}},
+		{"RemoveAndReplace", `{"op":"remove","path":"members[value eq \"$ALICE\"]"},{"op":"replace","path":"members","value":[{"value":"$ALICE"}]}`,
+			[]string{"alice"}},
+		{"ReplaceStrings", `{"op":"replace","path":"members","value":["$BOB","$CAROL"]}`, []string{"bob", "carol"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grp := createGroup(t)
+			w := patchGroup(grp, tc.operations)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			assertMembers(t, grp, tc.members...)
+			assertAttrs(t, grp, grp.displayName, "before")
+		})
+	}
+
+	for _, tc := range []struct {
+		name, operations, displayName, externalID string
+	}{
+		{"AddDisplayName", `{"op":"add","path":"displayName","value":"Added"}`, "Added", "before"},
+		{"AddNoPathDisplayName", `{"op":"add","value":{"displayName":"Added","externalId":"added","members":null}}`, "Added", "added"},
+		{"PrefixDisplayName", `{"op":"replace","path":"urn:ietf:params:scim:schemas:core:2.0:Group:displayName","value":"Prefix"}`, "Prefix", "before"},
+		{"AddExternalID", `{"op":"add","path":"externalId","value":"added"}`, "", "added"},
+		{"NullExternalID", `{"op":"replace","value":{"displayName":"Null","externalId":null}}`, "Null", "before"},
+		{"RemoveExternalID", `{"op":"remove","path":"externalId"}`, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			grp := createGroup(t)
+			w := patchGroup(grp, tc.operations)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			displayName := tc.displayName
+			if displayName == "" {
+				displayName = grp.displayName
+			}
+			assertAttrs(t, grp, displayName, tc.externalID)
+			assertMembers(t, grp, "alice", "bob")
+		})
+	}
+
+	t.Run("Ignored", func(t *testing.T) {
+		grp := createGroup(t)
+		for _, operations := range []string{
+			`{"op":"remove"}`,
+			`{"op":"remove","value":"members"}`,
+			`{"op":"remove","value":{"members":null}}`,
+			`{"op":"remove","value":{"members":[]}}`,
+			`{"op":"remove","value":{"displayName":"After"}}`,
+			`{"op":"remove","path":"members","value":[]}`,
+			`{"op":"remove","path":"members","value":[{"display":"alice"}]}`,
+			`{"op":"remove","path":"members.value"}`,
+			`{"op":"remove","path":"members[value eq $ALICE]"}`,
+			`{"op":"remove","path":"members[display eq \"alice\"]"}`,
+			`{"op":"remove","path":"members[type eq \"User\"]"}`,
+			`{"op":"remove","path":"displayName"}`,
+			`{"op":"remove","path":"id"}`,
+			`{"op":"add","value":"members"}`,
+			`{"op":"add","path":"members","value":[]}`,
+			`{"op":"add","path":"members[value eq \"$CAROL\"]","value":[{"value":"$CAROL"}]}`,
+			`{"op":"add","path":"nickName","value":"After"}`,
+			`{"op":"replace","path":"members[value eq \"$ALICE\"]","value":[{"value":"$CAROL"}]}`,
+			`{"op":"replace","value":{"id":"$CAROL","meta":{"resourceType":"User"},"nickName":"After"}}`,
+		} {
+			w := patchGroup(grp, operations)
+			require.Equal(t, http.StatusNoContent, w.Code, operations)
+			assertMembers(t, grp, "alice", "bob")
+			assertAttrs(t, grp, grp.displayName, "before")
+		}
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		grp := createGroup(t)
+		for _, operations := range []string{
+			`{"op":"add","path":"members"}`,
+			`{"op":"add","path":"members","value":"$CAROL"}`,
+			`{"op":"add","path":"members","value":{"display":"carol"}}`,
+			`{"op":"add","value":{"members":"$CAROL"}}`,
+			`{"op":"add","path":"displayName","value":1}`,
+			`{"op":"add","path":"externalId","value":1}`,
+			`{"op":"remove","path":"members","value":"$ALICE"}`,
+			`{"op":"remove","path":"members","value":{}}`,
+			`{"op":"remove","path":"members","value":{"display":"alice"}}`,
+			`{"op":"remove","value":{"members":"$ALICE"}}`,
+			`{"op":"replace","value":"After"}`,
+			`{"op":"replace","path":"externalId","value":{"value":"after"}}`,
+			`{"op":"replace","path":"members","value":{"value":"$CAROL"}}`,
+			`{"op":"move","path":"members"}`,
+		} {
+			for _, prefix := range []string{
+				"",
+				`{"op":"add","path":"members","value":[{"value":"$CAROL"}]},`,
+				`{"op":"remove","path":"members"},{"op":"replace","value":{"displayName":"After","externalId":"after"}},`,
+			} {
+				w := patchGroup(grp, prefix+operations)
+				require.Equal(t, http.StatusBadRequest, w.Code, operations)
+				assertMembers(t, grp, "alice", "bob")
+				assertAttrs(t, grp, grp.displayName, "before")
+			}
+		}
+	})
+
+	t.Run("KeepsAccessWhenMembersAreSentAgain", func(t *testing.T) {
+		grp := createGroup(t)
+		var updated []string
+		coreC.beforeUpdateUser = func(usr *corev1.User) error {
+			updated = append(updated, usr.Metadata.Uid)
+			return nil
+		}
+		defer func() {
+			coreC.beforeUpdateUser = nil
+		}()
+		w := patchGroup(grp, `{"op":"remove","path":"members"},{"op":"add","path":"members","value":[{"value":"$ALICE"},{"value":"$CAROL"}]}`)
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.ElementsMatch(t, []string{members["bob"].uid, members["carol"].uid}, updated)
+		assertMembers(t, grp, "alice", "carol")
+	})
+
+	t.Run("RemoveAllReportsFailure", func(t *testing.T) {
+		grp := createGroup(t)
+		coreC.beforeUpdateUser = func(usr *corev1.User) error {
+			if usr.Metadata.Uid == members["alice"].uid {
+				return fmt.Errorf("could not update User")
+			}
+			return nil
+		}
+		w := patchGroup(grp, `{"op":"remove","path":"members"}`)
+		assert.GreaterOrEqual(t, w.Code, http.StatusBadRequest, w.Body.String())
+		assertMembers(t, grp, "alice")
+
+		coreC.beforeUpdateUser = nil
+		w = patchGroup(grp, `{"op":"remove","path":"members"}`)
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assertMembers(t, grp)
+	})
+
+	t.Run("UnknownMember", func(t *testing.T) {
+		grp := createGroup(t)
+		for _, operations := range []string{
+			`{"op":"add","value":{"members":{"value":"$UNKNOWN"}}}`,
+			`{"op":"remove","value":{"members":{"value":"$UNKNOWN"}}}`,
+			`{"op":"add","path":"members","value":["$UNKNOWN"]}`,
+		} {
+			w := patchGroup(grp, operations)
+			assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+			assertMembers(t, grp, "alice", "bob")
+		}
 	})
 }

@@ -12,8 +12,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
+	"regexp"
 	"strings"
+
+	"slices"
 
 	"github.com/asaskevich/govalidator"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/middlewares"
@@ -29,8 +33,11 @@ import (
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
-	"golang.org/x/exp/slices"
 )
+
+const groupSchemaPrefix = "urn:ietf:params:scim:schemas:core:2.0:Group:"
+
+var rgxMemberPath = regexp.MustCompile(`(?i)^members\s*\[\s*value\s+eq\s*(?:"([^"]*)"|'([^']*)')`)
 
 func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/scim+json")
@@ -502,150 +509,29 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var memberErr error
-	isUpdated := false
+	patch := &groupPatch{
+		isMember: make(map[string]bool),
+	}
 
 	for _, op := range req.Operations {
+		var err error
 		switch strings.ToLower(op.Op) {
-		case "replace":
-			attrs := map[string]any{}
-			if op.Path != "" {
-				attrs[op.Path] = op.Value
-			} else {
-				val, ok := op.Value.(map[string]any)
-				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("value must be an object"))
-					return
-				}
-				attrs = val
-			}
-
-			for key, value := range attrs {
-				switch strings.ToLower(key) {
-				case "displayname":
-					val, ok := value.(string)
-					if !ok {
-						s.setErrorBadRequestWithErr(w, errors.Errorf("displayName must be a string"))
-						return
-					}
-					scimGroup.DisplayName = val
-					isUpdated = true
-				case "members":
-					memberUIDs, err := getPatchMemberValues(value)
-					if err != nil {
-						s.setErrorBadRequestWithErr(w, err)
-						return
-					}
-
-					for _, memberUID := range memberUIDs {
-						if err := s.addGroupToUser(ctx, memberUID, group, reqCtx.DirectoryProvider); err != nil {
-							zap.L().Warn("Could not add Group to User",
-								zap.String("memberUID", memberUID), zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
-							memberErr = err
-						}
-					}
-
-					if err := s.removeGroupFromNonMembers(ctx, memberUIDs, group, reqCtx.DirectoryProvider); err != nil {
-						zap.L().Warn("Could not remove Group from former members",
-							zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
-						memberErr = err
-					}
-				}
-			}
-		case "add":
-			if strings.ToLower(op.Path) == "members" {
-				members, ok := op.Value.([]any)
-				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("members must be a list of objects"))
-					return
-				}
-
-				for _, mem := range members {
-					v, ok := mem.(map[string]any)
-					if !ok {
-						continue
-					}
-
-					valueAny, ok := v["value"]
-					if !ok {
-						continue
-					}
-
-					value, ok := valueAny.(string)
-					if !ok {
-						continue
-					}
-
-					if err := s.addGroupToUser(ctx, value, group, reqCtx.DirectoryProvider); err != nil {
-						zap.L().Warn("Could not add Group to User",
-							zap.Any("member", mem), zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
-						memberErr = err
-					}
-				}
-			}
+		case "replace", "add":
+			err = applyGroupPatchOperation(scimGroup, patch, op)
 		case "remove":
-			lowerPath := strings.ToLower(op.Path)
-			if strings.HasPrefix(lowerPath, "members[value eq") {
-				parts := strings.Split(op.Path, `"`)
-				if len(parts) >= 3 {
-					uid := parts[1]
-					if err := s.removeGroupFromUser(ctx, uid, group); err != nil {
-						zap.L().Warn("Could not remove Group from User via path filter",
-							zap.String("memberUID", uid), zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
-						memberErr = err
-					}
-				} else {
-					partsSingle := strings.Split(op.Path, "'")
-					if len(partsSingle) >= 3 {
-						uid := partsSingle[1]
-						if err := s.removeGroupFromUser(ctx, uid, group); err != nil {
-							zap.L().Warn("Could not remove Group from User via path filter",
-								zap.String("memberUID", uid), zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
-							memberErr = err
-						}
-					}
-				}
-			} else if lowerPath == "members" {
-				if op.Value == nil {
-					continue
-				}
-
-				members, ok := op.Value.([]any)
-				if !ok {
-					s.setErrorBadRequestWithErr(w, errors.Errorf("members must be a list of objects"))
-					return
-				}
-
-				for _, mem := range members {
-					v, ok := mem.(map[string]any)
-					if !ok {
-						continue
-					}
-
-					valueAny, ok := v["value"]
-					if !ok {
-						continue
-					}
-
-					value, ok := valueAny.(string)
-					if !ok {
-						continue
-					}
-
-					if err := s.removeGroupFromUser(ctx, value, group); err != nil {
-						zap.L().Warn("Could not remove Group from User via value payload",
-							zap.Any("member", mem), zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
-						memberErr = err
-					}
-				}
-			}
+			err = removeGroupPatchAttr(scimGroup, patch, op)
 		default:
-			s.setErrorBadRequestWithErr(w, errors.Errorf("Invalid patch operation type"))
+			err = errors.Errorf("Invalid patch operation type")
+		}
+		if err != nil {
+			s.setErrorBadRequestWithErr(w, err)
 			return
 		}
 	}
 
-	if isUpdated {
+	memberErr := s.setGroupPatchMembers(ctx, patch, group, reqCtx.DirectoryProvider)
+
+	if patch.isUpdated {
 		if err := s.setGroup(ctx, scimGroup, dpGroup, group, reqCtx.DirectoryProvider); err != nil {
 			s.setErrorInternal(w, err)
 			return
@@ -670,6 +556,192 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+type groupPatch struct {
+	isUpdated  bool
+	isReplaced bool
+	memberUIDs []string
+	isMember   map[string]bool
+}
+
+func (p *groupPatch) setMembers(memberUIDs []string, isMember bool) {
+	for _, memberUID := range memberUIDs {
+		if _, ok := p.isMember[memberUID]; !ok {
+			p.memberUIDs = append(p.memberUIDs, memberUID)
+		}
+		p.isMember[memberUID] = isMember
+	}
+}
+
+func (p *groupPatch) replaceMembers(memberUIDs []string) {
+	p.isReplaced = true
+	p.memberUIDs = nil
+	p.isMember = make(map[string]bool)
+	p.setMembers(memberUIDs, true)
+}
+
+func (s *server) setGroupPatchMembers(ctx context.Context,
+	patch *groupPatch, grp *corev1.Group, dp *enterprisev1.DirectoryProvider) error {
+	var retErr error
+
+	memberUIDs := make([]string, 0, len(patch.memberUIDs))
+	for _, memberUID := range patch.memberUIDs {
+		if !patch.isMember[memberUID] {
+			if err := s.removeGroupFromUser(ctx, memberUID, grp); err != nil {
+				zap.L().Warn("Could not remove Group from User",
+					zap.String("memberUID", memberUID), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
+				retErr = err
+			}
+			continue
+		}
+
+		memberUIDs = append(memberUIDs, memberUID)
+		if err := s.addGroupToUser(ctx, memberUID, grp, dp); err != nil {
+			zap.L().Warn("Could not add Group to User",
+				zap.String("memberUID", memberUID), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
+			retErr = err
+		}
+	}
+
+	if patch.isReplaced {
+		if err := s.removeGroupFromNonMembers(ctx, memberUIDs, grp, dp); err != nil {
+			zap.L().Warn("Could not remove Group from former members",
+				zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
+			retErr = err
+		}
+	}
+
+	return retErr
+}
+
+func applyGroupPatchOperation(scimGroup *resourceGroup, patch *groupPatch, op patchRequestOperations) error {
+	if op.Path != "" {
+		return setGroupPatchAttr(scimGroup, patch, op.Op, op.Path, op.Value)
+	}
+
+	isAdd := strings.EqualFold(op.Op, "add")
+	attrs, ok := op.Value.(map[string]any)
+	if !ok {
+		if isAdd {
+			return nil
+		}
+		return errors.Errorf("value must be an object")
+	}
+
+	for _, key := range slices.Sorted(maps.Keys(attrs)) {
+		if isAdd && attrs[key] == nil {
+			continue
+		}
+		if err := setGroupPatchAttr(scimGroup, patch, op.Op, key, attrs[key]); err != nil {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func setGroupPatchAttr(scimGroup *resourceGroup, patch *groupPatch, op, path string, value any) error {
+	switch strings.ToLower(getPatchPath(path, groupSchemaPrefix)) {
+	case "displayname":
+		val, ok := value.(string)
+		if !ok {
+			return errors.Errorf("displayName must be a string")
+		}
+		scimGroup.DisplayName = val
+		patch.isUpdated = true
+	case "externalid":
+		if value == nil {
+			return nil
+		}
+		val, ok := value.(string)
+		if !ok {
+			return errors.Errorf("externalId must be a string")
+		}
+		scimGroup.ExternalID = val
+		patch.isUpdated = true
+	case "members":
+		if strings.EqualFold(op, "add") {
+			memberUIDs, err := getPatchMembers(value)
+			if err != nil {
+				return err
+			}
+			patch.setMembers(memberUIDs, true)
+			return nil
+		}
+
+		memberUIDs, err := getPatchMemberValues(value)
+		if err != nil {
+			return err
+		}
+		patch.replaceMembers(memberUIDs)
+	}
+
+	return nil
+}
+
+func removeGroupPatchAttr(scimGroup *resourceGroup, patch *groupPatch, op patchRequestOperations) error {
+	path := getPatchPath(op.Path, groupSchemaPrefix)
+
+	switch strings.ToLower(path) {
+	case "":
+		attrs, ok := op.Value.(map[string]any)
+		if !ok {
+			return nil
+		}
+		for key, value := range attrs {
+			if value == nil || !strings.EqualFold(getPatchPath(key, groupSchemaPrefix), "members") {
+				continue
+			}
+			memberUIDs, err := getPatchMembers(value)
+			if err != nil {
+				return err
+			}
+			patch.setMembers(memberUIDs, false)
+		}
+	case "externalid":
+		scimGroup.ExternalID = ""
+		patch.isUpdated = true
+	case "members":
+		if op.Value == nil {
+			patch.replaceMembers(nil)
+			return nil
+		}
+		memberUIDs, err := getPatchMembers(op.Value)
+		if err != nil {
+			return err
+		}
+		patch.setMembers(memberUIDs, false)
+	default:
+		if match := rgxMemberPath.FindStringSubmatch(path); match != nil {
+			patch.setMembers([]string{match[1] + match[2]}, false)
+		}
+	}
+
+	return nil
+}
+
+func getPatchMembers(value any) ([]string, error) {
+	if value == nil {
+		return nil, errors.Errorf("members must be a list of objects")
+	}
+
+	if _, ok := value.(map[string]any); ok {
+		if _, ok := getPatchMember(value); ok {
+			value = []any{value}
+		}
+	}
+
+	return getPatchMemberValues(value)
+}
+
+func getPatchMember(value any) (string, bool) {
+	if member, ok := value.(map[string]any); ok {
+		value = member["value"]
+	}
+
+	ret, ok := value.(string)
+	return ret, ok
+}
+
 func getPatchMemberValues(value any) ([]string, error) {
 	if value == nil {
 		return []string{}, nil
@@ -682,17 +754,9 @@ func getPatchMemberValues(value any) ([]string, error) {
 
 	ret := make([]string, 0, len(members))
 	for _, mem := range members {
-		v, ok := mem.(map[string]any)
-		if !ok {
-			continue
+		if val, ok := getPatchMember(mem); ok {
+			ret = append(ret, val)
 		}
-
-		val, ok := v["value"].(string)
-		if !ok {
-			continue
-		}
-
-		ret = append(ret, val)
 	}
 
 	return ret, nil
