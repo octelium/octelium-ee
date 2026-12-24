@@ -16,7 +16,9 @@ import (
 	"fmt"
 	"hash/crc32"
 	"io"
+	"maps"
 	"net/http"
+	"regexp"
 	"strings"
 
 	"slices"
@@ -45,6 +47,10 @@ const directoryOwnedAnnotation = "octelium.com/directory-provider-owned"
 const maxNameLen = 40
 const sessionNameSuffixLen = 7
 const nameTagLen = 10
+
+const userSchemaPrefix = "urn:ietf:params:scim:schemas:core:2.0:User:"
+
+var rgxEmailPath = regexp.MustCompile(`(?i)^emails\s*\[\s*(?:type\s+eq\s*"([^"]+)"|primary\s+eq\s*(?:true|"true"))\s*\]\s*(\.\s*value)?$`)
 
 func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/scim+json")
@@ -609,6 +615,12 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	emails := make([]*resourceUserEmail, 0, len(scimUsr.Emails))
+	for _, itm := range scimUsr.Emails {
+		email := *itm
+		emails = append(emails, &email)
+	}
+
 	for _, op := range req.Operations {
 		switch strings.ToLower(op.Op) {
 		case "replace", "add":
@@ -617,6 +629,10 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		case "remove":
+			if err := s.removeUserPatchAttr(scimUsr, op); err != nil {
+				s.setErrorBadRequestWithErr(w, err)
+				return
+			}
 		default:
 			s.setErrorBadRequestWithErr(w, errors.Errorf("Invalid patch operation type"))
 			return
@@ -628,7 +644,18 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	usr, err = s.updateUser(ctx, usr)
+	_, err = s.updateUser(ctx, usr)
+	if grpcerr.IsInvalidArg(err) && usr.Spec.IsDisabled {
+		zap.L().Warn("Could not update a disabled User. Trying again with its current emails",
+			zap.String("userUID", usr.Metadata.Uid), zap.Error(err))
+
+		scimUsr.Emails = emails
+		if err := s.setUser(ctx, scimUsr, dpUsr, usr, reqCtx.DirectoryProvider); err != nil {
+			s.setErrorInternal(w, err)
+			return
+		}
+		_, err = s.updateUser(ctx, usr)
+	}
 	if err != nil {
 		s.setErrorFromAPI(w, err)
 		return
@@ -657,7 +684,7 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 
 func (s *server) applyUserPatchOperation(scimUsr *resourceUser, op patchRequestOperations) error {
 	if op.Path != "" {
-		return s.setUserPatchAttr(scimUsr, op.Path, op.Value)
+		return s.setUserPatchAttr(scimUsr, op.Op, op.Path, op.Value)
 	}
 
 	attrs, ok := op.Value.(map[string]any)
@@ -665,8 +692,8 @@ func (s *server) applyUserPatchOperation(scimUsr *resourceUser, op patchRequestO
 		return errors.Errorf("value must be an object")
 	}
 
-	for key, val := range attrs {
-		if err := s.setUserPatchAttr(scimUsr, key, val); err != nil {
+	for _, key := range slices.Sorted(maps.Keys(attrs)) {
+		if err := s.setUserPatchAttr(scimUsr, op.Op, key, attrs[key]); err != nil {
 			return err
 		}
 	}
@@ -674,7 +701,8 @@ func (s *server) applyUserPatchOperation(scimUsr *resourceUser, op patchRequestO
 	return nil
 }
 
-func (s *server) setUserPatchAttr(scimUsr *resourceUser, path string, value any) error {
+func (s *server) setUserPatchAttr(scimUsr *resourceUser, op, path string, value any) error {
+	path = getUserPatchPath(path)
 	getStr := func() (string, error) {
 		val, ok := value.(string)
 		if !ok {
@@ -684,33 +712,24 @@ func (s *server) setUserPatchAttr(scimUsr *resourceUser, path string, value any)
 	}
 
 	switch strings.ToLower(path) {
-	case `emails[type eq "work"].value`:
+	case "emails":
+		return setPatchEmails(scimUsr, op, value)
+	case "externalid":
+		if value == nil {
+			return nil
+		}
 		val, err := getStr()
 		if err != nil {
 			return err
 		}
-
-		found := false
-		for _, email := range scimUsr.Emails {
-			if email.Type == "work" {
-				email.Value = val
-				found = true
-			}
-		}
-
-		if !found {
-			scimUsr.Emails = append(scimUsr.Emails, &resourceUserEmail{
-				Type:  "work",
-				Value: val,
-				Primary: !slices.ContainsFunc(scimUsr.Emails, func(itm *resourceUserEmail) bool {
-					return itm.Primary
-				}),
-			})
-		}
+		scimUsr.ExternalID = val
 	case "username":
 		val, err := getStr()
 		if err != nil {
 			return err
+		}
+		if strings.TrimSpace(val) == "" {
+			return errors.Errorf("userName is required")
 		}
 		scimUsr.UserName = val
 	case "active":
@@ -757,14 +776,199 @@ func (s *server) setUserPatchAttr(scimUsr *resourceUser, path string, value any)
 		for key, val := range attrs {
 			switch strings.ToLower(key) {
 			case "givenname", "familyname", "formatted":
-				if err := s.setUserPatchAttr(scimUsr, "name."+key, val); err != nil {
+				if err := s.setUserPatchAttr(scimUsr, op, "name."+key, val); err != nil {
 					return err
 				}
 			}
 		}
+	default:
+		if match := rgxEmailPath.FindStringSubmatch(path); match != nil && match[2] != "" {
+			val, err := getStr()
+			if err != nil {
+				return err
+			}
+			setPatchEmail(scimUsr, match[1], val)
+		}
 	}
 
 	return nil
+}
+
+func (s *server) removeUserPatchAttr(scimUsr *resourceUser, op patchRequestOperations) error {
+	path := getUserPatchPath(op.Path)
+
+	switch strings.ToLower(path) {
+	case "externalid", "displayname", "locale", "name.givenname", "name.familyname", "name.formatted":
+		return s.setUserPatchAttr(scimUsr, op.Op, path, "")
+	case "name":
+		if op.Value == nil {
+			scimUsr.Name = resourceUserName{}
+		}
+	case "emails":
+		if op.Value == nil {
+			scimUsr.Emails = nil
+		}
+	default:
+		if match := rgxEmailPath.FindStringSubmatch(path); match != nil {
+			scimUsr.Emails = slices.DeleteFunc(scimUsr.Emails, func(itm *resourceUserEmail) bool {
+				return isPatchEmail(itm, match[1])
+			})
+		}
+	}
+
+	return nil
+}
+
+func getUserPatchPath(path string) string {
+	path = strings.TrimSpace(path)
+	if len(path) > len(userSchemaPrefix) && strings.EqualFold(path[:len(userSchemaPrefix)], userSchemaPrefix) {
+		return path[len(userSchemaPrefix):]
+	}
+
+	return path
+}
+
+func isPatchEmail(email *resourceUserEmail, emailType string) bool {
+	if emailType == "" {
+		return email.Primary
+	}
+
+	return strings.EqualFold(email.Type, emailType)
+}
+
+func hasPrimaryEmail(emails []*resourceUserEmail) bool {
+	return slices.ContainsFunc(emails, func(itm *resourceUserEmail) bool {
+		return itm.Primary
+	})
+}
+
+func setPatchEmail(scimUsr *resourceUser, emailType, value string) {
+	found := false
+	for _, email := range scimUsr.Emails {
+		if isPatchEmail(email, emailType) {
+			email.Value = value
+			found = true
+		}
+	}
+
+	if !found && value != "" {
+		addPatchEmail(scimUsr, &resourceUserEmail{
+			Type:    emailType,
+			Value:   value,
+			Primary: emailType == "",
+		})
+	}
+}
+
+func setPatchEmails(scimUsr *resourceUser, op string, value any) error {
+	if value == nil {
+		return nil
+	}
+
+	emails, err := getPatchEmails(value)
+	if err != nil {
+		return err
+	}
+	if len(emails) == 0 {
+		return nil
+	}
+
+	if strings.EqualFold(op, "add") {
+		for _, email := range emails {
+			addPatchEmail(scimUsr, email)
+		}
+		return nil
+	}
+
+	keepPrimaryEmail(emails, scimUsr.Emails)
+	scimUsr.Emails = emails
+
+	return nil
+}
+
+func addPatchEmail(scimUsr *resourceUser, email *resourceUserEmail) {
+	idx := slices.IndexFunc(scimUsr.Emails, func(itm *resourceUserEmail) bool {
+		return strings.EqualFold(itm.Value, email.Value) && strings.EqualFold(itm.Type, email.Type)
+	})
+	if idx >= 0 {
+		email.Primary = email.Primary || scimUsr.Emails[idx].Primary
+	} else if strings.EqualFold(email.Type, "work") && !hasPrimaryEmail(scimUsr.Emails) {
+		email.Primary = true
+	}
+
+	if email.Primary {
+		for _, itm := range scimUsr.Emails {
+			itm.Primary = false
+		}
+	}
+
+	if idx >= 0 {
+		scimUsr.Emails[idx] = email
+		return
+	}
+	scimUsr.Emails = append(scimUsr.Emails, email)
+}
+
+func keepPrimaryEmail(emails, curEmails []*resourceUserEmail) {
+	idx := slices.IndexFunc(curEmails, func(itm *resourceUserEmail) bool {
+		return itm.Primary && itm.Value != ""
+	})
+	if idx < 0 || hasPrimaryEmail(emails) {
+		return
+	}
+
+	cur := curEmails[idx]
+	var matches []*resourceUserEmail
+	for _, itm := range emails {
+		if strings.EqualFold(itm.Value, cur.Value) {
+			itm.Primary = true
+			return
+		}
+		if itm.Type == "" || cur.Type == "" || strings.EqualFold(itm.Type, cur.Type) {
+			matches = append(matches, itm)
+		}
+	}
+	if len(matches) == 1 {
+		matches[0].Primary = true
+	}
+}
+
+func getPatchEmails(value any) ([]*resourceUserEmail, error) {
+	items, ok := value.([]any)
+	if !ok {
+		items = []any{value}
+	}
+
+	ret := make([]*resourceUserEmail, 0, len(items))
+	for _, itm := range items {
+		attrs, ok := itm.(map[string]any)
+		if !ok {
+			return nil, errors.Errorf("email must be an object")
+		}
+
+		email := &resourceUserEmail{}
+		for key, val := range attrs {
+			str, isStr := val.(string)
+			switch strings.ToLower(key) {
+			case "value":
+				if !isStr && val != nil {
+					return nil, errors.Errorf("email value must be a string")
+				}
+				email.Value = str
+			case "type":
+				email.Type = str
+			case "display":
+				email.Display = str
+			case "primary":
+				email.Primary, _ = getPatchBool(val)
+			}
+		}
+		if email.Value != "" {
+			ret = append(ret, email)
+		}
+	}
+
+	return ret, nil
 }
 
 func getPatchBool(value any) (bool, bool) {

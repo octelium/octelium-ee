@@ -1342,3 +1342,475 @@ func TestSCIMUserKeepsAdminSettings(t *testing.T) {
 		}
 	})
 }
+
+func TestSCIMUserPatchOperations(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	create := func(t *testing.T, emails string) string {
+		t.Helper()
+		name := utilrand.GetRandomStringCanonical(8)
+		w := request(http.MethodPost, srv.getUserPrefix(dp), fmt.Sprintf(
+			`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":%q,"userName":%q,"active":true,"displayName":"Before","locale":"en-US","name":{"givenName":"Old","familyName":"Name","formatted":"Old Name"},"emails":%s}`,
+			name, name, emails))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		return scimUsr.ID
+	}
+	newEmail := func() string {
+		return fmt.Sprintf("%s@example.com", utilrand.GetRandomStringCanonical(8))
+	}
+	createWork := func(t *testing.T, email string) string {
+		t.Helper()
+		return create(t, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email))
+	}
+	patch := func(scimID, ops string) *httptest.ResponseRecorder {
+		return request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID,
+			fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, ops))
+	}
+	mustPatch := func(t *testing.T, scimID, ops string) {
+		t.Helper()
+		w := patch(scimID, ops)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	}
+	getLink := func(t *testing.T, scimID string) *enterprisev1.DirectoryProviderUser {
+		t.Helper()
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		return link
+	}
+	getUser := func(t *testing.T, scimID string) *corev1.User {
+		t.Helper()
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: getLink(t, scimID).Status.UserRef.Uid})
+		require.NoError(t, err)
+		return usr
+	}
+	getSCIM := func(t *testing.T, scimID string) *resourceUser {
+		t.Helper()
+		w := request(http.MethodGet, srv.getUserPrefix(dp)+"/"+scimID, "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		scimUsr := &resourceUser{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), scimUsr))
+		return scimUsr
+	}
+	countByExternalID := func(t *testing.T, externalID string) int {
+		t.Helper()
+		query := url.Values{}
+		query.Set("filter", fmt.Sprintf(`externalId eq "%s"`, externalID))
+		w := request(http.MethodGet, srv.getUserPrefix(dp)+"?"+query.Encode(), "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		res := &responseUserList{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), res))
+		return res.TotalResults
+	}
+	assertEmails := func(t *testing.T, scimID, emails, coreEmail string) {
+		t.Helper()
+		var expected []*resourceUserEmail
+		require.NoError(t, json.Unmarshal([]byte(emails), &expected))
+		assert.ElementsMatch(t, expected, getSCIM(t, scimID).Emails)
+		assert.Equal(t, coreEmail, getUser(t, scimID).Spec.Email)
+	}
+
+	t.Run("KeycloakTerminSolutions", func(t *testing.T) {
+		body := func(externalID, email string, active bool) string {
+			return fmt.Sprintf(`{"op":"add","path":"externalId","value":%q},
+				{"op":"replace","path":"name.givenName","value":"Jane"},
+				{"op":"replace","path":"name.familyName","value":""},
+				{"op":"replace","path":"emails[primary eq true].value","value":%q},
+				{"op":"replace","path":"active","value":%t}`, externalID, email, active)
+		}
+		scimID := createWork(t, newEmail())
+		externalID, email := vutils.UUIDv4(), newEmail()
+
+		mustPatch(t, scimID, body(externalID, email, true))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email), email)
+		assert.Equal(t, "Jane", getUser(t, scimID).Spec.Info.FirstName)
+		assert.Empty(t, getUser(t, scimID).Spec.Info.LastName)
+		assert.Equal(t, externalID, getSCIM(t, scimID).ExternalID)
+		assert.Equal(t, 1, countByExternalID(t, externalID))
+
+		mustPatch(t, scimID, body(externalID, "", true))
+		assertEmails(t, scimID, `[{"type":"work","primary":true}]`, "")
+
+		mustPatch(t, scimID, body(externalID, email, false))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email), email)
+		assert.True(t, getUser(t, scimID).Spec.IsDisabled)
+
+		scimID = create(t, `[]`)
+		mustPatch(t, scimID, body(vutils.UUIDv4(), "", true))
+		assertEmails(t, scimID, `[]`, "")
+		email = newEmail()
+		mustPatch(t, scimID, body(vutils.UUIDv4(), email, true))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"primary":true}]`, email), email)
+	})
+
+	t.Run("KeycloakShebangLabs", func(t *testing.T) {
+		scimID := createWork(t, newEmail())
+		externalID, email := vutils.UUIDv4(), newEmail()
+		userName := getSCIM(t, scimID).UserName
+
+		mustPatch(t, scimID, fmt.Sprintf(`{"op":"replace","path":"userName","value":%q},
+			{"op":"replace","path":"externalId","value":%q},
+			{"op":"replace","path":"active","value":false},
+			{"op":"replace","path":"displayName","value":"Jane Doe"},
+			{"op":"replace","path":"name","value":{"givenName":"Jane","familyName":"Doe"}},
+			{"op":"replace","path":"emails","value":[{"value":%q,"type":"work","primary":true}]},
+			{"op":"remove","path":"title"},
+			{"op":"remove","path":"locale"},
+			{"op":"replace","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User","value":{"department":"IT"}}`,
+			userName, externalID, email))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email), email)
+		scimUsr := getSCIM(t, scimID)
+		assert.Equal(t, userName, scimUsr.UserName)
+		assert.Equal(t, externalID, scimUsr.ExternalID)
+		assert.Empty(t, scimUsr.Locale)
+		usr := getUser(t, scimID)
+		assert.True(t, usr.Spec.IsDisabled)
+		assert.Equal(t, "Jane Doe", usr.Metadata.DisplayName)
+		assert.Equal(t, "Jane", usr.Spec.Info.FirstName)
+		assert.Equal(t, "Doe", usr.Spec.Info.LastName)
+		assert.Empty(t, usr.Spec.Info.Locale)
+	})
+
+	t.Run("SailPointIdentityIQ", func(t *testing.T) {
+		scimID := createWork(t, newEmail())
+
+		for range 2 {
+			email := newEmail()
+			mustPatch(t, scimID, fmt.Sprintf(`{"op":"replace","path":"emails","value":[{"value":%q}]}`, email))
+			assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"primary":true}]`, email), email)
+
+			mustPatch(t, scimID, `{"op":"replace","path":"emails","value":[]}`)
+			assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"primary":true}]`, email), email)
+		}
+	})
+
+	t.Run("EntraID", func(t *testing.T) {
+		email := newEmail()
+		scimID := createWork(t, email)
+		externalID := utilrand.GetRandomStringCanonical(8)
+
+		mustPatch(t, scimID, fmt.Sprintf(`{"op":"Replace","path":"externalId","value":%q},
+			{"op":"Add","path":"manager","value":[{"$ref":"http://example.com/Users/1","value":"1"}]},
+			{"op":"Add","path":"phoneNumbers[type eq \"mobile\"].value","value":"123"},
+			{"op":"replace","path":"emails[type eq \"work\"].primary","value":"(974)693-6276 x6968"}`, externalID))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email), email)
+		assert.Equal(t, 1, countByExternalID(t, externalID))
+
+		home, work := newEmail(), newEmail()
+		scimID = create(t, `[]`)
+		mustPatch(t, scimID, fmt.Sprintf(`{"op":"Add","path":"emails[type eq \"home\"].value","value":%q}`, home))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"home"}]`, home), "")
+		mustPatch(t, scimID, fmt.Sprintf(`{"op":"Add","path":"emails[type eq \"work\"].value","value":%q}`, work))
+		assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"home"},{"value":%q,"type":"work","primary":true}]`, home, work), work)
+	})
+
+	t.Run("Emails", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, emails, ops, expected, coreEmail string
+		}{
+			{
+				name:      "ReplaceNoPath",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"replace","value":{"displayName":"After","emails":[{"value":"New@ID","type":"work","primary":true}]}}`,
+				expected:  `[{"value":"New@ID","type":"work","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "ReplaceNoPathOrder",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"replace","value":{"emails[type eq \"work\"].value":"new@ID","emails":[{"value":"list@ID","type":"work","primary":true}]}}`,
+				expected:  `[{"value":"new@ID","type":"work","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "ReplaceOneObject",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"Replace","path":"Emails","value":{"Value":"new@ID","Type":"work","Primary":"True","display":null}}`,
+				expected:  `[{"value":"new@ID","type":"work","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "ReplaceKeepsPrimaryType",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"replace","path":"emails","value":[{"value":"home@ID","type":"home"},{"value":"new@ID","type":"Work","primary":false}]}`,
+				expected:  `[{"value":"home@ID","type":"home"},{"value":"new@ID","type":"Work","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "ReplaceKeepsPrimaryValue",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"replace","path":"emails","value":[{"value":"new@ID","type":"work"},{"value":"Old@ID","type":"other"}]}`,
+				expected:  `[{"value":"new@ID","type":"work"},{"value":"Old@ID","type":"other","primary":true}]`,
+				coreEmail: "old@ID",
+			},
+			{
+				name:     "ReplaceAmbiguous",
+				emails:   `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:      `{"op":"replace","path":"emails","value":[{"value":"a@ID"},{"value":"b@ID"}]}`,
+				expected: `[{"value":"a@ID"},{"value":"b@ID"}]`,
+			},
+			{
+				name:     "ReplaceOtherType",
+				emails:   `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:      `{"op":"replace","path":"emails","value":[{"value":"home@ID","type":"home"}]}`,
+				expected: `[{"value":"home@ID","type":"home"}]`,
+			},
+			{
+				name:     "ReplaceWithoutPrimary",
+				emails:   `[{"value":"old@ID","type":"work"}]`,
+				ops:      `{"op":"replace","path":"emails","value":[{"value":"new@ID","type":"work"}]}`,
+				expected: `[{"value":"new@ID","type":"work"}]`,
+			},
+			{
+				name:      "ReplaceWithoutAddress",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"replace","path":"emails","value":[{"value":"","type":"work","primary":true},{"value":null},{}]},{"op":"replace","value":{"emails":null}}`,
+				expected:  `[{"value":"old@ID","type":"work","primary":true}]`,
+				coreEmail: "old@ID",
+			},
+			{
+				name:      "ReplaceOtherPrimaryType",
+				emails:    `[{"value":"old@ID","type":"other","primary":true}]`,
+				ops:       `{"op":"replace","path":"emails[primary eq \"True\"].value","value":"new@ID"}`,
+				expected:  `[{"value":"new@ID","type":"other","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "AddSecondary",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"add","value":{"emails":[{"value":"home@ID","type":"home"}],"nickname":"Babs"}}`,
+				expected:  `[{"value":"old@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				coreEmail: "old@ID",
+			},
+			{
+				name:      "AddPrimary",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"Add","path":"emails","value":[{"value":"new@ID","type":"work","primary":true}]}`,
+				expected:  `[{"value":"old@ID","type":"work"},{"value":"new@ID","type":"work","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "AddPrimaryString",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"add","path":"emails","value":{"value":"new@ID","type":"home","primary":"True"}}`,
+				expected:  `[{"value":"old@ID","type":"work"},{"value":"new@ID","type":"home","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:      "AddExisting",
+				emails:    `[{"value":"old@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				ops:       `{"op":"add","path":"emails","value":[{"value":"OLD@ID","type":"work"},{"value":"home@ID","type":"home"}]}`,
+				expected:  `[{"value":"OLD@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				coreEmail: "old@ID",
+			},
+			{
+				name:     "AddExistingWithoutPrimary",
+				emails:   `[{"value":"old@ID","type":"work"}]`,
+				ops:      `{"op":"add","path":"emails","value":[{"value":"old@ID","type":"work"}]}`,
+				expected: `[{"value":"old@ID","type":"work"}]`,
+			},
+			{
+				name:      "RemoveThenAdd",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"remove","path":"emails"},{"op":"add","path":"emails","value":[{"value":"new@ID","type":"work"}]}`,
+				expected:  `[{"value":"new@ID","type":"work","primary":true}]`,
+				coreEmail: "new@ID",
+			},
+			{
+				name:     "Remove",
+				emails:   `[{"value":"old@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				ops:      `{"op":"remove","path":"emails"}`,
+				expected: `[]`,
+			},
+			{
+				name:     "RemoveWork",
+				emails:   `[{"value":"old@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				ops:      `{"op":"Remove","path":"emails[type eq \"work\"]"}`,
+				expected: `[{"value":"home@ID","type":"home"}]`,
+			},
+			{
+				name:      "RemoveSecondary",
+				emails:    `[{"value":"old@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				ops:       `{"op":"remove","path":"emails[type eq \"home\"].value"}`,
+				expected:  `[{"value":"old@ID","type":"work","primary":true}]`,
+				coreEmail: "old@ID",
+			},
+			{
+				name:     "RemovePrimary",
+				emails:   `[{"value":"old@ID","type":"work","primary":true},{"value":"home@ID","type":"home"}]`,
+				ops:      `{"op":"remove","path":"emails[primary eq true]"}`,
+				expected: `[{"value":"home@ID","type":"home"}]`,
+			},
+			{
+				name:      "RemoveListed",
+				emails:    `[{"value":"old@ID","type":"work","primary":true}]`,
+				ops:       `{"op":"Remove","path":"emails","value":[{"value":"home@ID"}]}`,
+				expected:  `[{"value":"old@ID","type":"work","primary":true}]`,
+				coreEmail: "old@ID",
+			},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				domain := fmt.Sprintf("%s.example.com", utilrand.GetRandomStringCanonical(8))
+				withDomain := func(arg string) string {
+					return strings.ReplaceAll(arg, "@ID", "@"+domain)
+				}
+
+				scimID := create(t, withDomain(tc.emails))
+				for range 2 {
+					mustPatch(t, scimID, withDomain(tc.ops))
+					assertEmails(t, scimID, withDomain(tc.expected), withDomain(tc.coreEmail))
+				}
+			})
+		}
+	})
+
+	t.Run("Paths", func(t *testing.T) {
+		scimID := createWork(t, newEmail())
+		for _, path := range []string{
+			`emails[type eq "work"].value`,
+			`emails[ type  eq  "work" ].value`,
+			`emails [type eq"work"] . value`,
+			`EMAILS[TYPE EQ "WORK"].VALUE`,
+			` urn:ietf:params:scim:schemas:core:2.0:User:emails[type eq "work"].value `,
+			`URN:ietf:params:scim:schemas:core:2.0:user:emails[primary eq true].value`,
+		} {
+			email := newEmail()
+			mustPatch(t, scimID, fmt.Sprintf(`{"op":"replace","path":%q,"value":%q}`, path, email))
+			assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email), email)
+
+			email = newEmail()
+			mustPatch(t, scimID, fmt.Sprintf(`{"op":"replace","value":{%q:%q}}`, path, email))
+			assertEmails(t, scimID, fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, email), email)
+		}
+
+		mustPatch(t, scimID, `{"op":"replace","path":"urn:ietf:params:scim:schemas:core:2.0:User:name.givenName","value":"Urn"},
+			{"op":"replace","value":{"urn:ietf:params:scim:schemas:core:2.0:User:displayName":"Urn Name","urn:ietf:params:scim:schemas:core:2.0:User:active":false}}`)
+		usr := getUser(t, scimID)
+		assert.Equal(t, "Urn", usr.Spec.Info.FirstName)
+		assert.Equal(t, "Urn Name", usr.Metadata.DisplayName)
+		assert.True(t, usr.Spec.IsDisabled)
+	})
+
+	t.Run("Remove", func(t *testing.T) {
+		email := newEmail()
+		scimID := createWork(t, email)
+		userName := getSCIM(t, scimID).UserName
+
+		mustPatch(t, scimID, `{"op":"remove","path":"displayName"},{"op":"Remove","path":"locale"},{"op":"remove","path":"externalId"},{"op":"remove","path":"name.givenName"}`)
+		scimUsr := getSCIM(t, scimID)
+		assert.Empty(t, scimUsr.DisplayName)
+		assert.Empty(t, scimUsr.Locale)
+		assert.Empty(t, scimUsr.ExternalID)
+		assert.Equal(t, resourceUserName{FamilyName: "Name", Formatted: "Old Name"}, scimUsr.Name)
+		usr := getUser(t, scimID)
+		assert.Empty(t, usr.Metadata.DisplayName)
+		assert.Empty(t, usr.Spec.Info.Locale)
+		assert.Empty(t, usr.Spec.Info.FirstName)
+		assert.Equal(t, "Name", usr.Spec.Info.LastName)
+
+		mustPatch(t, scimID, `{"op":"remove","path":"name"}`)
+		scimUsr = getSCIM(t, scimID)
+		assert.Equal(t, resourceUserName{}, scimUsr.Name)
+		assert.Equal(t, userName, scimUsr.UserName)
+		assert.Empty(t, getUser(t, scimID).Spec.Info.LastName)
+		assert.Equal(t, email, getUser(t, scimID).Spec.Email)
+	})
+
+	t.Run("Ignored", func(t *testing.T) {
+		scimID := createWork(t, newEmail())
+		mustPatch(t, scimID, `{"op":"replace","path":"active","value":false}`)
+		link, usr := getLink(t, scimID), getUser(t, scimID)
+
+		for _, op := range []string{
+			`{"op":"remove"}`,
+			`{"op":"remove","value":{"displayName":"Before"}}`,
+			`{"op":"remove","path":"active"}`,
+			`{"op":"remove","path":"userName"}`,
+			`{"op":"remove","path":"id"}`,
+			`{"op":"remove","path":"nickName"}`,
+			`{"op":"remove","path":"name","value":{"givenName":"Old"}}`,
+			`{"op":"remove","path":"emails[type eq \"work\" and value ew \"example.com\"]"}`,
+			`{"op":"replace","path":"emails[type eq \"work\"","value":"ignored@example.com"}`,
+			`{"op":"replace","path":"emails[type eq \"work\"]","value":"ignored@example.com"}`,
+			`{"op":"replace","path":"emails[type eq \"work\"].type","value":"home"}`,
+			`{"op":"replace","path":"emails[primary eq false].value","value":"ignored@example.com"}`,
+			`{"op":"replace","path":"emails.value","value":"ignored@example.com"}`,
+			`{"op":"replace","path":"externalId","value":null}`,
+			`{"op":"add","path":"urn:ietf:params:scim:schemas:core:2.0:User:","value":"ignored"}`,
+			`{"op":"add","path":"urn:ietf:params:scim:schemas:extension:enterprise:2.0:User:displayName","value":"ignored"}`,
+		} {
+			mustPatch(t, scimID, op)
+			assert.True(t, proto.Equal(link.Status, getLink(t, scimID).Status), op)
+			curUsr := getUser(t, scimID)
+			assert.True(t, proto.Equal(usr.Spec, curUsr.Spec), op)
+			assert.Equal(t, usr.Metadata.DisplayName, curUsr.Metadata.DisplayName, op)
+		}
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		scimID := createWork(t, newEmail())
+		link, usr := getLink(t, scimID), getUser(t, scimID)
+
+		for _, op := range []string{
+			`{"op":"replace","path":"userName","value":""}`,
+			`{"op":"replace","path":"userName","value":" "}`,
+			`{"op":"replace","value":{"userName":""}}`,
+			`{"op":"replace","path":"externalId","value":1}`,
+			`{"op":"replace","path":"emails","value":"user@example.com"}`,
+			`{"op":"replace","path":"emails","value":[null]}`,
+			`{"op":"add","path":"emails","value":[{"value":1}]}`,
+			`{"op":"replace","path":"emails[primary eq true].value","value":1}`,
+			`{"op":"replace","path":"emails","value":[{"value":"invalid","primary":true}]}`,
+		} {
+			w := patch(scimID, `{"op":"replace","path":"displayName","value":"After"},`+op)
+			assert.Equal(t, http.StatusBadRequest, w.Code, op)
+			assert.Equal(t, link.Metadata.ResourceVersion, getLink(t, scimID).Metadata.ResourceVersion, op)
+			assert.Equal(t, usr.Metadata.ResourceVersion, getUser(t, scimID).Metadata.ResourceVersion, op)
+		}
+	})
+
+	t.Run("DisableWithRejectedEmail", func(t *testing.T) {
+		otherEmail := newEmail()
+		otherID := createWork(t, otherEmail)
+
+		for _, email := range []string{otherEmail, "invalid"} {
+			for _, op := range []string{
+				fmt.Sprintf(`{"op":"replace","path":"emails[primary eq true].value","value":%q}`, email),
+				fmt.Sprintf(`{"op":"Replace","path":"emails[type eq \"work\"].value","value":%q}`, email),
+				fmt.Sprintf(`{"op":"replace","path":"emails","value":[{"value":%q,"type":"work","primary":true}]}`, email),
+			} {
+				curEmail := newEmail()
+				scimID := createWork(t, curEmail)
+				emails := fmt.Sprintf(`[{"value":%q,"type":"work","primary":true}]`, curEmail)
+
+				w := patch(scimID, op+`,{"op":"replace","path":"active","value":true}`)
+				assert.Equal(t, http.StatusBadRequest, w.Code, op)
+				assertEmails(t, scimID, emails, curEmail)
+
+				for range 2 {
+					mustPatch(t, scimID, op+`,{"op":"replace","path":"displayName","value":"After"},{"op":"replace","path":"active","value":false}`)
+					usr := getUser(t, scimID)
+					assert.True(t, usr.Spec.IsDisabled, op)
+					assert.Equal(t, "After", usr.Metadata.DisplayName)
+					require.NotNil(t, getSCIM(t, scimID).Active)
+					assert.False(t, *getSCIM(t, scimID).Active)
+					assertEmails(t, scimID, emails, curEmail)
+				}
+
+				mustPatch(t, scimID, `{"op":"replace","path":"active","value":true}`)
+				assert.False(t, getUser(t, scimID).Spec.IsDisabled)
+				assertEmails(t, scimID, emails, curEmail)
+			}
+		}
+
+		assert.Equal(t, otherEmail, getUser(t, otherID).Spec.Email)
+		assert.False(t, getUser(t, otherID).Spec.IsDisabled)
+	})
+}
