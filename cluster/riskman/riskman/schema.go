@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "5"
+const schemaVersion = "6"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -105,6 +105,7 @@ var schemaQueries = []string{
 	created_at TIMESTAMP NOT NULL,
 	updated_at TIMESTAMP,
 	origin UTINYINT NOT NULL CHECK (origin IN (1, 2)),
+	mode UTINYINT NOT NULL CHECK (mode IN (1, 2, 3)),
 	rule_uid VARCHAR,
 	rule_name VARCHAR,
 	rule_version VARCHAR,
@@ -146,7 +147,8 @@ var schemaQueries = []string{
 	events BLOB,
 	CHECK ((retired_reason IS NULL) = (retired_at IS NULL)),
 	CHECK (origin = 2 OR (rule_uid IS NOT NULL AND revision IS NOT NULL AND group_key IS NOT NULL)),
-	CHECK (origin = 1 OR (rule_uid IS NULL AND entity_kind IS NOT NULL)),
+	CHECK (origin = 1 OR (rule_uid IS NULL AND entity_kind IS NOT NULL AND mode = 1)),
+	CHECK (mode <> 3 OR entity_kind IS NULL),
 	CHECK (first_match_at <= last_match_at),
 	CHECK (expires_at > last_match_at),
 	CHECK (entity_kind IS NULL OR (entity_kind = 1 AND user_uid IS NOT NULL) OR
@@ -227,22 +229,7 @@ func (s *Server) initDB(ctx context.Context) error {
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}
-	case "3", "4":
-		if version == "3" {
-			if _, err := tx.ExecContext(ctx, `ALTER TABLE event ADD COLUMN service_criticality UTINYINT DEFAULT 0`); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.ExecContext(ctx, `ALTER TABLE detection ADD COLUMN IF NOT EXISTS triaged_at TIMESTAMP`); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `DROP TABLE IF EXISTS dim_user`); err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, `UPDATE schema_meta SET value = ? WHERE key = 'version'`, schemaVersion); err != nil {
-			return err
-		}
-	case "1", "2":
+	case "1", "2", "3", "4", "5":
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}

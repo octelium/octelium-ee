@@ -6,7 +6,7 @@ import { resourceToYAML } from "@/utils/pb";
 import { TextInput } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
 import { Search } from "lucide-react";
-import { RULE_META, SeverityBadge } from "../common";
+import { getHiddenMode, RULE_META, SeverityBadge } from "../common";
 import { ChipToggles } from "../edit";
 import { describeRule, getRuleKind } from "./rules";
 
@@ -75,6 +75,7 @@ export const TemplateCard = (props: {
   const { template } = props;
   const kind = getRuleKind(template.spec);
   const Icon = kind ? RULE_META[kind].icon : undefined;
+  const mode = getHiddenMode(template.spec?.mode);
   return (
     <button
       type="button"
@@ -117,6 +118,7 @@ export const TemplateCard = (props: {
             <span>{categoryLabel(template.category)}</span>
           )}
           {kind && <span>{RULE_META[kind].label}</span>}
+          {mode && <span title={mode.description}>{mode.label}</span>}
           {(template.spec?.mitreTechniqueIDs ?? []).map((id) => (
             <span key={id} className="font-mono">
               {id}

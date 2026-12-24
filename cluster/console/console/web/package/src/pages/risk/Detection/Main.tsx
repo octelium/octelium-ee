@@ -22,6 +22,7 @@ import {
   ClipboardCheck,
   Clock3,
   Crosshair,
+  EyeOff,
   FileSearch,
   Hand,
   History,
@@ -38,9 +39,11 @@ import {
   EVENT_KIND_META,
   FIELD_META,
   FLAG_META,
+  getHiddenMode,
   OUTCOME_META,
   refValue,
   RETIREMENT_META,
+  RuleMode,
   ScoreBadge,
   SEVERITY_META,
   SeverityBadge,
@@ -278,8 +281,12 @@ const getRiskText = (status?: RiskP.Detection_Status) => {
     case DetectionState.PARTIAL:
       return "Partial: some logs are missing, so it has no score until a complete match.";
     case DetectionState.ACTIVE:
-      return raisesRisk(status)
-        ? "It raises the risk until it expires, unless it is closed."
+      if (raisesRisk(status))
+        return "It raises the risk until it expires, unless it is closed.";
+      if (status.mode === RuleMode.TEST)
+        return "Its Detection Rule was in the test mode, so it raises no risk.";
+      return status.mode === RuleMode.SIGNAL
+        ? "Its Detection Rule raises no risk."
         : "Its Detection Rule raises no risk. It can still trigger the Response Policies.";
     default:
       return undefined;
@@ -324,13 +331,14 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
   const changedBy = withKind(triage?.userRef, "core/v1", "User");
   const manual =
     status?.type.oneofKind === "manual" ? status.type.manual : undefined;
+  const mode = getHiddenMode(status?.mode);
   const isActive = status?.state === DetectionState.ACTIVE;
   const isReopened = !!status?.closedAt && isTriageOpen(status);
 
   return (
     <OverviewHero
       tone={
-        isActive && isTriageOpen(status)
+        isActive && isTriageOpen(status) && !mode
           ? (severity?.tone ?? "warning")
           : "neutral"
       }
@@ -347,6 +355,7 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
       meta={
         <>
           <SeverityBadge severity={status?.severity} />
+          {mode && <TonePill tone={mode.tone}>{mode.label}</TonePill>}
           <TonePill tone={state.tone}>{state.label}</TonePill>
           <TonePill tone={triageInfo.tone}>{triageInfo.label}</TonePill>
           {verdict && <TonePill>{verdict.label}</TonePill>}
@@ -370,6 +379,13 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
         </>
       }
     >
+      {mode && (
+        <OverviewNotice tone={mode.tone} icon={EyeOff} title={`${mode.label}.`}>
+          Its Detection Rule was in the {mode.label.toLowerCase()} mode, so it is
+          not listed for triage by default, it is not notified and it triggers no
+          Response Policy.
+        </OverviewNotice>
+      )}
       {manual && (
         <OverviewNotice tone="neutral" icon={Hand} title="Created manually.">
           {manual.reason || "No reason was given."}{" "}

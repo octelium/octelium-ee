@@ -597,6 +597,26 @@ const actions: Record<string, RiskP.ResponseAction> = {
   ),
 };
 
+if (params.get("modes") === "true") {
+  for (const [name, mode, template, user] of [
+    ["denied-request-burst", "SIGNAL", 5, "erin"],
+    ["new-admin-tool", "TEST", 5, "frank"],
+  ] as const) {
+    rules[name] = rule(name, name, template, { mode, severity: "LOW" });
+    detections[`${name}-a1b2c`] = detection(`${name}-a1b2c`, name, {
+      mode,
+      severity: "LOW",
+      baseScore: 15,
+      score: 15,
+      level: "LOW",
+      threshold: { count: mode === "SIGNAL" ? 61 : 27 },
+      groupBy: [{ field: "USER", value: user, ref: userRef(user) }],
+      userRef: userRef(user),
+      entityRef: mode === "SIGNAL" ? userRef(user) : null,
+    });
+  }
+}
+
 const entityRisks = () => {
   const risks = new Map<string, RiskP.EntityRisk>();
   const active = Object.values(detections)
@@ -615,6 +635,7 @@ const entityRisks = () => {
       level,
       scoreExpiresAt,
       expiresAt,
+      mode: item.status!.mode,
     }));
     entity.contributionCount++;
     risks.set(key, entity);
@@ -784,9 +805,14 @@ const ruleSummary = () => {
   const items = Object.values(rules);
   const type = (value: string) =>
     countBy(items, (item) => item.spec!.type.oneofKind === value);
+  const mode = (value: RiskP.DetectionRule_Spec_Mode) =>
+    countBy(items, (item) => ruleMode(item.spec!.mode) === value);
   return {
     totalNumber: `${items.length}`,
     totalDisabled: countBy(items, (item) => item.spec!.isDisabled),
+    totalAlert: mode(RiskP.DetectionRule_Spec_Mode.ALERT),
+    totalSignal: mode(RiskP.DetectionRule_Spec_Mode.SIGNAL),
+    totalTest: mode(RiskP.DetectionRule_Spec_Mode.TEST),
     totalThreshold: type("threshold"),
     totalNewValue: type("newValue"),
     totalSequence: type("sequence"),
@@ -970,6 +996,9 @@ const byRef = <T extends { metadata?: { name: string; uid: string } }>(
     (item) => item.metadata?.name === request?.name || item.metadata?.uid === request?.uid,
   );
 
+const ruleMode = (mode?: RiskP.DetectionRule_Spec_Mode) =>
+  mode || RiskP.DetectionRule_Spec_Mode.ALERT;
+
 const filterDetections = (request: VisibilityRiskP.ListDetectionOptions) =>
   Object.values(detections).filter(
     (item) =>
@@ -979,6 +1008,10 @@ const filterDetections = (request: VisibilityRiskP.ListDetectionOptions) =>
         item.status?.detectionRuleRef?.name,
         item.status?.userRef?.name,
       ) &&
+      (request.modes.length
+        ? request.modes
+        : [RiskP.DetectionRule_Spec_Mode.ALERT]
+      ).includes(ruleMode(item.status?.mode)) &&
       (!request.isUnassigned || !item.status?.triage?.assigneeRef) &&
       (request.origin !== VisibilityRiskP.ListDetectionOptions_Origin.MANUAL ||
         item.status?.type.oneofKind === "manual") &&
@@ -1013,6 +1046,7 @@ const handlers: Record<string, (request: any) => unknown> = {
           (!request.isDisabled || item.spec?.isDisabled) &&
           (!request.isEnabled || !item.spec?.isDisabled) &&
           (!request.severity || item.spec?.severity === request.severity) &&
+          (!request.mode || ruleMode(item.spec?.mode) === request.mode) &&
           (request.type !== VisibilityRiskP.ListDetectionRuleOptions_Type.IMPOSSIBLE_TRAVEL ||
             item.spec?.type.oneofKind === "impossibleTravel"),
       ),

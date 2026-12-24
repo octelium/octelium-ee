@@ -221,6 +221,7 @@ func (s *Server) getEntityRisksProto(ctx context.Context, q queryer,
 			item.Contributions = append(item.Contributions, &riskv1.EntityRisk_Contribution{
 				DetectionRef:     getRiskRef(uriskv1.KindDetection, uid, det.item.Metadata.Name),
 				DetectionRuleRef: status.DetectionRuleRef,
+				Mode:             status.Mode,
 				Score:            status.Score,
 				Level:            status.Level,
 				ScoreExpiresAt:   status.ScoreExpiresAt,

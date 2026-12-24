@@ -77,6 +77,10 @@ func (d *detection) isManual() bool {
 	return d.item.Status.GetManual() != nil
 }
 
+func (d *detection) isAlert() bool {
+	return d.item.Status.Mode == riskv1.DetectionRule_Spec_ALERT
+}
+
 func (d *detection) isSealed() bool {
 	return d.item.Status.ClosedAt != nil
 }
@@ -193,7 +197,7 @@ func getGroupColumn(status *riskv1.Detection_Status, field riskv1.Event_Field) (
 }
 
 const detectionCols = `uid, name, resource_version, last_resource_version, actor_ref, actor_operation,
-	created_at, updated_at, origin, rule_uid, rule_name, rule_version, revision, group_key,
+	created_at, updated_at, origin, mode, rule_uid, rule_name, rule_version, revision, group_key,
 	user_uid, user_name, session_uid, session_name, service_uid, service_name, source_ip,
 	severity, base_score, confidence, entity_kind, mitre_techniques,
 	anchor_at, first_match_at, last_match_at, match_count, active_at, expires_at, decay_interval_us,
@@ -242,7 +246,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	var ruleUID, ruleName, ruleVersion, revision, groupKey sql.NullString
 	var userUID, userName, sessionUID, sessionName, serviceUID, serviceName, sourceIP sql.NullString
 	var assigneeUID, assigneeName, triageReason, triageUserUID, triageUserName sql.NullString
-	var origin, severity, baseScore, evidence, triageStatus int32
+	var origin, mode, severity, baseScore, evidence, triageStatus int32
 	var confidence, entityKind, retiredReason, triageVerdict sql.NullInt32
 	var decayIntervalUs sql.NullInt64
 	var matchCount uint32
@@ -251,7 +255,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 
 	all := []any{
 		&md.Uid, &md.Name, &md.ResourceVersion, &lastVersion, &actorRef, &actorOperation,
-		&createdAt, &updatedAt, &origin, &ruleUID, &ruleName, &ruleVersion, &revision, &groupKey,
+		&createdAt, &updatedAt, &origin, &mode, &ruleUID, &ruleName, &ruleVersion, &revision, &groupKey,
 		&userUID, &userName, &sessionUID, &sessionName, &serviceUID, &serviceName, &sourceIP,
 		&severity, &baseScore, &confidence, &entityKind, &mitreTechniques,
 		&anchorAt, &firstMatchAt, &lastMatchAt, &matchCount, &activeAt, &expiresAt, &decayIntervalUs,
@@ -313,6 +317,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		status.DetectionRuleRef.ResourceVersion = ruleVersion.String
 	}
 
+	status.Mode = riskv1.DetectionRule_Spec_Mode(mode)
 	status.Severity = riskv1.Severity(severity)
 	status.BaseScore = uint32(baseScore)
 	status.Confidence = uint32(confidence.Int32)
@@ -502,7 +507,8 @@ func (d *detection) values() ([]any, error) {
 
 	return []any{
 		md.Uid, md.Name, md.ResourceVersion, nullStr(md.LastResourceVersion), actorRef, nullStr(md.ActorOperation),
-		md.CreatedAt.AsTime(), getTimeValue(md.UpdatedAt), origin, ruleUID, ruleName, ruleVersion, revision, groupKey,
+		md.CreatedAt.AsTime(), getTimeValue(md.UpdatedAt), origin, int32(status.Mode),
+		ruleUID, ruleName, ruleVersion, revision, groupKey,
 		nullStr(status.UserRef.GetUid()), nullStr(status.UserRef.GetName()),
 		nullStr(status.SessionRef.GetUid()), nullStr(status.SessionRef.GetName()),
 		nullStr(serviceUID), nullStr(serviceName), nullStr(sourceIP),
@@ -545,6 +551,10 @@ func (s *Server) saveDetections(ctx context.Context, tx *sql.Tx, items []*savedD
 		}
 
 		det.touch(now, item.actorRef, item.operation)
+
+		if !det.isAlert() {
+			continue
+		}
 
 		var event []byte
 		var err error

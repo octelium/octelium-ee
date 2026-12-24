@@ -306,7 +306,8 @@ const Edit = (props: {
       <EditSection icon={Zap} title="Which Detections" hint={describeCondition(spec)}>
         <p className="text-xs leading-5 text-slate-600">
           It is evaluated once, when a Detection becomes active. The manual
-          Detections never match.
+          Detections and the ones of the Detection Rules in the signal or test
+          mode never match.
         </p>
         {isUnbound && (
           <InfoCallout>

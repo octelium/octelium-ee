@@ -12,10 +12,13 @@ import {
 } from "@/components/Summary";
 import { getClientVisibilityRisk } from "@/utils/client";
 import { useQuery } from "@tanstack/react-query";
-import { CirclePause, Crosshair, Flame, Tag } from "lucide-react";
+import { CirclePause, Crosshair, EyeOff, Flame, FlaskConical, Tag } from "lucide-react";
 import {
+  getHiddenMode,
   RISK_TARGET_META,
   RULE_META,
+  RULE_MODE_META,
+  RuleMode,
   SEVERITY_META,
 } from "../common";
 import { getRuleKind } from "./rules";
@@ -24,12 +27,14 @@ export const LabelComponent = (props: { item: RiskP.DetectionRule }) => {
   const spec = props.item.spec;
   const kind = getRuleKind(spec);
   const severity = spec?.severity ? SEVERITY_META[spec.severity] : undefined;
+  const mode = getHiddenMode(spec?.mode);
 
   return (
     <ResourceListLabelWrap>
       {spec?.isDisabled && (
         <StatusBadge label="Disabled" tone="neutral" compact />
       )}
+      {mode && <StatusBadge label={mode.label} tone={mode.tone} compact />}
       {severity && (
         <StatusBadge label={severity.label} tone={severity.tone} compact />
       )}
@@ -63,6 +68,20 @@ const DoSummary = ({ resp }: { resp: GetDetectionRuleSummaryResponse }) => (
       icon={CirclePause}
     >
       Disabled
+    </SummaryItemCount>
+    <SummaryItemCount
+      count={resp.totalSignal}
+      to="/risk/rules?mode=SIGNAL"
+      icon={EyeOff}
+    >
+      {RULE_MODE_META[RuleMode.SIGNAL].label}
+    </SummaryItemCount>
+    <SummaryItemCount
+      count={resp.totalTest}
+      to="/risk/rules?mode=TEST"
+      icon={FlaskConical}
+    >
+      {RULE_MODE_META[RuleMode.TEST].label}
     </SummaryItemCount>
     <SummaryItemCount
       count={resp.totalSeverityCritical}

@@ -42,6 +42,9 @@ func (s *Server) doSummaryRiskDetectionRule(ctx context.Context, common *vmetav1
 		Select(
 			goqu.L(`COUNT(*) AS count_total`),
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = true) AS count_disabled`, colSpecIsDisabled)),
+			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = 'ALERT') AS count_alert`, getDetectionRuleModeExpr())),
+			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = 'SIGNAL') AS count_signal`, getDetectionRuleModeExpr())),
+			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = 'TEST') AS count_test`, getDetectionRuleModeExpr())),
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'threshold')) AS count_threshold`, colSpecKeys)),
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'newValue')) AS count_new_value`, colSpecKeys)),
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'sequence')) AS count_sequence`, colSpecKeys)),
@@ -64,6 +67,7 @@ func (s *Server) doSummaryRiskDetectionRule(ctx context.Context, common *vmetav1
 	}
 
 	if err := s.db.QueryRowContext(ctx, sqln, sqlargs...).Scan(&ret.TotalNumber, &ret.TotalDisabled,
+		&ret.TotalAlert, &ret.TotalSignal, &ret.TotalTest,
 		&ret.TotalThreshold, &ret.TotalNewValue, &ret.TotalSequence, &ret.TotalImpossibleTravel,
 		&ret.TotalSeverityLow, &ret.TotalSeverityMedium, &ret.TotalSeverityHigh, &ret.TotalSeverityCritical,
 		&ret.TotalTargetUser, &ret.TotalTargetSession, &ret.TotalNoTarget,
@@ -251,6 +255,10 @@ func (s *Server) getSummaryRiskResponseAction(ctx context.Context, req *vriskv1.
 		func(ctx context.Context, common *vmetav1.CommonSummaryOptions) (*vriskv1.GetResponseActionSummaryResponse, error) {
 			return s.doSummaryRiskResponseAction(ctx, common, o)
 		})
+}
+
+func getDetectionRuleModeExpr() string {
+	return fmt.Sprintf(`COALESCE(NULLIF(%s, 'MODE_UNSET'), 'ALERT')`, colSpecMode)
 }
 
 func getDetectionRuleNoTargetExpr() string {

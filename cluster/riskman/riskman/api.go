@@ -292,7 +292,15 @@ func entityCond(b *builder, ref *metav1.ObjectReference) (string, error) {
 }
 
 func getDetectionConds(b *builder, req *vriskv1.ListDetectionOptions, now time.Time) ([]string, error) {
-	conds := []string{"true"}
+	modes := req.Modes
+	if len(modes) == 0 {
+		modes = []riskv1.DetectionRule_Spec_Mode{riskv1.DetectionRule_Spec_ALERT}
+	}
+	modeCond, err := enumCond(b, "mode", modes, riskv1.DetectionRule_Spec_Mode_name)
+	if err != nil {
+		return nil, err
+	}
+	conds := []string{modeCond}
 
 	for _, item := range []struct {
 		ref     *metav1.ObjectReference
@@ -470,6 +478,7 @@ func getListDetectionOptions(req *riskv1.ListDetectionOptions) *vriskv1.ListDete
 		EntityRef:         req.EntityRef,
 		ServiceRef:        req.ServiceRef,
 		SourceIP:          req.SourceIP,
+		Modes:             req.Modes,
 		States:            req.States,
 		Severities:        req.Severities,
 		MitreTechniqueIDs: req.MitreTechniqueIDs,

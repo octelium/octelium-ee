@@ -11,6 +11,9 @@ import { periodLabel } from "@/utils/visibility";
 import {
   DETECTION_STATES,
   DetectionState,
+  RULE_MODE_META,
+  RULE_MODES,
+  RuleMode,
   SEVERITIES,
   TRIAGE_STATUSES,
   TriageStatus,
@@ -116,6 +119,27 @@ export const getTriageStatuses = (value: string | null) => {
   }
 };
 
+export const ALL_MODES = "all";
+
+export const MODE_FILTERS = [
+  { value: "", label: `${RULE_MODE_META[RuleMode.ALERT].label}s` },
+  ...[RuleMode.SIGNAL, RuleMode.TEST].map((mode) => ({
+    value: RuleMode[mode],
+    label: `${RULE_MODE_META[mode].label}s`,
+  })),
+  { value: ALL_MODES, label: "Any mode" },
+];
+
+export const getMode = (params: URLSearchParams) =>
+  MODE_FILTERS.find((item) => item.value === params.get("mode"))?.value ?? "";
+
+export const getModes = (params: URLSearchParams) => {
+  const value = getMode(params);
+  return value === ALL_MODES
+    ? RULE_MODES
+    : RULE_MODES.filter((mode) => RuleMode[mode] === value);
+};
+
 const named = (name: string | null) =>
   name ? ObjectReference.create({ name }) : undefined;
 
@@ -146,6 +170,7 @@ export const getListOptions = (
     assigneeRef: named(params.get("assigneeRef.name")),
     serviceRef: named(params.get("serviceRef.name")),
     sourceIP: params.get("sourceIP") ?? "",
+    modes: getModes(params),
     severities: SEVERITIES.filter((item) =>
       severities.includes(RiskP.Severity[item]),
     ),

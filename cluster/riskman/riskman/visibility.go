@@ -123,6 +123,7 @@ func (s *Server) doDetectionSummary(ctx context.Context, q queryer, req *vriskv1
 		UserRef:          req.UserRef,
 		SessionRef:       req.SessionRef,
 		ServiceRef:       req.ServiceRef,
+		Modes:            req.Modes,
 		Severities:       req.Severities,
 		TriageStatuses:   req.TriageStatuses,
 	}, now)
@@ -475,6 +476,7 @@ func (s *Server) getDetectionDataPoint(ctx context.Context,
 		UserRef:          req.UserRef,
 		SessionRef:       req.SessionRef,
 		ServiceRef:       req.ServiceRef,
+		Modes:            req.Modes,
 		Severities:       req.Severities,
 	}, now)
 	if err != nil {
@@ -609,6 +611,7 @@ func (s *Server) listDetectionTop(ctx context.Context,
 		UserRef:          req.UserRef,
 		SessionRef:       req.SessionRef,
 		ServiceRef:       req.ServiceRef,
+		Modes:            req.Modes,
 		States:           req.States,
 		Severities:       req.Severities,
 		TriageStatuses:   req.TriageStatuses,

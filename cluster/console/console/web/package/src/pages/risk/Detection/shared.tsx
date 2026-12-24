@@ -11,6 +11,7 @@ import {
   DETECTION_STATE_META,
   DetectionState,
   FIELD_META,
+  getHiddenMode,
   ScoreBadge,
   SeverityBadge,
   TRIAGE_STATUS_META,
@@ -154,6 +155,7 @@ export const DetectionTable = (props: {
             const triage = triageMeta(item);
             const state = stateMeta(item);
             const verdict = VERDICT_META[status?.triage?.verdict ?? 0];
+            const mode = props.isPreview ? undefined : getHiddenMode(status?.mode);
             const assignee = status?.triage?.assigneeRef?.name;
             const name = item.metadata?.name;
             const title =
@@ -203,6 +205,7 @@ export const DetectionTable = (props: {
                       </span>
                     )}
                     <span className="flex flex-wrap items-center gap-1.5 text-micro text-slate-500">
+                      {mode && <Chip tone={mode.tone}>{mode.label}</Chip>}
                       {!props.hideRule &&
                         status?.mitreTechniqueIDs.map((id) => (
                           <span key={id} className="font-mono">

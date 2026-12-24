@@ -689,6 +689,17 @@ describe("Risk Detections", () => {
     assert.deepEqual(options("triage=all&sort=x&isStale=1"), { common: { itemsPerPage: 25 } });
   });
 
+  it("only asks for the alerts unless a mode is chosen", () => {
+    const modes = (search) =>
+      visibility.ListDetectionOptions.toJson(filters.getListOptions(new URLSearchParams(search))).modes;
+    assert.equal(modes(""), undefined);
+    assert.equal(modes("mode=ALERT"), undefined);
+    assert.equal(modes("mode=x"), undefined);
+    assert.deepEqual(modes("mode=SIGNAL"), ["SIGNAL"]);
+    assert.deepEqual(modes("mode=TEST"), ["TEST"]);
+    assert.deepEqual(modes("mode=all"), ["ALERT", "SIGNAL", "TEST"]);
+  });
+
   it("accepts the ranges of the dashboards", () => {
     const range = (value) => filters.getRange(new URLSearchParams(value === undefined ? "" : { range: value }));
     assert.equal(range("1440"), 1440);
@@ -1326,6 +1337,63 @@ describe("Risk pages", () => {
     assert.equal(await page.getByText("12 Events").count(), 0);
   });
 
+  it("hides the signal and test Detections until their mode is chosen", async () => {
+    const mode = page.getByRole("combobox", { name: "Mode" });
+    const choose = async (name) => {
+      await mode.click();
+      await page.getByRole("option", { name, exact: true }).click();
+    };
+    await open("/risk/detections", { modes: "true" });
+    await page.getByText("12 Events").waitFor();
+    assert.equal(await mode.inputValue(), "Alerts");
+    assert.equal((await waitForCall("listDetection")).modes, undefined);
+    assert.equal(await page.getByText("denied-request-burst").count(), 0);
+    assert.equal(await page.getByText("new-admin-tool").count(), 0);
+
+    await choose("Signals");
+    await page.getByText("61 Events").waitFor();
+    assert.equal(await location(), "/risk/detections?mode=SIGNAL");
+    assert.equal(await page.getByText("12 Events").count(), 0);
+    assert.equal(await page.getByText("27 Events").count(), 0);
+    assert.deepEqual((await calls("listDetection")).at(-1).request.modes, ["SIGNAL"]);
+    await page.waitForFunction(() =>
+      window.riskPages.calls
+        .filter((call) => call.method === "listDetectionTop")
+        .slice(-2)
+        .every((call) => call.request.modes?.[0] === "SIGNAL"),
+    );
+
+    await choose("Any mode");
+    await page.getByText("27 Events").waitFor();
+    await page.getByText("12 Events").waitFor();
+    assert.equal(await page.getByRole("row", { name: /61 Events Signal/ }).count(), 1);
+    assert.equal(await page.getByRole("row", { name: /27 Events Test/ }).count(), 1);
+    await choose("Alerts");
+    await page.getByText("27 Events").waitFor({ state: "detached" });
+    assert.equal(await location(), "/risk/detections");
+  });
+
+  it("explains why a signal or a test Detection is hidden", async () => {
+    await open("/risk/detections/denied-request-burst-a1b2c", { modes: "true" });
+    await overview();
+    await page.getByText("Its Detection Rule was in the signal mode", { exact: false }).waitFor();
+    await page.getByText("It raises the risk until it expires", { exact: false }).waitFor();
+    await open("/risk/detections/new-admin-tool-a1b2c", { modes: "true" });
+    await overview();
+    await page.getByText("Its Detection Rule was in the test mode, so it is not listed", { exact: false }).waitFor();
+    await page.getByText("Its Detection Rule was in the test mode, so it raises no risk.").waitFor();
+  });
+
+  it("shows the signals that raise the risk of an entity", async () => {
+    await open("/risk/entities", { modes: "true" });
+    const row = page.getByRole("row", { name: /erin/ });
+    await row.getByRole("link", { name: /15 denied-request-burst Signal/ }).waitFor();
+    assert.equal(await page.getByRole("row", { name: /frank/ }).count(), 0);
+    await page.getByRole("button", { name: "Close the Detections of erin" }).click();
+    await modal("Close the contributing Detections").getByRole("button", { name: "Close 1 Detection" }).waitFor();
+    assert.deepEqual((await waitForCall("listDetection")).modes, ["ALERT", "SIGNAL", "TEST"]);
+  });
+
   it("filters the Detections by MITRE ATT&CK technique", async () => {
     await open("/risk/detections");
     await page.getByText("12 Events").waitFor();
@@ -1622,6 +1690,47 @@ describe("Risk pages", () => {
     assert.equal((await calls("getResponseActionSummary")).length, 1);
   });
 
+  it("shows and filters the mode of the Detection Rules", async () => {
+    await open("/risk/rules", { modes: "true" });
+    await page.getByText("new-admin-tool").first().waitFor();
+    await page.getByRole("link", { name: /^1\s*Signal|Signal\s*1$/ }).first().click();
+    await page.getByText("new-admin-tool").first().waitFor({ state: "detached" });
+    await page.getByText("denied-request-burst").first().waitFor();
+    assert.equal(await location(), "/risk/rules?mode=SIGNAL");
+    assert.equal((await calls("listDetectionRule")).at(-1).request.mode, "SIGNAL");
+
+    await open("/risk/rules/denied-request-burst", { modes: "true" });
+    await overview();
+    await page.getByText("Too weak to triage alone", { exact: false }).first().waitFor();
+    await page
+      .getByRole("radiogroup", { name: "Overview content" })
+      .locator('label:has-text("Detections")')
+      .click();
+    await page.getByText("61 Events").waitFor();
+    assert.deepEqual((await waitForCall("listDetection")).modes, ["ALERT", "SIGNAL", "TEST"]);
+    await page
+      .getByRole("radiogroup", { name: "Overview content" })
+      .locator('label:has-text("Last 14 days")')
+      .click();
+    assert.deepEqual((await waitForCall("getDetectionSummary")).modes, ["ALERT", "SIGNAL", "TEST"]);
+    assert.deepEqual((await waitForCall("getDetectionDataPoint")).modes, ["ALERT", "SIGNAL", "TEST"]);
+  });
+
+  it("changes the mode of a Detection Rule", async () => {
+    await open("/risk/rules/bulk-deletions/edit");
+    await page.getByText("What it detects").waitFor();
+    assert.equal(await radio("Mode", "Alert").getAttribute("aria-checked"), "true");
+    assert.equal(await page.getByText("Ignored in the test mode.").count(), 0);
+    await radio("Mode", "Test").click();
+    await page.getByText("Ignored in the test mode.").waitFor();
+    await radio("Mode", "Signal").click();
+    await page.getByText("Ignored in the test mode.").waitFor({ state: "detached" });
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.equal(request.spec.mode, "SIGNAL");
+    assert.equal(request.spec.risk.target, "USER");
+  });
+
   it("shows the last 14 days of a Detection Rule and of a Response Policy", async () => {
     await open("/risk/rules/brute-force-then-success");
     await overview();
@@ -1833,7 +1942,7 @@ describe("Risk pages", () => {
     await page.getByText("None of", { exact: true }).waitFor();
     assert.equal(
       await page.getByRole("link", { name: /View Detections/ }).getAttribute("href"),
-      "/risk/detections?triage=all&detectionRuleRef.name=bulk-deletions",
+      "/risk/detections?triage=all&mode=all&detectionRuleRef.name=bulk-deletions",
     );
   });
 

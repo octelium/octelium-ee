@@ -31,7 +31,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Response Policy",
-            "description": "ResponsePolicy creates ResponseActions whenever a Detection that matches its Condition becomes ACTIVE. It responds at most once to every Detection, and only to the Detections that become ACTIVE after the ResponsePolicy was created or last updated and after the ResponsePolicies were last enabled in the ClusterConfig. A Detection that could not be responded to within 1 hour of becoming ACTIVE (e.g. while the Cluster was unavailable) is never responded to."
+            "description": "ResponsePolicy creates ResponseActions whenever an ALERT Detection that matches its Condition becomes ACTIVE. It responds at most once to every Detection, and only to the Detections that become ACTIVE after the ResponsePolicy was created or last updated and after the ResponsePolicies were last enabled in the ClusterConfig. A Detection that could not be responded to within 1 hour of becoming ACTIVE (e.g. while the Cluster was unavailable) is never responded to."
         },
         "octelium.api.main.meta.v1.Duration": {
             "properties": {
@@ -619,7 +619,7 @@
                 }
             ],
             "title": "Condition",
-            "description": "Condition matches the Detections that the ResponsePolicy responds to. It is evaluated only once for a Detection, when the Detection becomes ACTIVE. The manual Detections never match."
+            "description": "Condition matches the Detections that the ResponsePolicy responds to. It is evaluated only once for a Detection, when the Detection becomes ACTIVE. The manual Detections and the Detections whose Mode is not ALERT never match."
         },
         "octelium.api.main.risk.v1.ResponsePolicy.Spec.Condition.All": {
             "properties": {

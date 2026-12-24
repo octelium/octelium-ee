@@ -175,6 +175,16 @@ func TestDetectionRule(t *testing.T) {
 	}).Status.Revision)
 
 	assert.Equal(t, revision, update(func(spec *riskv1.DetectionRule_Spec) {
+		spec.Mode = riskv1.DetectionRule_Spec_SIGNAL
+	}).Status.Revision)
+	assert.Equal(t, riskv1.DetectionRule_Spec_SIGNAL, detU.Spec.Mode)
+
+	invalid = proto.Clone(detU).(*riskv1.DetectionRule)
+	invalid.Spec.Mode = 100
+	_, err = srv.UpdateDetectionRule(ctx, invalid)
+	assert.True(t, grpcerr.IsInvalidArg(err))
+
+	assert.Equal(t, revision, update(func(spec *riskv1.DetectionRule_Spec) {
 		spec.IsDisabled = true
 	}).Status.Revision)
 

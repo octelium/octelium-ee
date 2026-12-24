@@ -210,6 +210,17 @@
                     "additionalProperties": false,
                     "description": "DetectionRuleRef is the reference of the DetectionRule that created the Detection. Its resourceVersion is the version of the DetectionRule when it created the Detection. It is unset for the manual Detections."
                 },
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "ALERT",
+                        "SIGNAL",
+                        "TEST"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is how the created Detections are used"
+                },
                 "severity": {
                     "enum": [
                         "SEVERITY_UNSET",
@@ -279,7 +290,7 @@
                 "entityRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "EntityRef is the reference of the User or the Session whose risk the Detection raises, if any."
+                    "description": "EntityRef is the reference of the User or the Session whose risk the Detection raises, if any. It is unset if the Mode is TEST."
                 },
                 "firstMatchAt": {
                     "type": "string",

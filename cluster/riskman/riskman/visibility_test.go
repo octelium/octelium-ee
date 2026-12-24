@@ -645,37 +645,3 @@ func TestTriagedAt(t *testing.T) {
 	require.Nil(t, err, "%+v", err)
 	assert.Equal(t, testBase, det.Status.TriagedAt.AsTime())
 }
-
-func TestTriagedAtMigration(t *testing.T) {
-	ts := newTestServer(t)
-	epoch := ts.srv.feedEpoch
-
-	rule := newEntityRule("high", riskv1.Severity_HIGH, riskv1.EntityRisk_USER, nil)
-	uid := ts.insertDetection(t, &testDetection{
-		rule: rule, userUID: "uid-alice", userName: "alice", at: testBase,
-	}).item.Metadata.Uid
-
-	for _, query := range []string{
-		`ALTER TABLE detection DROP COLUMN triaged_at`,
-		`DROP TABLE dim_user`,
-		`CREATE TABLE dim_user (uid VARCHAR NOT NULL, name VARCHAR, type UTINYINT, groups VARCHAR[])`,
-		`UPDATE schema_meta SET value = '4' WHERE key = 'version'`,
-	} {
-		_, err := ts.srv.db.Exec(query)
-		require.Nil(t, err, "%+v", err)
-	}
-
-	require.Nil(t, ts.srv.initDB(ts.ctx))
-	require.Nil(t, ts.srv.initDB(ts.ctx))
-	assert.Equal(t, epoch, ts.srv.feedEpoch)
-	assert.Nil(t, ts.getRow(t, uid).item.Status.TriagedAt)
-
-	now := testBase.Add(time.Minute)
-	_, err := ts.srv.triageDetection(ts.newActorCtx(t), &riskv1.TriageDetectionRequest{
-		DetectionRefs: []*metav1.ObjectReference{getDetectionRef(ts.getRow(t, uid))},
-		Status:        riskv1.Detection_Status_Triage_INVESTIGATING,
-	}, now)
-	require.Nil(t, err, "%+v", err)
-	assert.Equal(t, now, ts.getRow(t, uid).item.Status.TriagedAt.AsTime())
-	require.Nil(t, ts.srv.syncUsers(ts.ctx))
-}

@@ -834,12 +834,17 @@ func (s *Server) retireDetections(ctx context.Context, tx *sql.Tx, item *openRev
 			CreatedAt: pbutils.Timestamp(now),
 		}
 
+		uids = append(uids, md.Uid)
+
+		if !det.isAlert() {
+			continue
+		}
+
 		event, err := getFeedUpdate(det.getProto(now), oldItem)
 		if err != nil {
 			return err
 		}
 		feed = append(feed, event)
-		uids = append(uids, md.Uid)
 	}
 
 	if _, err := tx.ExecContext(ctx, `UPDATE detection SET retired_reason = ?, retired_at = ?,

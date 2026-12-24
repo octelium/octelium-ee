@@ -2089,6 +2089,10 @@ func (s *srvRisk) ListDetectionRule(ctx context.Context, req *vriskv1.ListDetect
 		doListReq.filters = append(doListReq.filters, goqu.L(fmt.Sprintf(`list_contains(%s, ?)`, colSpecKeys), key))
 	}
 
+	if req.Mode != riskv1.DetectionRule_Spec_MODE_UNSET {
+		doListReq.filters = append(doListReq.filters, goqu.L(getDetectionRuleModeExpr()).Eq(req.Mode.String()))
+	}
+
 	if req.Severity != riskv1.Severity_SEVERITY_UNSET {
 		doListReq.filters = append(doListReq.filters, goqu.L(colSpecSeverity).Eq(req.Severity.String()))
 	}

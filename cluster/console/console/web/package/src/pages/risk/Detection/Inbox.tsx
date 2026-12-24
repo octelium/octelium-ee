@@ -48,11 +48,13 @@ import {
   FLAG_FILTERS,
   getListOptions,
   getListSearch,
+  getMode,
   getPage,
   getRange,
   getSort,
   getTriageStatuses,
   INBOX_PAGE_SIZE,
+  MODE_FILTERS,
   rangeLabel,
   REF_FILTERS,
 } from "./filters";
@@ -145,11 +147,17 @@ const Inbox = () => {
   const triageStatuses = getTriageStatuses(triage);
   const range = getRange(params);
   const query = useDetections(options, { live: true, minutes: range });
-  const topUsers = useDetectionTop(Dimension.USER, FACET_MINUTES, triageStatuses);
+  const topUsers = useDetectionTop(
+    Dimension.USER,
+    FACET_MINUTES,
+    triageStatuses,
+    options.modes,
+  );
   const topRules = useDetectionTop(
     Dimension.DETECTION_RULE,
     FACET_MINUTES,
     triageStatuses,
+    options.modes,
   );
   const [selected, setSelected] = React.useState<Set<string>>(new Set());
   const [creating, setCreating] = React.useState(false);
@@ -195,6 +203,7 @@ const Inbox = () => {
   const flags = FLAG_FILTERS.filter((filter) => params.get(filter.key) === "true");
   const isFiltered =
     !!range ||
+    !!getMode(params) ||
     refs.length > 0 ||
     flags.length > 0 ||
     !!params.get("query") ||
@@ -232,6 +241,15 @@ const Inbox = () => {
               value={tabs.some((tab) => tab.value === triage) ? triage : ""}
               data={tabs}
               onChange={(value) => setParam("triage", value || undefined)}
+            />
+            <Select
+              size="xs"
+              className="w-32"
+              aria-label="Mode"
+              allowDeselect={false}
+              data={MODE_FILTERS}
+              value={getMode(params)}
+              onChange={(value) => setParam("mode", value || undefined)}
             />
             <MultiSelect
               size="xs"

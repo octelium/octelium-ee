@@ -55,6 +55,14 @@ const (
 
 var rgxMitreTechnique = regexp.MustCompile(`^T[0-9]{4}(\.[0-9]{3})?$`)
 
+func GetMode(spec *riskv1.DetectionRule_Spec) riskv1.DetectionRule_Spec_Mode {
+	if spec.GetMode() == riskv1.DetectionRule_Spec_MODE_UNSET {
+		return riskv1.DetectionRule_Spec_ALERT
+	}
+
+	return spec.Mode
+}
+
 func toDuration(d *metav1.Duration, def time.Duration) time.Duration {
 	if d == nil {
 		return def
@@ -248,6 +256,9 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 		return errors.Errorf("Nil spec")
 	}
 
+	if _, ok := riskv1.DetectionRule_Spec_Mode_name[int32(spec.Mode)]; !ok {
+		return errors.Errorf("Invalid mode: %d", spec.Mode)
+	}
 	if err := validateSeverity("severity", spec.Severity); err != nil {
 		return err
 	}

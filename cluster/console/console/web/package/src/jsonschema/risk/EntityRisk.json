@@ -56,7 +56,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Entity Risk",
-            "description": "EntityRisk is the current risk of a User or a Session. Its score is the highest score of the ACTIVE Detections that raise its risk."
+            "description": "EntityRisk is the current risk of a User or a Session. Its score is the highest score of the ACTIVE Detections, including the SIGNAL ones, that raise its risk."
         },
         "octelium.api.main.meta.v1.ObjectReference": {
             "properties": {
@@ -97,6 +97,17 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
                     "description": "DetectionRuleRef is the reference of the DetectionRule of the Detection. It is unset for the manual Detections."
+                },
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "ALERT",
+                        "SIGNAL",
+                        "TEST"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is how the created Detections are used"
                 },
                 "score": {
                     "type": "integer",

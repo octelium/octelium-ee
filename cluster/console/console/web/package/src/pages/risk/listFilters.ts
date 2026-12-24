@@ -8,6 +8,9 @@ import {
   MODE_META,
   RISK_TARGET_META,
   RULE_META,
+  RULE_MODE_META,
+  RULE_MODES,
+  RuleMode,
   SEVERITIES,
   SEVERITY_META,
 } from "./common";
@@ -78,6 +81,14 @@ const filters: Record<RiskListKind, ResourceListFilter[]> = {
           label: RULE_META.impossibleTravel.label,
         },
       ],
+    },
+    {
+      key: "mode",
+      label: "Mode",
+      options: RULE_MODES.map((value) => ({
+        value: RuleMode[value],
+        label: RULE_MODE_META[value].label,
+      })),
     },
     severity,
     getTarget("Risk target"),

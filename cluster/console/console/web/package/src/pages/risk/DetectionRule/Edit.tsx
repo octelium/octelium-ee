@@ -17,10 +17,14 @@ import {
   EVENT_KINDS,
   EVENT_KIND_META,
   getDefaultBaseScore,
+  getRuleMode,
   getScoreBand,
   RISK_TARGET_META,
   RULE_META,
+  RULE_MODE_META,
+  RULE_MODES,
   RuleKind,
+  RuleMode,
 } from "../common";
 import {
   EditSection,
@@ -268,7 +272,7 @@ const Edit = (props: {
         Session and trigger Response Policies.
         {item.metadata?.uid && (
           <> Changing the Events or the rule retires its unexpired Detections.
-            Scoring changes apply only to new Detections.</>
+            Mode and scoring changes apply only to new Detections.</>
         )}
       </InfoCallout>
 
@@ -305,8 +309,26 @@ const Edit = (props: {
       <EditSection
         icon={BellRing}
         title="Detections"
-        hint="How the Detections are rated and scored, which risk they raise and how they are merged."
+        hint="How the Detections are used, rated and scored, which risk they raise and how they are merged."
       >
+        <div className="flex min-w-0 flex-col gap-1.5">
+          <span className="text-xs font-semibold text-slate-800">Mode</span>
+          <RadioCards
+            label="Mode"
+            className="@3xl:grid-cols-3"
+            value={getRuleMode(spec.mode)}
+            options={RULE_MODES.map((mode) => ({
+              value: mode,
+              label: RULE_MODE_META[mode].label,
+              tone: RULE_MODE_META[mode].tone,
+              description: RULE_MODE_META[mode].description,
+            }))}
+            onChange={(value) => {
+              spec.mode = value;
+              updateReq();
+            }}
+          />
+        </div>
         <div className="flex min-w-0 flex-col gap-1.5">
           <span className="text-xs font-semibold text-slate-800">Severity</span>
           <SeverityPicker
@@ -365,6 +387,11 @@ const Edit = (props: {
           <span className="text-xs font-semibold text-slate-800">
             Raises the risk of
           </span>
+          {spec.mode === RuleMode.TEST && (
+            <span className="text-micro leading-4 text-slate-500">
+              Ignored in the test mode.
+            </span>
+          )}
           <RadioCards
             label="Raises the risk of"
             className="@3xl:grid-cols-3"

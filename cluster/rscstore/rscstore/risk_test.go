@@ -343,6 +343,7 @@ func TestRiskDetectionRuleSummaryAndList(t *testing.T) {
 		assert.True(t, pbutils.IsEqual(&vriskv1.GetDetectionRuleSummaryResponse{
 			TotalNumber:           4,
 			TotalDisabled:         1,
+			TotalAlert:            4,
 			TotalThreshold:        1,
 			TotalNewValue:         1,
 			TotalSequence:         1,
@@ -412,6 +413,52 @@ func TestRiskDetectionRuleSummaryAndList(t *testing.T) {
 	} {
 		_, err := srv.ListDetectionRule(env.ctx, req)
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+}
+
+func TestRiskDetectionRuleMode(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+
+	now := time.Now().UTC()
+	for name, mode := range map[string]riskv1.DetectionRule_Spec_Mode{
+		"unset":  riskv1.DetectionRule_Spec_MODE_UNSET,
+		"alert":  riskv1.DetectionRule_Spec_ALERT,
+		"signal": riskv1.DetectionRule_Spec_SIGNAL,
+		"test":   riskv1.DetectionRule_Spec_TEST,
+	} {
+		insertRscStoreObject(t, env, &riskv1.DetectionRule{
+			ApiVersion: uriskv1.APIVersion,
+			Kind:       uriskv1.KindDetectionRule,
+			Metadata:   newRscStoreMetadata(name, now),
+			Spec: &riskv1.DetectionRule_Spec{
+				Mode:     mode,
+				Severity: riskv1.Severity_LOW,
+				Type:     &riskv1.DetectionRule_Spec_Threshold_{Threshold: &riskv1.DetectionRule_Spec_Threshold{}},
+			},
+			Status: &riskv1.DetectionRule_Status{},
+		})
+	}
+
+	srv := &srvRisk{s: env.srv}
+
+	resp, err := srv.GetDetectionRuleSummary(env.ctx, &vriskv1.GetDetectionRuleSummaryRequest{})
+	require.Nil(t, err, "%+v", err)
+	assert.EqualValues(t, 4, resp.TotalNumber)
+	assert.EqualValues(t, 2, resp.TotalAlert)
+	assert.EqualValues(t, 1, resp.TotalSignal)
+	assert.EqualValues(t, 1, resp.TotalTest)
+	assert.EqualValues(t, 4, resp.TotalThreshold)
+
+	for mode, want := range map[riskv1.DetectionRule_Spec_Mode][]string{
+		riskv1.DetectionRule_Spec_MODE_UNSET: {"alert", "signal", "test", "unset"},
+		riskv1.DetectionRule_Spec_ALERT:      {"alert", "unset"},
+		riskv1.DetectionRule_Spec_SIGNAL:     {"signal"},
+		riskv1.DetectionRule_Spec_TEST:       {"test"},
+	} {
+		itemList, err := srv.ListDetectionRule(env.ctx, &vriskv1.ListDetectionRuleOptions{Mode: mode})
+		require.Nil(t, err, "%+v", err)
+		assert.Equal(t, want, getTstSortedNames(itemList.Items), "%s", mode)
 	}
 }
 

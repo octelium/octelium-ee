@@ -270,6 +270,39 @@ export const RULE_KINDS: RuleKind[] = [
   "impossibleTravel",
 ];
 
+export const RuleMode = RiskP.DetectionRule_Spec_Mode;
+
+export const RULE_MODES = [RuleMode.ALERT, RuleMode.SIGNAL, RuleMode.TEST];
+
+export const getRuleMode = (mode?: RiskP.DetectionRule_Spec_Mode) =>
+  mode || RuleMode.ALERT;
+
+export const RULE_MODE_META: Record<
+  number,
+  { label: string; tone: Tone; description: string }
+> = {
+  [RuleMode.ALERT]: {
+    label: "Alert",
+    tone: "neutral",
+    description:
+      "Listed for triage. Can be notified, trigger the Response Policies and raise risk.",
+  },
+  [RuleMode.SIGNAL]: {
+    label: "Signal",
+    tone: "info",
+    description:
+      "Too weak to triage alone. Only raises the risk of the User or Session.",
+  },
+  [RuleMode.TEST]: {
+    label: "Test",
+    tone: "warning",
+    description: "Only shows what the rule finds. Raises no risk.",
+  },
+};
+
+export const getHiddenMode = (mode?: RiskP.DetectionRule_Spec_Mode) =>
+  getRuleMode(mode) === RuleMode.ALERT ? undefined : RULE_MODE_META[mode!];
+
 export const RISK_TARGET_META: Record<
   number,
   { label: string; description: string }

@@ -224,7 +224,7 @@ func (s *sweeper) sweepGroup(g *sweepGroup, matches []*match) {
 		}
 
 		switch {
-		case cur != nil && cur.isRebuilt && cur.lastMatch == nil &&
+		case cur != nil && cur.isRebuilt && cur.lastMatch == nil && s.isSameMode(cur, m) &&
 			m.at.Before(cur.item.Status.MergeExpiresAt.AsTime()):
 			s.start(cur, m)
 		case cur != nil && s.canAbsorb(cur, m):
@@ -247,9 +247,13 @@ func (s *sweeper) sweepGroup(g *sweepGroup, matches []*match) {
 	s.finish(cur)
 }
 
+func (s *sweeper) isSameMode(det *detection, m *match) bool {
+	return m.at.Before(s.frontier) || det.item.Status.Mode == riskutils.GetMode(s.rule.Spec)
+}
+
 func (s *sweeper) canAbsorb(det *detection, m *match) bool {
 	status := det.item.Status
-	return !det.isRetracted && !det.isSealed() && !det.isRetired() && (!det.isRebuilt || det.lastMatch != nil) &&
+	return s.isSameMode(det, m) && !det.isRetracted && !det.isSealed() && !det.isRetired() && (!det.isRebuilt || det.lastMatch != nil) &&
 		m.at.Before(status.ExpiresAt.AsTime()) && m.at.Before(status.MergeExpiresAt.AsTime())
 }
 
@@ -342,6 +346,7 @@ func (s *sweeper) create(m *match) *detection {
 			Name:            s.rule.Metadata.Name,
 			ResourceVersion: s.rule.Metadata.ResourceVersion,
 		},
+		Mode:              riskutils.GetMode(spec),
 		Severity:          spec.Severity,
 		Confidence:        spec.Confidence,
 		MitreTechniqueIDs: slices.Clone(spec.MitreTechniqueIDs),
@@ -359,7 +364,9 @@ func (s *sweeper) create(m *match) *detection {
 			Status: riskv1.Detection_Status_Triage_OPEN,
 		},
 	}
-	status.EntityRef = getEntityRef(status, spec.GetRisk().GetTarget())
+	if status.Mode != riskv1.DetectionRule_Spec_TEST {
+		status.EntityRef = getEntityRef(status, spec.GetRisk().GetTarget())
+	}
 
 	det := &detection{
 		item: &riskv1.Detection{

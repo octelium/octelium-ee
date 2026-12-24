@@ -24,6 +24,7 @@ import {
 } from "@/utils/pb";
 import { buildTimestamps, toTs } from "@/utils/visibility";
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { RULE_MODES } from "./common";
 
 export const getWindow = (minutes: number) => {
   const { curFrom, curTo, prevFrom, prevTo } = buildTimestamps(minutes);
@@ -78,9 +79,10 @@ export const useDetectionTop = (
   dimension: ListDetectionTopRequest_Dimension,
   minutes: number,
   triageStatuses: RiskP.Detection_Status_Triage_Status[] = [],
+  modes: RiskP.DetectionRule_Spec_Mode[] = [],
 ) =>
   useQuery({
-    queryKey: ["risk", "detectionTop", dimension, minutes, triageStatuses],
+    queryKey: ["risk", "detectionTop", dimension, minutes, triageStatuses, modes],
     staleTime: 30_000,
     refetchOnWindowFocus: false,
     queryFn: async ({ signal }) =>
@@ -90,6 +92,7 @@ export const useDetectionTop = (
             dimension,
             from: toTs(buildTimestamps(minutes).curFrom),
             triageStatuses,
+            modes,
             limit: 5,
           }),
           { abort: signal },
@@ -112,6 +115,7 @@ export const useDetectionRuleSummary = (
           GetDetectionSummaryRequest.create({
             common: getWindow(minutes),
             detectionRuleRef,
+            modes: RULE_MODES,
           }),
           { abort: signal },
         )
@@ -137,6 +141,7 @@ export const useDetectionDataPoint = (
             to: toTs(curTo),
             groupBy,
             detectionRuleRef,
+            modes: RULE_MODES,
           }),
           { abort: signal },
         )

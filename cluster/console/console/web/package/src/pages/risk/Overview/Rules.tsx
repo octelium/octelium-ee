@@ -254,6 +254,17 @@ const Rules = (props: { periodMinutes: number }) => {
             total={n(rules?.totalNumber)}
           />
         </Breakdown>
+
+        <Breakdown title="Rules by mode">
+          <CompositionBar
+            segments={[
+              { label: "Alert", value: n(rules?.totalAlert) },
+              { label: "Signal", value: n(rules?.totalSignal) },
+              { label: "Test", value: n(rules?.totalTest) },
+            ]}
+            total={n(rules?.totalNumber)}
+          />
+        </Breakdown>
       </div>
     </Panel>
   );

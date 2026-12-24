@@ -38,6 +38,19 @@
                     "type": "string",
                     "description": "SourceIP filters by the downstream IP address of the group."
                 },
+                "modes": {
+                    "items": {
+                        "enum": [
+                            "MODE_UNSET",
+                            "ALERT",
+                            "SIGNAL",
+                            "TEST"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Mode",
+                    "description": "Mode is how the created Detections are used"
+                },
                 "states": {
                     "items": {
                         "enum": [

@@ -298,6 +298,7 @@ func (s *Server) createDetection(ctx context.Context,
 
 	duration := riskutils.GetManualDuration(req)
 	status := &riskv1.Detection_Status{
+		Mode:           riskv1.DetectionRule_Spec_ALERT,
 		Severity:       req.Severity,
 		BaseScore:      riskutils.GetBaseScore(req.Severity, req.BaseScore),
 		UserRef:        userRef,

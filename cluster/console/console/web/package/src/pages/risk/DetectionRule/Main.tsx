@@ -28,9 +28,13 @@ import * as React from "react";
 import { Link } from "react-router";
 import {
   getDefaultBaseScore,
+  getHiddenMode,
+  getRuleMode,
   plural,
   RISK_TARGET_META,
   RULE_META,
+  RULE_MODE_META,
+  RULE_MODES,
   SeverityBadge,
   fieldList,
 } from "../common";
@@ -60,7 +64,7 @@ export const findRuleState = (
   );
 
 const detectionsPath = (item: RiskP.DetectionRule) =>
-  `/risk/detections?triage=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
+  `/risk/detections?triage=all&mode=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
 
 const runText = (duration?: Duration) => {
   if (duration?.type.oneofKind === "milliseconds") {
@@ -76,6 +80,7 @@ const RuleHero = (props: {
   const { item, state } = props;
   const spec = item.spec;
   const kind = getRuleKind(spec);
+  const mode = getHiddenMode(spec?.mode);
   const failing = !!state?.lastError;
   const RuleIcon = kind ? RULE_META[kind].icon : Crosshair;
 
@@ -98,6 +103,7 @@ const RuleHero = (props: {
       meta={
         <>
           <SeverityBadge severity={spec?.severity} />
+          {mode && <TonePill tone={mode.tone}>{mode.label}</TonePill>}
           <TonePill tone={spec?.risk?.target ? "warning" : "neutral"}>
             {spec?.risk?.target
               ? `Raises ${RISK_TARGET_META[spec.risk.target]?.label} risk`
@@ -153,6 +159,7 @@ const RecentDetections = (props: { item: RiskP.DetectionRule }) => {
   const query = useDetections(
     ListDetectionOptions.create({
       detectionRuleRef: getResourceRef(props.item),
+      modes: RULE_MODES,
       common: { itemsPerPage: 20 },
     }),
   );
@@ -243,6 +250,12 @@ export const MainInfo = (props: {
             }),
           )
         : []),
+      {
+        label: "Mode",
+        group: "Detections",
+        hint: RULE_MODE_META[getRuleMode(spec?.mode)]?.description,
+        value: RULE_MODE_META[getRuleMode(spec?.mode)]?.label,
+      },
       {
         label: "Severity",
         group: "Detections",

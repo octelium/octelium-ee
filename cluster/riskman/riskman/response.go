@@ -111,8 +111,8 @@ func (s *Server) setPolicyErrors(errs map[string]string) {
 }
 
 func getCandidateCond(b *builder, now time.Time) string {
-	return fmt.Sprintf(`origin = %d AND responded_at IS NULL AND closed_at IS NULL AND active_at >= %s AND %s = %d`,
-		originRule, b.p(now.Add(-responseHorizon)), stateExpr(b, now), riskv1.Detection_Status_ACTIVE)
+	return fmt.Sprintf(`origin = %d AND mode = %d AND responded_at IS NULL AND closed_at IS NULL AND active_at >= %s AND %s = %d`,
+		originRule, riskv1.DetectionRule_Spec_ALERT, b.p(now.Add(-responseHorizon)), stateExpr(b, now), riskv1.Detection_Status_ACTIVE)
 }
 
 func getPolicyTime(md *metav1.Metadata) time.Time {

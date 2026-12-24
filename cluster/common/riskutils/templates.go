@@ -315,6 +315,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Category:    riskv1.DetectionRuleTemplate_AUTHENTICATION,
 		Description: "A User authenticates from a country that they did not authenticate from in the last 14 days. A trip also matches. It requires authentication.geolocation to be set in the ClusterConfig.",
 		Spec: &riskv1.DetectionRule_Spec{
+			Mode:              riskv1.DetectionRule_Spec_SIGNAL,
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1078"},
 			Condition: matchAll(
@@ -361,6 +362,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Category:    riskv1.DetectionRuleTemplate_ACCESS,
 		Description: "The Policies or the scopes deny at least 50 requests of a User to the same Service within 10 minutes. It can be someone who probes what the Policies allow (e.g. the HTTP paths, the Kubernetes resources or the database queries). A client that keeps retrying a denied request also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
+			Mode:              riskv1.DetectionRule_Spec_SIGNAL,
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1046"},
 			Condition:         matchDeniedByPolicy(),
@@ -404,6 +406,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Category:    riskv1.DetectionRuleTemplate_ACCESS,
 		Description: "A WORKLOAD User, such as a CI job or an AI agent, accesses a Service that it did not access in the last 14 days. It can be a stolen credential that is used to move to other Services. A new deployment also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
+			Mode:              riskv1.DetectionRule_Spec_SIGNAL,
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1078", "T1021"},
 			Condition: matchAll(
@@ -551,6 +554,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Category:    riskv1.DetectionRuleTemplate_NETWORK,
 		Description: "A User receives at least 100 unauthorized, forbidden or not found responses from the same HTTP Service within 5 minutes. It can be a tool that looks for hidden paths or guesses the credentials of the application. A broken client that keeps polling also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
+			Mode:              riskv1.DetectionRule_Spec_SIGNAL,
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1595.003"},
 			Condition: matchAll(
@@ -669,6 +673,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Category:    riskv1.DetectionRuleTemplate_AI,
 		Description: "The token rate limits of the LLM Services deny at least 20 requests of a User within an hour. It can be a stolen credential that is used to consume the model, or an AI agent in a loop. A limit that is too low also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
+			Mode:              riskv1.DetectionRule_Spec_SIGNAL,
 			Severity:          riskv1.Severity_LOW,
 			MitreTechniqueIDs: []string{"T1496.004"},
 			Condition: matchAll(
@@ -722,6 +727,7 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		Category:    riskv1.DetectionRuleTemplate_AI,
 		Description: "A User receives at least 20 tool or protocol errors from the same MCP Service within an hour. It can be an AI agent in a loop or someone who probes the tools. The errors of the requests that Octelium itself blocks are not counted. A broken MCP client or tool also matches.",
 		Spec: &riskv1.DetectionRule_Spec{
+			Mode:     riskv1.DetectionRule_Spec_SIGNAL,
 			Severity: riskv1.Severity_LOW,
 			Condition: matchAll(
 				matchMode(corev1.Service_Spec_MCP),

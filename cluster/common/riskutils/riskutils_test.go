@@ -517,6 +517,51 @@ func TestParseNetwork(t *testing.T) {
 	assert.NotNil(t, err)
 }
 
+func TestMode(t *testing.T) {
+	spec := newThresholdSpec()
+	hash, err := GetLogicHash(spec)
+	assert.Nil(t, err)
+
+	for mode, want := range map[riskv1.DetectionRule_Spec_Mode]riskv1.DetectionRule_Spec_Mode{
+		riskv1.DetectionRule_Spec_MODE_UNSET: riskv1.DetectionRule_Spec_ALERT,
+		riskv1.DetectionRule_Spec_ALERT:      riskv1.DetectionRule_Spec_ALERT,
+		riskv1.DetectionRule_Spec_SIGNAL:     riskv1.DetectionRule_Spec_SIGNAL,
+		riskv1.DetectionRule_Spec_TEST:       riskv1.DetectionRule_Spec_TEST,
+	} {
+		spec.Mode = mode
+		assert.Nil(t, ValidateDetectionRuleSpec(spec), "%s", mode)
+		assert.Equal(t, want, GetMode(spec), "%s", mode)
+
+		cur, err := GetLogicHash(spec)
+		assert.Nil(t, err)
+		assert.Equal(t, hash, cur, "%s", mode)
+	}
+
+	for _, mode := range []riskv1.DetectionRule_Spec_Mode{-1, 100} {
+		spec.Mode = mode
+		assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+	}
+}
+
+func TestTemplateModes(t *testing.T) {
+	var signals []string
+	for _, tmpl := range GetTemplates() {
+		switch GetMode(tmpl.Spec) {
+		case riskv1.DetectionRule_Spec_ALERT:
+		case riskv1.DetectionRule_Spec_SIGNAL:
+			assert.NotEqual(t, riskv1.EntityRisk_KIND_UNSET, tmpl.Spec.GetRisk().GetTarget(), tmpl.Name)
+			signals = append(signals, tmpl.Name)
+		default:
+			assert.Fail(t, "Unexpected mode", tmpl.Name)
+		}
+	}
+
+	assert.ElementsMatch(t, []string{
+		"new-country", "denied-request-burst", "workload-new-service",
+		"http-scanning", "llm-token-limit-exceeded", "mcp-tool-errors",
+	}, signals)
+}
+
 func TestTemplates(t *testing.T) {
 	tmpls := GetTemplates()
 	assert.NotEmpty(t, tmpls)

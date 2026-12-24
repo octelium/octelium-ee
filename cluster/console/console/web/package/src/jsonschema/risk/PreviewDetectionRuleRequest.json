@@ -177,6 +177,17 @@
                     "type": "boolean",
                     "description": "IsDisabled disables the DetectionRule. Its Detections that have not expired yet are RETIRED."
                 },
+                "mode": {
+                    "enum": [
+                        "MODE_UNSET",
+                        "ALERT",
+                        "SIGNAL",
+                        "TEST"
+                    ],
+                    "type": "string",
+                    "title": "Mode",
+                    "description": "Mode is how the created Detections are used"
+                },
                 "severity": {
                     "enum": [
                         "SEVERITY_UNSET",
@@ -208,7 +219,7 @@
                 "mergePeriod": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are added to the Detection instead of creating another one. A match is only added to the most recent Detection of its group, and only if, at the time of the match, the Detection has not expired, has never been CLOSED and is not RETRACTED or RETIRED. It defaults to 1 hour, or to the window of a Threshold or a Sequence if it is longer. It cannot be shorter than 1 minute or than that window, and it cannot be longer than 24 hours."
+                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are added to the Detection instead of creating another one. A match is only added to the most recent Detection of its group, and only if, at the time of the match, the Detection has the current Mode of the DetectionRule, has not expired, has never been CLOSED and is not RETRACTED or RETIRED. It defaults to 1 hour, or to the window of a Threshold or a Sequence if it is longer. It cannot be shorter than 1 minute or than that window, and it cannot be longer than 24 hours."
                 },
                 "risk": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Risk",

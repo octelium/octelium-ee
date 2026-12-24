@@ -33,13 +33,16 @@ import * as React from "react";
 import { Link, useSearchParams } from "react-router";
 import { ReasonField, reasonBlocked } from "../actions";
 import {
+  Chip,
   DetectionState,
+  getHiddenMode,
   LEVEL_META,
   plural,
   refValue,
   RISK_LEVELS,
   RiskLevel,
   riskLevelSegments,
+  RULE_MODES,
   ScoreBadge,
   TriageStatus,
   VERDICT_META,
@@ -68,6 +71,7 @@ const CloseContributionsModal = (props: {
   const query = useDetections(
     ListDetectionOptions.create({
       entityRef: ref,
+      modes: RULE_MODES,
       states: [DetectionState.ACTIVE],
       common: { itemsPerPage: MAX_TRIAGE },
     }),
@@ -176,23 +180,27 @@ const EntityTable = (props: {
               </td>
               <td className="px-3 py-2">
                 <span className="flex flex-col items-start gap-0.5 text-micro text-slate-600">
-                  {entity.contributions.slice(0, 3).map((item) => (
-                    <Link
-                      key={item.detectionRef?.uid}
-                      to={`/risk/detections/${item.detectionRef?.name}`}
-                      className="flex max-w-56 items-center gap-1.5 underline-offset-2 hover:underline"
-                    >
-                      <span className="font-mono tabular-nums text-slate-500">
-                        {item.score}
-                      </span>
-                      <span className="truncate">
-                        {item.detectionRuleRef?.name || item.detectionRef?.name}
-                      </span>
-                    </Link>
-                  ))}
+                  {entity.contributions.slice(0, 3).map((item) => {
+                    const mode = getHiddenMode(item.mode);
+                    return (
+                      <Link
+                        key={item.detectionRef?.uid}
+                        to={`/risk/detections/${item.detectionRef?.name}`}
+                        className="flex max-w-56 items-center gap-1.5 underline-offset-2 hover:underline"
+                      >
+                        <span className="font-mono tabular-nums text-slate-500">
+                          {item.score}
+                        </span>
+                        <span className="truncate">
+                          {item.detectionRuleRef?.name || item.detectionRef?.name}
+                        </span>
+                        {mode && <Chip tone={mode.tone}>{mode.label}</Chip>}
+                      </Link>
+                    );
+                  })}
                   {more > 0 && ref?.name && (
                     <Link
-                      to={`/risk/detections?triage=all&states[]=ACTIVE&entityRef.kind=${ref.kind}&entityRef.name=${encodeURIComponent(ref.name)}`}
+                      to={`/risk/detections?triage=all&mode=all&states[]=ACTIVE&entityRef.kind=${ref.kind}&entityRef.name=${encodeURIComponent(ref.name)}`}
                       className="font-semibold text-slate-700 underline-offset-2 hover:underline"
                     >
                       View all {plural(entity.contributionCount, "Detection")}
