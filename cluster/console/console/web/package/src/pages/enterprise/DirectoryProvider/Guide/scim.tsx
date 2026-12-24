@@ -337,9 +337,10 @@ const pilotStep = (ctx: GuideContext, pilot: React.ReactNode): GuideStep => {
           tone="warning"
         >
           When the primary email of a provisioned user matches an existing
-          Octelium User, Octelium links to that User and replaces its settings,
-          including its Groups, with what the identity provider sends. Check
-          existing Users before you widen the scope.
+          Octelium User, Octelium links to that User. The identity provider then
+          manages its name, email, status and membership in the Groups that it
+          provisions. The User keeps its other Groups, its Policies and the rest
+          of its settings. Check existing Users before you widen the scope.
         </Aside>
       </>
     ),

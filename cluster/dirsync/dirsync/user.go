@@ -26,7 +26,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
-	apisrvcommon "github.com/octelium/octelium/cluster/apiserver/apiserver/common"
+	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -110,12 +110,18 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if len(usrList.Items) > 0 {
-			oUsr := usrList.Items[0]
-			directoryOwned = s.isDirectoryOwnedUser(ctx, oUsr.Metadata.Uid)
-			oUsr.Spec = usr.Spec
-			apisrvcommon.MetadataUpdate(oUsr.Metadata, usr.Metadata)
+			usr = usrList.Items[0]
+			directoryOwned = s.isDirectoryOwnedUser(ctx, usr.Metadata.Uid)
+			if err := s.setUser(ctx, scimUser, dpUser, usr, reqCtx.DirectoryProvider); err != nil {
+				s.setErrorInternal(w, err)
+				return
+			}
+			if err := s.removeUnlinkedGroups(ctx, usr, reqCtx.DirectoryProvider); err != nil {
+				s.setErrorInternal(w, err)
+				return
+			}
 
-			usr, err = coreSrv.UpdateUser(ctx, oUsr)
+			usr, err = s.updateUser(ctx, usr)
 			if err != nil {
 				s.setErrorFromAPI(w, err)
 				return
@@ -776,27 +782,124 @@ func (s *server) updateUser(ctx context.Context, usr *corev1.User) (*corev1.User
 		return ret, err
 	}
 
+	isRemoved, refErr := s.removeDeletedUserRefs(ctx, usr)
+	if refErr != nil {
+		return nil, refErr
+	}
+	if !isRemoved {
+		return nil, err
+	}
+
+	return coreSrv.UpdateUser(ctx, usr)
+}
+
+func (s *server) removeUnlinkedGroups(ctx context.Context, usr *corev1.User, dp *enterprisev1.DirectoryProvider) error {
+	links, err := s.octeliumC.EnterpriseC().ListDirectoryProviderUser(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("status.userRef.uid", usr.Metadata.Uid),
+			urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+		},
+	})
+	if err != nil {
+		return err
+	}
+	if len(links.Items) > 0 {
+		return nil
+	}
+
 	groups := make([]string, 0, len(usr.Spec.Groups))
 	for _, name := range usr.Spec.Groups {
-		if _, err := s.octeliumC.CoreC().GetGroup(ctx, &rmetav1.GetOptions{Name: name}); err != nil {
+		grpList, err := s.octeliumC.EnterpriseC().ListDirectoryProviderGroup(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.groupRef.name", name),
+				urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+			},
+		})
+		if err != nil {
+			return err
+		}
+		if len(grpList.Items) == 0 {
+			groups = append(groups, name)
+		}
+	}
+	usr.Spec.Groups = groups
+
+	return nil
+}
+
+func (s *server) removeDeletedUserRefs(ctx context.Context, usr *corev1.User) (bool, error) {
+	groups, err := getExisting(usr.Spec.Groups, func(name string) error {
+		_, err := s.octeliumC.CoreC().GetGroup(ctx, &rmetav1.GetOptions{Name: name})
+		return err
+	})
+	if err != nil {
+		return false, err
+	}
+
+	policies := make([]string, 0, len(usr.Spec.GetAuthorization().GetPolicies()))
+	for _, name := range usr.Spec.GetAuthorization().GetPolicies() {
+		names, err := apivalidation.GetNameAndParents(name)
+		if err != nil {
+			return false, grpcutils.InvalidArgWithErr(err)
+		}
+
+		names, err = getExisting(names, func(name string) error {
+			_, err := s.octeliumC.CoreC().GetPolicy(ctx, &rmetav1.GetOptions{Name: name})
+			return err
+		})
+		if err != nil {
+			return false, err
+		}
+		if len(names) > 0 {
+			policies = append(policies, names[0])
+		}
+	}
+
+	identities, err := getExisting(usr.Spec.GetAuthentication().GetIdentities(),
+		func(itm *corev1.User_Spec_Authentication_Identity) error {
+			_, err := s.octeliumC.CoreC().GetIdentityProvider(ctx, &rmetav1.GetOptions{Name: itm.IdentityProvider})
+			return err
+		})
+	if err != nil {
+		return false, err
+	}
+
+	if slices.Equal(groups, usr.Spec.Groups) &&
+		slices.Equal(policies, usr.Spec.GetAuthorization().GetPolicies()) &&
+		len(identities) == len(usr.Spec.GetAuthentication().GetIdentities()) {
+		return false, nil
+	}
+
+	zap.L().Warn("Removing references to deleted resources from User",
+		zap.String("userUID", usr.Metadata.Uid),
+		zap.Strings("groups", usr.Spec.Groups), zap.Strings("existingGroups", groups),
+		zap.Strings("policies", usr.Spec.GetAuthorization().GetPolicies()), zap.Strings("existingPolicies", policies),
+		zap.Any("identities", usr.Spec.GetAuthentication().GetIdentities()), zap.Any("existingIdentities", identities))
+
+	usr.Spec.Groups = groups
+	if usr.Spec.Authorization != nil {
+		usr.Spec.Authorization.Policies = policies
+	}
+	if usr.Spec.Authentication != nil {
+		usr.Spec.Authentication.Identities = identities
+	}
+
+	return true, nil
+}
+
+func getExisting[T any](items []T, get func(itm T) error) ([]T, error) {
+	ret := make([]T, 0, len(items))
+	for _, itm := range items {
+		if err := get(itm); err != nil {
 			if grpcerr.IsNotFound(err) {
 				continue
 			}
 			return nil, err
 		}
-		groups = append(groups, name)
+		ret = append(ret, itm)
 	}
 
-	if len(groups) == len(usr.Spec.Groups) {
-		return nil, err
-	}
-
-	zap.L().Warn("Removing deleted Groups from User",
-		zap.String("userUID", usr.Metadata.Uid), zap.Strings("groups", usr.Spec.Groups), zap.Strings("existingGroups", groups))
-
-	usr.Spec.Groups = groups
-
-	return coreSrv.UpdateUser(ctx, usr)
+	return ret, nil
 }
 
 func getName(arg string) string {
@@ -834,8 +937,12 @@ func (s *server) setUser(ctx context.Context,
 
 	usr.Metadata.DisplayName = nUsr.Metadata.DisplayName
 	usr.Metadata.PicURL = nUsr.Metadata.PicURL
-	usr.Spec.Authentication = nUsr.Spec.Authentication
-	usr.Spec.Info = nUsr.Spec.Info
+	if usr.Spec.Info == nil {
+		usr.Spec.Info = &corev1.User_Spec_Info{}
+	}
+	usr.Spec.Info.Locale = nUsr.Spec.Info.Locale
+	usr.Spec.Info.FirstName = nUsr.Spec.Info.FirstName
+	usr.Spec.Info.LastName = nUsr.Spec.Info.LastName
 	usr.Spec.Email = nUsr.Spec.Email
 	usr.Spec.IsDisabled = nUsr.Spec.IsDisabled
 
