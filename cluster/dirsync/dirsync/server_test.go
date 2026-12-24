@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -357,4 +359,86 @@ func newSCIMPatchTestServer(t *testing.T) (*server, http.Handler, *enterprisev1.
 	handler, err := srv.getHTTPHandler(t.Context())
 	require.NoError(t, err)
 	return srv, handler, dp
+}
+
+func TestSCIMListResponseRequiredFields(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	list := func(t *testing.T, path string, query url.Values) map[string]json.RawMessage {
+		t.Helper()
+		w := request(http.MethodGet, path+"?"+query.Encode(), "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, "application/scim+json", w.Header().Get("Content-Type"))
+		doc := map[string]json.RawMessage{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
+		assert.JSONEq(t, `["urn:ietf:params:scim:api:messages:2.0:ListResponse"]`, string(doc["schemas"]))
+		return doc
+	}
+
+	for _, tc := range []struct {
+		name    string
+		path    string
+		body    string
+		match   string
+		noMatch []string
+	}{
+		{
+			name:  "Users",
+			path:  srv.getUserPrefix(dp),
+			body:  `{"externalId":"list-user","userName":"list@example.com","active":true}`,
+			match: `userName eq "list@example.com"`,
+			noMatch: []string{
+				`userName eq "missing@example.com"`,
+				`externalId eq "missing-user"`,
+			},
+		},
+		{
+			name:    "Groups",
+			path:    srv.getGroupPrefix(dp),
+			body:    `{"externalId":"list-group","displayName":"Engineering"}`,
+			match:   `displayName eq "Engineering"`,
+			noMatch: []string{`displayName eq "Missing"`},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertEmpty := func(query url.Values, itemsPerPage string) {
+				doc := list(t, tc.path, query)
+				assert.Equal(t, "0", string(doc["totalResults"]))
+				assert.Equal(t, "[]", string(doc["Resources"]))
+				assert.Equal(t, "1", string(doc["startIndex"]))
+				assert.Equal(t, itemsPerPage, string(doc["itemsPerPage"]))
+			}
+			assertOne := func(query url.Values, itemsPerPage string) {
+				doc := list(t, tc.path, query)
+				assert.Equal(t, "1", string(doc["totalResults"]))
+				assert.Equal(t, "1", string(doc["startIndex"]))
+				assert.Equal(t, itemsPerPage, string(doc["itemsPerPage"]))
+				var resources []map[string]any
+				require.NoError(t, json.Unmarshal(doc["Resources"], &resources))
+				require.Len(t, resources, 1)
+				assert.NotEmpty(t, resources[0]["id"])
+			}
+
+			assertEmpty(url.Values{}, "300")
+			assertEmpty(url.Values{"startIndex": {"1"}, "count": {"100"}}, "100")
+
+			w := request(http.MethodPost, tc.path, tc.body)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+			for _, filter := range tc.noMatch {
+				assertEmpty(url.Values{"filter": {filter}}, "300")
+				assertEmpty(url.Values{"filter": {filter}, "startIndex": {"1"}, "count": {"100"}}, "100")
+			}
+
+			assertOne(url.Values{}, "300")
+			assertOne(url.Values{"filter": {tc.match}}, "300")
+			assertOne(url.Values{"filter": {tc.match}, "startIndex": {"1"}, "count": {"100"}}, "100")
+		})
+	}
 }

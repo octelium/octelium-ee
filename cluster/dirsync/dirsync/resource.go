@@ -160,16 +160,16 @@ type responseUserList struct {
 	Schemas      []string       `json:"schemas,omitempty"`
 	ItemsPerPage int            `json:"itemsPerPage,omitempty"`
 	StartIndex   int            `json:"startIndex,omitempty"`
-	TotalResults int            `json:"totalResults,omitempty"`
-	Resources    []resourceUser `json:"Resources,omitempty"`
+	TotalResults int            `json:"totalResults"`
+	Resources    []resourceUser `json:"Resources"`
 }
 
 type responseGroupList struct {
 	Schemas      []string        `json:"schemas,omitempty"`
 	ItemsPerPage int             `json:"itemsPerPage,omitempty"`
 	StartIndex   int             `json:"startIndex,omitempty"`
-	TotalResults int             `json:"totalResults,omitempty"`
-	Resources    []resourceGroup `json:"Resources,omitempty"`
+	TotalResults int             `json:"totalResults"`
+	Resources    []resourceGroup `json:"Resources"`
 }
 
 type patchRequest struct {
