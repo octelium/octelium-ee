@@ -24,14 +24,19 @@ import (
 	"time"
 
 	"github.com/go-resty/resty/v2"
+	"github.com/gosimple/slug"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
+	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/tests"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/grpcerr"
 	utils_types "github.com/octelium/octelium/pkg/utils/types"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
@@ -658,5 +663,456 @@ func TestSCIMConcurrentUserUpdates(t *testing.T) {
 			assert.True(t, usr.Spec.IsDisabled)
 			assert.True(t, slices.Equal([]string{grpName}, usr.Spec.Groups))
 		}
+	})
+}
+
+func TestSCIMResourceNames(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	coreSrv := admin.NewServer(&admin.Opts{OcteliumC: srv.octeliumC, IsEmbedded: true})
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	postUser := func(userName, email string) *httptest.ResponseRecorder {
+		emails := ""
+		if email != "" {
+			emails = fmt.Sprintf(`,"emails":[{"value":%q,"type":"work","primary":true}]`, email)
+		}
+		return request(http.MethodPost, srv.getUserPrefix(dp),
+			fmt.Sprintf(`{"userName":%q,"active":true%s}`, userName, emails))
+	}
+	postGroup := func(displayName string, memberIDs ...string) *httptest.ResponseRecorder {
+		members := []resourceGroupMember{}
+		for _, id := range memberIDs {
+			members = append(members, resourceGroupMember{Value: id})
+		}
+		body, err := json.Marshal(&resourceGroup{DisplayName: displayName, Members: members})
+		require.NoError(t, err)
+		return request(http.MethodPost, srv.getGroupPrefix(dp), string(body))
+	}
+	patchGroup := func(scimID, op string) *httptest.ResponseRecorder {
+		return request(http.MethodPatch, srv.getGroupPrefix(dp)+"/"+scimID,
+			fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, op))
+	}
+	addMemberOp := func(memberID string) string {
+		return fmt.Sprintf(`{"op":"Add","path":"members","value":[{"value":%q}]}`, memberID)
+	}
+	getUser := func(t *testing.T, scimID string) (*enterprisev1.DirectoryProviderUser, *corev1.User) {
+		t.Helper()
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: link.Status.UserRef.Uid})
+		require.NoError(t, err)
+		return link, usr
+	}
+	getGroup := func(t *testing.T, scimID string) (*enterprisev1.DirectoryProviderGroup, *corev1.Group) {
+		t.Helper()
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		grp, err := srv.octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: link.Status.GroupRef.Uid})
+		require.NoError(t, err)
+		return link, grp
+	}
+	createUser := func(t *testing.T, userName, email string) string {
+		t.Helper()
+		w := postUser(userName, email)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var res resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		assert.Equal(t, userName, res.UserName)
+		return res.ID
+	}
+	createGroup := func(t *testing.T, displayName string, memberIDs ...string) string {
+		t.Helper()
+		w := postGroup(displayName, memberIDs...)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var res resourceGroup
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		assert.Equal(t, displayName, res.DisplayName)
+		return res.ID
+	}
+	createOldGroup := func(t *testing.T, displayName string) string {
+		t.Helper()
+		name := fmt.Sprintf("%s-%s", dp.Status.Id, slug.Make(displayName))
+		require.Greater(t, len(name), 40)
+		require.LessOrEqual(t, len(name), 54)
+		grp, err := srv.octeliumC.CoreC().CreateGroup(t.Context(), &corev1.Group{
+			Metadata: &metav1.Metadata{Name: name, DisplayName: displayName},
+			Spec:     &corev1.Group_Spec{},
+			Status:   &corev1.Group_Status{},
+		})
+		require.NoError(t, err)
+		attrs, err := pbutils.MapToStruct(map[string]any{"displayName": displayName})
+		require.NoError(t, err)
+		link, err := srv.octeliumC.EnterpriseC().CreateDirectoryProviderGroup(t.Context(), &enterprisev1.DirectoryProviderGroup{
+			Metadata: &metav1.Metadata{Name: name},
+			Spec:     &enterprisev1.DirectoryProviderGroup_Spec{},
+			Status: &enterprisev1.DirectoryProviderGroup_Status{
+				DirectoryProviderRef: umetav1.GetObjectReference(dp),
+				GroupRef:             umetav1.GetObjectReference(grp),
+				Attrs:                attrs,
+			},
+		})
+		require.NoError(t, err)
+		return link.Metadata.Uid
+	}
+	assertValidName := func(t *testing.T, name string) {
+		t.Helper()
+		assert.NoError(t, apivalidation.ValidateName(name, 0, 0))
+		assert.True(t, strings.HasPrefix(name, dp.Status.Id+"-"), name)
+	}
+	assertFound := func(t *testing.T, prefix, attr, value, scimID string) {
+		t.Helper()
+		query := url.Values{}
+		query.Set("filter", fmt.Sprintf(`%s eq "%s"`, attr, value))
+		w := request(http.MethodGet, prefix+"?"+query.Encode(), "")
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		var res struct {
+			TotalResults int              `json:"totalResults"`
+			Resources    []resourceCommon `json:"Resources"`
+		}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		assert.Equal(t, 1, res.TotalResults)
+		require.Len(t, res.Resources, 1)
+		assert.Equal(t, scimID, res.Resources[0].ID)
+	}
+
+	t.Run("KeepsValidNames", func(t *testing.T) {
+		for _, tc := range []struct {
+			value, name string
+		}{
+			{"alice", "alice"},
+			{"Bob.Smith@contoso.com", "bob-smithatcontoso-com"},
+			{"_carol_", "carol"},
+			{strings.Repeat("a", 33), strings.Repeat("a", 33)},
+		} {
+			name := fmt.Sprintf("%s-%s", dp.Status.Id, tc.name)
+
+			link, usr := getUser(t, createUser(t, tc.value, ""))
+			assert.Equal(t, name, usr.Metadata.Name)
+			assert.Equal(t, name, link.Metadata.Name)
+
+			grpLink, grp := getGroup(t, createGroup(t, tc.value))
+			assert.Equal(t, name, grp.Metadata.Name)
+			assert.Equal(t, name, grpLink.Metadata.Name)
+		}
+	})
+
+	t.Run("StableNames", func(t *testing.T) {
+		dp := &enterprisev1.DirectoryProvider{Status: &enterprisev1.DirectoryProvider_Status{Id: "abc123"}}
+		for _, tc := range []struct {
+			value, userName, groupName string
+		}{
+			{"john_doe@contoso.com", "abc123-john-doeatconto-a64u5c066t", "abc123-john-doeatcontoso-com-a64u5c066t"},
+			{"christopher.montgomery@subsidiary.example.com", "abc123-christopher-mon-hf8u1lsv5v", "abc123-christopher-montgomery-hf8u1lsv5v"},
+			{"SG - Global Engineering Platform Administrators", "abc123-sg-global-engin-p83nfhlhhs", "abc123-sg-global-engineering-p83nfhlhhs"},
+			{"\U0001F600", "abc123-u123kd1cbr", "abc123-u123kd1cbr"},
+		} {
+			assert.Equal(t, tc.userName, srv.genUserName(&resourceUser{UserName: tc.value}, dp))
+			assert.Equal(t, tc.groupName, srv.genGroupName(&resourceGroup{DisplayName: tc.value}, dp))
+		}
+	})
+
+	t.Run("Users", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, userName, email string
+		}{
+			{"long", "christopher.montgomery@subsidiary.example.com", "christopher.montgomery@subsidiary.example.com"},
+			{"longer", strings.Repeat("long.name.", 30) + "@example.com", ""},
+			{"underscore", "john_doe@contoso.com", "john_doe@contoso.com"},
+			{"underscoreAndHyphen", "a_-_b--c__d@contoso.com", ""},
+			{"entraGuest", "Jane.Doe_gmail.com#EXT#@contoso.onmicrosoft.com", "jane.doe@gmail.com"},
+			{"noLetters", "\U0001F600", ""},
+			{"nonLatin", "\u6771\u4eac\u90fd\u55b6\u696d\u90e8\u6771\u4eac\u90fd\u55b6\u696d\u90e8", ""},
+			{"uuid", "0b2f1a3c-9d1e-4c1b-8f0a-3f3e5d6c7b8a", ""},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				scimID := createUser(t, tc.userName, tc.email)
+				link, usr := getUser(t, scimID)
+				assertValidName(t, usr.Metadata.Name)
+				assertValidName(t, link.Metadata.Name)
+				assert.Equal(t, tc.email, usr.Spec.Email)
+				assert.NoError(t, apivalidation.ValidateName(
+					fmt.Sprintf("%s-%s", usr.Metadata.Name, utilrand.GetRandomStringLowercase(6)), 0, 0))
+				assertFound(t, srv.getUserPrefix(dp), "userName", tc.userName, scimID)
+
+				for _, userName := range []string{tc.userName, strings.ToUpper(tc.userName)} {
+					w := postUser(userName, tc.email)
+					assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+				}
+
+				grpID := createGroup(t, utilrand.GetRandomStringCanonical(8), scimID)
+				_, grp := getGroup(t, grpID)
+				_, usr = getUser(t, scimID)
+				assert.Equal(t, []string{grp.Metadata.Name}, usr.Spec.Groups)
+
+				w := request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID,
+					`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}`)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				_, usr = getUser(t, scimID)
+				assert.True(t, usr.Spec.IsDisabled)
+
+				w = request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID,
+					fmt.Sprintf(`{"userName":%q,"displayName":"Updated","active":true}`, tc.userName))
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				_, nUsr := getUser(t, scimID)
+				assert.Equal(t, usr.Metadata.Name, nUsr.Metadata.Name)
+				assert.Equal(t, "Updated", nUsr.Metadata.DisplayName)
+				assert.False(t, nUsr.Spec.IsDisabled)
+
+				w = request(http.MethodDelete, srv.getUserPrefix(dp)+"/"+scimID, "")
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				_, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
+				assert.True(t, grpcerr.IsNotFound(err))
+
+				createUser(t, tc.userName, tc.email)
+			})
+		}
+	})
+
+	t.Run("SimilarUsers", func(t *testing.T) {
+		names := map[string]struct{}{}
+		for _, userName := range []string{
+			"mary_ann@contoso.com",
+			"mary.ann@contoso.com",
+			"maximiliane.von.hohenstein@contoso.example.com",
+			"maximiliane.von.hohenstein@fabrikam.example.com",
+			"maximiliane_von_hohenstein@contoso.example.com",
+		} {
+			_, usr := getUser(t, createUser(t, userName, ""))
+			names[usr.Metadata.Name] = struct{}{}
+		}
+		assert.Len(t, names, 5)
+	})
+
+	t.Run("LinkExistingUser", func(t *testing.T) {
+		email := "existing.user.with.long.name@contoso.example.com"
+		name := utilrand.GetRandomStringCanonical(8)
+		usr, err := coreSrv.CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: name},
+			Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Email: email},
+		})
+		require.NoError(t, err)
+
+		link, linked := getUser(t, createUser(t, "existing_"+email, email))
+		assertValidName(t, link.Metadata.Name)
+		assert.Equal(t, usr.Metadata.Uid, linked.Metadata.Uid)
+		assert.Equal(t, name, linked.Metadata.Name)
+	})
+
+	t.Run("Groups", func(t *testing.T) {
+		for _, tc := range []struct {
+			name, displayName string
+		}{
+			{"underscore", "Sales_EMEA"},
+			{"from41To54", "SG Global Engineering Platform Readers"},
+			{"over54", "SG - Global Engineering Platform and Infrastructure Administrators (Production)"},
+			{"over100", strings.Repeat("Engineering \u6771\u4eac ", 20)},
+			{"noLetters", "\U0001F600"},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				aliceID := createUser(t, utilrand.GetRandomStringCanonical(8), "")
+				bobID := createUser(t, utilrand.GetRandomStringCanonical(8), "")
+				grpID := createGroup(t, tc.displayName, aliceID)
+				link, grp := getGroup(t, grpID)
+				assertValidName(t, grp.Metadata.Name)
+				assertValidName(t, link.Metadata.Name)
+				assertFound(t, srv.getGroupPrefix(dp), "displayName", tc.displayName, grpID)
+				assert.True(t, strings.HasPrefix(tc.displayName, grp.Metadata.DisplayName))
+
+				_, err := coreSrv.UpdateGroup(t.Context(), grp)
+				assert.NoError(t, err)
+
+				for _, displayName := range []string{tc.displayName, strings.ToUpper(tc.displayName)} {
+					w := postGroup(displayName)
+					assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+				}
+
+				w := patchGroup(grpID, addMemberOp(bobID))
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				for _, id := range []string{aliceID, bobID} {
+					_, usr := getUser(t, id)
+					assert.Equal(t, []string{grp.Metadata.Name}, usr.Spec.Groups)
+				}
+
+				w = patchGroup(grpID, fmt.Sprintf(`{"op":"Remove","path":"members[value eq \"%s\"]"}`, aliceID))
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				_, alice := getUser(t, aliceID)
+				assert.Empty(t, alice.Spec.Groups)
+
+				w = request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				_, bob := getUser(t, bobID)
+				assert.Empty(t, bob.Spec.Groups)
+
+				createGroup(t, tc.displayName)
+			})
+		}
+	})
+
+	t.Run("RequiredAttributes", func(t *testing.T) {
+		for _, value := range []string{"", "  "} {
+			w := postUser(value, "")
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			w = postGroup(value)
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("ConcurrentCreates", func(t *testing.T) {
+		const count = 6
+		codes := make([]int, count)
+		var wg sync.WaitGroup
+		for i := range count {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				codes[i] = postUser("concurrent_user_with_long_name@contoso.example.com", "").Code
+			}()
+		}
+		wg.Wait()
+
+		created := 0
+		for _, code := range codes {
+			if code == http.StatusCreated {
+				created++
+			}
+		}
+		assert.Equal(t, 1, created, "%v", codes)
+	})
+
+	t.Run("ExistingUserLinks", func(t *testing.T) {
+		userName := "Existing.Linked.User@contoso.example.com"
+		name := fmt.Sprintf("%s-%s", dp.Status.Id, slug.Make(userName))
+		require.Greater(t, len(name), 40)
+		usr, err := coreSrv.CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Email: strings.ToLower(userName)},
+		})
+		require.NoError(t, err)
+		attrs, err := pbutils.MapToStruct(map[string]any{"userName": userName})
+		require.NoError(t, err)
+		link, err := srv.octeliumC.EnterpriseC().CreateDirectoryProviderUser(t.Context(), &enterprisev1.DirectoryProviderUser{
+			Metadata: &metav1.Metadata{Name: name},
+			Spec:     &enterprisev1.DirectoryProviderUser_Spec{},
+			Status: &enterprisev1.DirectoryProviderUser_Status{
+				DirectoryProviderRef: umetav1.GetObjectReference(dp),
+				UserRef:              umetav1.GetObjectReference(usr),
+				Attrs:                attrs,
+			},
+		})
+		require.NoError(t, err)
+
+		for _, val := range []string{userName, strings.ToLower(userName)} {
+			w := postUser(val, userName)
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		}
+
+		w := request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+link.Metadata.Uid,
+			`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		nLink, nUsr := getUser(t, link.Metadata.Uid)
+		assert.Equal(t, name, nLink.Metadata.Name)
+		assert.Equal(t, usr.Metadata.Name, nUsr.Metadata.Name)
+		assert.True(t, nUsr.Spec.IsDisabled)
+	})
+
+	t.Run("ExistingGroups", func(t *testing.T) {
+		assertRenamed := func(t *testing.T, grpID, uid, linkName string, memberIDs ...string) {
+			t.Helper()
+			link, grp := getGroup(t, grpID)
+			assertValidName(t, grp.Metadata.Name)
+			assert.Equal(t, uid, grp.Metadata.Uid)
+			assert.Equal(t, linkName, link.Metadata.Name)
+			assert.Equal(t, grp.Metadata.Name, link.Status.GroupRef.Name)
+			for _, id := range memberIDs {
+				_, usr := getUser(t, id)
+				assert.Equal(t, []string{grp.Metadata.Name}, usr.Spec.Groups)
+			}
+		}
+
+		t.Run("Patch", func(t *testing.T) {
+			displayName := "SG Existing Engineering Patch Group"
+			grpID := createOldGroup(t, displayName)
+			link, grp := getGroup(t, grpID)
+			usrID := createUser(t, utilrand.GetRandomStringCanonical(8), "")
+
+			w := postGroup(displayName)
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			w = postGroup(strings.ToLower(displayName))
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+
+			w = patchGroup(grpID, addMemberOp(usrID))
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			assertRenamed(t, grpID, grp.Metadata.Uid, link.Metadata.Name, usrID)
+
+			_, grp = getGroup(t, grpID)
+			w = patchGroup(grpID, `{"op":"Replace","value":{"displayName":"Renamed"}}`)
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			_, nGrp := getGroup(t, grpID)
+			assert.Equal(t, grp.Metadata.Name, nGrp.Metadata.Name)
+			assert.Equal(t, "Renamed", nGrp.Metadata.DisplayName)
+
+			w = postGroup(displayName)
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+
+			w = request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			_, usr := getUser(t, usrID)
+			assert.Empty(t, usr.Spec.Groups)
+			createGroup(t, displayName)
+		})
+
+		t.Run("Put", func(t *testing.T) {
+			displayName := "SG Existing Engineering Replaced Group"
+			createGroup(t, "Short")
+			grpID := createOldGroup(t, displayName)
+			link, grp := getGroup(t, grpID)
+			usrID := createUser(t, utilrand.GetRandomStringCanonical(8), "")
+
+			w := request(http.MethodPut, srv.getGroupPrefix(dp)+"/"+grpID,
+				fmt.Sprintf(`{"displayName":"Short","members":[{"value":%q}]}`, usrID))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assertRenamed(t, grpID, grp.Metadata.Uid, link.Metadata.Name, usrID)
+		})
+
+		t.Run("Concurrent", func(t *testing.T) {
+			grpID := createOldGroup(t, "SG Existing Engineering Busy Group")
+			link, grp := getGroup(t, grpID)
+			usrIDs := make([]string, 8)
+			for i := range usrIDs {
+				usrIDs[i] = createUser(t, utilrand.GetRandomStringCanonical(8), "")
+			}
+
+			codes := make([]int, len(usrIDs))
+			var wg sync.WaitGroup
+			for i, id := range usrIDs {
+				wg.Add(1)
+				go func() {
+					defer wg.Done()
+					codes[i] = patchGroup(grpID, addMemberOp(id)).Code
+				}()
+			}
+			wg.Wait()
+			for _, code := range codes {
+				assert.Equal(t, http.StatusNoContent, code)
+			}
+			assertRenamed(t, grpID, grp.Metadata.Uid, link.Metadata.Name, usrIDs...)
+		})
+
+		t.Run("Delete", func(t *testing.T) {
+			displayName := "SG Existing Engineering Delete Group"
+			grpID := createOldGroup(t, displayName)
+			_, grp := getGroup(t, grpID)
+			w := request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			_, err := srv.octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: grp.Metadata.Uid})
+			assert.True(t, grpcerr.IsNotFound(err))
+			createGroup(t, displayName)
+		})
 	})
 }

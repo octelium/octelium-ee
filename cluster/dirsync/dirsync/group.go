@@ -42,18 +42,25 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		s.setErrorBadRequestWithErr(w, err)
 		return
 	}
+	if strings.TrimSpace(scimGroup.DisplayName) == "" {
+		s.setErrorBadRequestWithErr(w, errors.Errorf("displayName is required"))
+		return
+	}
 
 	zap.L().Debug("got create req", zap.Any("scimGroup", scimGroup), zap.Any("idp", reqCtx.DirectoryProvider))
 
-	{
+	for _, name := range slices.Compact([]string{
+		s.genGroupName(scimGroup, reqCtx.DirectoryProvider),
+		genFullName(scimGroup.DisplayName, reqCtx.DirectoryProvider),
+	}) {
 		_, err := s.octeliumC.EnterpriseC().GetDirectoryProviderGroup(ctx, &rmetav1.GetOptions{
-			Name: s.genGroupName(scimGroup, reqCtx.DirectoryProvider),
+			Name: name,
 		})
 		if err == nil {
 			s.setErrorAlreadyExists(w, err)
 			return
 		}
-		if !grpcerr.IsNotFound(err) {
+		if !grpcerr.IsNotFound(err) && !grpcerr.IsInvalidArg(err) {
 			s.setErrorInternal(w, err)
 			return
 		}
@@ -170,6 +177,12 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
+		s.setErrorInternal(w, err)
+		return
+	}
+
+	dpGroup, group, err = s.renameInvalidGroup(ctx, dpGroup, group, reqCtx.DirectoryProvider)
+	if err != nil {
 		s.setErrorInternal(w, err)
 		return
 	}
@@ -291,7 +304,7 @@ func (s *server) getGroupFromSCIM(i *resourceGroup, dp *enterprisev1.DirectoryPr
 	ret := &corev1.Group{
 		Metadata: &metav1.Metadata{
 			Name:        s.genGroupName(i, dp),
-			DisplayName: i.DisplayName,
+			DisplayName: getGroupDisplayName(i.DisplayName),
 		},
 		Spec:   &corev1.Group_Spec{},
 		Status: &corev1.Group_Status{},
@@ -299,6 +312,16 @@ func (s *server) getGroupFromSCIM(i *resourceGroup, dp *enterprisev1.DirectoryPr
 
 	return ret, nil
 
+}
+
+const maxDisplayNameLen = 100
+
+func getGroupDisplayName(arg string) string {
+	if len(arg) <= maxDisplayNameLen {
+		return arg
+	}
+
+	return strings.ToValidUTF8(arg[:maxDisplayNameLen], "")
 }
 
 func (s *server) toGroupSCIM(i *enterprisev1.DirectoryProviderGroup) (*resourceGroup, error) {
@@ -432,6 +455,12 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 			s.setError(w, 404, "Group not found")
 			return
 		}
+		s.setErrorInternal(w, err)
+		return
+	}
+
+	dpGroup, group, err = s.renameInvalidGroup(ctx, dpGroup, group, reqCtx.DirectoryProvider)
+	if err != nil {
 		s.setErrorInternal(w, err)
 		return
 	}
@@ -836,6 +865,51 @@ func (s *server) getGroupFromDPGroup(ctx context.Context, dpu *enterprisev1.Dire
 	return s.octeliumC.CoreC().GetGroup(ctx, &rmetav1.GetOptions{
 		Uid: dpu.Status.GroupRef.Uid,
 	})
+}
+
+func (s *server) renameInvalidGroup(ctx context.Context,
+	dpGroup *enterprisev1.DirectoryProviderGroup, group *corev1.Group,
+	dp *enterprisev1.DirectoryProvider) (*enterprisev1.DirectoryProviderGroup, *corev1.Group, error) {
+	if isValidName(group.Metadata.Name) {
+		return dpGroup, group, nil
+	}
+
+	s.renameGroupLock.Lock()
+	defer s.renameGroupLock.Unlock()
+
+	dpGroup, err := s.octeliumC.EnterpriseC().GetDirectoryProviderGroup(ctx, &rmetav1.GetOptions{
+		Uid: dpGroup.Metadata.Uid,
+	})
+	if err != nil {
+		return nil, nil, err
+	}
+
+	group, err = s.getGroupFromDPGroup(ctx, dpGroup)
+	if err != nil {
+		return nil, nil, err
+	}
+	if isValidName(group.Metadata.Name) {
+		return dpGroup, group, nil
+	}
+
+	oldName := group.Metadata.Name
+	group.Metadata.Name = genName(strings.TrimPrefix(oldName, dp.Status.Id+"-"), dp, maxNameLen)
+	dpGroup.Status.GroupRef = umetav1.GetObjectReference(group)
+
+	dpGroup, err = s.octeliumC.EnterpriseC().UpdateDirectoryProviderGroup(ctx, dpGroup)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	group, err = s.octeliumC.CoreC().UpdateGroup(ctx, group)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	zap.L().Info("Renamed Group with an invalid name",
+		zap.String("groupUID", group.Metadata.Uid), zap.String("oldName", oldName), zap.String("name", group.Metadata.Name))
+
+	return dpGroup, group, nil
 }
 
 func (s *server) setGroup(ctx context.Context,

@@ -10,6 +10,8 @@ package dirsync
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base32"
 	"encoding/json"
 	"fmt"
 	"hash/crc32"
@@ -40,6 +42,10 @@ import (
 
 const directoryOwnedAnnotation = "octelium.com/directory-provider-owned"
 
+const maxNameLen = 40
+const sessionNameSuffixLen = 7
+const nameTagLen = 10
+
 func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/scim+json")
 	ctx := r.Context()
@@ -51,16 +57,23 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		s.setErrorBadRequestWithErr(w, err)
 		return
 	}
+	if strings.TrimSpace(scimUser.UserName) == "" {
+		s.setErrorBadRequestWithErr(w, errors.Errorf("userName is required"))
+		return
+	}
 
-	{
+	for _, name := range slices.Compact([]string{
+		s.genUserName(scimUser, reqCtx.DirectoryProvider),
+		genFullName(scimUser.UserName, reqCtx.DirectoryProvider),
+	}) {
 		_, err := s.octeliumC.EnterpriseC().GetDirectoryProviderUser(ctx, &rmetav1.GetOptions{
-			Name: s.genUserName(scimUser, reqCtx.DirectoryProvider),
+			Name: name,
 		})
 		if err == nil {
 			s.setErrorAlreadyExists(w, err)
 			return
 		}
-		if !grpcerr.IsNotFound(err) {
+		if !grpcerr.IsNotFound(err) && !grpcerr.IsInvalidArg(err) {
 			s.setErrorInternal(w, err)
 			return
 		}
@@ -1020,9 +1033,35 @@ func (s *server) getDPUserFromPath(r *http.Request) (*enterprisev1.DirectoryProv
 }
 
 func (s *server) genUserName(u *resourceUser, dp *enterprisev1.DirectoryProvider) string {
-	return fmt.Sprintf("%s-%s", dp.Status.Id, slug.Make(u.UserName))
+	return genName(u.UserName, dp, maxNameLen-sessionNameSuffixLen)
 }
 
 func (s *server) genGroupName(u *resourceGroup, dp *enterprisev1.DirectoryProvider) string {
-	return fmt.Sprintf("%s-%s", dp.Status.Id, slug.Make(u.DisplayName))
+	return genName(u.DisplayName, dp, maxNameLen)
+}
+
+func genFullName(arg string, dp *enterprisev1.DirectoryProvider) string {
+	return fmt.Sprintf("%s-%s", dp.Status.Id, slug.Make(arg))
+}
+
+func genName(arg string, dp *enterprisev1.DirectoryProvider, maxLen int) string {
+	name := genFullName(arg, dp)
+	if isValidName(name) {
+		return name
+	}
+
+	sum := sha256.Sum256([]byte(strings.ToLower(arg)))
+	tag := strings.ToLower(base32.HexEncoding.EncodeToString(sum[:]))[:nameTagLen]
+
+	label := slug.Make(strings.ReplaceAll(arg, "_", "-"))
+	label = strings.Trim(label[:min(len(label), max(maxLen-len(dp.Status.Id)-len(tag)-2, 0))], "-")
+	if label == "" {
+		return fmt.Sprintf("%s-%s", dp.Status.Id, tag)
+	}
+
+	return fmt.Sprintf("%s-%s-%s", dp.Status.Id, label, tag)
+}
+
+func isValidName(name string) bool {
+	return apivalidation.ValidateName(name, 0, 0) == nil
 }
