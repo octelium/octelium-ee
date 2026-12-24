@@ -26,10 +26,12 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/gosimple/slug"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
@@ -41,6 +43,7 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -1114,5 +1117,218 @@ func TestSCIMResourceNames(t *testing.T) {
 			assert.True(t, grpcerr.IsNotFound(err))
 			createGroup(t, displayName)
 		})
+	})
+}
+
+type deletedTestClient struct {
+	octeliumc.ClientInterface
+	coreC *deletedTestCoreClient
+}
+
+func (c *deletedTestClient) CoreC() rcorev1.ResourceServiceClient {
+	return c.coreC
+}
+
+type deletedTestCoreClient struct {
+	rcorev1.ResourceServiceClient
+	beforeGetUser    func()
+	afterDeleteGroup func()
+}
+
+func (c *deletedTestCoreClient) GetUser(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*corev1.User, error) {
+	if c.beforeGetUser != nil {
+		c.beforeGetUser()
+	}
+	return c.ResourceServiceClient.GetUser(ctx, in, opts...)
+}
+
+func (c *deletedTestCoreClient) DeleteGroup(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+	ret, err := c.ResourceServiceClient.DeleteGroup(ctx, in, opts...)
+	if err == nil && c.afterDeleteGroup != nil {
+		c.afterDeleteGroup()
+	}
+	return ret, err
+}
+
+func TestSCIMDeletedResources(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	octeliumC := srv.octeliumC
+	coreC := &deletedTestCoreClient{ResourceServiceClient: octeliumC.CoreC()}
+	srv.octeliumC = &deletedTestClient{ClientInterface: octeliumC, coreC: coreC}
+	usrPrefix := srv.getUserPrefix(dp)
+	grpPrefix := srv.getGroupPrefix(dp)
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	patchBody := func(op string) string {
+		return fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, op)
+	}
+	create := func(t *testing.T, prefix, body string) string {
+		t.Helper()
+		w := request(http.MethodPost, prefix, body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var res resourceCommon
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		return res.ID
+	}
+	getUser := func(t *testing.T, scimID string) *corev1.User {
+		t.Helper()
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		usr, err := octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: link.Status.UserRef.Uid})
+		require.NoError(t, err)
+		return usr
+	}
+	getGroup := func(t *testing.T, scimID string) *corev1.Group {
+		t.Helper()
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		grp, err := octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: link.Status.GroupRef.Uid})
+		require.NoError(t, err)
+		return grp
+	}
+	assertNotFound := func(t *testing.T, w *httptest.ResponseRecorder) {
+		t.Helper()
+		assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+		var res responseError
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		assert.Equal(t, "404", res.Status)
+		assert.Equal(t, []string{"urn:ietf:params:scim:api:messages:2.0:Error"}, res.Schemas)
+	}
+
+	for _, kind := range []struct {
+		name       string
+		prefix     string
+		attr       string
+		patchOp    string
+		getCore    func(t *testing.T, scimID string) umetav1.ResourceObjectI
+		deleteCore func(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
+		deleteLink func(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error)
+	}{
+		{
+			name:    "Users",
+			prefix:  usrPrefix,
+			attr:    "userName",
+			patchOp: `{"op":"Replace","path":"active","value":"False"}`,
+			getCore: func(t *testing.T, scimID string) umetav1.ResourceObjectI {
+				return getUser(t, scimID)
+			},
+			deleteCore: octeliumC.CoreC().DeleteUser,
+			deleteLink: octeliumC.EnterpriseC().DeleteDirectoryProviderUser,
+		},
+		{
+			name:    "Groups",
+			prefix:  grpPrefix,
+			attr:    "displayName",
+			patchOp: `{"op":"Replace","value":{"displayName":"Changed"}}`,
+			getCore: func(t *testing.T, scimID string) umetav1.ResourceObjectI {
+				return getGroup(t, scimID)
+			},
+			deleteCore: octeliumC.CoreC().DeleteGroup,
+			deleteLink: octeliumC.EnterpriseC().DeleteDirectoryProviderGroup,
+		},
+	} {
+		t.Run(kind.name, func(t *testing.T) {
+			value := utilrand.GetRandomStringCanonical(8)
+			body := fmt.Sprintf(`{%q:%q}`, kind.attr, value)
+			scimID := create(t, kind.prefix, body)
+			path := kind.prefix + "/" + scimID
+			old := kind.getCore(t, scimID).GetMetadata()
+
+			_, err := kind.deleteCore(t.Context(), &rmetav1.DeleteOptions{Uid: old.Uid})
+			require.NoError(t, err)
+			assertNotFound(t, request(http.MethodPut, path, body))
+			assertNotFound(t, request(http.MethodPatch, path, patchBody(kind.patchOp)))
+
+			_, err = kind.deleteLink(t.Context(), &rmetav1.DeleteOptions{Uid: scimID})
+			require.NoError(t, err)
+			assertNotFound(t, request(http.MethodGet, path, ""))
+			assertNotFound(t, request(http.MethodPut, path, body))
+			w := request(http.MethodPatch, path, patchBody(kind.patchOp))
+			assertNotFound(t, w)
+			assert.NotContains(t, w.Body.String(), "User not found")
+			w = request(http.MethodDelete, path, "")
+			assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+			newID := create(t, kind.prefix, body)
+			assert.NotEqual(t, scimID, newID)
+			cur := kind.getCore(t, newID).GetMetadata()
+			assert.Equal(t, old.Name, cur.Name)
+			assert.NotEqual(t, old.Uid, cur.Uid)
+			assertNotFound(t, request(http.MethodGet, path, ""))
+			w = request(http.MethodGet, kind.prefix+"/"+newID, "")
+			assert.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			w = request(http.MethodPost, kind.prefix, body)
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+		})
+	}
+
+	t.Run("Members", func(t *testing.T) {
+		usrBody := `{"userName":"deleted.member@example.com"}`
+		usrID := create(t, usrPrefix, usrBody)
+		grpID := create(t, grpPrefix, fmt.Sprintf(`{"displayName":"Deleted Members","members":[{"value":%q}]}`, usrID))
+		grpName := getGroup(t, grpID).Metadata.Name
+		usr := getUser(t, usrID)
+		require.Equal(t, []string{grpName}, usr.Spec.Groups)
+		_, err := octeliumC.CoreC().DeleteUser(t.Context(), &rmetav1.DeleteOptions{Uid: usr.Metadata.Uid})
+		require.NoError(t, err)
+		_, err = octeliumC.EnterpriseC().DeleteDirectoryProviderUser(t.Context(), &rmetav1.DeleteOptions{Uid: usrID})
+		require.NoError(t, err)
+
+		addMember := func(memberID string) *httptest.ResponseRecorder {
+			return request(http.MethodPatch, grpPrefix+"/"+grpID,
+				patchBody(fmt.Sprintf(`{"op":"Add","path":"members","value":[{"value":%q}]}`, memberID)))
+		}
+		assertNotFound(t, addMember(usrID))
+		newID := create(t, usrPrefix, usrBody)
+		assert.Empty(t, getUser(t, newID).Spec.Groups)
+		w := addMember(newID)
+		assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.Equal(t, []string{grpName}, getUser(t, newID).Spec.Groups)
+	})
+
+	t.Run("LinkRemovedDuringUserDelete", func(t *testing.T) {
+		email := "deleted.linked@example.com"
+		_, err := octeliumC.CoreC().CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Email: email},
+			Status:   &corev1.User_Status{},
+		})
+		require.NoError(t, err)
+		scimID := create(t, usrPrefix, fmt.Sprintf(`{"userName":%q,"emails":[{"value":%q,"primary":true}]}`, email, email))
+		usr := getUser(t, scimID)
+
+		isRemoved := false
+		coreC.beforeGetUser = func() {
+			coreC.beforeGetUser = nil
+			_, err := octeliumC.CoreC().DeleteUser(t.Context(), &rmetav1.DeleteOptions{Uid: usr.Metadata.Uid})
+			assert.NoError(t, err)
+			_, err = octeliumC.EnterpriseC().DeleteDirectoryProviderUser(t.Context(), &rmetav1.DeleteOptions{Uid: scimID})
+			assert.NoError(t, err)
+			isRemoved = true
+		}
+		w := request(http.MethodDelete, usrPrefix+"/"+scimID, "")
+		assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.True(t, isRemoved)
+	})
+
+	t.Run("LinkRemovedDuringGroupDelete", func(t *testing.T) {
+		scimID := create(t, grpPrefix, `{"displayName":"Deleted During Delete"}`)
+
+		isRemoved := false
+		coreC.afterDeleteGroup = func() {
+			coreC.afterDeleteGroup = nil
+			_, err := octeliumC.EnterpriseC().DeleteDirectoryProviderGroup(t.Context(), &rmetav1.DeleteOptions{Uid: scimID})
+			assert.NoError(t, err)
+			isRemoved = true
+		}
+		w := request(http.MethodDelete, grpPrefix+"/"+scimID, "")
+		assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.True(t, isRemoved)
 	})
 }

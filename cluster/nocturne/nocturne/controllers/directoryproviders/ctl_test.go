@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"testing"
+	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
@@ -22,11 +23,14 @@ import (
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
+	"github.com/octelium/octelium/cluster/common/watchers"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestDirectoryDeletionCleansOnlyOwnedProviderLinks(t *testing.T) {
@@ -119,4 +123,171 @@ func TestDirectoryCleanupListFailuresAreReturned(t *testing.T) {
 			assert.Equal(t, 1, resources.groupCalls)
 		}
 	}
+}
+
+type linkDeleteTestClient struct {
+	octeliumc.ClientInterface
+	resources *linkDeleteTestResources
+}
+
+func (c *linkDeleteTestClient) EnterpriseC() renterprisev1.ResourceServiceClient { return c.resources }
+
+type linkDeleteTestResources struct {
+	renterprisev1.ResourceServiceClient
+	err error
+}
+
+func (c *linkDeleteTestResources) DeleteDirectoryProviderUser(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.ResourceServiceClient.DeleteDirectoryProviderUser(ctx, in, opts...)
+}
+
+func (c *linkDeleteTestResources) DeleteDirectoryProviderGroup(ctx context.Context, in *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.ResourceServiceClient.DeleteDirectoryProviderGroup(ctx, in, opts...)
+}
+
+func TestDirectoryLinksOfDeletedResources(t *testing.T) {
+	tst, err := tests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+	client := tst.C.OcteliumC
+	providers := []*metav1.ObjectReference{{Uid: vutils.UUIDv4()}, {Uid: vutils.UUIDv4()}}
+
+	createUser := func(t *testing.T, name string) *corev1.User {
+		t.Helper()
+		usr, err := client.CoreC().CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: name}, Spec: &corev1.User_Spec{Type: corev1.User_Spec_HUMAN}, Status: &corev1.User_Status{},
+		})
+		require.NoError(t, err)
+		for i, ref := range providers {
+			_, err = client.EnterpriseC().CreateDirectoryProviderUser(t.Context(), &enterprisev1.DirectoryProviderUser{
+				Metadata: &metav1.Metadata{Name: fmt.Sprintf("%s-%d", name, i)}, Spec: &enterprisev1.DirectoryProviderUser_Spec{},
+				Status: &enterprisev1.DirectoryProviderUser_Status{DirectoryProviderRef: ref, UserRef: umetav1.GetObjectReference(usr)},
+			})
+			require.NoError(t, err)
+		}
+		return usr
+	}
+	createGroup := func(t *testing.T, name string) *corev1.Group {
+		t.Helper()
+		grp, err := client.CoreC().CreateGroup(t.Context(), &corev1.Group{
+			Metadata: &metav1.Metadata{Name: name}, Spec: &corev1.Group_Spec{}, Status: &corev1.Group_Status{},
+		})
+		require.NoError(t, err)
+		for i, ref := range providers {
+			_, err = client.EnterpriseC().CreateDirectoryProviderGroup(t.Context(), &enterprisev1.DirectoryProviderGroup{
+				Metadata: &metav1.Metadata{Name: fmt.Sprintf("%s-%d", name, i)}, Spec: &enterprisev1.DirectoryProviderGroup_Spec{},
+				Status: &enterprisev1.DirectoryProviderGroup_Status{DirectoryProviderRef: ref, GroupRef: umetav1.GetObjectReference(grp)},
+			})
+			require.NoError(t, err)
+		}
+		return grp
+	}
+	getUserLinks := func(t *testing.T, usr *corev1.User) int {
+		t.Helper()
+		links, err := client.EnterpriseC().ListDirectoryProviderUser(t.Context(), &rmetav1.ListOptions{})
+		require.NoError(t, err)
+		count := 0
+		for _, link := range links.Items {
+			if link.Status.UserRef.Uid == usr.Metadata.Uid {
+				count++
+			}
+		}
+		return count
+	}
+	getGroupLinks := func(t *testing.T, grp *corev1.Group) int {
+		t.Helper()
+		links, err := client.EnterpriseC().ListDirectoryProviderGroup(t.Context(), &rmetav1.ListOptions{})
+		require.NoError(t, err)
+		count := 0
+		for _, link := range links.Items {
+			if link.Status.GroupRef.Uid == grp.Metadata.Uid {
+				count++
+			}
+		}
+		return count
+	}
+	deleteCore := func(t *testing.T, usr *corev1.User, grp *corev1.Group) {
+		t.Helper()
+		_, err := client.CoreC().DeleteUser(t.Context(), &rmetav1.DeleteOptions{Uid: usr.Metadata.Uid})
+		require.NoError(t, err)
+		_, err = client.CoreC().DeleteGroup(t.Context(), &rmetav1.DeleteOptions{Uid: grp.Metadata.Uid})
+		require.NoError(t, err)
+	}
+
+	keptUsr := createUser(t, "kept-user")
+	keptGrp := createGroup(t, "kept-group")
+
+	t.Run("Controller", func(t *testing.T) {
+		ctl, err := NewController(t.Context(), client)
+		require.NoError(t, err)
+		usr := createUser(t, "deleted-user")
+		grp := createGroup(t, "deleted-group")
+		deleteCore(t, usr, grp)
+		for range 2 {
+			require.NoError(t, ctl.OnUserDelete(t.Context(), usr))
+			require.NoError(t, ctl.OnGroupDelete(t.Context(), grp))
+			assert.Equal(t, 0, getUserLinks(t, usr))
+			assert.Equal(t, 0, getGroupLinks(t, grp))
+		}
+	})
+
+	t.Run("Errors", func(t *testing.T) {
+		resources := &linkDeleteTestResources{ResourceServiceClient: client.EnterpriseC()}
+		ctl, err := NewController(t.Context(), &linkDeleteTestClient{ClientInterface: client, resources: resources})
+		require.NoError(t, err)
+		usr := createUser(t, "errors-user")
+		grp := createGroup(t, "errors-group")
+		deleteCore(t, usr, grp)
+
+		resources.err = status.Error(codes.Unavailable, "unavailable")
+		assert.ErrorIs(t, ctl.OnUserDelete(t.Context(), usr), resources.err)
+		assert.ErrorIs(t, ctl.OnGroupDelete(t.Context(), grp), resources.err)
+		resources.err = status.Error(codes.NotFound, "not found")
+		assert.NoError(t, ctl.OnUserDelete(t.Context(), usr))
+		assert.NoError(t, ctl.OnGroupDelete(t.Context(), grp))
+		assert.Equal(t, 2, getUserLinks(t, usr))
+		assert.Equal(t, 2, getGroupLinks(t, grp))
+
+		resources.err = nil
+		assert.NoError(t, ctl.OnUserDelete(t.Context(), usr))
+		assert.NoError(t, ctl.OnGroupDelete(t.Context(), grp))
+		assert.Equal(t, 0, getUserLinks(t, usr))
+		assert.Equal(t, 0, getGroupLinks(t, grp))
+
+		failure := errors.New("directory list unavailable")
+		ctl, err = NewController(t.Context(), &cleanupListTestClient{resources: &cleanupListTestResources{usersErr: failure, groupsErr: failure}})
+		require.NoError(t, err)
+		assert.ErrorIs(t, ctl.OnUserDelete(t.Context(), usr), failure)
+		assert.ErrorIs(t, ctl.OnGroupDelete(t.Context(), grp), failure)
+	})
+
+	t.Run("Watcher", func(t *testing.T) {
+		ctl, err := NewController(t.Context(), client)
+		require.NoError(t, err)
+		watcher := watchers.NewCoreV1(client)
+		require.NoError(t, watcher.User(t.Context(), nil, nil, nil, ctl.OnUserDelete))
+		require.NoError(t, watcher.Group(t.Context(), nil, nil, nil, ctl.OnGroupDelete))
+		time.Sleep(1 * time.Second)
+
+		usr := createUser(t, "watched-user")
+		grp := createGroup(t, "watched-group")
+		usr.Metadata.DisplayName = "Watched"
+		usr, err = client.CoreC().UpdateUser(t.Context(), usr)
+		require.NoError(t, err)
+		assert.Equal(t, 2, getUserLinks(t, usr))
+		assert.Equal(t, 2, getGroupLinks(t, grp))
+		deleteCore(t, usr, grp)
+		assert.Eventually(t, func() bool {
+			return getUserLinks(t, usr) == 0 && getGroupLinks(t, grp) == 0
+		}, 10*time.Second, 50*time.Millisecond)
+	})
+
+	assert.Equal(t, 2, getUserLinks(t, keptUsr))
+	assert.Equal(t, 2, getGroupLinks(t, keptGrp))
 }

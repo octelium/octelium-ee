@@ -12,6 +12,7 @@ import (
 	"context"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
@@ -89,6 +90,48 @@ func (c *Controller) OnDelete(ctx context.Context, itm *enterprisev1.DirectoryPr
 			if !grpcerr.IsNotFound(err) {
 				zap.L().Warn("Could not delete the directoryProvider User", zap.Error(err))
 			}
+		}
+	}
+
+	return nil
+}
+
+func (c *Controller) OnUserDelete(ctx context.Context, usr *corev1.User) error {
+	userList, err := c.octeliumC.EnterpriseC().ListDirectoryProviderUser(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("status.userRef.uid", usr.Metadata.Uid),
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, itm := range userList.Items {
+		if _, err := c.octeliumC.EnterpriseC().DeleteDirectoryProviderUser(ctx, &rmetav1.DeleteOptions{
+			Uid: itm.Metadata.Uid,
+		}); err != nil && !grpcerr.IsNotFound(err) {
+			return err
+		}
+	}
+
+	return nil
+}
+
+func (c *Controller) OnGroupDelete(ctx context.Context, grp *corev1.Group) error {
+	grpList, err := c.octeliumC.EnterpriseC().ListDirectoryProviderGroup(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("status.groupRef.uid", grp.Metadata.Uid),
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	for _, itm := range grpList.Items {
+		if _, err := c.octeliumC.EnterpriseC().DeleteDirectoryProviderGroup(ctx, &rmetav1.DeleteOptions{
+			Uid: itm.Metadata.Uid,
+		}); err != nil && !grpcerr.IsNotFound(err) {
+			return err
 		}
 	}
 

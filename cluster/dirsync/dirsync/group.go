@@ -156,7 +156,7 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	dpGroup, err := s.getDPGroupFromPath(r)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			s.setErrorBadRequestWithErr(w, err)
+			s.setErrorNotFound(w, err)
 			return
 		}
 
@@ -173,7 +173,7 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 	group, err := s.getGroupFromDPGroup(ctx, dpGroup)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			s.setErrorBadRequestWithErr(w, err)
+			s.setErrorNotFound(w, err)
 			return
 		}
 
@@ -275,7 +275,7 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	_, err = s.octeliumC.EnterpriseC().DeleteDirectoryProviderGroup(ctx, &rmetav1.DeleteOptions{
 		Uid: dpGroup.Metadata.Uid,
 	})
-	if err != nil {
+	if err != nil && !grpcerr.IsNotFound(err) {
 		s.setErrorInternal(w, err)
 		return
 	}
@@ -352,7 +352,7 @@ func (s *server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 	dpGroup, err := s.getDPGroupFromPath(r)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			s.setErrorBadRequestWithErr(w, err)
+			s.setErrorNotFound(w, err)
 			return
 		}
 		s.setErrorInternal(w, err)
@@ -442,7 +442,7 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	dpGroup, err := s.getDPGroupFromPath(r)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			s.setError(w, 404, "User not found")
+			s.setError(w, 404, "Group not found")
 			return
 		}
 		s.setErrorInternal(w, err)

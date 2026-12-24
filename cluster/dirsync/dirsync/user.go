@@ -216,7 +216,7 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	usr, err := s.getUserFromDPUser(ctx, dpUsr)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
-			s.setErrorBadRequestWithErr(w, err)
+			s.setErrorNotFound(w, err)
 			return
 		}
 
@@ -281,7 +281,7 @@ func (s *server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	_, err = s.octeliumC.EnterpriseC().DeleteDirectoryProviderUser(ctx, &rmetav1.DeleteOptions{
 		Uid: dpUsr.Metadata.Uid,
 	})
-	if err != nil {
+	if err != nil && !grpcerr.IsNotFound(err) {
 		s.setErrorInternal(w, err)
 		return
 	}

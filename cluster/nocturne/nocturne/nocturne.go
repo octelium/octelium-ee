@@ -147,6 +147,12 @@ func runDefaultRegionControllers(ctx context.Context, octeliumC octeliumc.Client
 			dpCtl.OnAdd, dpCtl.OnUpdate, dpCtl.OnDelete); err != nil {
 			return err
 		}
+		if err := cWatcher.User(ctx, nil, nil, nil, dpCtl.OnUserDelete); err != nil {
+			return err
+		}
+		if err := cWatcher.Group(ctx, nil, nil, nil, dpCtl.OnGroupDelete); err != nil {
+			return err
+		}
 	}
 
 	var reqCtl *requests.Controller
