@@ -194,12 +194,7 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coreSrv := admin.NewServer(&admin.Opts{
-		OcteliumC:  s.octeliumC,
-		IsEmbedded: true,
-	})
-
-	usr, err = coreSrv.UpdateUser(ctx, usr)
+	usr, err = s.updateUser(ctx, usr)
 	if err != nil {
 		s.setErrorFromAPI(w, err)
 		return
@@ -590,12 +585,7 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coreSrv := admin.NewServer(&admin.Opts{
-		OcteliumC:  s.octeliumC,
-		IsEmbedded: true,
-	})
-
-	usr, err = coreSrv.UpdateUser(ctx, usr)
+	usr, err = s.updateUser(ctx, usr)
 	if err != nil {
 		s.setErrorFromAPI(w, err)
 		return
@@ -773,6 +763,40 @@ func (s *server) getUserFromDPUser(ctx context.Context, dpu *enterprisev1.Direct
 	return s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{
 		Uid: dpu.Status.UserRef.Uid,
 	})
+}
+
+func (s *server) updateUser(ctx context.Context, usr *corev1.User) (*corev1.User, error) {
+	coreSrv := admin.NewServer(&admin.Opts{
+		OcteliumC:  s.octeliumC,
+		IsEmbedded: true,
+	})
+
+	ret, err := coreSrv.UpdateUser(ctx, usr)
+	if err == nil || !grpcerr.IsInvalidArg(err) {
+		return ret, err
+	}
+
+	groups := make([]string, 0, len(usr.Spec.Groups))
+	for _, name := range usr.Spec.Groups {
+		if _, err := s.octeliumC.CoreC().GetGroup(ctx, &rmetav1.GetOptions{Name: name}); err != nil {
+			if grpcerr.IsNotFound(err) {
+				continue
+			}
+			return nil, err
+		}
+		groups = append(groups, name)
+	}
+
+	if len(groups) == len(usr.Spec.Groups) {
+		return nil, err
+	}
+
+	zap.L().Warn("Removing deleted Groups from User",
+		zap.String("userUID", usr.Metadata.Uid), zap.Strings("groups", usr.Spec.Groups), zap.Strings("existingGroups", groups))
+
+	usr.Spec.Groups = groups
+
+	return coreSrv.UpdateUser(ctx, usr)
 }
 
 func getName(arg string) string {

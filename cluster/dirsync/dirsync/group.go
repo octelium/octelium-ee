@@ -21,7 +21,6 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
-	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
@@ -236,6 +235,18 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 
 		w.WriteHeader(http.StatusNoContent)
 		return
+	}
+
+	group, err := s.getGroupFromDPGroup(ctx, dpGroup)
+	if err != nil && !grpcerr.IsNotFound(err) {
+		s.setErrorInternal(w, err)
+		return
+	}
+	if err == nil {
+		if err := s.removeGroupFromAllUsers(ctx, group); err != nil {
+			s.setErrorInternal(w, err)
+			return
+		}
 	}
 
 	_, err = s.octeliumC.CoreC().DeleteGroup(ctx, &rmetav1.DeleteOptions{
@@ -724,14 +735,8 @@ func (s *server) addGroupToUser(ctx context.Context, userUID string, grp *corev1
 
 	zap.L().Debug("Adding Group to User", zap.Any("group", grp), zap.Any("user", usr))
 
-	coreSrv := admin.NewServer(&admin.Opts{
-		OcteliumC:  s.octeliumC,
-		IsEmbedded: true,
-	})
-
 	usr.Spec.Groups = append(usr.Spec.Groups, grp.Metadata.Name)
-	usr, err = coreSrv.UpdateUser(ctx, usr)
-	if err != nil {
+	if _, err := s.updateUser(ctx, usr); err != nil {
 		return err
 	}
 
@@ -763,16 +768,62 @@ func (s *server) removeGroupFromUser(ctx context.Context, userUID string, grp *c
 		return itm == grp.Metadata.Name
 	})
 
-	coreSrv := admin.NewServer(&admin.Opts{
-		OcteliumC:  s.octeliumC,
-		IsEmbedded: true,
-	})
-
-	if _, err := coreSrv.UpdateUser(ctx, usr); err != nil {
+	if _, err := s.updateUser(ctx, usr); err != nil {
 		return err
 	}
 
 	return nil
+}
+
+func (s *server) removeGroupFromAllUsers(ctx context.Context, grp *corev1.Group) error {
+	usrList, err := s.octeliumC.CoreC().ListUser(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldIncludesValStr("spec.groups", grp.Metadata.Name),
+		},
+	})
+	if err != nil {
+		return err
+	}
+
+	var retErr error
+	for _, usr := range usrList.Items {
+		if err := s.removeGroupNameFromUser(ctx, usr, grp.Metadata.Name); err != nil && !grpcerr.IsNotFound(err) {
+			zap.L().Warn("Could not remove Group from User",
+				zap.String("userUID", usr.Metadata.Uid), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
+			retErr = err
+		}
+	}
+
+	return retErr
+}
+
+const maxRemoveGroupAttempts = 5
+
+func (s *server) removeGroupNameFromUser(ctx context.Context, usr *corev1.User, name string) error {
+	uid := usr.Metadata.Uid
+
+	for attempt := 1; ; attempt++ {
+		if !ucorev1.ToUser(usr).HasGroupName(name) {
+			return nil
+		}
+
+		usr.Spec.Groups = slices.DeleteFunc(usr.Spec.Groups, func(itm string) bool {
+			return itm == name
+		})
+
+		_, err := s.octeliumC.CoreC().UpdateUser(ctx, usr)
+		if err == nil {
+			return nil
+		}
+		if !grpcerr.IsResourceChanged(err) || attempt >= maxRemoveGroupAttempts {
+			return err
+		}
+
+		usr, err = s.octeliumC.CoreC().GetUser(ctx, &rmetav1.GetOptions{Uid: uid})
+		if err != nil {
+			return err
+		}
+	}
 }
 
 func (s *server) getGroupFromDPGroup(ctx context.Context, dpu *enterprisev1.DirectoryProviderGroup) (*corev1.Group, error) {

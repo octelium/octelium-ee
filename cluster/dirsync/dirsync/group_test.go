@@ -23,13 +23,16 @@ import (
 	"testing/iotest"
 
 	"github.com/gorilla/mux"
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/middlewares"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	utils_types "github.com/octelium/octelium/pkg/utils/types"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
@@ -37,6 +40,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/zap"
 	"golang.org/x/exp/slices"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 )
 
 func TestGroup(t *testing.T) {
@@ -754,5 +760,284 @@ func TestSCIMGroupMembershipReplace(t *testing.T) {
 			require.Len(t, res.Resources, 1)
 			assert.Equal(t, scimGrp.ID, res.Resources[0].ID)
 		}
+	})
+}
+
+type groupTestClient struct {
+	octeliumc.ClientInterface
+	coreC *groupTestCoreClient
+}
+
+func (c *groupTestClient) CoreC() rcorev1.ResourceServiceClient {
+	return c.coreC
+}
+
+type groupTestCoreClient struct {
+	rcorev1.ResourceServiceClient
+	beforeUpdateUser func(usr *corev1.User) error
+	beforeGetGroup   func(req *rmetav1.GetOptions) error
+}
+
+func (c *groupTestCoreClient) UpdateUser(ctx context.Context, in *corev1.User, opts ...grpc.CallOption) (*corev1.User, error) {
+	if c.beforeUpdateUser != nil {
+		if err := c.beforeUpdateUser(in); err != nil {
+			return nil, err
+		}
+	}
+	return c.ResourceServiceClient.UpdateUser(ctx, in, opts...)
+}
+
+func (c *groupTestCoreClient) GetGroup(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*corev1.Group, error) {
+	if c.beforeGetGroup != nil {
+		if err := c.beforeGetGroup(in); err != nil {
+			return nil, err
+		}
+	}
+	return c.ResourceServiceClient.GetGroup(ctx, in, opts...)
+}
+
+func TestSCIMGroupDeleteMembership(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	octeliumC := srv.octeliumC
+	coreC := &groupTestCoreClient{ResourceServiceClient: octeliumC.CoreC()}
+	srv.octeliumC = &groupTestClient{ClientInterface: octeliumC, coreC: coreC}
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	getUser := func(t *testing.T, uid string) *corev1.User {
+		t.Helper()
+		usr, err := octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: uid})
+		require.NoError(t, err)
+		return usr
+	}
+	createUser := func(t *testing.T) (string, string) {
+		t.Helper()
+		name := utilrand.GetRandomStringCanonical(8)
+		w := request(http.MethodPost, srv.getUserPrefix(dp), fmt.Sprintf(`{"externalId":%q,"userName":%q,"active":true}`, name, name))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimUsr.ID})
+		require.NoError(t, err)
+		return scimUsr.ID, link.Status.UserRef.Uid
+	}
+	createGroup := func(t *testing.T, displayName string, memberIDs ...string) (string, *corev1.Group) {
+		t.Helper()
+		members := []resourceGroupMember{}
+		for _, id := range memberIDs {
+			members = append(members, resourceGroupMember{Value: id})
+		}
+		body, err := json.Marshal(&resourceGroup{DisplayName: displayName, Members: members})
+		require.NoError(t, err)
+		w := request(http.MethodPost, srv.getGroupPrefix(dp), string(body))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimGrp resourceGroup
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimGrp))
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimGrp.ID})
+		require.NoError(t, err)
+		grp, err := octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: link.Status.GroupRef.Uid})
+		require.NoError(t, err)
+		return scimGrp.ID, grp
+	}
+	deleteCoreGroup := func(t *testing.T, grp *corev1.Group) {
+		t.Helper()
+		_, err := octeliumC.CoreC().DeleteGroup(t.Context(), &rmetav1.DeleteOptions{Uid: grp.Metadata.Uid})
+		require.NoError(t, err)
+	}
+	assertGroupExists := func(t *testing.T, scimID string, grp *corev1.Group, exists bool) {
+		t.Helper()
+		_, err := octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: grp.Metadata.Uid})
+		assert.Equal(t, exists, err == nil)
+		assert.Equal(t, !exists, grpcerr.IsNotFound(err))
+		_, err = octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		assert.Equal(t, exists, err == nil)
+		assert.Equal(t, !exists, grpcerr.IsNotFound(err))
+	}
+	disable := func(t *testing.T, scimID, usrUID string) {
+		t.Helper()
+		w := request(http.MethodPatch, srv.getUserPrefix(dp)+"/"+scimID,
+			`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[{"op":"Replace","path":"active","value":"False"}]}`)
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.True(t, getUser(t, usrUID).Spec.IsDisabled)
+	}
+
+	t.Run("RemovesGroupFromUsers", func(t *testing.T) {
+		aliceID, aliceUID := createUser(t)
+		bobID, bobUID := createUser(t)
+		grpID, grp := createGroup(t, "Delete Members", aliceID, bobID)
+		_, kept := createGroup(t, "Kept Members", aliceID)
+
+		manual, err := octeliumC.CoreC().CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec: &corev1.User_Spec{
+				Type:   corev1.User_Spec_WORKLOAD,
+				Groups: []string{kept.Metadata.Name, grp.Metadata.Name},
+				Authorization: &corev1.User_Spec_Authorization{
+					Policies: []string{"deleted-policy"},
+				},
+			},
+			Status: &corev1.User_Status{},
+		})
+		require.NoError(t, err)
+		expected := pbutils.Clone(manual.Spec).(*corev1.User_Spec)
+		expected.Groups = []string{kept.Metadata.Name}
+
+		w := request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.Empty(t, w.Body.String())
+		assertGroupExists(t, grpID, grp, false)
+
+		assert.Equal(t, []string{kept.Metadata.Name}, getUser(t, aliceUID).Spec.Groups)
+		assert.Empty(t, getUser(t, bobUID).Spec.Groups)
+		assert.True(t, pbutils.IsEqual(expected, getUser(t, manual.Metadata.Uid).Spec))
+
+		disable(t, aliceID, aliceUID)
+		disable(t, bobID, bobUID)
+		assert.Equal(t, []string{kept.Metadata.Name}, getUser(t, aliceUID).Spec.Groups)
+
+		w = request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+		assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+		_, recreated := createGroup(t, "Delete Members", bobID)
+		assert.Equal(t, grp.Metadata.Name, recreated.Metadata.Name)
+		assert.NotContains(t, getUser(t, aliceUID).Spec.Groups, grp.Metadata.Name)
+		assert.Contains(t, getUser(t, bobUID).Spec.Groups, grp.Metadata.Name)
+	})
+
+	t.Run("CoreGroupAlreadyDeleted", func(t *testing.T) {
+		grpID, grp := createGroup(t, "Already Deleted")
+		deleteCoreGroup(t, grp)
+		w := request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assertGroupExists(t, grpID, grp, false)
+	})
+
+	t.Run("RepairsUsersWithDeletedGroups", func(t *testing.T) {
+		for _, tc := range []struct {
+			name   string
+			update func(t *testing.T, usrID, usrUID, grpID string)
+		}{
+			{"PatchUser", func(t *testing.T, usrID, usrUID, grpID string) {
+				disable(t, usrID, usrUID)
+			}},
+			{"PutUser", func(t *testing.T, usrID, usrUID, grpID string) {
+				w := request(http.MethodPut, srv.getUserPrefix(dp)+"/"+usrID, `{"userName":"repaired","active":false}`)
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				assert.True(t, getUser(t, usrUID).Spec.IsDisabled)
+			}},
+			{"AddMember", func(t *testing.T, usrID, usrUID, grpID string) {
+				w := request(http.MethodPatch, srv.getGroupPrefix(dp)+"/"+grpID,
+					fmt.Sprintf(`{"Operations":[{"op":"Add","path":"members","value":[{"value":%q}]}]}`, usrID))
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			}},
+			{"DeleteAnotherGroup", func(t *testing.T, usrID, usrUID, grpID string) {
+				otherID, other := createGroup(t, utilrand.GetRandomStringCanonical(8))
+				usr := getUser(t, usrUID)
+				usr.Spec.Groups = append(usr.Spec.Groups, other.Metadata.Name)
+				_, err := octeliumC.CoreC().UpdateUser(t.Context(), usr)
+				require.NoError(t, err)
+				w := request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+otherID, "")
+				require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+				assert.NotContains(t, getUser(t, usrUID).Spec.Groups, other.Metadata.Name)
+				disable(t, usrID, usrUID)
+			}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				usrID, usrUID := createUser(t)
+				_, deleted := createGroup(t, utilrand.GetRandomStringCanonical(8), usrID)
+				grpID, grp := createGroup(t, utilrand.GetRandomStringCanonical(8), usrID)
+				deleteCoreGroup(t, deleted)
+				require.Equal(t, []string{deleted.Metadata.Name, grp.Metadata.Name}, getUser(t, usrUID).Spec.Groups)
+				if tc.name == "AddMember" {
+					grpID, grp = createGroup(t, utilrand.GetRandomStringCanonical(8))
+				}
+
+				tc.update(t, usrID, usrUID, grpID)
+
+				assert.NotContains(t, getUser(t, usrUID).Spec.Groups, deleted.Metadata.Name)
+				assert.Contains(t, getUser(t, usrUID).Spec.Groups, grp.Metadata.Name)
+			})
+		}
+	})
+
+	t.Run("KeepsGroupWhenUsersCannotBeUpdated", func(t *testing.T) {
+		aliceID, aliceUID := createUser(t)
+		bobID, bobUID := createUser(t)
+		grpID, grp := createGroup(t, "Retry Delete", aliceID, bobID)
+
+		coreC.beforeUpdateUser = func(usr *corev1.User) error {
+			if usr.Metadata.Uid == aliceUID {
+				return status.Error(codes.Unavailable, "unavailable")
+			}
+			return nil
+		}
+		w := request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+		coreC.beforeUpdateUser = nil
+		assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assertGroupExists(t, grpID, grp, true)
+		assert.Contains(t, getUser(t, aliceUID).Spec.Groups, grp.Metadata.Name)
+
+		w = request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assertGroupExists(t, grpID, grp, false)
+		assert.Empty(t, getUser(t, aliceUID).Spec.Groups)
+		assert.Empty(t, getUser(t, bobUID).Spec.Groups)
+	})
+
+	t.Run("KeepsConcurrentUserChanges", func(t *testing.T) {
+		usrID, usrUID := createUser(t)
+		grpID, grp := createGroup(t, "Concurrent Delete", usrID)
+		_, added := createGroup(t, "Concurrent Added")
+
+		changes := 0
+		coreC.beforeUpdateUser = func(*corev1.User) error {
+			if changes++; changes > 1 {
+				return nil
+			}
+			usr := getUser(t, usrUID)
+			usr.Spec.IsDisabled = true
+			usr.Spec.Groups = append(usr.Spec.Groups, added.Metadata.Name)
+			_, err := octeliumC.CoreC().UpdateUser(t.Context(), usr)
+			return err
+		}
+		w := request(http.MethodDelete, srv.getGroupPrefix(dp)+"/"+grpID, "")
+		coreC.beforeUpdateUser = nil
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assert.Equal(t, 2, changes)
+		assertGroupExists(t, grpID, grp, false)
+		assert.True(t, getUser(t, usrUID).Spec.IsDisabled)
+		assert.Equal(t, []string{added.Metadata.Name}, getUser(t, usrUID).Spec.Groups)
+	})
+
+	t.Run("KeepsGroupsOnOtherErrors", func(t *testing.T) {
+		usrID, usrUID := createUser(t)
+		_, first := createGroup(t, "Errors First", usrID)
+		_, second := createGroup(t, "Errors Second", usrID)
+		groups := []string{first.Metadata.Name, second.Metadata.Name}
+		path := srv.getUserPrefix(dp) + "/" + usrID
+
+		w := request(http.MethodPatch, path, `{"Operations":[{"op":"Replace","path":"emails[type eq \"work\"].value","value":"invalid"}]}`)
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assert.Equal(t, groups, getUser(t, usrUID).Spec.Groups)
+
+		deleteCoreGroup(t, first)
+		coreC.beforeGetGroup = func(req *rmetav1.GetOptions) error {
+			if req.Name == second.Metadata.Name {
+				return status.Error(codes.Unavailable, "unavailable")
+			}
+			return nil
+		}
+		w = request(http.MethodPatch, path, `{"Operations":[{"op":"Replace","path":"active","value":false}]}`)
+		coreC.beforeGetGroup = nil
+		assert.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+		assert.Equal(t, groups, getUser(t, usrUID).Spec.Groups)
+
+		disable(t, usrID, usrUID)
+		assert.Equal(t, []string{second.Metadata.Name}, getUser(t, usrUID).Spec.Groups)
 	})
 }
