@@ -6,8 +6,8 @@ require (
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/pkg v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/cluster/common v0.0.0-20261224015814-266a97efef25
-	github.com/octelium/octelium/pkg v0.0.0-20261224015814-266a97efef25
+	github.com/octelium/octelium/cluster/common v0.0.0-20261225030116-95dbc0bd591e
+	github.com/octelium/octelium/pkg v0.0.0-20261225030116-95dbc0bd591e
 	github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awss3exporter v0.165.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/exporter/azuredataexplorerexporter v0.165.0
 	github.com/open-telemetry/opentelemetry-collector-contrib/exporter/azuremonitorexporter v0.165.0
@@ -342,8 +342,8 @@ require (
 	github.com/mohae/deepcopy v0.0.0-20170929034955-c48cc78d4826 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/mwitkow/go-conntrack v0.0.0-20190716064945-2f068394615f // indirect
-	github.com/octelium/octelium/cluster/apiserver v0.0.0-20261224015814-266a97efef25 // indirect
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261224015814-266a97efef25 // indirect
+	github.com/octelium/octelium/cluster/apiserver v0.0.0-20261225030116-95dbc0bd591e // indirect
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261225030116-95dbc0bd591e // indirect
 	github.com/open-policy-agent/opa v1.22.2 // indirect
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/basicauth v0.165.0 // indirect
 	github.com/open-telemetry/opentelemetry-collector-contrib/extension/internal/credentialsfile v0.165.0 // indirect
