@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"regexp"
 	"strings"
+	"time"
 
 	"slices"
 
@@ -135,10 +136,10 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, member := range scimGroup.Members {
-		if err := s.addGroupToUser(ctx, member.Value, group, reqCtx.DirectoryProvider); err != nil {
-			zap.L().Warn("Could not addGroupToUser", zap.Error(err))
-		}
+	members, err := s.addGroupToMembers(ctx, scimGroup.Members, group, reqCtx.DirectoryProvider)
+	if err != nil {
+		zap.L().Warn("Created a Group without some of its members",
+			zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
 	}
 
 	res, err := s.toGroupSCIM(dpGroup)
@@ -146,6 +147,7 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		s.setErrorInternal(w, err)
 		return
 	}
+	res.Members = members
 	resBytes, err := json.Marshal(res)
 	if err != nil {
 		s.setErrorInternal(w, err)
@@ -211,11 +213,7 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	for _, member := range scimGroup.Members {
-		if err := s.addGroupToUser(ctx, member.Value, group, reqCtx.DirectoryProvider); err != nil {
-			zap.L().Warn("Could not addGroupToUser", zap.Error(err))
-		}
-	}
+	members, memberErr := s.addGroupToMembers(ctx, scimGroup.Members, group, reqCtx.DirectoryProvider)
 
 	if scimGroup.Members != nil {
 		memberUIDs := make([]string, 0, len(scimGroup.Members))
@@ -224,8 +222,15 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := s.removeGroupFromNonMembers(ctx, memberUIDs, group, reqCtx.DirectoryProvider); err != nil {
-			zap.L().Warn("Could not remove Group from former members", zap.Error(err))
+			zap.L().Warn("Could not remove Group from former members",
+				zap.String("groupUID", group.Metadata.Uid), zap.Error(err))
+			memberErr = err
 		}
+	}
+
+	if memberErr != nil {
+		s.setErrorInternal(w, memberErr)
+		return
 	}
 
 	res, err := s.toGroupSCIM(dpGroup)
@@ -233,6 +238,7 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		s.setErrorInternal(w, err)
 		return
 	}
+	res.Members = members
 	resBytes, err := json.Marshal(res)
 	if err != nil {
 		s.setErrorInternal(w, err)
@@ -356,6 +362,9 @@ func (s *server) toGroupSCIM(i *enterprisev1.DirectoryProviderGroup) (*resourceG
 
 func (s *server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/scim+json")
+	ctx := r.Context()
+	reqCtx := middlewares.GetCtxRequestContext(ctx)
+
 	dpGroup, err := s.getDPGroupFromPath(r)
 	if err != nil {
 		if grpcerr.IsNotFound(err) {
@@ -371,6 +380,13 @@ func (s *server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 		s.setErrorInternal(w, err)
 		return
 	}
+
+	if isMembersExcluded(r) {
+		res.Members = nil
+	} else {
+		s.setCurrentGroupMembers(ctx, res, dpGroup, reqCtx.DirectoryProvider)
+	}
+
 	resBytes, err := json.Marshal(res)
 	if err != nil {
 		s.setErrorInternal(w, err)
@@ -378,6 +394,123 @@ func (s *server) handleGetGroup(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Write(resBytes)
+}
+
+func isMembersExcluded(r *http.Request) bool {
+	for _, itm := range strings.Split(r.URL.Query().Get("excludedAttributes"), ",") {
+		if strings.EqualFold(getPatchPath(itm, groupSchemaPrefix), "members") {
+			return true
+		}
+	}
+
+	return false
+}
+
+const groupMembersTimeout = 10 * time.Second
+
+func (s *server) setCurrentGroupMembers(ctx context.Context, scimGroup *resourceGroup,
+	dpGroup *enterprisev1.DirectoryProviderGroup, dp *enterprisev1.DirectoryProvider) {
+	ctx, cancel := context.WithTimeout(ctx, groupMembersTimeout)
+	defer cancel()
+
+	members, err := s.getCurrentGroupMembers(ctx, scimGroup.Members, dpGroup, dp)
+	if err != nil {
+		zap.L().Warn("Could not get the current members of a Group. Returning the last members set by its directory",
+			zap.String("groupUID", dpGroup.Status.GetGroupRef().GetUid()), zap.Error(err))
+		return
+	}
+
+	scimGroup.Members = members
+}
+
+func (s *server) getCurrentGroupMembers(ctx context.Context, lastMembers []resourceGroupMember,
+	dpGroup *enterprisev1.DirectoryProviderGroup, dp *enterprisev1.DirectoryProvider) ([]resourceGroupMember, error) {
+	usrList, err := s.octeliumC.CoreC().ListUser(ctx, &rmetav1.ListOptions{
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldIncludesValStr("spec.groups", dpGroup.Status.GetGroupRef().GetName()),
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	links, err := s.listUserLinks(ctx, usrList.Items, dp)
+	if err != nil {
+		return nil, err
+	}
+
+	lastMembersMap := make(map[string]resourceGroupMember)
+	for _, member := range lastMembers {
+		lastMembersMap[member.Value] = member
+	}
+
+	ret := make([]resourceGroupMember, 0, len(usrList.Items))
+	for _, usr := range usrList.Items {
+		usrLinks := links[usr.Metadata.Uid]
+		for _, link := range usrLinks {
+			if member, ok := lastMembersMap[link.Metadata.Uid]; ok {
+				ret = append(ret, member)
+			} else if len(usrLinks) == 1 {
+				ret = append(ret, resourceGroupMember{Value: link.Metadata.Uid})
+			}
+		}
+	}
+
+	return ret, nil
+}
+
+const maxUserLinkLookups = 100
+const userLinksPerPage = 500
+
+func (s *server) listUserLinks(ctx context.Context, usrs []*corev1.User,
+	dp *enterprisev1.DirectoryProvider) (map[string][]*enterprisev1.DirectoryProviderUser, error) {
+	ret := make(map[string][]*enterprisev1.DirectoryProviderUser)
+
+	if len(usrs) <= maxUserLinkLookups {
+		for _, usr := range usrs {
+			links, err := s.octeliumC.EnterpriseC().ListDirectoryProviderUser(ctx, &rmetav1.ListOptions{
+				Filters: []*rmetav1.ListOptions_Filter{
+					urscsrv.FilterFieldEQValStr("status.userRef.uid", usr.Metadata.Uid),
+					urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			ret[usr.Metadata.Uid] = links.Items
+		}
+
+		return ret, nil
+	}
+
+	for _, usr := range usrs {
+		ret[usr.Metadata.Uid] = nil
+	}
+
+	for page := uint32(0); ; page++ {
+		links, err := s.octeliumC.EnterpriseC().ListDirectoryProviderUser(ctx, &rmetav1.ListOptions{
+			Filters: []*rmetav1.ListOptions_Filter{
+				urscsrv.FilterFieldEQValStr("status.directoryProviderRef.uid", dp.Metadata.Uid),
+			},
+			Paginate:     true,
+			ItemsPerPage: userLinksPerPage,
+			Page:         page,
+		})
+		if err != nil {
+			return nil, err
+		}
+
+		for _, link := range links.Items {
+			uid := link.Status.GetUserRef().GetUid()
+			if _, ok := ret[uid]; ok {
+				ret[uid] = append(ret[uid], link)
+			}
+		}
+
+		if !links.GetListResponseMeta().GetHasMore() {
+			return ret, nil
+		}
+	}
 }
 
 func (s *server) handleListGroup(w http.ResponseWriter, r *http.Request) {
@@ -423,11 +556,15 @@ func (s *server) handleListGroup(w http.ResponseWriter, r *http.Request) {
 		Resources:    []resourceGroup{},
 	}
 
+	excludeMembers := isMembersExcluded(r)
 	for _, itm := range grpList.Items {
 		scimGroup, err := s.toGroupSCIM(itm)
 		if err != nil {
 			s.setErrorInternal(w, err)
 			return
+		}
+		if excludeMembers {
+			scimGroup.Members = nil
 		}
 		res.Resources = append(res.Resources, *scimGroup)
 	}
@@ -769,6 +906,26 @@ func getPatchMemberValues(value any) ([]string, error) {
 	}
 
 	return ret, nil
+}
+
+func (s *server) addGroupToMembers(ctx context.Context, members []resourceGroupMember,
+	grp *corev1.Group, dp *enterprisev1.DirectoryProvider) ([]resourceGroupMember, error) {
+	var retErr error
+
+	ret := make([]resourceGroupMember, 0, len(members))
+	for _, member := range members {
+		if err := s.addGroupToUser(ctx, member.Value, grp, dp); err != nil {
+			zap.L().Warn("Could not add Group to User",
+				zap.String("memberUID", member.Value), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
+			if !grpcerr.IsNotFound(err) && !grpcerr.IsInvalidArg(err) {
+				retErr = err
+			}
+			continue
+		}
+		ret = append(ret, member)
+	}
+
+	return ret, retErr
 }
 
 func (s *server) removeGroupFromNonMembers(ctx context.Context,
