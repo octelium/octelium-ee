@@ -1814,3 +1814,171 @@ func TestSCIMUserPatchOperations(t *testing.T) {
 		assert.False(t, getUser(t, otherID).Spec.IsDisabled)
 	})
 }
+
+func TestSCIMUserLenientTypes(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	getLink := func(t *testing.T, scimID string) *enterprisev1.DirectoryProviderUser {
+		t.Helper()
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		return link
+	}
+	getUser := func(t *testing.T, scimID string) *corev1.User {
+		t.Helper()
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: getLink(t, scimID).Status.UserRef.Uid})
+		require.NoError(t, err)
+		return usr
+	}
+	getAttrs := func(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		ret := make(map[string]any)
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ret), w.Body.String())
+		return ret
+	}
+	create := func(t *testing.T, body string) string {
+		t.Helper()
+		w := request(http.MethodPost, srv.getUserPrefix(dp), body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		return getAttrs(t, w)["id"].(string)
+	}
+	newName := func() string {
+		return utilrand.GetRandomStringCanonical(8)
+	}
+
+	t.Run("OneLoginEnterprise", func(t *testing.T) {
+		name := newName()
+		bodyFor := func(email, lastName string) string {
+			return fmt.Sprintf(`{"schemas":["urn:scim:schemas:core:1.0","urn:scim:schemas:extension:enterprise:1.0"],"userName":%q,"name":{"familyName":%q,"givenName":"Jane","formatted":"Jane Doe"},"emails":{"value":%q,"type":"work","primary":true},"title":"Engineer","urn:scim:schemas:extension:enterprise:1.0":{"department":"IT","manager":{"managerId":"1","displayName":"John Roe"}}}`,
+				name, lastName, email)
+		}
+		assertUser := func(t *testing.T, w *httptest.ResponseRecorder, email, lastName string) string {
+			t.Helper()
+			scimID := getAttrs(t, w)["id"].(string)
+			for _, w := range []*httptest.ResponseRecorder{w, request(http.MethodGet, srv.getUserPrefix(dp)+"/"+scimID, "")} {
+				assert.Equal(t, []any{
+					map[string]any{"value": email, "type": "work", "primary": true},
+				}, getAttrs(t, w)["emails"])
+			}
+			usr := getUser(t, scimID)
+			assert.Equal(t, email, usr.Spec.Email)
+			assert.Equal(t, lastName, usr.Spec.Info.LastName)
+			assert.False(t, usr.Spec.IsDisabled)
+			return scimID
+		}
+
+		w := request(http.MethodPost, srv.getUserPrefix(dp), bodyFor(name+"@example.com", "Doe"))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		scimID := assertUser(t, w, name+"@example.com", "Doe")
+
+		w = request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID, bodyFor(name+"-new@example.com", "Smith"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assert.Equal(t, scimID, assertUser(t, w, name+"-new@example.com", "Smith"))
+	})
+
+	t.Run("SameAsStrict", func(t *testing.T) {
+		email, photo := newName()+"@example.com", "https://example.com/avatar.png"
+		strictTrue := `{"userName":%q,"active":true,"emails":[{"value":"` + email + `","type":"work","primary":true}],"photos":[{"value":"` + photo + `","primary":true}]}`
+		strictFalse := `{"userName":%q,"active":false,"emails":[{"value":"` + email + `","type":"work"}],"photos":[{"value":"` + photo + `"}]}`
+
+		name := newName()
+		scimID := create(t, fmt.Sprintf(`{"userName":%q}`, name))
+		put := func(t *testing.T, body string) (map[string]any, *corev1.User_Spec, string) {
+			t.Helper()
+			w := request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID, fmt.Sprintf(body, name))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			usr := getUser(t, scimID)
+			return getAttrs(t, w), usr.Spec, usr.Metadata.PicURL
+		}
+
+		for _, tc := range []struct {
+			name, strict, body string
+		}{
+			{"True", strictTrue, `{"userName":%q,"active":"True","emails":[{"value":"` + email + `","type":"work","primary":"True"}],"photos":[{"value":"` + photo + `","primary":"True"}]}`},
+			{"LowerTrue", strictTrue, `{"userName":%q,"active":"true","emails":[{"value":"` + email + `","type":"work","primary":"true"}],"photos":[{"value":"` + photo + `","primary":"true"}]}`},
+			{"False", strictFalse, `{"userName":%q,"active":"False","emails":[{"value":"` + email + `","type":"work","primary":"False"}],"photos":[{"value":"` + photo + `","primary":"False"}]}`},
+			{"UpperFalse", strictFalse, `{"userName":%q,"ACTIVE":"FALSE","EMAILS":[{"VALUE":"` + email + `","TYPE":"work","PRIMARY":"FALSE"}],"photos":[{"value":"` + photo + `","PRIMARY":"FALSE"}]}`},
+			{"Object", strictTrue, `{"userName":%q,"active":true,"emails":{"value":"` + email + `","type":"work","primary":"true"},"photos":[{"value":"` + photo + `","primary":true}]}`},
+			{"NullPrimary", strictFalse, `{"userName":%q,"active":false,"emails":{"value":"` + email + `","type":"work","primary":null},"photos":[{"value":"` + photo + `","primary":null}]}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				attrs, spec, picURL := put(t, tc.strict)
+				put(t, `{"userName":%q}`)
+				curAttrs, curSpec, curPicURL := put(t, tc.body)
+				assert.Equal(t, attrs, curAttrs)
+				assert.True(t, proto.Equal(spec, curSpec))
+				assert.Equal(t, picURL, curPicURL)
+				assert.Equal(t, tc.strict == strictFalse, curSpec.IsDisabled)
+				assert.Equal(t, tc.strict == strictTrue, curSpec.Email == email)
+				assert.Equal(t, tc.strict == strictTrue, curPicURL == photo)
+			})
+		}
+	})
+
+	t.Run("CreateDisabled", func(t *testing.T) {
+		scimID := create(t, fmt.Sprintf(`{"userName":%q,"active":"False"}`, newName()))
+		assert.True(t, getUser(t, scimID).Spec.IsDisabled)
+		assert.Equal(t, false, getLink(t, scimID).Status.Attrs.AsMap()["active"])
+	})
+
+	t.Run("NullActive", func(t *testing.T) {
+		scimID := create(t, fmt.Sprintf(`{"userName":%q,"active":null}`, newName()))
+		assert.False(t, getUser(t, scimID).Spec.IsDisabled)
+		assert.NotContains(t, getLink(t, scimID).Status.Attrs.AsMap(), "active")
+	})
+
+	t.Run("Invalid", func(t *testing.T) {
+		name := newName()
+		scimID := create(t, fmt.Sprintf(`{"userName":%q,"active":true,"emails":[{"value":"%s@example.com","primary":true}]}`, name, name))
+		link, usr := getLink(t, scimID), getUser(t, scimID)
+
+		for _, attr := range []string{
+			`"active":""`,
+			`"active":"yes"`,
+			`"active":"1"`,
+			`"active":1`,
+			`"active":[true]`,
+			`"active":{"value":true}`,
+			`"emails":"user@example.com"`,
+			`"emails":["user@example.com"]`,
+			`"emails":[null]`,
+			`"emails":{"value":1}`,
+			`"emails":{"value":"user@example.com","primary":"yes"}`,
+			`"emails":[{"value":"user@example.com","primary":1}]`,
+			`"photos":{"value":"https://example.com/avatar.png"}`,
+			`"photos":[{"value":"https://example.com/avatar.png","primary":""}]`,
+		} {
+			w := request(http.MethodPost, srv.getUserPrefix(dp), fmt.Sprintf(`{"userName":%q,%s}`, newName(), attr))
+			assert.Equal(t, http.StatusBadRequest, w.Code, attr)
+			w = request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID, fmt.Sprintf(`{"userName":%q,%s}`, name, attr))
+			assert.Equal(t, http.StatusBadRequest, w.Code, attr)
+		}
+
+		assert.Equal(t, link.Metadata.ResourceVersion, getLink(t, scimID).Metadata.ResourceVersion)
+		assert.Equal(t, usr.Metadata.ResourceVersion, getUser(t, scimID).Metadata.ResourceVersion)
+	})
+
+	t.Run("GroupMembersObject", func(t *testing.T) {
+		scimIDs := []string{
+			create(t, fmt.Sprintf(`{"userName":%q}`, newName())),
+			create(t, fmt.Sprintf(`{"userName":%q}`, newName())),
+		}
+		name := newName()
+		w := request(http.MethodPost, srv.getGroupPrefix(dp),
+			fmt.Sprintf(`{"displayName":%q,"members":[{"value":%q},{"value":%q}]}`, name, scimIDs[0], scimIDs[1]))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+		w = request(http.MethodPut, srv.getGroupPrefix(dp)+"/"+getAttrs(t, w)["id"].(string),
+			fmt.Sprintf(`{"displayName":%q,"members":{"value":%q}}`, name, scimIDs[0]))
+		assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		for _, scimID := range scimIDs {
+			assert.Len(t, getUser(t, scimID).Spec.Groups, 1)
+		}
+	})
+}

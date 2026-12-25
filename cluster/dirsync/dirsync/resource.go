@@ -8,6 +8,13 @@
 
 package dirsync
 
+import (
+	"bytes"
+	"encoding/json"
+
+	"github.com/pkg/errors"
+)
+
 type resourceCommon struct {
 	ID         string       `json:"id,omitempty"`
 	ExternalID string       `json:"externalId,omitempty"`
@@ -25,9 +32,9 @@ type resourceMeta struct {
 
 type resourceUser struct {
 	resourceCommon
-	Name     resourceUserName     `json:"name,omitempty"`
-	UserName string               `json:"userName,omitempty"`
-	Emails   []*resourceUserEmail `json:"emails,omitempty"`
+	Name     resourceUserName   `json:"name,omitempty"`
+	UserName string             `json:"userName,omitempty"`
+	Emails   resourceUserEmails `json:"emails,omitempty"`
 	// Password    string               `json:"password,omitempty"`
 	Active      *bool                 `json:"active,omitempty"`
 	DisplayName string               `json:"displayName,omitempty"`
@@ -36,10 +43,63 @@ type resourceUser struct {
 	Photos      []*resourceUserPhoto `json:"photos,omitempty"`
 }
 
+func (u *resourceUser) UnmarshalJSON(b []byte) error {
+	type user resourceUser
+	req := &struct {
+		*user
+		Active *resourceBool `json:"active"`
+	}{
+		user:   (*user)(u),
+		Active: (*resourceBool)(u.Active),
+	}
+	if err := json.Unmarshal(b, req); err != nil {
+		return err
+	}
+	u.Active = (*bool)(req.Active)
+
+	return nil
+}
+
+type resourceBool bool
+
+func (r *resourceBool) UnmarshalJSON(b []byte) error {
+	var value any
+	if err := json.Unmarshal(b, &value); err != nil {
+		return err
+	}
+	if value == nil {
+		return nil
+	}
+
+	val, ok := getPatchBool(value)
+	if !ok {
+		return errors.Errorf("Invalid boolean")
+	}
+	*r = resourceBool(val)
+
+	return nil
+}
+
 type resourceUserName struct {
 	Formatted  string `json:"formatted,omitempty"`
 	GivenName  string `json:"givenName,omitempty"`
 	FamilyName string `json:"familyName,omitempty"`
+}
+
+type resourceUserEmails []*resourceUserEmail
+
+func (r *resourceUserEmails) UnmarshalJSON(b []byte) error {
+	if !bytes.HasPrefix(b, []byte("{")) {
+		return json.Unmarshal(b, (*[]*resourceUserEmail)(r))
+	}
+
+	email := &resourceUserEmail{}
+	if err := json.Unmarshal(b, email); err != nil {
+		return err
+	}
+	*r = resourceUserEmails{email}
+
+	return nil
 }
 
 type resourceUserEmail struct {
@@ -49,10 +109,44 @@ type resourceUserEmail struct {
 	Display string `json:"display,omitempty"`
 }
 
+func (r *resourceUserEmail) UnmarshalJSON(b []byte) error {
+	type email resourceUserEmail
+	req := &struct {
+		*email
+		Primary resourceBool `json:"primary"`
+	}{
+		email:   (*email)(r),
+		Primary: resourceBool(r.Primary),
+	}
+	if err := json.Unmarshal(b, req); err != nil {
+		return err
+	}
+	r.Primary = bool(req.Primary)
+
+	return nil
+}
+
 type resourceUserPhoto struct {
 	Primary bool   `json:"primary,omitempty"`
 	Value   string `json:"value,omitempty"`
 	Type    string `json:"type,omitempty"`
+}
+
+func (r *resourceUserPhoto) UnmarshalJSON(b []byte) error {
+	type photo resourceUserPhoto
+	req := &struct {
+		*photo
+		Primary resourceBool `json:"primary"`
+	}{
+		photo:   (*photo)(r),
+		Primary: resourceBool(r.Primary),
+	}
+	if err := json.Unmarshal(b, req); err != nil {
+		return err
+	}
+	r.Primary = bool(req.Primary)
+
+	return nil
 }
 
 type resourceGroup struct {
