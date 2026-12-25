@@ -1982,3 +1982,185 @@ func TestSCIMUserLenientTypes(t *testing.T) {
 		}
 	})
 }
+
+func TestSCIMUserDisableWithRejectedProfile(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	getAttrs := func(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+		t.Helper()
+		ret := make(map[string]any)
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &ret), w.Body.String())
+		return ret
+	}
+	getLink := func(t *testing.T, scimID string) *enterprisev1.DirectoryProviderUser {
+		t.Helper()
+		link, err := srv.octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimID})
+		require.NoError(t, err)
+		return link
+	}
+	getUser := func(t *testing.T, scimID string) *corev1.User {
+		t.Helper()
+		usr, err := srv.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: getLink(t, scimID).Status.UserRef.Uid})
+		require.NoError(t, err)
+		return usr
+	}
+	bodyFor := func(userName, email, displayName, givenName, active string) string {
+		if active != "" {
+			active = fmt.Sprintf(`,"active":%s`, active)
+		}
+		return fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:User"],"externalId":%q,"userName":%q,"displayName":%q,"name":{"givenName":%q,"familyName":"Doe"},"emails":[{"value":%q,"type":"work","primary":true}]%s}`,
+			userName, userName, displayName, givenName, email, active)
+	}
+	create := func(t *testing.T) (string, string) {
+		t.Helper()
+		name := utilrand.GetRandomStringCanonical(8)
+		w := request(http.MethodPost, srv.getUserPrefix(dp), bodyFor(name, name+"@example.com", "Before", "Jane", "true"))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		scimID := getAttrs(t, w)["id"].(string)
+
+		w = request(http.MethodPost, srv.getGroupPrefix(dp), fmt.Sprintf(`{"displayName":%q,"members":[{"value":%q}]}`,
+			utilrand.GetRandomStringCanonical(8), scimID))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+
+		usr := getUser(t, scimID)
+		require.Len(t, usr.Spec.Groups, 1)
+		usr.Spec.Attrs = pbutils.MapToStructMust(map[string]any{"team": "platform"})
+		usr.Spec.Session = &corev1.User_Spec_Session{MaxPerUser: 3}
+		_, err := srv.coreSrv.UpdateUser(t.Context(), usr)
+		require.NoError(t, err)
+		return scimID, name
+	}
+	assertUnchanged := func(t *testing.T, scimID string, usr *corev1.User, link *enterprisev1.DirectoryProviderUser) {
+		t.Helper()
+		assert.True(t, proto.Equal(usr, getUser(t, scimID)))
+		assert.True(t, proto.Equal(link, getLink(t, scimID)))
+	}
+	assertDisabled := func(t *testing.T, scimID string, usr *corev1.User, link *enterprisev1.DirectoryProviderUser) {
+		t.Helper()
+		curUsr := getUser(t, scimID)
+		assert.True(t, curUsr.Spec.IsDisabled)
+		spec := pbutils.Clone(usr.Spec).(*corev1.User_Spec)
+		spec.IsDisabled = true
+		assert.True(t, proto.Equal(spec, curUsr.Spec))
+		assert.Equal(t, usr.Metadata.DisplayName, curUsr.Metadata.DisplayName)
+		attrs := link.Status.Attrs.AsMap()
+		attrs["active"] = false
+		assert.Equal(t, attrs, getLink(t, scimID).Status.Attrs.AsMap())
+	}
+
+	_, otherName := create(t)
+	otherEmail := otherName + "@example.com"
+
+	for _, tc := range []struct {
+		name, email, displayName, givenName string
+	}{
+		{"EmailInUse", otherEmail, "After", "John"},
+		{"InvalidEmail", "invalid", "After", "John"},
+		{"NonASCIIEmail", "j\u00f6hn@example.com", "After", "John"},
+		{"LongGivenName", "", "After", strings.Repeat("a", 300)},
+		{"LongDisplayName", "", strings.Repeat("a", 2000), "John"},
+		{"EmailInUseAndLongGivenName", otherEmail, "After", strings.Repeat("a", 300)},
+	} {
+		t.Run("Put/"+tc.name, func(t *testing.T) {
+			scimID, name := create(t)
+			path := srv.getUserPrefix(dp) + "/" + scimID
+			email := tc.email
+			if email == "" {
+				email = name + "-new@example.com"
+			}
+			usr, link := getUser(t, scimID), getLink(t, scimID)
+
+			for _, active := range []string{"true", `"True"`, "null", ""} {
+				w := request(http.MethodPut, path, bodyFor(name, email, tc.displayName, tc.givenName, active))
+				require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+				assertUnchanged(t, scimID, usr, link)
+			}
+
+			for _, active := range []string{"false", `"False"`} {
+				w := request(http.MethodPut, path, bodyFor(name, email, tc.displayName, tc.givenName, active))
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				assertDisabled(t, scimID, usr, link)
+				attrs := getAttrs(t, w)
+				assert.Equal(t, scimID, attrs["id"])
+				assert.Equal(t, false, attrs["active"])
+				assert.Equal(t, "Before", attrs["displayName"])
+				assert.Equal(t, getAttrs(t, request(http.MethodGet, path, "")), attrs)
+			}
+
+			w := request(http.MethodPut, path, bodyFor(name, email, tc.displayName, tc.givenName, "true"))
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.True(t, getUser(t, scimID).Spec.IsDisabled)
+
+			w = request(http.MethodPut, path, bodyFor(name, name+"-new@example.com", "After", "John", "true"))
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			curUsr := getUser(t, scimID)
+			assert.False(t, curUsr.Spec.IsDisabled)
+			assert.Equal(t, name+"-new@example.com", curUsr.Spec.Email)
+			assert.Equal(t, "After", curUsr.Metadata.DisplayName)
+			assert.Equal(t, "John", curUsr.Spec.Info.FirstName)
+			assert.Equal(t, usr.Spec.Groups, curUsr.Spec.Groups)
+		})
+	}
+
+	t.Run("Patch", func(t *testing.T) {
+		givenNameOp := fmt.Sprintf(`{"op":"replace","path":"name.givenName","value":%q}`, strings.Repeat("a", 300))
+		emailOp := fmt.Sprintf(`{"op":"replace","path":"emails[type eq \"work\"].value","value":%q}`, otherEmail)
+		for _, ops := range []string{givenNameOp, emailOp + "," + givenNameOp} {
+			scimID, _ := create(t)
+			path := srv.getUserPrefix(dp) + "/" + scimID
+			usr, link := getUser(t, scimID), getLink(t, scimID)
+
+			w := request(http.MethodPatch, path, fmt.Sprintf(`{"Operations":[%s]}`, ops))
+			require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assertUnchanged(t, scimID, usr, link)
+
+			for range 2 {
+				w = request(http.MethodPatch, path, fmt.Sprintf(`{"Operations":[%s,{"op":"replace","path":"active","value":false}]}`, ops))
+				require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+				assertDisabled(t, scimID, usr, link)
+				assert.Equal(t, false, getAttrs(t, w)["active"])
+			}
+		}
+	})
+
+	t.Run("AcceptedProfile", func(t *testing.T) {
+		scimID, name := create(t)
+		w := request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID, bodyFor(name, name+"-new@example.com", "After", "John", "false"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		usr := getUser(t, scimID)
+		assert.True(t, usr.Spec.IsDisabled)
+		assert.Equal(t, name+"-new@example.com", usr.Spec.Email)
+		assert.Equal(t, "After", usr.Metadata.DisplayName)
+	})
+
+	t.Run("NoStoredAttrs", func(t *testing.T) {
+		scimID, name := create(t)
+		usr, link := getUser(t, scimID), getLink(t, scimID)
+		link.Status.Attrs = nil
+		link, err := srv.octeliumC.EnterpriseC().UpdateDirectoryProviderUser(t.Context(), link)
+		require.NoError(t, err)
+
+		w := request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID, bodyFor(name, "invalid", "After", "John", "false"))
+		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+		assertDisabled(t, scimID, usr, link)
+	})
+
+	t.Run("RejectedUser", func(t *testing.T) {
+		scimID, name := create(t)
+		usr := getUser(t, scimID)
+		usr.Spec.Type = corev1.User_Spec_TYPE_UNKNOWN
+		usr, err := srv.octeliumC.CoreC().UpdateUser(t.Context(), usr)
+		require.NoError(t, err)
+		link := getLink(t, scimID)
+
+		w := request(http.MethodPut, srv.getUserPrefix(dp)+"/"+scimID, bodyFor(name, "invalid", "After", "John", "false"))
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		assertUnchanged(t, scimID, usr, link)
+	})
+}

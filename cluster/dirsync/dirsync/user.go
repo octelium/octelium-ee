@@ -40,6 +40,7 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
+	"google.golang.org/protobuf/types/known/structpb"
 )
 
 const directoryOwnedAnnotation = "octelium.com/directory-provider-owned"
@@ -235,12 +236,16 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	attrs := dpUsr.Status.Attrs
 	if err := s.setUser(ctx, scimUser, dpUsr, usr, reqCtx.DirectoryProvider); err != nil {
 		s.setErrorInternal(w, err)
 		return
 	}
 
-	usr, err = s.updateUser(ctx, usr)
+	_, err = s.updateUser(ctx, usr)
+	if grpcerr.IsInvalidArg(err) && usr.Spec.IsDisabled {
+		err = s.disableUser(ctx, dpUsr, attrs, err)
+	}
 	if err != nil {
 		s.setErrorFromAPI(w, err)
 		return
@@ -644,6 +649,7 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	attrs := dpUsr.Status.Attrs
 	if err := s.setUser(ctx, scimUsr, dpUsr, usr, reqCtx.DirectoryProvider); err != nil {
 		s.setErrorInternal(w, err)
 		return
@@ -660,6 +666,9 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		_, err = s.updateUser(ctx, usr)
+		if grpcerr.IsInvalidArg(err) {
+			err = s.disableUser(ctx, dpUsr, attrs, err)
+		}
 	}
 	if err != nil {
 		s.setErrorFromAPI(w, err)
@@ -1044,6 +1053,29 @@ func (s *server) updateUser(ctx context.Context, usr *corev1.User) (*corev1.User
 	}
 
 	return coreSrv.UpdateUser(ctx, usr)
+}
+
+func (s *server) disableUser(ctx context.Context, dpUsr *enterprisev1.DirectoryProviderUser,
+	attrs *structpb.Struct, updateErr error) error {
+	usr, err := s.getUserFromDPUser(ctx, dpUsr)
+	if err != nil {
+		return err
+	}
+
+	zap.L().Warn("Could not update a disabled User. Disabling it with its current profile",
+		zap.String("userUID", usr.Metadata.Uid), zap.Error(updateErr))
+
+	attrsMap := attrs.AsMap()
+	attrsMap["active"] = false
+	dpUsr.Status.Attrs, err = pbutils.MapToStruct(attrsMap)
+	if err != nil {
+		return err
+	}
+
+	usr.Spec.IsDisabled = true
+	_, err = s.updateUser(ctx, usr)
+
+	return err
 }
 
 func (s *server) removeUnlinkedGroups(ctx context.Context, usr *corev1.User, dp *enterprisev1.DirectoryProvider) error {
