@@ -467,12 +467,19 @@ func (s *server) setErrorNotFound(w http.ResponseWriter, err error) {
 	s.setError(w, http.StatusNotFound, "Resource not found")
 }
 
+func (s *server) setErrorUnavailable(w http.ResponseWriter, err error) {
+	zap.L().Debug("returning service unavailable", zap.Error(err))
+	s.setError(w, http.StatusServiceUnavailable, "Temporarily unavailable")
+}
+
 func (s *server) setErrorFromAPI(w http.ResponseWriter, err error) {
 	switch {
 	case grpcerr.IsNotFound(err):
 		s.setErrorNotFound(w, err)
-	case grpcerr.IsInvalidArg(err), grpcerr.IsCanceled(err), grpcerr.IsDeadlineExceeded(err):
+	case grpcerr.IsInvalidArg(err):
 		s.setErrorBadRequestWithErr(w, err)
+	case grpcerr.IsCanceled(err), grpcerr.IsDeadlineExceeded(err):
+		s.setErrorUnavailable(w, err)
 	case grpcerr.IsUnauthorized(err), grpcerr.IsPermissionDenied(err),
 		grpcerr.IsUnauthenticated(err):
 		zap.L().Debug("returning forbidden", zap.Error(err))

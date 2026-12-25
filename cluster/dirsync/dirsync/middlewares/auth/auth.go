@@ -21,8 +21,10 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
+	"google.golang.org/grpc/status"
 )
 
 type middleware struct {
@@ -42,6 +44,14 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 
 	reqCtx, err := m.getContext(req)
 	if err != nil {
+		if isTemporaryError(err) {
+			zap.L().Warn("Could not authenticate SCIM request", zap.Error(err))
+			w.Header().Set("Content-Type", "application/scim+json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			w.Write([]byte(temporaryErrorBody))
+			return
+		}
+
 		zap.L().Debug("Could no get reqCtx", zap.Error(err))
 		w.WriteHeader(http.StatusUnauthorized)
 		return
@@ -52,6 +62,16 @@ func (m *middleware) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	rCtx.DirectoryProvider = reqCtx.DirectoryProvider
 
 	m.next.ServeHTTP(w, req)
+}
+
+const temporaryErrorBody = `{"schemas":["urn:ietf:params:scim:api:messages:2.0:Error"],"status":"503","detail":"Temporarily unavailable"}`
+
+func isTemporaryError(err error) bool {
+	if _, ok := status.FromError(err); !ok {
+		return false
+	}
+
+	return !grpcerr.IsNotFound(err) && !grpcerr.IsInvalidArg(err)
 }
 
 func (m *middleware) getContext(r *http.Request) (*middlewares.RequestContext, error) {

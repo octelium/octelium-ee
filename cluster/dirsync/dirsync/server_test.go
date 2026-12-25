@@ -32,6 +32,7 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
+	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
@@ -212,8 +213,8 @@ func TestSCIMErrorResponsesHideInternalDetails(t *testing.T) {
 	}{
 		{codes.NotFound, http.StatusNotFound},
 		{codes.InvalidArgument, http.StatusBadRequest},
-		{codes.Canceled, http.StatusBadRequest},
-		{codes.DeadlineExceeded, http.StatusBadRequest},
+		{codes.Canceled, http.StatusServiceUnavailable},
+		{codes.DeadlineExceeded, http.StatusServiceUnavailable},
 		{codes.Unauthenticated, http.StatusForbidden},
 		{codes.PermissionDenied, http.StatusForbidden},
 		{codes.Internal, http.StatusInternalServerError},
@@ -1331,4 +1332,80 @@ func TestSCIMDeletedResources(t *testing.T) {
 		assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 		assert.True(t, isRemoved)
 	})
+}
+
+type temporaryErrorTestClient struct {
+	octeliumc.ClientInterface
+	err error
+}
+
+func (c *temporaryErrorTestClient) EnterpriseC() renterprisev1.ResourceServiceClient {
+	return &temporaryErrorTestEnterpriseClient{ResourceServiceClient: c.ClientInterface.EnterpriseC(), err: c.err}
+}
+
+type temporaryErrorTestEnterpriseClient struct {
+	renterprisev1.ResourceServiceClient
+	err error
+}
+
+func (c *temporaryErrorTestEnterpriseClient) GetDirectoryProviderUser(ctx context.Context, in *rmetav1.GetOptions, opts ...grpc.CallOption) (*enterprisev1.DirectoryProviderUser, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.ResourceServiceClient.GetDirectoryProviderUser(ctx, in, opts...)
+}
+
+func TestSCIMTemporaryErrors(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	octeliumC := &temporaryErrorTestClient{ClientInterface: srv.octeliumC}
+	srv.octeliumC = octeliumC
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	create := func(t *testing.T, path, body string) string {
+		t.Helper()
+		w := request(http.MethodPost, path, body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var res resourceCommon
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		return path + "/" + res.ID
+	}
+
+	usr := create(t, srv.getUserPrefix(dp), `{"userName":"alice","active":true}`)
+	grp := create(t, srv.getGroupPrefix(dp), `{"displayName":"Engineering"}`)
+	usrID := usr[strings.LastIndex(usr, "/")+1:]
+
+	for _, tc := range []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"GetUser", http.MethodGet, usr, "", http.StatusOK},
+		{"PutUser", http.MethodPut, usr, `{"userName":"alice","active":true}`, http.StatusOK},
+		{"PatchUser", http.MethodPatch, usr, `{"Operations":[{"op":"replace","path":"active","value":false}]}`, http.StatusOK},
+		{"AddMember", http.MethodPatch, grp, fmt.Sprintf(`{"Operations":[{"op":"add","path":"members","value":[{"value":%q}]}]}`, usrID), http.StatusNoContent},
+		{"DeleteUser", http.MethodDelete, usr, "", http.StatusNoContent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, code := range []codes.Code{codes.DeadlineExceeded, codes.Canceled} {
+				octeliumC.err = status.Error(code, "private database password")
+				w := request(tc.method, tc.path, tc.body)
+				require.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+				assert.Equal(t, "application/scim+json", w.Header().Get("Content-Type"))
+				var body responseError
+				require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+				assert.Equal(t, "503", body.Status)
+				assert.Equal(t, []string{"urn:ietf:params:scim:api:messages:2.0:Error"}, body.Schemas)
+				assert.NotContains(t, body.Detail, "password")
+			}
+
+			octeliumC.err = nil
+			w := request(tc.method, tc.path, tc.body)
+			assert.Equal(t, tc.want, w.Code, w.Body.String())
+		})
+	}
 }
