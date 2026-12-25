@@ -60,11 +60,11 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	scimUser, err := s.unmarshalUserSCIMFromReqBody(r, w)
 	if err != nil {
-		s.setErrorBadRequestWithErr(w, err)
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 	if strings.TrimSpace(scimUser.UserName) == "" {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("userName is required"))
+		s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, errors.Errorf("userName is required"))
 		return
 	}
 
@@ -177,6 +177,11 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 
 	dpUser, err = s.octeliumC.EnterpriseC().CreateDirectoryProviderUser(ctx, dpUser)
 	if err != nil {
+		if grpcerr.AlreadyExists(err) {
+			s.setErrorAlreadyExists(w, err)
+			return
+		}
+
 		s.setErrorInternal(w, err)
 		return
 	}
@@ -207,7 +212,7 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 
 	scimUser, err := s.unmarshalUserSCIMFromReqBody(r, w)
 	if err != nil {
-		s.setErrorBadRequestWithErr(w, err)
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 
@@ -263,6 +268,11 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleDeleteUser(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/scim+json")
 	ctx := r.Context()
+
+	if _, err := s.getUID(r); err != nil {
+		s.setErrorFromAPI(w, err)
+		return
+	}
 
 	dpUsr, err := s.getDPUserFromPath(r)
 	if err != nil {
@@ -360,7 +370,7 @@ func (s *server) unmarshalUserSCIMFromReqBody(r *http.Request, w http.ResponseWr
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
-		return nil, errors.Errorf("Cannot read body")
+		return nil, err
 	}
 	scimUser := &resourceUser{}
 
@@ -499,7 +509,7 @@ func (s *server) handleListUser(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if attr == "" {
-			s.setErrorBadRequestWithErr(w, errors.Errorf("Unsupported filter"))
+			s.setErrorBadRequestWithErr(w, scimTypeInvalidFilter, errors.Errorf("Unsupported filter"))
 			return
 		}
 
@@ -560,30 +570,25 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			s.setError(w, http.StatusRequestEntityTooLarge, "Request body is too large")
-		} else {
-			s.setErrorBadRequestWithErr(w, err)
-		}
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 
 	req := &patchRequest{}
 	if err := json.Unmarshal(b, req); err != nil {
-		s.setErrorBadRequestWithErr(w, err)
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 
 	zap.L().Debug("New user patch req", zap.Any("req", req))
 
 	if len(req.Operations) == 0 {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("No Operations found"))
+		s.setErrorBadRequestWithErr(w, scimTypeInvalidSyntax, errors.Errorf("No Operations found"))
 		return
 	}
 
 	if len(req.Operations) > 1000 {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("Too many Operations found"))
+		s.setErrorBadRequestWithErr(w, "", errors.Errorf("Too many Operations found"))
 		return
 	}
 
@@ -625,16 +630,16 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 		switch strings.ToLower(op.Op) {
 		case "replace", "add":
 			if err := s.applyUserPatchOperation(scimUsr, op); err != nil {
-				s.setErrorBadRequestWithErr(w, err)
+				s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, err)
 				return
 			}
 		case "remove":
 			if err := s.removeUserPatchAttr(scimUsr, op); err != nil {
-				s.setErrorBadRequestWithErr(w, err)
+				s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, err)
 				return
 			}
 		default:
-			s.setErrorBadRequestWithErr(w, errors.Errorf("Invalid patch operation type"))
+			s.setErrorBadRequestWithErr(w, scimTypeInvalidSyntax, errors.Errorf("Invalid patch operation type"))
 			return
 		}
 	}
@@ -1200,13 +1205,13 @@ func (s *server) setUser(ctx context.Context,
 func (s *server) getUID(r *http.Request) (string, error) {
 	parts := strings.Split(r.URL.Path, "/")
 	if len(parts) < 1 {
-		return "", grpcutils.InvalidArg("Invalid URL path")
+		return "", grpcutils.NotFound("Invalid URL path")
 	}
 
 	slices.Reverse(parts)
 	uid := parts[0]
 	if !govalidator.IsUUIDv4(uid) {
-		return "", grpcutils.InvalidArg("Invalid UID")
+		return "", grpcutils.NotFound("Invalid UID")
 	}
 
 	return uid, nil

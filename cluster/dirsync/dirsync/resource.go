@@ -245,9 +245,10 @@ type schemasResponseResourceAttributeMeta struct {
 }
 
 type responseError struct {
-	Schemas []string `json:"schemas,omitempty"`
-	Status  string   `json:"status,omitempty"`
-	Detail  string   `json:"detail,omitempty"`
+	Schemas  []string `json:"schemas,omitempty"`
+	Status   string   `json:"status,omitempty"`
+	ScimType string   `json:"scimType,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
 }
 
 type responseUserList struct {

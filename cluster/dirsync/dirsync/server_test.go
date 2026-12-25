@@ -37,6 +37,7 @@ import (
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/tests"
+	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -1480,4 +1481,150 @@ func TestSCIMTemporaryErrors(t *testing.T) {
 			assert.Equal(t, tc.want, w.Code, w.Body.String())
 		})
 	}
+}
+
+func TestSCIMErrorResponses(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	octeliumC := &temporaryErrorTestClient{ClientInterface: srv.octeliumC}
+	srv.octeliumC = octeliumC
+
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	create := func(t *testing.T, path, body string) string {
+		t.Helper()
+		w := request(http.MethodPost, path, body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var res resourceCommon
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &res))
+		return path + "/" + res.ID
+	}
+	assertError := func(t *testing.T, w *httptest.ResponseRecorder, status int, scimType, detail string) {
+		t.Helper()
+		require.Equal(t, status, w.Code, w.Body.String())
+		assert.Equal(t, "application/scim+json", w.Header().Get("Content-Type"))
+		doc := map[string]any{}
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &doc))
+		want := map[string]any{
+			"schemas": []any{"urn:ietf:params:scim:api:messages:2.0:Error"},
+			"status":  fmt.Sprint(status),
+			"detail":  detail,
+		}
+		if scimType != "" {
+			want["scimType"] = scimType
+		}
+		assert.Equal(t, want, doc)
+	}
+
+	usrs := srv.getUserPrefix(dp)
+	grps := srv.getGroupPrefix(dp)
+	aliceBody := `{"userName":"alice","active":true,"emails":[{"value":"alice@example.com","type":"work","primary":true}]}`
+	usr := create(t, usrs, aliceBody)
+	create(t, usrs, `{"userName":"bob","active":true,"emails":[{"value":"bob@example.com","type":"work","primary":true}]}`)
+	grp := create(t, grps, `{"displayName":"Engineering"}`)
+
+	tooLarge := strings.Repeat(" ", (1<<20)+1)
+	patch := func(op string) string {
+		return fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`, op)
+	}
+	tooMany := patch(strings.TrimSuffix(strings.Repeat(`{"op":"replace","path":"externalId","value":"1"},`, 1001), ","))
+	filter := func(val string) string {
+		return "?" + url.Values{"filter": {val}}.Encode()
+	}
+
+	for _, tc := range []struct {
+		name, method, path, body string
+		status                   int
+		scimType, detail         string
+	}{
+		{"CreateUserDuplicate", http.MethodPost, usrs, aliceBody, http.StatusConflict, "uniqueness", "Resource already exists"},
+		{"CreateUserNoUserName", http.MethodPost, usrs, `{"active":true}`, http.StatusBadRequest, "invalidValue", "userName is required"},
+		{"CreateUserInvalidJSON", http.MethodPost, usrs, `{`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"CreateUserInvalidType", http.MethodPost, usrs, `{"userName":1}`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"CreateUserTooLarge", http.MethodPost, usrs, tooLarge, http.StatusRequestEntityTooLarge, "", "Request body is too large"},
+		{"UpdateUserInvalidJSON", http.MethodPut, usr, `{`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"UpdateUserTooLarge", http.MethodPut, usr, tooLarge, http.StatusRequestEntityTooLarge, "", "Request body is too large"},
+		{"UpdateUserEmailInUse", http.MethodPut, usr, `{"userName":"alice","active":true,"emails":[{"value":"bob@example.com","primary":true}]}`,
+			http.StatusBadRequest, "", "A value is invalid or already in use"},
+		{"PatchUserInvalidJSON", http.MethodPatch, usr, `{`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"PatchUserTooLarge", http.MethodPatch, usr, tooLarge, http.StatusRequestEntityTooLarge, "", "Request body is too large"},
+		{"PatchUserNoOperations", http.MethodPatch, usr, patch(""), http.StatusBadRequest, "invalidSyntax", "No Operations found"},
+		{"PatchUserTooManyOperations", http.MethodPatch, usr, tooMany, http.StatusBadRequest, "", "Too many Operations found"},
+		{"PatchUserInvalidOperation", http.MethodPatch, usr, patch(`{"op":"move","path":"active","value":true}`),
+			http.StatusBadRequest, "invalidSyntax", "Invalid patch operation type"},
+		{"PatchUserInvalidActive", http.MethodPatch, usr, patch(`{"op":"replace","path":"active","value":"maybe"}`),
+			http.StatusBadRequest, "invalidValue", "active must be a boolean"},
+		{"PatchUserInvalidDisplayName", http.MethodPatch, usr, patch(`{"op":"replace","path":"displayName","value":1}`),
+			http.StatusBadRequest, "invalidValue", "displayName must be a string"},
+		{"PatchUserEmailInUse", http.MethodPatch, usr, patch(`{"op":"replace","path":"emails[type eq \"work\"].value","value":"bob@example.com"}`),
+			http.StatusBadRequest, "", "A value is invalid or already in use"},
+		{"ListUserUnsupportedFilter", http.MethodGet, usrs + filter(`userName sw "a"`), "", http.StatusBadRequest, "invalidFilter", "Unsupported filter"},
+
+		{"CreateGroupDuplicate", http.MethodPost, grps, `{"displayName":"Engineering"}`, http.StatusConflict, "uniqueness", "Resource already exists"},
+		{"CreateGroupNoDisplayName", http.MethodPost, grps, `{"externalId":"1"}`, http.StatusBadRequest, "invalidValue", "displayName is required"},
+		{"CreateGroupInvalidJSON", http.MethodPost, grps, `{`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"CreateGroupTooLarge", http.MethodPost, grps, tooLarge, http.StatusRequestEntityTooLarge, "", "Request body is too large"},
+		{"UpdateGroupInvalidJSON", http.MethodPut, grp, `{`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"UpdateGroupTooLarge", http.MethodPut, grp, tooLarge, http.StatusRequestEntityTooLarge, "", "Request body is too large"},
+		{"UpdateGroupInvalidMembers", http.MethodPut, grp, `{"displayName":"Engineering","members":[{"value":"alice"}]}`,
+			http.StatusBadRequest, "invalidValue", "No valid member UID found"},
+		{"PatchGroupInvalidJSON", http.MethodPatch, grp, `{`, http.StatusBadRequest, "invalidSyntax", "Invalid request body"},
+		{"PatchGroupTooLarge", http.MethodPatch, grp, tooLarge, http.StatusRequestEntityTooLarge, "", "Request body is too large"},
+		{"PatchGroupNoOperations", http.MethodPatch, grp, patch(""), http.StatusBadRequest, "invalidSyntax", "No Operations found"},
+		{"PatchGroupTooManyOperations", http.MethodPatch, grp, tooMany, http.StatusBadRequest, "", "Too many Operations found"},
+		{"PatchGroupInvalidOperation", http.MethodPatch, grp, patch(`{"op":"move","path":"members"}`),
+			http.StatusBadRequest, "invalidSyntax", "Invalid patch operation type"},
+		{"PatchGroupInvalidDisplayName", http.MethodPatch, grp, patch(`{"op":"replace","path":"displayName","value":1}`),
+			http.StatusBadRequest, "invalidValue", "displayName must be a string"},
+		{"PatchGroupInvalidMember", http.MethodPatch, grp, patch(`{"op":"add","path":"members","value":[{"value":"alice"}]}`),
+			http.StatusBadRequest, "invalidValue", "Invalid member UID"},
+		{"ListGroupUnsupportedFilter", http.MethodGet, grps + filter(`displayName sw "a"`), "", http.StatusBadRequest, "invalidFilter", "Unsupported filter"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			assertError(t, request(tc.method, tc.path, tc.body), tc.status, tc.scimType, tc.detail)
+		})
+	}
+
+	t.Run("MalformedID", func(t *testing.T) {
+		for _, tc := range []struct {
+			path, putBody, patchBody string
+		}{
+			{usrs, aliceBody, patch(`{"op":"replace","path":"active","value":false}`)},
+			{grps, `{"displayName":"Engineering"}`, patch(`{"op":"replace","path":"displayName","value":"Sales"}`)},
+		} {
+			for _, id := range []string{"00919288221112222", "alice", strings.ToUpper(vutils.UUIDv4()), ""} {
+				for method, body := range map[string]string{
+					http.MethodGet: "", http.MethodPut: tc.putBody, http.MethodPatch: tc.patchBody,
+				} {
+					want := request(method, tc.path+"/"+vutils.UUIDv4(), body)
+					require.Equal(t, http.StatusNotFound, want.Code, want.Body.String())
+					w := request(method, tc.path+"/"+id, body)
+					assert.Equal(t, http.StatusNotFound, w.Code, "%s %q", method, id)
+					assert.Equal(t, want.Body.String(), w.Body.String())
+				}
+				assertError(t, request(http.MethodDelete, tc.path+"/"+id, ""), http.StatusNotFound, "", "Resource not found")
+			}
+		}
+		assert.Equal(t, http.StatusOK, request(http.MethodGet, usr, "").Code)
+		assert.Equal(t, http.StatusOK, request(http.MethodGet, grp, "").Code)
+	})
+
+	t.Run("CreateGroupRenamedDuplicate", func(t *testing.T) {
+		w := request(http.MethodPatch, grp, patch(`{"op":"replace","path":"displayName","value":"Research"}`))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assertError(t, request(http.MethodPost, grps, `{"displayName":"Research"}`),
+			http.StatusConflict, "uniqueness", "Group is already created")
+	})
+
+	t.Run("ConcurrentCreateUser", func(t *testing.T) {
+		octeliumC.err = status.Error(codes.NotFound, "not found")
+		w := request(http.MethodPost, usrs, aliceBody)
+		octeliumC.err = nil
+		assertError(t, w, http.StatusConflict, "uniqueness", "Resource already exists")
+		assert.Equal(t, http.StatusOK, request(http.MethodGet, usr, "").Code)
+	})
 }

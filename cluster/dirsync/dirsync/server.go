@@ -35,6 +35,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
+	"github.com/pkg/errors"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -434,11 +435,23 @@ func (s *server) handleResourceTypes(w http.ResponseWriter, r *http.Request) {
 	w.Write(respBytes)
 }
 
+const (
+	scimTypeInvalidFilter = "invalidFilter"
+	scimTypeInvalidSyntax = "invalidSyntax"
+	scimTypeInvalidValue  = "invalidValue"
+	scimTypeUniqueness    = "uniqueness"
+)
+
 func (s *server) setError(w http.ResponseWriter, status int, detail string) {
+	s.setErrorWithType(w, status, "", detail)
+}
+
+func (s *server) setErrorWithType(w http.ResponseWriter, status int, scimType, detail string) {
 	resp := &responseError{
-		Schemas: []string{"urn:ietf:params:scim:api:messages:2.0:Error"},
-		Status:  fmt.Sprintf("%d", status),
-		Detail:  detail,
+		Schemas:  []string{"urn:ietf:params:scim:api:messages:2.0:Error"},
+		Status:   fmt.Sprintf("%d", status),
+		ScimType: scimType,
+		Detail:   detail,
 	}
 	respBytes, err := json.Marshal(resp)
 	if err != nil {
@@ -451,7 +464,7 @@ func (s *server) setError(w http.ResponseWriter, status int, detail string) {
 
 func (s *server) setErrorAlreadyExists(w http.ResponseWriter, err error) {
 	zap.L().Debug("already exists request", zap.Error(err))
-	s.setError(w, http.StatusConflict, "Resource already exists")
+	s.setErrorWithType(w, http.StatusConflict, scimTypeUniqueness, "Resource already exists")
 }
 
 func (s *server) setErrorInternal(w http.ResponseWriter, err error) {
@@ -459,9 +472,19 @@ func (s *server) setErrorInternal(w http.ResponseWriter, err error) {
 	s.setError(w, http.StatusInternalServerError, "Internal error")
 }
 
-func (s *server) setErrorBadRequestWithErr(w http.ResponseWriter, err error) {
+func (s *server) setErrorBadRequestWithErr(w http.ResponseWriter, scimType string, err error) {
 	zap.L().Debug("returning bad request", zap.Error(err))
-	s.setError(w, http.StatusBadRequest, "Invalid request")
+	s.setErrorWithType(w, http.StatusBadRequest, scimType, err.Error())
+}
+
+func (s *server) setErrorInvalidBody(w http.ResponseWriter, err error) {
+	zap.L().Debug("returning invalid body", zap.Error(err))
+	var maxBytesErr *http.MaxBytesError
+	if errors.As(err, &maxBytesErr) {
+		s.setError(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+		return
+	}
+	s.setErrorWithType(w, http.StatusBadRequest, scimTypeInvalidSyntax, "Invalid request body")
 }
 
 func (s *server) setErrorNotFound(w http.ResponseWriter, err error) {
@@ -479,7 +502,8 @@ func (s *server) setErrorFromAPI(w http.ResponseWriter, err error) {
 	case grpcerr.IsNotFound(err):
 		s.setErrorNotFound(w, err)
 	case grpcerr.IsInvalidArg(err):
-		s.setErrorBadRequestWithErr(w, err)
+		zap.L().Debug("returning bad request", zap.Error(err))
+		s.setError(w, http.StatusBadRequest, "A value is invalid or already in use")
 	case grpcerr.IsCanceled(err), grpcerr.IsDeadlineExceeded(err):
 		s.setErrorUnavailable(w, err)
 	case grpcerr.IsUnauthorized(err), grpcerr.IsPermissionDenied(err),

@@ -47,11 +47,11 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 
 	scimGroup, err := s.unmarshalGroupSCIMFromReqBody(r, w)
 	if err != nil {
-		s.setErrorBadRequestWithErr(w, err)
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 	if strings.TrimSpace(scimGroup.DisplayName) == "" {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("displayName is required"))
+		s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, errors.Errorf("displayName is required"))
 		return
 	}
 
@@ -105,7 +105,7 @@ func (s *server) handleCreateGroup(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if len(groupList.Items) > 0 {
-			s.setError(w, 409, "Group is already created")
+			s.setErrorWithType(w, http.StatusConflict, scimTypeUniqueness, "Group is already created")
 			return
 		}
 	}
@@ -175,13 +175,13 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 
 	scimGroup, err := s.unmarshalGroupSCIMFromReqBody(r, w)
 	if err != nil {
-		s.setErrorBadRequestWithErr(w, err)
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 	if len(scimGroup.Members) > 0 && !slices.ContainsFunc(scimGroup.Members, func(member resourceGroupMember) bool {
 		return govalidator.IsUUIDv4(member.Value)
 	}) {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("No valid member UID found"))
+		s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, errors.Errorf("No valid member UID found"))
 		return
 	}
 
@@ -258,6 +258,11 @@ func (s *server) handleDeleteGroup(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/scim+json")
 	ctx := r.Context()
 
+	if _, err := s.getUID(r); err != nil {
+		s.setErrorFromAPI(w, err)
+		return
+	}
+
 	dpGroup, err := s.getDPGroupFromPath(r)
 	if err != nil {
 		if !grpcerr.IsNotFound(err) {
@@ -307,7 +312,7 @@ func (s *server) unmarshalGroupSCIMFromReqBody(r *http.Request, w http.ResponseW
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
-		return nil, errors.Errorf("Cannot read body")
+		return nil, err
 	}
 	ret := &resourceGroup{}
 
@@ -534,7 +539,7 @@ func (s *server) handleListGroup(w http.ResponseWriter, r *http.Request) {
 	if filterArgs != "" {
 		arg, ok := parseSCIMEqFilter(filterArgs, "displayName")
 		if !ok {
-			s.setErrorBadRequestWithErr(w, errors.Errorf("Unsupported filter"))
+			s.setErrorBadRequestWithErr(w, scimTypeInvalidFilter, errors.Errorf("Unsupported filter"))
 			return
 		}
 
@@ -625,30 +630,25 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	b, err := io.ReadAll(r.Body)
 	if err != nil {
-		var maxBytesErr *http.MaxBytesError
-		if errors.As(err, &maxBytesErr) {
-			s.setError(w, http.StatusRequestEntityTooLarge, "Request body is too large")
-		} else {
-			s.setErrorBadRequestWithErr(w, err)
-		}
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 
 	req := &patchRequest{}
 	if err := json.Unmarshal(b, req); err != nil {
-		s.setErrorBadRequestWithErr(w, err)
+		s.setErrorInvalidBody(w, err)
 		return
 	}
 
 	zap.L().Debug("New group patch request", zap.Any("req", req))
 
 	if len(req.Operations) == 0 {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("No Operations found"))
+		s.setErrorBadRequestWithErr(w, scimTypeInvalidSyntax, errors.Errorf("No Operations found"))
 		return
 	}
 
 	if len(req.Operations) > 1000 {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("Too many Operations found"))
+		s.setErrorBadRequestWithErr(w, "", errors.Errorf("Too many Operations found"))
 		return
 	}
 
@@ -664,10 +664,11 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 		case "remove":
 			err = removeGroupPatchAttr(scimGroup, patch, op)
 		default:
-			err = errors.Errorf("Invalid patch operation type")
+			s.setErrorBadRequestWithErr(w, scimTypeInvalidSyntax, errors.Errorf("Invalid patch operation type"))
+			return
 		}
 		if err != nil {
-			s.setErrorBadRequestWithErr(w, err)
+			s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, err)
 			return
 		}
 	}
@@ -675,7 +676,7 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	if slices.ContainsFunc(patch.memberUIDs, func(memberUID string) bool {
 		return !govalidator.IsUUIDv4(memberUID)
 	}) {
-		s.setErrorBadRequestWithErr(w, errors.Errorf("Invalid member UID"))
+		s.setErrorBadRequestWithErr(w, scimTypeInvalidValue, errors.Errorf("Invalid member UID"))
 		return
 	}
 
