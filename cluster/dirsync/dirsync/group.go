@@ -529,6 +529,13 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if slices.ContainsFunc(patch.memberUIDs, func(memberUID string) bool {
+		return !govalidator.IsUUIDv4(memberUID)
+	}) {
+		s.setErrorBadRequestWithErr(w, errors.Errorf("Invalid member UID"))
+		return
+	}
+
 	memberErr := s.setGroupPatchMembers(ctx, patch, group, reqCtx.DirectoryProvider)
 
 	if patch.isUpdated {
@@ -586,7 +593,7 @@ func (s *server) setGroupPatchMembers(ctx context.Context,
 	memberUIDs := make([]string, 0, len(patch.memberUIDs))
 	for _, memberUID := range patch.memberUIDs {
 		if !patch.isMember[memberUID] {
-			if err := s.removeGroupFromUser(ctx, memberUID, grp); err != nil {
+			if err := s.removeGroupFromUser(ctx, memberUID, grp); err != nil && !grpcerr.IsNotFound(err) {
 				zap.L().Warn("Could not remove Group from User",
 					zap.String("memberUID", memberUID), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
 				retErr = err
@@ -598,7 +605,9 @@ func (s *server) setGroupPatchMembers(ctx context.Context,
 		if err := s.addGroupToUser(ctx, memberUID, grp, dp); err != nil {
 			zap.L().Warn("Could not add Group to User",
 				zap.String("memberUID", memberUID), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
-			retErr = err
+			if !grpcerr.IsNotFound(err) {
+				retErr = err
+			}
 		}
 	}
 
@@ -791,7 +800,7 @@ func (s *server) removeGroupFromNonMembers(ctx context.Context,
 			continue
 		}
 
-		if err := s.removeGroupFromUser(ctx, links.Items[0].Metadata.Uid, grp); err != nil {
+		if err := s.removeGroupFromUser(ctx, links.Items[0].Metadata.Uid, grp); err != nil && !grpcerr.IsNotFound(err) {
 			zap.L().Warn("Could not remove Group from User",
 				zap.String("userUID", usr.Metadata.Uid), zap.String("groupUID", grp.Metadata.Uid), zap.Error(err))
 			retErr = err

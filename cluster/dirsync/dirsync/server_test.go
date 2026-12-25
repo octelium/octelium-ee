@@ -1284,7 +1284,7 @@ func TestSCIMDeletedResources(t *testing.T) {
 			return request(http.MethodPatch, grpPrefix+"/"+grpID,
 				patchBody(fmt.Sprintf(`{"op":"Add","path":"members","value":[{"value":%q}]}`, memberID)))
 		}
-		assertNotFound(t, addMember(usrID))
+		assert.Equal(t, http.StatusNoContent, addMember(usrID).Code)
 		newID := create(t, usrPrefix, usrBody)
 		assert.Empty(t, getUser(t, newID).Spec.Groups)
 		w := addMember(newID)

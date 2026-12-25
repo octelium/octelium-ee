@@ -33,6 +33,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
+	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	utils_types "github.com/octelium/octelium/pkg/utils/types"
@@ -1366,8 +1367,174 @@ func TestSCIMGroupPatchOperations(t *testing.T) {
 			`{"op":"add","path":"members","value":["$UNKNOWN"]}`,
 		} {
 			w := patchGroup(grp, operations)
-			assert.Equal(t, http.StatusNotFound, w.Code, w.Body.String())
+			assert.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 			assertMembers(t, grp, "alice", "bob")
 		}
+	})
+
+	createMember := func(t *testing.T) *member {
+		t.Helper()
+		w := request(http.MethodPost, srv.getUserPrefix(dp), fmt.Sprintf(`{"userName":%q}`, utilrand.GetRandomStringCanonical(8)))
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var scimUsr resourceUser
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &scimUsr))
+		link, err := octeliumC.EnterpriseC().GetDirectoryProviderUser(t.Context(), &rmetav1.GetOptions{Uid: scimUsr.ID})
+		require.NoError(t, err)
+		return &member{scimID: scimUsr.ID, uid: link.Status.UserRef.Uid}
+	}
+
+	for _, tc := range []struct {
+		name  string
+		getID func(t *testing.T) string
+	}{
+		{"NeverExisted", func(t *testing.T) string {
+			return vutils.UUIDv4()
+		}},
+		{"DeletedByIdP", func(t *testing.T) string {
+			usr := createMember(t)
+			w := request(http.MethodDelete, srv.getUserPrefix(dp)+"/"+usr.scimID, "")
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			return usr.scimID
+		}},
+		{"DeletedInOctelium", func(t *testing.T) string {
+			usr := createMember(t)
+			_, err := octeliumC.CoreC().DeleteUser(t.Context(), &rmetav1.DeleteOptions{Uid: usr.uid})
+			require.NoError(t, err)
+			return usr.scimID
+		}},
+		{"NestedGroup", func(t *testing.T) string {
+			return createGroup(t).scimID
+		}},
+		{"OtherDirectoryProvider", func(t *testing.T) string {
+			usr, err := octeliumC.CoreC().CreateUser(t.Context(), &corev1.User{
+				Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+				Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN},
+				Status:   &corev1.User_Status{},
+			})
+			require.NoError(t, err)
+			link, err := octeliumC.EnterpriseC().CreateDirectoryProviderUser(t.Context(), &enterprisev1.DirectoryProviderUser{
+				Metadata: &metav1.Metadata{Name: usr.Metadata.Name},
+				Spec:     &enterprisev1.DirectoryProviderUser_Spec{},
+				Status: &enterprisev1.DirectoryProviderUser_Status{
+					UserRef:              umetav1.GetObjectReference(usr),
+					DirectoryProviderRef: &metav1.ObjectReference{Uid: vutils.UUIDv4()},
+				},
+			})
+			require.NoError(t, err)
+			t.Cleanup(func() {
+				usr, err := octeliumC.CoreC().GetUser(context.Background(), &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
+				require.NoError(t, err)
+				assert.Empty(t, usr.Spec.Groups)
+			})
+			return link.Metadata.Uid
+		}},
+	} {
+		t.Run("SkipsUnknownMember"+tc.name, func(t *testing.T) {
+			memberID := tc.getID(t)
+			for _, step := range []struct {
+				operations, displayName string
+				members                 []string
+			}{
+				{`{"op":"add","path":"members","value":[{"value":"$ID"},{"value":"$CAROL"}]}`, "", []string{"alice", "bob", "carol"}},
+				{`{"op":"Add","path":"members","value":[{"value":"$CAROL"},{"value":"$ID"}]}`, "", []string{"alice", "bob", "carol"}},
+				{`{"op":"add","path":"members","value":[{"value":"$ID"}]},{"op":"add","path":"members","value":[{"value":"$CAROL"}]}`,
+					"", []string{"alice", "bob", "carol"}},
+				{`{"op":"add","value":{"members":{"value":"$ID"}}},{"op":"replace","path":"displayName","value":"After"}`,
+					"After", []string{"alice", "bob"}},
+				{`{"op":"replace","path":"members","value":[{"value":"$ID"},{"value":"$ALICE"},{"value":"$CAROL"}]}`,
+					"", []string{"alice", "carol"}},
+				{`{"op":"replace","value":{"displayName":"After","members":[{"value":"$ID"}]}}`, "After", nil},
+				{`{"op":"remove","path":"members[value eq \"$ID\"]"}`, "", []string{"alice", "bob"}},
+				{`{"op":"Remove","path":"members","value":[{"value":"$ID"},{"value":"$ALICE"}]}`, "", []string{"bob"}},
+				{`{"op":"remove","path":"members[value eq \"$ID\"]"},{"op":"add","path":"members","value":[{"value":"$CAROL"}]}`,
+					"", []string{"alice", "bob", "carol"}},
+			} {
+				grp := createGroup(t)
+				w := patchGroup(grp, strings.ReplaceAll(step.operations, "$ID", memberID))
+				require.Equal(t, http.StatusNoContent, w.Code, step.operations)
+				assert.Empty(t, w.Body.String())
+				assertMembers(t, grp, step.members...)
+				displayName := step.displayName
+				if displayName == "" {
+					displayName = grp.displayName
+				}
+				assertAttrs(t, grp, displayName, "before")
+			}
+		})
+	}
+
+	t.Run("SkipsMemberDeletedDuringReplace", func(t *testing.T) {
+		first, second := createMember(t), createMember(t)
+		grp := createGroup(t)
+		w := patchGroup(grp, fmt.Sprintf(`{"op":"replace","path":"members","value":[%q,%q]}`, first.scimID, second.scimID))
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+
+		var updated []string
+		coreC.beforeUpdateUser = func(usr *corev1.User) error {
+			updated = append(updated, usr.Metadata.Uid)
+			if len(updated) > 1 {
+				return nil
+			}
+			other := first.uid
+			if usr.Metadata.Uid == first.uid {
+				other = second.uid
+			}
+			_, err := octeliumC.CoreC().DeleteUser(t.Context(), &rmetav1.DeleteOptions{Uid: other})
+			return err
+		}
+		defer func() {
+			coreC.beforeUpdateUser = nil
+		}()
+		w = patchGroup(grp, `{"op":"replace","path":"members","value":[]}`)
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		require.Len(t, updated, 1)
+		usr, err := octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: updated[0]})
+		require.NoError(t, err)
+		assert.Empty(t, usr.Spec.Groups)
+	})
+
+	t.Run("UnknownMemberKeepsFailure", func(t *testing.T) {
+		for _, tc := range []struct {
+			operations string
+			members    []string
+		}{
+			{`{"op":"add","path":"members","value":[{"value":"$CAROL"},{"value":"$UNKNOWN"}]}`, []string{"alice", "bob", "carol"}},
+			{`{"op":"remove","path":"members[value eq \"$ALICE\"]"},{"op":"remove","path":"members[value eq \"$UNKNOWN\"]"}`, []string{"bob"}},
+			{`{"op":"replace","path":"members","value":[{"value":"$UNKNOWN"},{"value":"$BOB"}]}`, []string{"bob"}},
+		} {
+			grp := createGroup(t)
+			coreC.beforeUpdateUser = func(usr *corev1.User) error {
+				return status.Error(codes.Unavailable, "could not update User")
+			}
+			w := patchGroup(grp, tc.operations)
+			coreC.beforeUpdateUser = nil
+			assert.Equal(t, http.StatusInternalServerError, w.Code, tc.operations)
+			assertMembers(t, grp, "alice", "bob")
+
+			w = patchGroup(grp, tc.operations)
+			assert.Equal(t, http.StatusNoContent, w.Code, tc.operations)
+			assertMembers(t, grp, tc.members...)
+		}
+	})
+
+	t.Run("InvalidMemberID", func(t *testing.T) {
+		grp := createGroup(t)
+		for _, operations := range []string{
+			`{"op":"add","path":"members","value":[{"value":"carol"}]}`,
+			`{"op":"add","path":"members","value":[{"value":"$CAROL"},{"value":""}]}`,
+			`{"op":"add","path":"members","value":[{"value":"$CAROL"}]},{"op":"remove","path":"members[value eq \"alice\"]"}`,
+			`{"op":"remove","path":"members[value eq \"$ALICE\"]"},{"op":"add","path":"members","value":["carol@example.com"]}`,
+			`{"op":"replace","path":"members","value":[{"value":"$CAROL"},{"value":"alice"}]}`,
+			`{"op":"replace","value":{"displayName":"After","externalId":"after","members":[{"value":"alice"}]}}`,
+		} {
+			w := patchGroup(grp, operations)
+			require.Equal(t, http.StatusBadRequest, w.Code, operations)
+			assertMembers(t, grp, "alice", "bob")
+			assertAttrs(t, grp, grp.displayName, "before")
+		}
+
+		w := patchGroup(grp, `{"op":"add","path":"members","value":[{"value":"carol"}]},{"op":"replace","path":"members","value":[{"value":"$ALICE"}]}`)
+		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+		assertMembers(t, grp, "alice")
 	})
 }
