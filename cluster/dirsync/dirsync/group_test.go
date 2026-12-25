@@ -1548,6 +1548,75 @@ func TestSCIMGroupPatchOperations(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 		assertMembers(t, grp, "alice")
 	})
+
+	putGroup := func(grp *testGroup, members string) *httptest.ResponseRecorder {
+		return request(http.MethodPut, srv.getGroupPrefix(dp)+"/"+grp.scimID, replacer.Replace(
+			fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:schemas:core:2.0:Group"],"externalId":"after","displayName":"After","members":%s}`, members)))
+	}
+
+	t.Run("NoReadableMembers", func(t *testing.T) {
+		grp := createGroup(t)
+		for _, value := range []string{
+			`[{"display":"alice"}]`,
+			`[{"display":"alice"},{"display":"bob"}]`,
+			`[{"$ref":"https://example.com/scim/Users/$ALICE","type":"User"}]`,
+			`[{"id":"$ALICE"}]`,
+			`[{"value":null,"display":"alice"}]`,
+			`[{"value":1}]`,
+			`[{"value":["$ALICE"]}]`,
+			`[{}]`,
+			`[null]`,
+			`[""]`,
+			`[1]`,
+			`[["$ALICE"]]`,
+			`[{"value":""}]`,
+			`[{"value":"alice"}]`,
+			`[{"value":"alice@example.com"},{"value":"bob@example.com"}]`,
+		} {
+			w := putGroup(grp, value)
+			require.Equal(t, http.StatusBadRequest, w.Code, value)
+			assertMembers(t, grp, "alice", "bob")
+			assertAttrs(t, grp, grp.displayName, "before")
+
+			for _, operations := range []string{
+				`{"op":"replace","path":"members","value":%s}`,
+				`{"op":"Replace","path":"urn:ietf:params:scim:schemas:core:2.0:Group:members","value":%s}`,
+				`{"op":"replace","value":{"displayName":"After","externalId":"after","members":%s}}`,
+				`{"op":"replace","path":"members","value":%s},{"op":"add","path":"members","value":[{"value":"$CAROL"}]}`,
+				`{"op":"remove","path":"members[value eq \"$ALICE\"]"},{"op":"replace","path":"members","value":%s}`,
+			} {
+				w := patchGroup(grp, fmt.Sprintf(operations, value))
+				require.Equal(t, http.StatusBadRequest, w.Code, operations, value)
+				assertMembers(t, grp, "alice", "bob")
+				assertAttrs(t, grp, grp.displayName, "before")
+			}
+		}
+	})
+
+	for _, tc := range []struct {
+		name, value string
+		members     []string
+	}{
+		{"Empty", `[]`, nil},
+		{"UnknownMember", `[{"value":"$UNKNOWN"}]`, nil},
+		{"NoDisplay", `[{"value":"$ALICE","display":null},{"value":"$CAROL"}]`, []string{"alice", "carol"}},
+		{"UnreadableFirst", `[{"display":"bob"},{"value":"$ALICE"},{"value":"$CAROL"}]`, []string{"alice", "carol"}},
+		{"UnreadableLast", `[{"value":"$ALICE"},{"value":null},{},null]`, []string{"alice"}},
+	} {
+		t.Run("ReplaceMembers"+tc.name, func(t *testing.T) {
+			grp := createGroup(t)
+			w := putGroup(grp, tc.value)
+			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+			assertMembers(t, grp, tc.members...)
+			assertAttrs(t, grp, "After", "after")
+
+			grp = createGroup(t)
+			w = patchGroup(grp, fmt.Sprintf(`{"op":"replace","path":"members","value":%s}`, tc.value))
+			require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
+			assertMembers(t, grp, tc.members...)
+			assertAttrs(t, grp, grp.displayName, "before")
+		})
+	}
 }
 
 func TestSCIMGroupMembers(t *testing.T) {

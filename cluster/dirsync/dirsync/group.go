@@ -178,6 +178,12 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		s.setErrorBadRequestWithErr(w, err)
 		return
 	}
+	if len(scimGroup.Members) > 0 && !slices.ContainsFunc(scimGroup.Members, func(member resourceGroupMember) bool {
+		return govalidator.IsUUIDv4(member.Value)
+	}) {
+		s.setErrorBadRequestWithErr(w, errors.Errorf("No valid member UID found"))
+		return
+	}
 
 	group, err := s.getGroupFromDPGroup(ctx, dpGroup)
 	if err != nil {
@@ -817,6 +823,9 @@ func setGroupPatchAttr(scimGroup *resourceGroup, patch *groupPatch, op, path str
 		memberUIDs, err := getPatchMemberValues(value)
 		if err != nil {
 			return err
+		}
+		if members, ok := value.([]any); ok && len(members) > 0 && len(memberUIDs) == 0 {
+			return errors.Errorf("No member values found")
 		}
 		patch.replaceMembers(memberUIDs)
 	}
