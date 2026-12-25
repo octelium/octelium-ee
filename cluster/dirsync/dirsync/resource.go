@@ -173,30 +173,30 @@ type serviceProviderConfig struct {
 }
 
 type serviceProviderConfigPatch struct {
-	Supported bool `json:"supported,omitempty"`
+	Supported bool `json:"supported"`
 }
 
 type serviceProviderConfigBulk struct {
-	Supported      bool `json:"supported,omitempty"`
-	MaxOperations  int  `json:"maxOperations,omitempty"`
-	MaxPayloadSize int  `json:"maxPayloadSize,omitempty"`
+	Supported      bool `json:"supported"`
+	MaxOperations  int  `json:"maxOperations"`
+	MaxPayloadSize int  `json:"maxPayloadSize"`
 }
 
 type serviceProviderConfigFilter struct {
-	Supported  bool `json:"supported,omitempty"`
+	Supported  bool `json:"supported"`
 	MaxResults int  `json:"maxResults,omitempty"`
 }
 
 type serviceProviderConfigChangePassword struct {
-	Supported bool `json:"supported,omitempty"`
+	Supported bool `json:"supported"`
 }
 
 type serviceProviderConfigSort struct {
-	Supported bool `json:"supported,omitempty"`
+	Supported bool `json:"supported"`
 }
 
 type serviceProviderConfigEtag struct {
-	Supported bool `json:"supported,omitempty"`
+	Supported bool `json:"supported"`
 }
 
 type serviceProviderConfigAuthenticationScheme struct {

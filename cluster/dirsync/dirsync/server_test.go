@@ -185,6 +185,78 @@ func TestServer(t *testing.T) {
 	}
 }
 
+func TestSCIMServiceProviderConfig(t *testing.T) {
+	srv, handler, dp := newSCIMPatchTestServer(t)
+	request := func(method, path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(method, path, strings.NewReader(body))
+		r.Header.Set("X-Octelium-Session-Uid", dp.Status.SessionRef.Uid)
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+
+	w := request(http.MethodGet, srv.getPrefix(dp)+"/ServiceProviderConfig", "")
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	assert.Equal(t, "application/scim+json", w.Header().Get("Content-Type"))
+	assert.JSONEq(t, `{
+		"schemas": ["urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig"],
+		"patch": {"supported": true},
+		"bulk": {"supported": false, "maxOperations": 1000, "maxPayloadSize": 1048576},
+		"filter": {"supported": true, "maxResults": 300},
+		"changePassword": {"supported": false},
+		"sort": {"supported": false},
+		"etag": {"supported": false},
+		"authenticationSchemes": [{
+			"type": "oauthbearertoken",
+			"name": "Bearer Token Authentication",
+			"description": "Authentication using a static OAuth 2.0 Bearer Token",
+			"specUri": "https://www.rfc-editor.org/rfc/rfc6750",
+			"primary": true
+		}]
+	}`, w.Body.String())
+
+	var config serviceProviderConfig
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &config))
+
+	create := func(path, body string) string {
+		w := request(http.MethodPost, path, body)
+		require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+		var rsc resourceCommon
+		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &rsc))
+		return rsc.ID
+	}
+	usrID := create(srv.getUserPrefix(dp), fmt.Sprintf(`{"userName":%q,"active":true}`, utilrand.GetRandomStringCanonical(8)))
+	grpID := create(srv.getGroupPrefix(dp), fmt.Sprintf(`{"displayName":%q}`, utilrand.GetRandomStringCanonical(8)))
+
+	for _, tc := range []struct {
+		name, path, operation string
+		code                  int
+	}{
+		{"User", srv.getUserPrefix(dp) + "/" + usrID, `{"op":"replace","path":"active","value":true}`, http.StatusOK},
+		{"Group", srv.getGroupPrefix(dp) + "/" + grpID,
+			fmt.Sprintf(`{"op":"add","path":"members","value":[{"value":%q}]}`, usrID), http.StatusNoContent},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			getBody := func(count int) string {
+				return fmt.Sprintf(`{"schemas":["urn:ietf:params:scim:api:messages:2.0:PatchOp"],"Operations":[%s]}`,
+					strings.TrimSuffix(strings.Repeat(tc.operation+",", count), ","))
+			}
+
+			w := request(http.MethodPatch, tc.path, getBody(config.Bulk.MaxOperations))
+			assert.Equal(t, tc.code, w.Code, w.Body.String())
+			w = request(http.MethodPatch, tc.path, getBody(config.Bulk.MaxOperations+1))
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+
+			body := getBody(1)
+			body += strings.Repeat(" ", config.Bulk.MaxPayloadSize-len(body))
+			w = request(http.MethodPatch, tc.path, body)
+			assert.Equal(t, tc.code, w.Code, w.Body.String())
+			w = request(http.MethodPatch, tc.path, body+" ")
+			assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code, w.Body.String())
+		})
+	}
+}
+
 func TestSCIMQueryPaginationBoundaries(t *testing.T) {
 	for _, tc := range []struct {
 		query              string

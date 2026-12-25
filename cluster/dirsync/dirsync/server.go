@@ -123,7 +123,9 @@ func (s *server) handleServiceProviderConfig(w http.ResponseWriter, r *http.Requ
 			Supported: true,
 		},
 		Bulk: serviceProviderConfigBulk{
-			Supported: false,
+			Supported:      false,
+			MaxOperations:  1000,
+			MaxPayloadSize: 1 << 20,
 		},
 		Filter: serviceProviderConfigFilter{
 			Supported:  true,
