@@ -378,6 +378,10 @@ func validateInlinePolicy(ctx context.Context, levelName string, pol *corev1.Inl
 		if err := validateCoreCondition(ctx, rule.Condition, 0); err != nil {
 			return err
 		}
+
+		if err := apivalidation.ValidatePolicyRuleAction(rule); err != nil {
+			return err
+		}
 	}
 
 	return nil

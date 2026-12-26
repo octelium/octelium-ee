@@ -1028,6 +1028,84 @@ func TestMainCatalogValidation(t *testing.T) {
 	}
 }
 
+func TestMainCatalogInlinePolicyStepUp(t *testing.T) {
+	l := newLifecycleTest(t)
+
+	const (
+		allow = corev1.Policy_Spec_Rule_ALLOW
+		deny  = corev1.Policy_Spec_Rule_DENY
+		fido  = corev1.Authenticator_Status_FIDO
+	)
+
+	rule := func(effect corev1.Policy_Spec_Rule_Effect, action *corev1.Policy_Spec_Rule_Action) *corev1.Policy_Spec_Rule {
+		return &corev1.Policy_Spec_Rule{
+			Effect:    effect,
+			Condition: &corev1.Condition{Type: &corev1.Condition_MatchAny{MatchAny: true}},
+			Action:    action,
+		}
+	}
+
+	stepUp := func(maxAge *metav1.Duration, types ...corev1.Authenticator_Status_Type) *corev1.Policy_Spec_Rule_Action {
+		return &corev1.Policy_Spec_Rule_Action{
+			Type: &corev1.Policy_Spec_Rule_Action_StepUp_{
+				StepUp: &corev1.Policy_Spec_Rule_Action_StepUp{Types: types, MaxAge: maxAge},
+			},
+		}
+	}
+
+	seconds := func(s uint32) *metav1.Duration {
+		return &metav1.Duration{Type: &metav1.Duration_Seconds{Seconds: s}}
+	}
+
+	level := func(rules ...*corev1.Policy_Spec_Rule) *accessv1.Catalog_Spec_AccessLevel {
+		return &accessv1.Catalog_Spec_AccessLevel{
+			Name: "step-up",
+			Type: &accessv1.Catalog_Spec_AccessLevel_Restricted_{
+				Restricted: &accessv1.Catalog_Spec_AccessLevel_Restricted{
+					InlinePolicies: []*corev1.InlinePolicy{{Spec: &corev1.Policy_Spec{Rules: rules}}},
+				},
+			},
+		}
+	}
+
+	create := func(rules ...*corev1.Policy_Spec_Rule) (*accessv1.Catalog, error) {
+		return l.mainSrv.CreateCatalog(l.ctx, &accessv1.Catalog{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec: &accessv1.Catalog_Spec{
+				ResourceCollection: &accessv1.Catalog_Spec_ResourceCollection{
+					Service: &accessv1.Catalog_Spec_ResourceCollection_Service{
+						Services: []string{"svc"},
+					},
+				},
+				AccessLevels: []*accessv1.Catalog_Spec_AccessLevel{level(rules...)},
+			},
+		})
+	}
+
+	for name, invalid := range map[string]*corev1.Policy_Spec_Rule{
+		"allow":          rule(allow, stepUp(nil, fido)),
+		"no action type": rule(deny, &corev1.Policy_Spec_Rule_Action{}),
+		"no types":       rule(deny, stepUp(nil)),
+		"short max age":  rule(deny, stepUp(seconds(30), fido)),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := create(rule(allow, nil), invalid)
+			assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+		})
+	}
+
+	catalog, err := create(rule(allow, nil), rule(deny, stepUp(seconds(900), fido)))
+	require.NoError(t, err)
+
+	rules := catalog.Spec.AccessLevels[0].GetRestricted().InlinePolicies[0].Spec.Rules
+	require.Len(t, rules, 2)
+	assert.Equal(t, []corev1.Authenticator_Status_Type{fido}, rules[1].Action.GetStepUp().Types)
+
+	rules[1].Effect = allow
+	_, err = l.mainSrv.UpdateCatalog(l.ctx, catalog)
+	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+}
+
 func TestMainClusterConfigReviewAndRequestSettings(t *testing.T) {
 	l := newLifecycleTest(t)
 
