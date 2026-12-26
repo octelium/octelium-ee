@@ -1990,19 +1990,23 @@ export interface Detection_Status_Triage {
      */
     assigneeRef?: ObjectReference;
     /**
-     * Reason explains the last change.
+     * Reason explains the current Status and Verdict. It is unset if the User
+     * that set them did not explain them.
      *
      * @generated from protobuf field: string reason = 4
      */
     reason: string;
     /**
-     * UserRef is the reference of the User that made the last change.
+     * UserRef is the reference of the User that set the current Status,
+     * Verdict and Reason. It is unset if no User has set them yet.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 5
      */
     userRef?: ObjectReference;
     /**
-     * UpdatedAt is the time of the last change.
+     * UpdatedAt is the time at which the current Status, Verdict and Reason
+     * were set. The changes of the assignee do not change it. They are only
+     * listed by the ListDetectionActivity method.
      *
      * @generated from protobuf field: google.protobuf.Timestamp updatedAt = 6
      */
@@ -2382,8 +2386,9 @@ export interface TriageDetectionRequest {
     /**
      * DetectionRefs is the list of the references of the Detections. It can
      * include up to 100 Detections. The uid and the resourceVersion of every
-     * reference must be set. The request fails if a Detection has changed since
-     * then. Required.
+     * reference must be set. The request fails if a User has changed the triage
+     * of a Detection since that resourceVersion. The new matches of a Detection
+     * do not make it fail. Required.
      *
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 1
      */
@@ -2418,8 +2423,9 @@ export interface TriageDetectionRequest {
     unassign: boolean;
     /**
      * Reason explains the change. It is required to close the Detections and
-     * to change the verdict of the CLOSED ones. The current reason is kept if
-     * unset.
+     * to change the verdict of the CLOSED ones. It becomes the Reason of the
+     * triage if the request sets the status or the verdict. It is always kept in
+     * the DetectionActivity.
      *
      * @generated from protobuf field: string reason = 6
      */
@@ -2438,6 +2444,197 @@ export interface TriageDetectionResponse {
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference detectionRefs = 1
      */
     detectionRefs: ObjectReference[];
+}
+/**
+ * DetectionActivity is something that a User did to a Detection, namely a
+ * change of its triage or a comment. It is written together with the change that
+ * it describes. It can neither be updated nor deleted. It is only removed
+ * together with the Detection, which is kept for 90 days after its expiration or
+ * after its last DetectionActivity.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionActivity
+ */
+export interface DetectionActivity {
+    /**
+     * UID is the unique ID of the DetectionActivity.
+     *
+     * @generated from protobuf field: string uid = 1
+     */
+    uid: string;
+    /**
+     * CreatedAt is the time of the DetectionActivity.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp createdAt = 2
+     */
+    createdAt?: Timestamp;
+    /**
+     * UserRef is the reference of the User that changed the triage or that wrote
+     * the comment.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
+     */
+    userRef?: ObjectReference;
+    /**
+     * @generated from protobuf oneof: type
+     */
+    type: {
+        oneofKind: "triage";
+        /**
+         * Triage is a change of the triage of the Detection.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.DetectionActivity.Triage triage = 4
+         */
+        triage: DetectionActivity_Triage;
+    } | {
+        oneofKind: "comment";
+        /**
+         * Comment is a comment of the User.
+         *
+         * @generated from protobuf field: octelium.api.main.risk.v1.DetectionActivity.Comment comment = 5
+         */
+        comment: DetectionActivity_Comment;
+    } | {
+        oneofKind: undefined;
+    };
+}
+/**
+ * Triage is a change of the triage of the Detection
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionActivity.Triage
+ */
+export interface DetectionActivity_Triage {
+    /**
+     * OldValue is the triage before the change. It is unset if the change is
+     * the creation of a manual Detection.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionActivity.Triage.Value oldValue = 1
+     */
+    oldValue?: DetectionActivity_Triage_Value;
+    /**
+     * NewValue is the triage after the change.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionActivity.Triage.Value newValue = 2
+     */
+    newValue?: DetectionActivity_Triage_Value;
+    /**
+     * Reason is the reason of the change that the User gave, if any.
+     *
+     * @generated from protobuf field: string reason = 3
+     */
+    reason: string;
+}
+/**
+ * Value is what a User can change in the triage of a Detection
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionActivity.Triage.Value
+ */
+export interface DetectionActivity_Triage_Value {
+    /**
+     * Status is the status of the investigation.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Triage.Status status = 1
+     */
+    status: Detection_Status_Triage_Status;
+    /**
+     * Verdict is the conclusion of the investigation, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdict = 2
+     */
+    verdict: Detection_Status_Triage_Verdict;
+    /**
+     * AssigneeRef is the reference of the User that investigates the
+     * Detection, if any.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference assigneeRef = 3
+     */
+    assigneeRef?: ObjectReference;
+}
+/**
+ * Comment is a comment of a User
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionActivity.Comment
+ */
+export interface DetectionActivity_Comment {
+    /**
+     * Text is the text of the comment.
+     *
+     * @generated from protobuf field: string text = 1
+     */
+    text: string;
+}
+/**
+ * DetectionActivityList is the list of DetectionActivities returned by the
+ * ListDetectionActivity method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionActivityList
+ */
+export interface DetectionActivityList {
+    /**
+     * APIVersion is the API version (i.e. "risk/v1")
+     *
+     * @generated from protobuf field: string apiVersion = 1
+     */
+    apiVersion: string;
+    /**
+     * Kind is the resource name (i.e. `DetectionActivityList`).
+     *
+     * @generated from protobuf field: string kind = 2
+     */
+    kind: string;
+    /**
+     * Items is the list of DetectionActivities.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionActivity items = 3
+     */
+    items: DetectionActivity[];
+    /**
+     * ListResponseMeta is common information about the list.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4
+     */
+    listResponseMeta?: ListResponseMeta;
+}
+/**
+ * ListDetectionActivityOptions is the list options of the ListDetectionActivity
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ListDetectionActivityOptions
+ */
+export interface ListDetectionActivityOptions {
+    /**
+     * Common is the common list options. The DetectionActivities are ordered by
+     * their creation, most recent first unless the Mode of its OrderBy is ASC.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
+     */
+    common?: CommonListOptions;
+    /**
+     * DetectionRef is the reference of the Detection. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 2
+     */
+    detectionRef?: ObjectReference;
+}
+/**
+ * CreateDetectionCommentRequest is the request of the CreateDetectionComment
+ * method.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.CreateDetectionCommentRequest
+ */
+export interface CreateDetectionCommentRequest {
+    /**
+     * DetectionRef is the reference of the Detection. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 1
+     */
+    detectionRef?: ObjectReference;
+    /**
+     * Text is the text of the comment. It cannot be longer than 4096 characters.
+     * Required.
+     *
+     * @generated from protobuf field: string text = 2
+     */
+    text: string;
 }
 /**
  * CreateDetectionRequest is the request of the CreateDetection method.
@@ -7429,6 +7626,435 @@ class TriageDetectionResponse$Type extends MessageType<TriageDetectionResponse> 
  */
 export const TriageDetectionResponse = new TriageDetectionResponse$Type();
 // @generated message type with reflection information, may provide speed optimized methods
+class DetectionActivity$Type extends MessageType<DetectionActivity> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionActivity", [
+            { no: 1, name: "uid", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "createdAt", kind: "message", T: () => Timestamp },
+            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
+            { no: 4, name: "triage", kind: "message", oneof: "type", T: () => DetectionActivity_Triage },
+            { no: 5, name: "comment", kind: "message", oneof: "type", T: () => DetectionActivity_Comment }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionActivity>): DetectionActivity {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.uid = "";
+        message.type = { oneofKind: undefined };
+        if (value !== undefined)
+            reflectionMergePartial<DetectionActivity>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionActivity): DetectionActivity {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string uid */ 1:
+                    message.uid = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp createdAt */ 2:
+                    message.createdAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.createdAt);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
+                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionActivity.Triage triage */ 4:
+                    message.type = {
+                        oneofKind: "triage",
+                        triage: DetectionActivity_Triage.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).triage)
+                    };
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionActivity.Comment comment */ 5:
+                    message.type = {
+                        oneofKind: "comment",
+                        comment: DetectionActivity_Comment.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).comment)
+                    };
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionActivity, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string uid = 1; */
+        if (message.uid !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.uid);
+        /* google.protobuf.Timestamp createdAt = 2; */
+        if (message.createdAt)
+            Timestamp.internalBinaryWrite(message.createdAt, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
+        if (message.userRef)
+            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionActivity.Triage triage = 4; */
+        if (message.type.oneofKind === "triage")
+            DetectionActivity_Triage.internalBinaryWrite(message.type.triage, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionActivity.Comment comment = 5; */
+        if (message.type.oneofKind === "comment")
+            DetectionActivity_Comment.internalBinaryWrite(message.type.comment, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionActivity
+ */
+export const DetectionActivity = new DetectionActivity$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionActivity_Triage$Type extends MessageType<DetectionActivity_Triage> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionActivity.Triage", [
+            { no: 1, name: "oldValue", kind: "message", T: () => DetectionActivity_Triage_Value },
+            { no: 2, name: "newValue", kind: "message", T: () => DetectionActivity_Triage_Value },
+            { no: 3, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionActivity_Triage>): DetectionActivity_Triage {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.reason = "";
+        if (value !== undefined)
+            reflectionMergePartial<DetectionActivity_Triage>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionActivity_Triage): DetectionActivity_Triage {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.DetectionActivity.Triage.Value oldValue */ 1:
+                    message.oldValue = DetectionActivity_Triage_Value.internalBinaryRead(reader, reader.uint32(), options, message.oldValue);
+                    break;
+                case /* octelium.api.main.risk.v1.DetectionActivity.Triage.Value newValue */ 2:
+                    message.newValue = DetectionActivity_Triage_Value.internalBinaryRead(reader, reader.uint32(), options, message.newValue);
+                    break;
+                case /* string reason */ 3:
+                    message.reason = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionActivity_Triage, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.DetectionActivity.Triage.Value oldValue = 1; */
+        if (message.oldValue)
+            DetectionActivity_Triage_Value.internalBinaryWrite(message.oldValue, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.DetectionActivity.Triage.Value newValue = 2; */
+        if (message.newValue)
+            DetectionActivity_Triage_Value.internalBinaryWrite(message.newValue, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* string reason = 3; */
+        if (message.reason !== "")
+            writer.tag(3, WireType.LengthDelimited).string(message.reason);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionActivity.Triage
+ */
+export const DetectionActivity_Triage = new DetectionActivity_Triage$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionActivity_Triage_Value$Type extends MessageType<DetectionActivity_Triage_Value> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionActivity.Triage.Value", [
+            { no: 1, name: "status", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Status.Triage.Status", Detection_Status_Triage_Status] },
+            { no: 2, name: "verdict", kind: "enum", T: () => ["octelium.api.main.risk.v1.Detection.Status.Triage.Verdict", Detection_Status_Triage_Verdict] },
+            { no: 3, name: "assigneeRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionActivity_Triage_Value>): DetectionActivity_Triage_Value {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.status = 0;
+        message.verdict = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionActivity_Triage_Value>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionActivity_Triage_Value): DetectionActivity_Triage_Value {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Detection.Status.Triage.Status status */ 1:
+                    message.status = reader.int32();
+                    break;
+                case /* octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdict */ 2:
+                    message.verdict = reader.int32();
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference assigneeRef */ 3:
+                    message.assigneeRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.assigneeRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionActivity_Triage_Value, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Detection.Status.Triage.Status status = 1; */
+        if (message.status !== 0)
+            writer.tag(1, WireType.Varint).int32(message.status);
+        /* octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdict = 2; */
+        if (message.verdict !== 0)
+            writer.tag(2, WireType.Varint).int32(message.verdict);
+        /* octelium.api.main.meta.v1.ObjectReference assigneeRef = 3; */
+        if (message.assigneeRef)
+            ObjectReference.internalBinaryWrite(message.assigneeRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionActivity.Triage.Value
+ */
+export const DetectionActivity_Triage_Value = new DetectionActivity_Triage_Value$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionActivity_Comment$Type extends MessageType<DetectionActivity_Comment> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionActivity.Comment", [
+            { no: 1, name: "text", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionActivity_Comment>): DetectionActivity_Comment {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.text = "";
+        if (value !== undefined)
+            reflectionMergePartial<DetectionActivity_Comment>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionActivity_Comment): DetectionActivity_Comment {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string text */ 1:
+                    message.text = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionActivity_Comment, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string text = 1; */
+        if (message.text !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.text);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionActivity.Comment
+ */
+export const DetectionActivity_Comment = new DetectionActivity_Comment$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionActivityList$Type extends MessageType<DetectionActivityList> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionActivityList", [
+            { no: 1, name: "apiVersion", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 2, name: "kind", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "items", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionActivity },
+            { no: 4, name: "listResponseMeta", kind: "message", T: () => ListResponseMeta }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionActivityList>): DetectionActivityList {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.apiVersion = "";
+        message.kind = "";
+        message.items = [];
+        if (value !== undefined)
+            reflectionMergePartial<DetectionActivityList>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionActivityList): DetectionActivityList {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* string apiVersion */ 1:
+                    message.apiVersion = reader.string();
+                    break;
+                case /* string kind */ 2:
+                    message.kind = reader.string();
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionActivity items */ 3:
+                    message.items.push(DetectionActivity.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta */ 4:
+                    message.listResponseMeta = ListResponseMeta.internalBinaryRead(reader, reader.uint32(), options, message.listResponseMeta);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionActivityList, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* string apiVersion = 1; */
+        if (message.apiVersion !== "")
+            writer.tag(1, WireType.LengthDelimited).string(message.apiVersion);
+        /* string kind = 2; */
+        if (message.kind !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.kind);
+        /* repeated octelium.api.main.risk.v1.DetectionActivity items = 3; */
+        for (let i = 0; i < message.items.length; i++)
+            DetectionActivity.internalBinaryWrite(message.items[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ListResponseMeta listResponseMeta = 4; */
+        if (message.listResponseMeta)
+            ListResponseMeta.internalBinaryWrite(message.listResponseMeta, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionActivityList
+ */
+export const DetectionActivityList = new DetectionActivityList$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ListDetectionActivityOptions$Type extends MessageType<ListDetectionActivityOptions> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ListDetectionActivityOptions", [
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
+            { no: 2, name: "detectionRef", kind: "message", T: () => ObjectReference }
+        ]);
+    }
+    create(value?: PartialMessage<ListDetectionActivityOptions>): ListDetectionActivityOptions {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        if (value !== undefined)
+            reflectionMergePartial<ListDetectionActivityOptions>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ListDetectionActivityOptions): ListDetectionActivityOptions {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
+                    message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
+                    break;
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 2:
+                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ListDetectionActivityOptions, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
+        if (message.common)
+            CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 2; */
+        if (message.detectionRef)
+            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ListDetectionActivityOptions
+ */
+export const ListDetectionActivityOptions = new ListDetectionActivityOptions$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class CreateDetectionCommentRequest$Type extends MessageType<CreateDetectionCommentRequest> {
+    constructor() {
+        super("octelium.api.main.risk.v1.CreateDetectionCommentRequest", [
+            { no: 1, name: "detectionRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "text", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<CreateDetectionCommentRequest>): CreateDetectionCommentRequest {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.text = "";
+        if (value !== undefined)
+            reflectionMergePartial<CreateDetectionCommentRequest>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: CreateDetectionCommentRequest): CreateDetectionCommentRequest {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 1:
+                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
+                    break;
+                case /* string text */ 2:
+                    message.text = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: CreateDetectionCommentRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 1; */
+        if (message.detectionRef)
+            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string text = 2; */
+        if (message.text !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.text);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.CreateDetectionCommentRequest
+ */
+export const CreateDetectionCommentRequest = new CreateDetectionCommentRequest$Type();
+// @generated message type with reflection information, may provide speed optimized methods
 class CreateDetectionRequest$Type extends MessageType<CreateDetectionRequest> {
     constructor() {
         super("octelium.api.main.risk.v1.CreateDetectionRequest", [
@@ -10130,6 +10756,8 @@ export const MainService = new ServiceType("octelium.api.main.risk.v1.MainServic
     { name: "ListDetection", options: {}, I: ListDetectionOptions, O: DetectionList },
     { name: "ListDetectionEvent", options: {}, I: ListDetectionEventOptions, O: EventList },
     { name: "TriageDetection", options: {}, I: TriageDetectionRequest, O: TriageDetectionResponse },
+    { name: "CreateDetectionComment", options: {}, I: CreateDetectionCommentRequest, O: DetectionActivity },
+    { name: "ListDetectionActivity", options: {}, I: ListDetectionActivityOptions, O: DetectionActivityList },
     { name: "CreateDetection", options: {}, I: CreateDetectionRequest, O: Detection },
     { name: "GetEntityRisk", options: {}, I: GetEntityRiskRequest, O: EntityRisk },
     { name: "ListEntityRisk", options: {}, I: ListEntityRiskOptions, O: EntityRiskList },

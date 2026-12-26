@@ -14,9 +14,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
@@ -670,4 +672,51 @@ func TestAuditLogChangedPathsFromWatch(t *testing.T) {
 	auditLog = getAuditLog(uid)
 	assert.Equal(t, "DeletePolicy", auditLog.Entry.Method)
 	assert.Empty(t, auditLog.Entry.ChangedPaths)
+}
+
+func TestAuditLogRiskClusterConfigFromWatch(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+
+	capture := setAuditCaptureClient(t, env)
+	session, userRef, _ := insertAuditActorSession(t, env)
+
+	ctx, cancel := context.WithCancel(env.ctx)
+	t.Cleanup(cancel)
+	go env.srv.startProcessAuditLogLoop(ctx)
+	require.NoError(t, env.srv.setResources(ctx))
+
+	refJSON, err := pbutils.MarshalJSON(umetav1.GetObjectReference(session), false)
+	require.NoError(t, err)
+
+	risk := env.srv.octeliumC.RiskC()
+	cfg, err := risk.GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+	require.NoError(t, err)
+
+	cfg.Spec.Scoring = &riskv1.ClusterConfig_Spec_Scoring{IsHighestOnly: true}
+	cfg, err = risk.UpdateClusterConfig(ctx, cfg)
+	require.NoError(t, err)
+
+	cfg.Spec.Response = &riskv1.ClusterConfig_Spec_Response{IsDisabled: true}
+	cfg, err = risk.UpdateClusterConfig(metadata.AppendToOutgoingContext(ctx,
+		"x-octelium-session-ref", string(refJSON),
+		"x-octelium-req-path", "/octelium.api.main.risk.v1.MainService/UpdateClusterConfig"), cfg)
+	require.NoError(t, err)
+
+	select {
+	case auditLog := <-capture.itemCh:
+		assert.Equal(t, uriskv1.KindClusterConfig, auditLog.Entry.ResourceRef.Kind)
+		assert.Equal(t, cfg.Metadata.Uid, auditLog.Entry.ResourceRef.Uid)
+		assert.Equal(t, "octelium.api.main.risk.v1", auditLog.Entry.Package)
+		assert.Equal(t, "UpdateClusterConfig", auditLog.Entry.Method)
+		assert.Equal(t, userRef.Uid, auditLog.Entry.UserRef.GetUid())
+		assert.Equal(t, []string{"spec.response.isDisabled"}, auditLog.Entry.ChangedPaths)
+	case <-time.After(10 * time.Second):
+		assert.Fail(t, "Audit log was not exported")
+	}
+
+	var count int
+	require.NoError(t, env.srv.db.QueryRow(
+		`SELECT COUNT(*) FROM resources WHERE rsc->>'$.metadata.uid' = ?`, cfg.Metadata.Uid).Scan(&count))
+	assert.Equal(t, 0, count)
 }

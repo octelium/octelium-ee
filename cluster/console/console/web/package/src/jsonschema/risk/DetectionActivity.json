@@ -1,0 +1,168 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/DetectionActivity",
+    "definitions": {
+        "DetectionActivity": {
+            "properties": {
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the unique ID of the DetectionActivity."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the time of the DetectionActivity.",
+                    "format": "date-time"
+                },
+                "userRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "UserRef is the reference of the User that changed the triage or that wrote the comment."
+                },
+                "triage": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionActivity.Triage",
+                    "additionalProperties": false,
+                    "description": "Triage is a change of the triage of the Detection."
+                },
+                "comment": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionActivity.Comment",
+                    "additionalProperties": false,
+                    "description": "Comment is a comment of the User."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "allOf": [
+                {
+                    "oneOf": [
+                        {
+                            "not": {
+                                "anyOf": [
+                                    {
+                                        "required": [
+                                            "triage"
+                                        ]
+                                    },
+                                    {
+                                        "required": [
+                                            "comment"
+                                        ]
+                                    }
+                                ]
+                            }
+                        },
+                        {
+                            "required": [
+                                "triage"
+                            ]
+                        },
+                        {
+                            "required": [
+                                "comment"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "title": "Detection Activity",
+            "description": "DetectionActivity is something that a User did to a Detection, namely a change of its triage or a comment. It is written together with the change that it describes. It can neither be updated nor deleted. It is only removed together with the Detection, which is kept for 90 days after its expiration or after its last DetectionActivity."
+        },
+        "octelium.api.main.meta.v1.ObjectReference": {
+            "properties": {
+                "apiVersion": {
+                    "type": "string",
+                    "description": "APIVersion is the API version of the reference resource"
+                },
+                "kind": {
+                    "type": "string",
+                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
+                },
+                "uid": {
+                    "type": "string",
+                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the resource object name. A name is unique per a certain kind."
+                },
+                "resourceVersion": {
+                    "type": "string",
+                    "description": "ResourceVersion is the resourceVersion of the resource."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Object Reference",
+            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
+        },
+        "octelium.api.main.risk.v1.DetectionActivity.Comment": {
+            "properties": {
+                "text": {
+                    "type": "string",
+                    "description": "Text is the text of the comment."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Comment",
+            "description": "Comment is a comment of a User"
+        },
+        "octelium.api.main.risk.v1.DetectionActivity.Triage": {
+            "properties": {
+                "oldValue": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionActivity.Triage.Value",
+                    "additionalProperties": false,
+                    "description": "OldValue is the triage before the change. It is unset if the change is the creation of a manual Detection."
+                },
+                "newValue": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionActivity.Triage.Value",
+                    "additionalProperties": false,
+                    "description": "NewValue is the triage after the change."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason is the reason of the change that the User gave, if any."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Triage",
+            "description": "Triage is a change of the triage of the Detection"
+        },
+        "octelium.api.main.risk.v1.DetectionActivity.Triage.Value": {
+            "properties": {
+                "status": {
+                    "enum": [
+                        "STATUS_UNSET",
+                        "OPEN",
+                        "INVESTIGATING",
+                        "CLOSED"
+                    ],
+                    "type": "string",
+                    "title": "Status",
+                    "description": "Status is the status of an investigation"
+                },
+                "verdict": {
+                    "enum": [
+                        "VERDICT_UNSET",
+                        "TRUE_POSITIVE",
+                        "BENIGN_POSITIVE",
+                        "FALSE_POSITIVE",
+                        "UNDETERMINED"
+                    ],
+                    "type": "string",
+                    "title": "Verdict",
+                    "description": "Verdict is the conclusion of an investigation"
+                },
+                "assigneeRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "AssigneeRef is the reference of the User that investigates the Detection, if any."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Value",
+            "description": "Value is what a User can change in the triage of a Detection"
+        }
+    }
+}

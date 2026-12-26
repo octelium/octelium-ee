@@ -731,7 +731,11 @@ func (s *Server) setResources(ctx context.Context) error {
 		return err
 	}
 
-	return nil
+	return wr.ClusterConfig(ctx, nil,
+		func(ctx context.Context, new, old *riskv1.ClusterConfig) error {
+			s.setAuditLog(ctx, new, old)
+			return nil
+		})
 }
 
 func (s *Server) isCordiumInstalled(ctx context.Context) (bool, error) {

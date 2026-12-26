@@ -14,13 +14,12 @@ import (
 	"strings"
 
 	"github.com/doug-martin/goqu/v9"
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium-ee/cluster/common/diffutils"
-	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
-	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"go.opentelemetry.io/collector/pdata/pcommon"
@@ -59,58 +58,20 @@ func (s *Server) processAuditLog(ctx context.Context, rsc, oldRsc umetav1.Resour
 		zap.L().Warn("Could not getSessionFromActorRef")
 	}
 
-	if sess == nil || sess.Status == nil {
-		sess = &corev1.Session{
-			Status: &corev1.Session_Status{},
-		}
-	}
+	lg := auditutils.NewAuditLog(&auditutils.Opts{
+		Resource:  rsc,
+		ActorRef:  rsc.GetMetadata().ActorRef,
+		Session:   sess,
+		Operation: rsc.GetMetadata().ActorOperation,
+		CreatedAt: func() *timestamppb.Timestamp {
+			if rsc.GetMetadata().UpdatedAt != nil {
+				return rsc.GetMetadata().UpdatedAt
+			}
 
-	operation := rsc.GetMetadata().ActorOperation
-
-	var pkg string
-	var svc string
-	var method string
-	opArgs := strings.Split(operation, "/")
-
-	if len(opArgs) >= 2 {
-		method = opArgs[1]
-		fullSvc := opArgs[0]
-
-		idx := strings.LastIndex(fullSvc, ".")
-		if idx > 0 && idx < len(fullSvc)-1 {
-			pkg = fullSvc[:idx]
-			svc = fullSvc[idx+1:]
-		}
-	}
-
-	lg := &enterprisev1.AuditLog{
-		ApiVersion: uenterprisev1.APIVersion,
-		Kind:       uenterprisev1.KindAuditLog,
-		Metadata: &metav1.LogMetadata{
-			Id: vutils.GenerateLogID(),
-			CreatedAt: func() *timestamppb.Timestamp {
-				if rsc.GetMetadata().UpdatedAt != nil {
-					return rsc.GetMetadata().UpdatedAt
-				}
-
-				return rsc.GetMetadata().CreatedAt
-			}(),
-			ActorRef:  rsc.GetMetadata().ActorRef,
-			TargetRef: umetav1.GetObjectReference(rsc),
-		},
-
-		Entry: &enterprisev1.AuditLog_Entry{
-			ResourceRef:  umetav1.GetObjectReference(rsc),
-			SessionRef:   rsc.GetMetadata().ActorRef,
-			Operation:    operation,
-			UserRef:      sess.Status.UserRef,
-			DeviceRef:    sess.Status.DeviceRef,
-			Package:      pkg,
-			Service:      svc,
-			Method:       method,
-			ChangedPaths: diffutils.CollapseChangedPaths(diffutils.GetChangedPaths(oldRsc, rsc)),
-		},
-	}
+			return rsc.GetMetadata().CreatedAt
+		}(),
+		ChangedPaths: diffutils.CollapseChangedPaths(diffutils.GetChangedPaths(oldRsc, rsc)),
+	})
 
 	switch {
 	case strings.HasPrefix(lg.Entry.Package, "octelium.api.main.user"):

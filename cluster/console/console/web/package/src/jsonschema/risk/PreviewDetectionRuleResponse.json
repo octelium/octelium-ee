@@ -811,16 +811,16 @@
                 },
                 "reason": {
                     "type": "string",
-                    "description": "Reason explains the last change."
+                    "description": "Reason explains the current Status and Verdict. It is unset if the User that set them did not explain them."
                 },
                 "userRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
                     "additionalProperties": false,
-                    "description": "UserRef is the reference of the User that made the last change."
+                    "description": "UserRef is the reference of the User that set the current Status, Verdict and Reason. It is unset if no User has set them yet."
                 },
                 "updatedAt": {
                     "type": "string",
-                    "description": "UpdatedAt is the time of the last change.",
+                    "description": "UpdatedAt is the time at which the current Status, Verdict and Reason were set. The changes of the assignee do not change it. They are only listed by the ListDetectionActivity method.",
                     "format": "date-time"
                 }
             },

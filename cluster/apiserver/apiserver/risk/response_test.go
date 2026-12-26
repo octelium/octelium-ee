@@ -51,6 +51,18 @@ func (c *fakeMainC) ListDetectionEvent(ctx context.Context,
 	return &riskv1.EventList{}, nil
 }
 
+func (c *fakeMainC) CreateDetectionComment(ctx context.Context,
+	req *riskv1.CreateDetectionCommentRequest, opts ...grpc.CallOption) (*riskv1.DetectionActivity, error) {
+	c.calls = append(c.calls, "CreateDetectionComment")
+	return &riskv1.DetectionActivity{}, nil
+}
+
+func (c *fakeMainC) ListDetectionActivity(ctx context.Context,
+	req *riskv1.ListDetectionActivityOptions, opts ...grpc.CallOption) (*riskv1.DetectionActivityList, error) {
+	c.calls = append(c.calls, "ListDetectionActivity")
+	return &riskv1.DetectionActivityList{}, nil
+}
+
 func newActorCtx(t *testing.T, tst *tests.T) context.Context {
 	ctx := context.Background()
 
@@ -107,6 +119,18 @@ func newTestResponsePolicySpec() *riskv1.ResponsePolicy_Spec {
 		Target:  riskv1.EntityRisk_USER,
 		Effects: []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
 	}
+}
+
+func TestDetectionActivity(t *testing.T) {
+	c := &fakeMainC{}
+	srv := &Server{c: c}
+
+	_, err := srv.CreateDetectionComment(context.Background(), &riskv1.CreateDetectionCommentRequest{})
+	require.Nil(t, err)
+	_, err = srv.ListDetectionActivity(context.Background(), &riskv1.ListDetectionActivityOptions{})
+	require.Nil(t, err)
+
+	assert.Equal(t, []string{"CreateDetectionComment", "ListDetectionActivity"}, c.calls)
 }
 
 func TestResponsePolicy(t *testing.T) {

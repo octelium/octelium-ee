@@ -30,6 +30,7 @@ const (
 	MaxManualDuration        = 7 * 24 * time.Hour
 	DefaultMaxActionsPerHour = 20
 	MaxReason                = 1024
+	MaxComment               = 4096
 	MaxTriageDetections      = 100
 
 	EffectKindRestrictAccess          = "restrict-access"
@@ -331,6 +332,17 @@ func ValidateReason(reason string, isRequired bool) error {
 		return errors.Errorf("The reason must be set")
 	case utf8.RuneCountInString(reason) > MaxReason:
 		return errors.Errorf("The reason must not exceed %d characters", MaxReason)
+	default:
+		return nil
+	}
+}
+
+func ValidateComment(text string) error {
+	switch {
+	case strings.TrimSpace(text) == "":
+		return errors.Errorf("The text must be set")
+	case utf8.RuneCountInString(text) > MaxComment:
+		return errors.Errorf("The text must not exceed %d characters", MaxComment)
 	default:
 		return nil
 	}

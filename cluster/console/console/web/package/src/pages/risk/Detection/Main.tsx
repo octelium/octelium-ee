@@ -26,6 +26,7 @@ import {
   FileSearch,
   Hand,
   History,
+  MessageSquareText,
   RotateCcw,
   Siren,
   TrendingUp,
@@ -54,6 +55,7 @@ import {
 } from "../common";
 import { MitreTechniques } from "../MitreTechniques";
 import { useDetectionEvents, useEntityRisk } from "../queries";
+import { DetectionActivity } from "./Activity";
 import { describeEventLog, getEventLog } from "./eventLog";
 import { getEventGroups, getMatchHours, getPeak } from "./matches";
 import { MatchHours } from "./MatchHours";
@@ -774,6 +776,12 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
         label: "Events",
         icon: FileSearch,
         content: <DetectionEvents item={item} />,
+      },
+      {
+        value: "activity",
+        label: "Activity",
+        icon: MessageSquareText,
+        content: <DetectionActivity item={item} />,
       },
       {
         value: "responses",

@@ -28,6 +28,14 @@ func NewRiskV1(octeliumC octeliumc.ClientInterface) *RiskV1Watcher {
 	}
 }
 
+func (c *RiskV1Watcher) ClusterConfig(
+	ctx context.Context,
+	opts *watchers.Opts,
+	onUpdate func(ctx context.Context, new, old *riskv1.ClusterConfig) error,
+) error {
+	return runWatcherRiskV1(ctx, c.octeliumC, opts, uriskv1.KindClusterConfig, nil, onUpdate, nil)
+}
+
 func (c *RiskV1Watcher) DetectionRule(
 	ctx context.Context,
 	opts *watchers.Opts,

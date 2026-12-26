@@ -72,6 +72,14 @@ func (s *Server) TriageDetection(ctx context.Context, req *riskv1.TriageDetectio
 	return s.c.TriageDetection(ctx, req)
 }
 
+func (s *Server) CreateDetectionComment(ctx context.Context, req *riskv1.CreateDetectionCommentRequest) (*riskv1.DetectionActivity, error) {
+	return s.c.CreateDetectionComment(ctx, req)
+}
+
+func (s *Server) ListDetectionActivity(ctx context.Context, req *riskv1.ListDetectionActivityOptions) (*riskv1.DetectionActivityList, error) {
+	return s.c.ListDetectionActivity(ctx, req)
+}
+
 func (s *Server) CreateDetection(ctx context.Context, req *riskv1.CreateDetectionRequest) (*riskv1.Detection, error) {
 	return s.c.CreateDetection(ctx, req)
 }

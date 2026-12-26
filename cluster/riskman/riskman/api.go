@@ -66,6 +66,14 @@ func (s *srvMain) TriageDetection(ctx context.Context, req *riskv1.TriageDetecti
 	return s.s.triageDetection(ctx, req, time.Now().UTC())
 }
 
+func (s *srvMain) CreateDetectionComment(ctx context.Context, req *riskv1.CreateDetectionCommentRequest) (*riskv1.DetectionActivity, error) {
+	return s.s.createDetectionComment(ctx, req, time.Now().UTC())
+}
+
+func (s *srvMain) ListDetectionActivity(ctx context.Context, req *riskv1.ListDetectionActivityOptions) (*riskv1.DetectionActivityList, error) {
+	return s.s.listDetectionActivity(ctx, req)
+}
+
 func (s *srvMain) CreateDetection(ctx context.Context, req *riskv1.CreateDetectionRequest) (*riskv1.Detection, error) {
 	return s.s.createDetection(ctx, req, time.Now().UTC())
 }

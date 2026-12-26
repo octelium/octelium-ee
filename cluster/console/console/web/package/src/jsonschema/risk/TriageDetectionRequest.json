@@ -10,7 +10,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "DetectionRefs is the list of the references of the Detections. It can include up to 100 Detections. The uid and the resourceVersion of every reference must be set. The request fails if a Detection has changed since then. Required."
+                    "description": "DetectionRefs is the list of the references of the Detections. It can include up to 100 Detections. The uid and the resourceVersion of every reference must be set. The request fails if a User has changed the triage of a Detection since that resourceVersion. The new matches of a Detection do not make it fail. Required."
                 },
                 "status": {
                     "enum": [
@@ -46,7 +46,7 @@
                 },
                 "reason": {
                     "type": "string",
-                    "description": "Reason explains the change. It is required to close the Detections and to change the verdict of the CLOSED ones. The current reason is kept if unset."
+                    "description": "Reason explains the change. It is required to close the Detections and to change the verdict of the CLOSED ones. It becomes the Reason of the triage if the request sets the status or the verdict. It is always kept in the DetectionActivity."
                 }
             },
             "additionalProperties": false,

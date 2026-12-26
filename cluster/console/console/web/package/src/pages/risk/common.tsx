@@ -575,6 +575,11 @@ export const MAX_REASON = 1024;
 export const reasonTooLong = (reason: string) =>
   Array.from(reason).length > MAX_REASON;
 
+export const MAX_COMMENT = 4096;
+
+export const commentTooLong = (text: string) =>
+  Array.from(text).length > MAX_COMMENT;
+
 export const coreRef = (kind: string, name?: string, uid?: string) =>
   name || uid
     ? ObjectReference.create({ apiVersion: "core/v1", kind, name, uid })

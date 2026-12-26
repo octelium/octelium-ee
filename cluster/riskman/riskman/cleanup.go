@@ -50,9 +50,13 @@ func (s *Server) cleanup(ctx context.Context, now time.Time) error {
 			arg   time.Time
 		}{
 			{
-				query: `DELETE FROM detection WHERE greatest(expires_at, COALESCE(triage_updated_at, expires_at)) < ?
-	AND NOT ` + confirmedExpr,
+				query: `DELETE FROM detection WHERE expires_at < $1 AND NOT ` + confirmedExpr + `
+	AND uid NOT IN (SELECT detection_uid FROM detection_activity WHERE created_at >= $1)`,
 				arg: detectionCutoff,
+			},
+			{
+				query: `DELETE FROM detection_activity WHERE created_at < ? AND detection_uid NOT IN (SELECT uid FROM detection)`,
+				arg:   detectionCutoff,
 			},
 			{
 				query: `DELETE FROM detection_feed WHERE created_at < ? AND seq < (SELECT MAX(seq) FROM detection_feed)`,

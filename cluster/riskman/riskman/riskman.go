@@ -28,6 +28,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
+	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
 )
@@ -45,6 +46,7 @@ const (
 type Server struct {
 	octeliumC octeliumc.ClientInterface
 	tailC     criskv1.LogTailServiceClient
+	logC      plogotlp.GRPCClient
 	db        *sql.DB
 
 	lateness           time.Duration
@@ -145,6 +147,7 @@ func Run(ctx context.Context) error {
 	db.SetConnMaxLifetime(0)
 
 	s := newServer(octeliumC, criskv1.NewLogTailServiceClient(conn), db)
+	s.logC = plogotlp.NewGRPCClient(conn)
 
 	if err := s.initDB(ctx); err != nil {
 		return err
@@ -161,7 +164,7 @@ func Run(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	for _, fn := range []func(ctx context.Context){
-		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runResponses,
+		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runResponses, s.runAuditLogs,
 	} {
 		wg.Go(func() {
 			fn(ctx)

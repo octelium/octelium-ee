@@ -1042,6 +1042,84 @@ describe("Risk Response Policy rules", () => {
   });
 });
 
+describe("Detection activity", () => {
+  let risk, activity;
+  const user = (name) => ({ kind: "User", name, uid: `uid-${name}` });
+  const describeChange = (oldValue, newValue, userRef = user("root")) =>
+    activity.describeTriage(
+      risk.DetectionActivity.fromJson({ userRef, triage: { ...(oldValue && { oldValue }), newValue } }),
+    );
+
+  before(async () => {
+    [risk, activity] = await Promise.all([
+      modules.load("apis/riskv1/riskv1.ts"),
+      modules.load("pages/risk/Detection/timeline.ts"),
+    ]);
+  });
+
+  it("describes what changed in the triage", () => {
+    const alice = user("alice");
+    for (const [oldValue, newValue, text] of [
+      [undefined, { status: "INVESTIGATING", verdict: "TRUE_POSITIVE" }, "created the Detection"],
+      [{ status: "OPEN" }, { status: "INVESTIGATING" }, "started to investigate"],
+      [{ status: "INVESTIGATING" }, { status: "OPEN" }, "stopped investigating"],
+      [{ status: "OPEN" }, { status: "CLOSED", verdict: "FALSE_POSITIVE" }, "closed it as false positive"],
+      [
+        { status: "OPEN" },
+        { status: "INVESTIGATING", verdict: "TRUE_POSITIVE", assigneeRef: alice },
+        "started to investigate, set the verdict to true positive and assigned it to alice",
+      ],
+      [{ status: "CLOSED", verdict: "FALSE_POSITIVE" }, { status: "OPEN" }, "reopened it"],
+      [
+        { status: "CLOSED", verdict: "FALSE_POSITIVE" },
+        { status: "INVESTIGATING" },
+        "reopened it to investigate",
+      ],
+      [
+        { status: "CLOSED", verdict: "FALSE_POSITIVE" },
+        { status: "CLOSED", verdict: "TRUE_POSITIVE" },
+        "changed the verdict from false positive to true positive",
+      ],
+      [{ status: "OPEN" }, { status: "OPEN", verdict: "TRUE_POSITIVE" }, "set the verdict to true positive"],
+      [{ status: "OPEN" }, { status: "OPEN", assigneeRef: user("root") }, "took it over"],
+      [{ status: "OPEN", assigneeRef: alice }, { status: "OPEN" }, "unassigned alice"],
+      [{ status: "OPEN" }, { status: "OPEN" }, "explained the triage"],
+    ]) {
+      assert.equal(describeChange(oldValue, newValue), text);
+    }
+  });
+
+  it("merges the activity with what happened to the Detection", () => {
+    const at = (minute) => new Date(Date.UTC(2026, 11, 1, 12, minute)).toISOString();
+    const comment = (uid, minute) =>
+      risk.DetectionActivity.fromJson({ uid, createdAt: at(minute), comment: { text: uid } });
+    const item = risk.Detection.fromJson({
+      metadata: { name: "a", createdAt: at(0) },
+      status: {
+        threshold: { count: 3 },
+        responses: [{ createdAt: at(2) }],
+        retirement: { reason: "DELETED", createdAt: at(9) },
+      },
+    });
+    const keys = (activities, hasMore) =>
+      activity.getTimeline(item, activities, hasMore).map(({ key }) => key);
+
+    assert.deepEqual(keys([], false), ["retired", "response-0", "raised"]);
+    assert.deepEqual(keys([comment("c", 5), comment("b", 3), comment("b", 3), comment("a", 1)], false), [
+      "retired",
+      "c",
+      "b",
+      "response-0",
+      "a",
+      "raised",
+    ]);
+    assert.deepEqual(keys([comment("c", 5), comment("b", 3)], true), ["retired", "c", "b"]);
+
+    const manual = risk.Detection.fromJson({ metadata: { createdAt: at(0) }, status: { manual: {} } });
+    assert.deepEqual(activity.getTimeline(manual, [], false), []);
+  });
+});
+
 describe("Risk pages", () => {
   let cacheDir, server, browser, context, page, origin, errors;
 
@@ -1634,6 +1712,106 @@ describe("Risk pages", () => {
     await dialog.waitFor({ state: "detached" });
     await page.getByRole("button", { name: "Reopen" }).waitFor();
   });
+
+  const activity = async () => {
+    await page.getByRole("radiogroup", { name: "Overview content" }).locator('label:has-text("Activity")').click();
+    const list = page.getByRole("list", { name: "Activity" });
+    await list.waitFor();
+    return list;
+  };
+
+  it("shows who triaged a Detection, why, and what else happened to it", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    const entries = (await activity()).getByRole("listitem");
+    const texts = await entries.allInnerTexts();
+    assert.equal(texts.length, 4);
+    assert.match(texts[0], /^root closed it as benign positive\s[^]*Planned cleanup of the staging Namespace\.$/);
+    assert.match(texts[1], /^alice commented\s[^]*Asked bob about it\.\nThe cleanup is in the ticket/);
+    assert.match(texts[2], /^alice started to investigate and assigned it to root\s[^]*On call this week\.$/);
+    assert.match(texts[3], /^Raised by bulk-deletions/);
+  });
+
+  it("comments on a Detection and keeps the text when it fails", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    const list = await activity();
+    const field = page.getByRole("textbox", { name: "Comment" });
+    const add = page.getByRole("button", { name: "Add comment" });
+    assert.equal(await add.isDisabled(), true);
+    await field.fill("   ");
+    assert.equal(await add.isDisabled(), true);
+    await field.fill("é".repeat(4097));
+    await page.getByText("Use at most 4096 characters").waitFor();
+    assert.equal(await add.isDisabled(), true);
+
+    await field.fill("fail");
+    await add.click();
+    await page.getByText("The riskman is unavailable", { exact: false }).first().waitFor();
+    assert.equal(await field.inputValue(), "fail");
+
+    await field.fill(" Reviewed with bob\n<b>twice</b> ");
+    await add.click();
+    await list.getByText("Reviewed with bob").waitFor();
+    assert.match(
+      (await list.getByRole("listitem").allInnerTexts())[0],
+      /^root commented\s[^]*Reviewed with bob\n<b>twice<\/b>$/,
+    );
+    assert.equal(await field.inputValue(), "");
+    const request = (await calls("createDetectionComment")).at(-1).request;
+    assert.equal(request.text, "Reviewed with bob\n<b>twice</b>");
+    assert.equal(request.detectionRef.uid, "uid-bulk-deletions-q1w8e");
+    assert.equal((await calls("triageDetection")).length, 0);
+  });
+
+  it("adds each triage to the activity and does not keep the reason of a reopened Detection", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e");
+    await overview();
+    const list = await activity();
+    await page.getByRole("button", { name: "Reopen" }).click();
+    await list.getByText("reopened it").waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 5);
+    await list.getByText("Planned cleanup of the staging Namespace.").waitFor();
+    await page.getByRole("radiogroup", { name: "Overview content" }).locator('label:has-text("Details")').click();
+    await page.getByText("No reason was given.", { exact: false }).waitFor();
+    assert.equal(await page.getByText("Planned cleanup of the staging Namespace.").count(), 0);
+  });
+
+  it("loads the earlier activity of a Detection", async () => {
+    await open("/risk/detections/llm-guardrail-violations-z5v6b");
+    await overview();
+    const list = await activity();
+    await list.getByText("Note 60", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 50);
+    assert.equal(await list.getByText("Raised by", { exact: false }).count(), 0);
+    const more = page.getByRole("button", { name: "Show earlier activity" });
+    await more.click();
+    await list.getByText("Note 1", { exact: true }).waitFor();
+    assert.equal(await list.getByRole("listitem").count(), 61);
+    await more.waitFor({ state: "detached" });
+    assert.match((await list.getByRole("listitem").allInnerTexts()).at(-1), /^Raised by llm-guardrail-violations/);
+  });
+
+  it("says when the activity is unavailable", async () => {
+    await open("/risk/detections/bulk-deletions-q1w8e", { activity: "error" });
+    await overview();
+    await page.getByRole("radiogroup", { name: "Overview content" }).locator('label:has-text("Activity")').click();
+    await page.getByText("The service is temporarily unavailable. Try again shortly.").waitFor();
+    assert.equal(await page.getByRole("list", { name: "Activity" }).count(), 0);
+  });
+
+  for (const [theme, width] of [
+    ["light", 1440],
+    ["dark", 390],
+  ]) {
+    it(`fits the activity in the ${theme} theme at ${width}px`, async () => {
+      await page.setViewportSize({ width, height: 1000 });
+      await open("/risk/detections/bulk-deletions-q1w8e", { theme });
+      await overview();
+      await activity();
+      assert.deepEqual(await overflow(), []);
+    });
+  }
 
   it("explains that a partial or closed Detection does not raise the risk", async () => {
     await open("/risk/detections/impossible-travel-p9x3m");

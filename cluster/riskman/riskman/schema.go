@@ -159,6 +159,26 @@ var schemaQueries = []string{
 	created_at TIMESTAMP NOT NULL,
 	event BLOB NOT NULL
 )`,
+	`CREATE TABLE IF NOT EXISTS detection_activity (
+	uid VARCHAR PRIMARY KEY,
+	detection_uid VARCHAR NOT NULL,
+	created_at TIMESTAMP NOT NULL,
+	type UTINYINT NOT NULL CHECK (type IN (1, 2)),
+	user_uid VARCHAR NOT NULL, user_name VARCHAR NOT NULL,
+	old_status UTINYINT CHECK (old_status IN (1, 2, 3)),
+	old_verdict UTINYINT CHECK (old_verdict IN (1, 2, 3, 4)),
+	old_assignee_uid VARCHAR, old_assignee_name VARCHAR,
+	new_status UTINYINT CHECK (new_status IN (1, 2, 3)),
+	new_verdict UTINYINT CHECK (new_verdict IN (1, 2, 3, 4)),
+	new_assignee_uid VARCHAR, new_assignee_name VARCHAR,
+	text VARCHAR,
+	CHECK ((type = 1) = (new_status IS NOT NULL)),
+	CHECK (type = 1 OR (old_status IS NULL AND text IS NOT NULL))
+)`,
+	`CREATE TABLE IF NOT EXISTS pending_audit_log (
+	uid VARCHAR PRIMARY KEY,
+	log BLOB NOT NULL
+)`,
 	`CREATE TABLE IF NOT EXISTS match_expr (
 	id UINTEGER PRIMARY KEY,
 	expression VARCHAR NOT NULL,
@@ -201,7 +221,7 @@ var schemaQueries = []string{
 
 var schemaTables = []string{
 	"event", "source_state", "coverage_gap", "session_location", "dim_user", "rule_state", "detection",
-	"detection_feed", "match_expr", "event_match",
+	"detection_feed", "detection_activity", "pending_audit_log", "match_expr", "event_match",
 }
 
 var legacyTables = []string{"detection_state", "match", "signal", "entity_risk", "risk_override", "response_episode"}

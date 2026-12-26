@@ -1,6 +1,7 @@
 import "@/index.css";
 import "@mantine/core/styles.layer.css";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
+import { ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import * as VisibilityRiskP from "@/apis/visibilityv1/risk/vriskv1";
 import { GetClusterSummaryResponse } from "@/apis/visibilityv1/visibilityv1";
@@ -1117,6 +1118,71 @@ const filterDetections = (request: VisibilityRiskP.ListDetectionOptions) =>
       (!request.triageStatuses.length || request.triageStatuses.includes(item.status!.triage!.status)),
   );
 
+const triageValue = (triage?: RiskP.Detection_Status_Triage) =>
+  RiskP.DetectionActivity_Triage_Value.create({
+    status: triage?.status,
+    verdict: triage?.verdict,
+    assigneeRef: triage?.assigneeRef,
+  });
+
+const activities: Record<string, RiskP.DetectionActivity[]> = {
+  "bulk-deletions-q1w8e": [
+    {
+      uid: "activity-3",
+      createdAt: at(-HOUR),
+      userRef: userRef("root"),
+      triage: {
+        oldValue: { status: "INVESTIGATING", assigneeRef: userRef("root") },
+        newValue: { status: "CLOSED", verdict: "BENIGN_POSITIVE", assigneeRef: userRef("root") },
+        reason: "Planned cleanup of the staging Namespace.",
+      },
+    },
+    {
+      uid: "activity-2",
+      createdAt: at(-90 * MINUTE),
+      userRef: userRef("alice"),
+      comment: {
+        text: "Asked bob about it.\nThe cleanup is in the ticket OPS-1204: https://tickets.example.com/browse/OPS-1204?focusedCommentId=1838274&page=com.atlassian.jira.plugin.system.issuetabpanels",
+      },
+    },
+    {
+      uid: "activity-1",
+      createdAt: at(-2 * HOUR),
+      userRef: userRef("alice"),
+      triage: {
+        oldValue: { status: "OPEN" },
+        newValue: { status: "INVESTIGATING", assigneeRef: userRef("root") },
+        reason: "On call this week.",
+      },
+    },
+  ].map((item) => RiskP.DetectionActivity.fromJson(item)),
+  "llm-guardrail-violations-z5v6b": Array.from({ length: 60 }, (_, index) =>
+    RiskP.DetectionActivity.fromJson({
+      uid: `comment-${60 - index}`,
+      createdAt: at(-(index + 1) * MINUTE),
+      userRef: userRef("root"),
+      comment: { text: `Note ${60 - index}` },
+    }),
+  ),
+};
+
+const activitiesOf = (item: RiskP.Detection) =>
+  (activities[item.metadata!.name] ??= []);
+
+const addActivity = (
+  item: RiskP.Detection,
+  type: RiskP.DetectionActivity["type"],
+) => {
+  const ret = RiskP.DetectionActivity.create({
+    uid: crypto.randomUUID(),
+    createdAt: Timestamp.fromDate(new Date()),
+    userRef: ObjectReference.fromJson(userRef("root")),
+    type,
+  });
+  activitiesOf(item).unshift(ret);
+  return ret;
+};
+
 const handlers: Record<string, (request: any) => unknown> = {
   listSession: () => ({
     items: [{ apiVersion: "core/v1", kind: "Session", metadata: metadata("alice-laptop") }],
@@ -1155,6 +1221,34 @@ const handlers: Record<string, (request: any) => unknown> = {
   listDetection: (request) => list("Detection", filterDetections(request), request),
   getDetection: (request) => byRef(detections, request),
   listDetectionEvent: (request) => evidence[byRef(detections, request.detectionRef)!.metadata!.name],
+  listDetectionActivity: (request: RiskP.ListDetectionActivityOptions) => {
+    if (params.get("activity") === "error") {
+      throw new RpcError("The riskman is unavailable", "UNAVAILABLE");
+    }
+    const items = activitiesOf(byRef(detections, request.detectionRef)!);
+    const page = request.common?.page ?? 0;
+    const itemsPerPage = request.common?.itemsPerPage || 50;
+    return RiskP.DetectionActivityList.create({
+      apiVersion: "risk/v1",
+      kind: "DetectionActivityList",
+      items: items.slice(page * itemsPerPage, (page + 1) * itemsPerPage),
+      listResponseMeta: {
+        page,
+        itemsPerPage,
+        totalCount: items.length,
+        hasMore: items.length > (page + 1) * itemsPerPage,
+      },
+    });
+  },
+  createDetectionComment: (request: RiskP.CreateDetectionCommentRequest) => {
+    if (request.text === "fail") {
+      throw new RpcError("The riskman is unavailable", "UNAVAILABLE");
+    }
+    return addActivity(byRef(detections, request.detectionRef)!, {
+      oneofKind: "comment",
+      comment: { text: request.text },
+    });
+  },
   createDetection: (request: RiskP.CreateDetectionRequest) => {
     const score = request.baseScore || request.severity * 25 - 10;
     detections.manual = detection("manual", "", {
@@ -1181,7 +1275,7 @@ const handlers: Record<string, (request: any) => unknown> = {
       const found = byRef(detections, item)!;
       if (item.resourceVersion !== found.metadata!.resourceVersion) {
         throw new RpcError(
-          `The Detection ${found.metadata!.name} has changed. Please try again`,
+          `The User alice has already changed the triage of the Detection ${found.metadata!.name}. Please try again`,
           "FAILED_PRECONDITION",
         );
       }
@@ -1190,11 +1284,15 @@ const handlers: Record<string, (request: any) => unknown> = {
       const found = byRef(detections, item)!;
       const status = found.status!;
       const triage = status.triage!;
+      const oldValue = triageValue(triage);
       triage.status = request.status || triage.status;
       if (request.verdict) triage.verdict = request.verdict;
       if (request.assigneeRef || request.unassign) triage.assigneeRef = request.assigneeRef;
-      if (request.reason) triage.reason = request.reason;
-      triage.updatedAt = Timestamp.fromDate(new Date());
+      if (request.status || request.verdict) {
+        triage.reason = request.reason;
+        triage.userRef = ObjectReference.fromJson(userRef("root"));
+        triage.updatedAt = Timestamp.fromDate(new Date());
+      }
       if (triage.status === RiskP.Detection_Status_Triage_Status.CLOSED) {
         status.closedAt ??= Timestamp.fromDate(new Date());
         status.state = RiskP.Detection_Status_State.CLOSED;
@@ -1220,6 +1318,10 @@ const handlers: Record<string, (request: any) => unknown> = {
         status.scoreExpiresAt = undefined;
         status.expiresAt = undefined;
       }
+      addActivity(found, {
+        oneofKind: "triage",
+        triage: { oldValue, newValue: triageValue(triage), reason: request.reason },
+      });
       found.metadata!.resourceVersion = crypto.randomUUID();
       return { ...item, resourceVersion: found.metadata!.resourceVersion };
     });

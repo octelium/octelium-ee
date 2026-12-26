@@ -18,6 +18,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
+	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -28,18 +29,6 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
-
-func (s *Server) getActorUser(ctx context.Context, operation string) (*metav1.ObjectReference, error) {
-	ref, err := riskutils.GetActorUserRef(ctx, s.octeliumC.CoreC())
-	if err != nil {
-		return nil, grpcutils.InternalWithErr(err)
-	}
-	if ref.GetUid() == "" {
-		return nil, status.Errorf(codes.PermissionDenied, "%s requires an authenticated User", operation)
-	}
-
-	return getRef(ucorev1.KindUser, ref.Uid, ref.Name), nil
-}
 
 func (s *Server) resolveUser(ctx context.Context, ref *metav1.ObjectReference) (*metav1.ObjectReference, error) {
 	opts := &rmetav1.GetOptions{Uid: ref.Uid}
@@ -74,7 +63,7 @@ func isSameRef(a, b *metav1.ObjectReference) bool {
 }
 
 func getTriage(cur *riskv1.Detection_Status_Triage, req *riskv1.TriageDetectionRequest,
-	assigneeRef *metav1.ObjectReference) (*riskv1.Detection_Status_Triage, error) {
+	userRef, assigneeRef *metav1.ObjectReference, now time.Time) (*riskv1.Detection_Status_Triage, error) {
 	ret := &riskv1.Detection_Status_Triage{
 		Status:      cur.Status,
 		Verdict:     cur.Verdict,
@@ -104,10 +93,6 @@ func getTriage(cur *riskv1.Detection_Status_Triage, req *riskv1.TriageDetectionR
 		ret.AssigneeRef = assigneeRef
 	}
 
-	if req.Reason != "" {
-		ret.Reason = req.Reason
-	}
-
 	if ret.Status == riskv1.Detection_Status_Triage_CLOSED {
 		if ret.Verdict == riskv1.Detection_Status_Triage_VERDICT_UNSET {
 			return nil, grpcutils.InvalidArg("Closing a Detection requires a verdict")
@@ -117,7 +102,19 @@ func getTriage(cur *riskv1.Detection_Status_Triage, req *riskv1.TriageDetectionR
 		}
 	}
 
+	isSet := req.Status != riskv1.Detection_Status_Triage_STATUS_UNSET ||
+		req.Verdict != riskv1.Detection_Status_Triage_VERDICT_UNSET
+	if ret.Status != cur.Status || ret.Verdict != cur.Verdict || (isSet && isNewReason(cur, req)) {
+		ret.Reason = req.Reason
+		ret.UserRef = userRef
+		ret.UpdatedAt = pbutils.Timestamp(now)
+	}
+
 	return ret, nil
+}
+
+func isNewReason(cur *riskv1.Detection_Status_Triage, req *riskv1.TriageDetectionRequest) bool {
+	return req.Reason != "" && req.Reason != cur.Reason
 }
 
 func isTriageChanged(a, b *riskv1.Detection_Status_Triage) bool {
@@ -131,7 +128,7 @@ func (s *Server) triageDetection(ctx context.Context,
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	userRef, err := s.getActorUser(ctx, "Triaging Detections")
+	actor, err := s.getActor(ctx, "Triaging Detections")
 	if err != nil {
 		return nil, err
 	}
@@ -147,7 +144,7 @@ func (s *Server) triageDetection(ctx context.Context,
 	ret := &riskv1.TriageDetectionResponse{}
 
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {
-		return s.doTriageDetection(ctx, tx, req, ret, userRef, assigneeRef, now)
+		return s.doTriageDetection(ctx, tx, req, ret, actor, assigneeRef, now)
 	}); err != nil {
 		if _, ok := status.FromError(err); ok {
 			return nil, err
@@ -159,7 +156,7 @@ func (s *Server) triageDetection(ctx context.Context,
 }
 
 func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.TriageDetectionRequest,
-	ret *riskv1.TriageDetectionResponse, userRef, assigneeRef *metav1.ObjectReference, now time.Time) error {
+	ret *riskv1.TriageDetectionResponse, actor *actor, assigneeRef *metav1.ObjectReference, now time.Time) error {
 	uids := make([]string, 0, len(req.DetectionRefs))
 	for _, ref := range req.DetectionRefs {
 		uids = append(uids, ref.Uid)
@@ -175,10 +172,14 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 		byUID[det.item.Metadata.Uid] = det
 	}
 
-	actorRef := riskutils.GetActorRef(ctx)
-	operation := grpcutils.GetHeaderValueMust(ctx, "x-octelium-req-path")
+	lastTriages, err := getLastTriages(ctx, tx, uids)
+	if err != nil {
+		return err
+	}
 
 	var changed []*savedDetection
+	var activities []*activity
+	var changedPaths [][]string
 	for _, ref := range req.DetectionRefs {
 		det, ok := byUID[ref.Uid]
 		if !ok {
@@ -189,25 +190,32 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 		if ref.Name != "" && ref.Name != md.Name {
 			return grpcutils.InvalidArg("The uid and the name of the Detection do not match")
 		}
-		if ref.ResourceVersion != md.ResourceVersion {
-			return status.Errorf(codes.FailedPrecondition, "The Detection %s has changed. Please try again", md.Name)
+		if last := lastTriages[ref.Uid]; last.isAfter(ref.ResourceVersion) {
+			if last.uid == "" {
+				return status.Errorf(codes.FailedPrecondition,
+					"Invalid resourceVersion for the Detection %s. Please try again", md.Name)
+			}
+			return status.Errorf(codes.FailedPrecondition,
+				"The User %s has already changed the triage of the Detection %s. Please try again", last.userName, md.Name)
 		}
 
-		triage, err := getTriage(det.item.Status.Triage, req, assigneeRef)
+		cur := det.item.Status.Triage
+		triage, err := getTriage(cur, req, actor.userRef, assigneeRef, now)
 		if err != nil {
 			return err
 		}
 
-		if isTriageChanged(det.item.Status.Triage, triage) {
+		if isTriageChanged(cur, triage) || isNewReason(cur, req) {
 			det.snapshot(now)
 
-			if curStatus := det.item.Status.Triage.Status; curStatus == riskv1.Detection_Status_Triage_OPEN &&
-				triage.Status != curStatus && det.item.Status.TriagedAt == nil {
+			activities = append(activities, newTriageActivity(md.Uid, actor.userRef, triage, cur, req.Reason, now))
+			changedPaths = append(changedPaths, getTriageChangedPaths(triage, cur))
+
+			if cur.Status == riskv1.Detection_Status_Triage_OPEN &&
+				triage.Status != cur.Status && det.item.Status.TriagedAt == nil {
 				det.item.Status.TriagedAt = pbutils.Timestamp(now)
 			}
 
-			triage.UserRef = userRef
-			triage.UpdatedAt = pbutils.Timestamp(now)
 			det.item.Status.Triage = triage
 			det.setActive(now)
 
@@ -217,13 +225,25 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 
 			changed = append(changed, &savedDetection{
 				det:       det,
-				actorRef:  actorRef,
-				operation: operation,
+				actorRef:  actor.sessionRef,
+				operation: actor.operation,
 			})
 		}
 	}
 
 	if err := s.saveDetections(ctx, tx, changed, now); err != nil {
+		return err
+	}
+
+	if err := insertActivities(ctx, tx, activities); err != nil {
+		return err
+	}
+
+	auditLogs := make([]*enterprisev1.AuditLog, 0, len(changed))
+	for i, item := range changed {
+		auditLogs = append(auditLogs, actor.newAuditLog(item.det, changedPaths[i], now))
+	}
+	if err := insertAuditLogs(ctx, tx, auditLogs...); err != nil {
 		return err
 	}
 
@@ -283,7 +303,7 @@ func (s *Server) createDetection(ctx context.Context,
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	actor, err := s.getActorUser(ctx, "Creating a Detection")
+	actor, err := s.getActor(ctx, "Creating a Detection")
 	if err != nil {
 		return nil, err
 	}
@@ -313,15 +333,15 @@ func (s *Server) createDetection(ctx context.Context,
 		Triage: &riskv1.Detection_Status_Triage{
 			Status:      riskv1.Detection_Status_Triage_INVESTIGATING,
 			Verdict:     verdict,
-			AssigneeRef: actor,
+			AssigneeRef: actor.userRef,
 			Reason:      req.Reason,
-			UserRef:     actor,
+			UserRef:     actor.userRef,
 			UpdatedAt:   pbutils.Timestamp(now),
 		},
 		TriagedAt: pbutils.Timestamp(now),
 		Type: &riskv1.Detection_Status_Manual_{
 			Manual: &riskv1.Detection_Status_Manual{
-				UserRef: actor,
+				UserRef: actor.userRef,
 				Reason:  req.Reason,
 			},
 		},
@@ -344,9 +364,16 @@ func (s *Server) createDetection(ctx context.Context,
 		isNew:    true,
 	}
 
+	act := newTriageActivity(det.item.Metadata.Uid, actor.userRef, status.Triage, nil, req.Reason, now)
+
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {
-		return s.saveDetection(ctx, tx, det, riskutils.GetActorRef(ctx),
-			grpcutils.GetHeaderValueMust(ctx, "x-octelium-req-path"), now)
+		if err := s.saveDetection(ctx, tx, det, actor.sessionRef, actor.operation, now); err != nil {
+			return err
+		}
+		if err := insertActivities(ctx, tx, []*activity{act}); err != nil {
+			return err
+		}
+		return insertAuditLogs(ctx, tx, actor.newAuditLog(det, nil, now))
 	}); err != nil {
 		return nil, grpcutils.InternalWithErr(fmt.Errorf("Could not create the Detection: %w", err))
 	}

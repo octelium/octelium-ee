@@ -23,7 +23,11 @@ import {
   Resource,
 } from "@/utils/pb";
 import { buildTimestamps, toTs } from "@/utils/visibility";
-import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+} from "@tanstack/react-query";
 import { RULE_MODES } from "./common";
 
 export const getWindow = (minutes: number) => {
@@ -184,6 +188,31 @@ export const useDetectionEvents = (detectionRef?: ObjectReference) =>
         )
       ).response,
   });
+
+export const useDetectionActivity = (detectionRef?: ObjectReference) =>
+  useInfiniteQuery({
+    queryKey: ["risk", "detectionActivity", detectionRef?.uid],
+    enabled: hasRef(detectionRef),
+    staleTime: 10_000,
+    refetchInterval: 30_000,
+    refetchOnWindowFocus: false,
+    initialPageParam: 0,
+    getNextPageParam: (last: RiskP.DetectionActivityList) =>
+      last.listResponseMeta?.hasMore ? last.listResponseMeta.page + 1 : undefined,
+    queryFn: async ({ signal, pageParam }) =>
+      (
+        await getClientRisk().listDetectionActivity(
+          RiskP.ListDetectionActivityOptions.create({
+            detectionRef,
+            common: { page: pageParam, itemsPerPage: 50 },
+          }),
+          { abort: signal },
+        )
+      ).response,
+  });
+
+export const invalidateDetectionActivity = () =>
+  invalidateKey(["risk", "detectionActivity"]);
 
 export const useEntityRisks = (options: ListEntityRiskOptions) =>
   useQuery({

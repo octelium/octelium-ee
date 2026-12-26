@@ -39,6 +39,8 @@ const (
 	MainService_ListDetection_FullMethodName             = "/octelium.api.main.risk.v1.MainService/ListDetection"
 	MainService_ListDetectionEvent_FullMethodName        = "/octelium.api.main.risk.v1.MainService/ListDetectionEvent"
 	MainService_TriageDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/TriageDetection"
+	MainService_CreateDetectionComment_FullMethodName    = "/octelium.api.main.risk.v1.MainService/CreateDetectionComment"
+	MainService_ListDetectionActivity_FullMethodName     = "/octelium.api.main.risk.v1.MainService/ListDetectionActivity"
 	MainService_CreateDetection_FullMethodName           = "/octelium.api.main.risk.v1.MainService/CreateDetection"
 	MainService_GetEntityRisk_FullMethodName             = "/octelium.api.main.risk.v1.MainService/GetEntityRisk"
 	MainService_ListEntityRisk_FullMethodName            = "/octelium.api.main.risk.v1.MainService/ListEntityRisk"
@@ -101,8 +103,15 @@ type MainServiceClient interface {
 	// logs
 	ListDetectionEvent(ctx context.Context, in *ListDetectionEventOptions, opts ...grpc.CallOption) (*EventList, error)
 	// TriageDetection updates the triage of one or more Detections. Either all
-	// of the Detections are updated or none of them.
+	// of the Detections are updated or none of them. Every change is kept as a
+	// DetectionActivity.
 	TriageDetection(ctx context.Context, in *TriageDetectionRequest, opts ...grpc.CallOption) (*TriageDetectionResponse, error)
+	// CreateDetectionComment adds a comment to a Detection in any state. It
+	// changes neither the Detection nor its triage.
+	CreateDetectionComment(ctx context.Context, in *CreateDetectionCommentRequest, opts ...grpc.CallOption) (*DetectionActivity, error)
+	// ListDetectionActivity lists the changes of the triage of a Detection and
+	// its comments
+	ListDetectionActivity(ctx context.Context, in *ListDetectionActivityOptions, opts ...grpc.CallOption) (*DetectionActivityList, error)
 	// CreateDetection manually creates a Detection for a User or a Session (e.g.
 	// a User that is known to be compromised). The Detection raises the risk of
 	// the User or the Session until it expires or until its triage is CLOSED.
@@ -265,6 +274,26 @@ func (c *mainServiceClient) TriageDetection(ctx context.Context, in *TriageDetec
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(TriageDetectionResponse)
 	err := c.cc.Invoke(ctx, MainService_TriageDetection_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) CreateDetectionComment(ctx context.Context, in *CreateDetectionCommentRequest, opts ...grpc.CallOption) (*DetectionActivity, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DetectionActivity)
+	err := c.cc.Invoke(ctx, MainService_CreateDetectionComment_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *mainServiceClient) ListDetectionActivity(ctx context.Context, in *ListDetectionActivityOptions, opts ...grpc.CallOption) (*DetectionActivityList, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DetectionActivityList)
+	err := c.cc.Invoke(ctx, MainService_ListDetectionActivity_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -484,8 +513,15 @@ type MainServiceServer interface {
 	// logs
 	ListDetectionEvent(context.Context, *ListDetectionEventOptions) (*EventList, error)
 	// TriageDetection updates the triage of one or more Detections. Either all
-	// of the Detections are updated or none of them.
+	// of the Detections are updated or none of them. Every change is kept as a
+	// DetectionActivity.
 	TriageDetection(context.Context, *TriageDetectionRequest) (*TriageDetectionResponse, error)
+	// CreateDetectionComment adds a comment to a Detection in any state. It
+	// changes neither the Detection nor its triage.
+	CreateDetectionComment(context.Context, *CreateDetectionCommentRequest) (*DetectionActivity, error)
+	// ListDetectionActivity lists the changes of the triage of a Detection and
+	// its comments
+	ListDetectionActivity(context.Context, *ListDetectionActivityOptions) (*DetectionActivityList, error)
 	// CreateDetection manually creates a Detection for a User or a Session (e.g.
 	// a User that is known to be compromised). The Detection raises the risk of
 	// the User or the Session until it expires or until its triage is CLOSED.
@@ -576,6 +612,12 @@ func (UnimplementedMainServiceServer) ListDetectionEvent(context.Context, *ListD
 }
 func (UnimplementedMainServiceServer) TriageDetection(context.Context, *TriageDetectionRequest) (*TriageDetectionResponse, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method TriageDetection not implemented")
+}
+func (UnimplementedMainServiceServer) CreateDetectionComment(context.Context, *CreateDetectionCommentRequest) (*DetectionActivity, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method CreateDetectionComment not implemented")
+}
+func (UnimplementedMainServiceServer) ListDetectionActivity(context.Context, *ListDetectionActivityOptions) (*DetectionActivityList, error) {
+	return nil, status.Errorf(codes.Unimplemented, "method ListDetectionActivity not implemented")
 }
 func (UnimplementedMainServiceServer) CreateDetection(context.Context, *CreateDetectionRequest) (*Detection, error) {
 	return nil, status.Errorf(codes.Unimplemented, "method CreateDetection not implemented")
@@ -843,6 +885,42 @@ func _MainService_TriageDetection_Handler(srv interface{}, ctx context.Context, 
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(MainServiceServer).TriageDetection(ctx, req.(*TriageDetectionRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_CreateDetectionComment_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(CreateDetectionCommentRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).CreateDetectionComment(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_CreateDetectionComment_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).CreateDetectionComment(ctx, req.(*CreateDetectionCommentRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _MainService_ListDetectionActivity_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ListDetectionActivityOptions)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(MainServiceServer).ListDetectionActivity(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: MainService_ListDetectionActivity_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(MainServiceServer).ListDetectionActivity(ctx, req.(*ListDetectionActivityOptions))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -1203,6 +1281,14 @@ var MainService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "TriageDetection",
 			Handler:    _MainService_TriageDetection_Handler,
+		},
+		{
+			MethodName: "CreateDetectionComment",
+			Handler:    _MainService_CreateDetectionComment_Handler,
+		},
+		{
+			MethodName: "ListDetectionActivity",
+			Handler:    _MainService_ListDetectionActivity_Handler,
 		},
 		{
 			MethodName: "CreateDetection",

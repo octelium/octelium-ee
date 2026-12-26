@@ -155,7 +155,7 @@ func TestTriageDetection(t *testing.T) {
 	tr = row.item.Status.Triage
 	assert.Equal(t, riskv1.Detection_Status_Triage_OPEN, tr.Status)
 	assert.Equal(t, riskv1.Detection_Status_Triage_VERDICT_UNSET, tr.Verdict)
-	assert.Equal(t, "noise", tr.Reason)
+	assert.Empty(t, tr.Reason)
 	assert.Nil(t, tr.AssigneeRef)
 	assert.Equal(t, now, row.item.Status.ClosedAt.AsTime())
 	assert.Equal(t, riskv1.Detection_Status_ACTIVE, row.getState(now))

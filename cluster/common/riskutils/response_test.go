@@ -297,6 +297,14 @@ func TestValidateReason(t *testing.T) {
 	assert.NotNil(t, ValidateReason(strings.Repeat("é", MaxReason+1), false))
 }
 
+func TestValidateComment(t *testing.T) {
+	assert.Nil(t, ValidateComment("a"))
+	assert.NotNil(t, ValidateComment(""))
+	assert.NotNil(t, ValidateComment(" \t\n"))
+	assert.Nil(t, ValidateComment(strings.Repeat("é", MaxComment)))
+	assert.NotNil(t, ValidateComment(strings.Repeat("é", MaxComment+1)))
+}
+
 func TestValidateCreateDetection(t *testing.T) {
 	req := &riskv1.CreateDetectionRequest{
 		EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},

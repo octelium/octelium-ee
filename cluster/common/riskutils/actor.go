@@ -10,7 +10,9 @@ package riskutils
 
 import (
 	"context"
+	"strings"
 
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -33,7 +35,11 @@ func GetActorRef(ctx context.Context) *metav1.ObjectReference {
 	return ret
 }
 
-func GetActorUserRef(ctx context.Context, coreC rcorev1.ResourceServiceClient) (*metav1.ObjectReference, error) {
+func GetActorOperation(ctx context.Context) string {
+	return strings.TrimPrefix(grpcutils.GetHeaderValueMust(ctx, "x-octelium-req-path"), "/")
+}
+
+func GetActorSession(ctx context.Context, coreC rcorev1.ResourceServiceClient) (*corev1.Session, error) {
 	ref := GetActorRef(ctx)
 	if ref.GetUid() == "" {
 		return nil, nil
@@ -44,6 +50,15 @@ func GetActorUserRef(ctx context.Context, coreC rcorev1.ResourceServiceClient) (
 		if grpcerr.IsNotFound(err) {
 			return nil, nil
 		}
+		return nil, err
+	}
+
+	return sess, nil
+}
+
+func GetActorUserRef(ctx context.Context, coreC rcorev1.ResourceServiceClient) (*metav1.ObjectReference, error) {
+	sess, err := GetActorSession(ctx, coreC)
+	if err != nil {
 		return nil, err
 	}
 
