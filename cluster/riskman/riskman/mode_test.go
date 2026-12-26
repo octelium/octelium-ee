@@ -147,7 +147,7 @@ func TestModeVisibility(t *testing.T) {
 	require.Nil(t, err, "%+v", err)
 	require.Len(t, risks.Items, 1)
 	risk := risks.Items[0]
-	assert.Equal(t, uint32(65), risk.Score)
+	assert.Equal(t, uint32(73), risk.Score)
 	assert.Equal(t, uint32(3), risk.ContributionCount)
 	require.Len(t, risk.Contributions, 3)
 	assert.Equal(t, "signal", risk.Contributions[0].DetectionRuleRef.Name)

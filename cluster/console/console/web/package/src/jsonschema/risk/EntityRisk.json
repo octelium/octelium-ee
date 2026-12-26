@@ -16,7 +16,7 @@
                 },
                 "score": {
                     "type": "integer",
-                    "description": "Score is the current risk score. It is the highest score of the Contributions."
+                    "description": "Score is the current risk score, from 1 to 100. It is the sum of the Points of the Contributions. It is 0 if there are none."
                 },
                 "level": {
                     "enum": [
@@ -32,7 +32,7 @@
                 },
                 "scoreExpiresAt": {
                     "type": "string",
-                    "description": "ScoreExpiresAt is the time at which the Score ends unless the Detections are matched again or other Detections are created. It is the latest ScoreExpiresAt of the Contributions that have the Score. It is unset if one of them is confirmed.",
+                    "description": "ScoreExpiresAt is the time from which the Score can be lower unless the Detections are matched again or other Detections are created. It is the earliest ScoreExpiresAt of the Contributions that have Points. It is unset if all of them are confirmed.",
                     "format": "date-time"
                 },
                 "expiresAt": {
@@ -46,7 +46,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "Contributions is the list of the Detections that currently raise the risk, highest score first and then most recently matched first. The first one sets the Score. At most 20 Contributions are included."
+                    "description": "Contributions is the list of the Detections that currently raise the risk, most Points first and then highest score first. The first one has the highest score and, among the ones that have it, it keeps it the longest. At most 30 Contributions are included, which always include all the ones that have Points."
                 },
                 "contributionCount": {
                     "type": "integer",
@@ -56,7 +56,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Entity Risk",
-            "description": "EntityRisk is the current risk of a User or a Session. Its score is the highest score of the ACTIVE Detections, including the SIGNAL ones, that raise its risk."
+            "description": "EntityRisk is the current risk of a User or a Session. It is computed from the ACTIVE Detections, including the SIGNAL ones, that raise its risk. Its Score is the highest score of these Detections, plus 15% of the highest score of every other Behavior, rounded down. The other Behaviors add at most 25 in total, which raises the level by one at most, and the Score never exceeds 100. The Detections of the same Behavior count only once and all the manual Detections are a single Behavior."
         },
         "octelium.api.main.meta.v1.ObjectReference": {
             "properties": {
@@ -109,9 +109,17 @@
                     "title": "Mode",
                     "description": "Mode is how the created Detections are used"
                 },
+                "behavior": {
+                    "type": "string",
+                    "description": "Behavior is the current Behavior of the DetectionRule. It is unset if the DetectionRule does not set it or no longer exists and for the manual Detections."
+                },
                 "score": {
                     "type": "integer",
                     "description": "Score is the current score of the Detection."
+                },
+                "points": {
+                    "type": "integer",
+                    "description": "Points is what the Detection adds to the Score of the EntityRisk. It is the whole score of the first Contribution and it is 0 if another Detection already counts for the same Behavior."
                 },
                 "level": {
                     "enum": [

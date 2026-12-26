@@ -349,7 +349,7 @@ func TestVisibilityEntityRisk(t *testing.T) {
 		TotalLevelMedium:   1,
 		TotalLevelHigh:     1,
 		TotalLevelCritical: 1,
-		MaxScore:           90,
+		MaxScore:           99,
 		TotalDetection:     4,
 	}, resp), "%+v", resp)
 
@@ -395,7 +395,7 @@ func TestVisibilityEntityRisk(t *testing.T) {
 		DetectionRuleRef: &metav1.ObjectReference{Name: "high"},
 	}, now)
 	require.Nil(t, err, "%+v", err)
-	assert.Equal(t, uint32(90), itemList.Items[0].Score)
+	assert.Equal(t, uint32(99), itemList.Items[0].Score)
 	assert.Equal(t, uint32(2), itemList.Items[0].ContributionCount)
 
 	for _, req := range []*vriskv1.ListEntityRiskOptions{

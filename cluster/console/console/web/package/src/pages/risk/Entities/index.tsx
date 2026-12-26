@@ -13,6 +13,7 @@ import { ActionConfirmModal } from "@/components/ResourceLayout/overview";
 import { hasRef } from "@/components/ResourceLayout/overviewItems";
 import { CompositionBar } from "@/components/ResourceInventory/InventoryTable";
 import RpcError from "@/components/RpcError";
+import { twMerge } from "@/lib/utils";
 import TimeAgo from "@/components/TimeAgo";
 import {
   Button,
@@ -52,10 +53,16 @@ import {
 import { CreateDetectionModal } from "../Detection/CreateModal";
 import { MAX_TRIAGE, useTriageDetections } from "../Detection/TriageModal";
 import { RadioCards } from "../edit";
-import { useDetections, useEntityRisks, useEntityRiskSummary } from "../queries";
+import {
+  useClusterConfig,
+  useDetections,
+  useEntityRisks,
+  useEntityRiskSummary,
+} from "../queries";
 import { SearchInput } from "../SearchInput";
 
 const PAGE_SIZE = 25;
+const MAX_ROW_CONTRIBUTIONS = 3;
 const EntityKind = RiskP.EntityRisk_Kind;
 
 export const entityRef = (entity: RiskP.EntityRisk) =>
@@ -139,6 +146,18 @@ const CloseContributionsModal = (props: {
   );
 };
 
+const getContributionText = (item: RiskP.EntityRisk_Contribution, index: number) => {
+  const adds =
+    index === 0
+      ? "the highest score"
+      : item.points
+        ? `adds ${item.points} as another behavior`
+        : "adds nothing";
+  return [`Score ${item.score}, ${adds}`, item.behavior && `Behavior: ${item.behavior}`]
+    .filter(Boolean)
+    .join("\n");
+};
+
 const EntityTable = (props: {
   items: RiskP.EntityRisk[];
   onCreate: (entity: RiskP.EntityRisk) => void;
@@ -162,7 +181,12 @@ const EntityTable = (props: {
         {props.items.map((entity) => {
           const ref = entityRef(entity);
           const isSession = ref?.kind === "Session";
-          const more = entity.contributionCount - Math.min(3, entity.contributions.length);
+          const more =
+            entity.contributionCount -
+            Math.min(MAX_ROW_CONTRIBUTIONS, entity.contributions.length);
+          const morePoints = entity.contributions
+            .slice(MAX_ROW_CONTRIBUTIONS)
+            .reduce((total, item) => total + item.points, 0);
           return (
             <tr key={`${ref?.kind}/${ref?.uid || ref?.name}`} className="align-top">
               <td className="max-w-64 px-3 py-2">
@@ -180,16 +204,22 @@ const EntityTable = (props: {
               </td>
               <td className="px-3 py-2">
                 <span className="flex flex-col items-start gap-0.5 text-micro text-slate-600">
-                  {entity.contributions.slice(0, 3).map((item) => {
+                  {entity.contributions.slice(0, MAX_ROW_CONTRIBUTIONS).map((item, index) => {
                     const mode = getHiddenMode(item.mode);
                     return (
                       <Link
                         key={item.detectionRef?.uid}
+                        title={getContributionText(item, index)}
                         to={`/risk/detections/${item.detectionRef?.name}`}
                         className="flex max-w-56 items-center gap-1.5 underline-offset-2 hover:underline"
                       >
-                        <span className="font-mono tabular-nums text-slate-500">
-                          {item.score}
+                        <span
+                          className={twMerge(
+                            "w-6 shrink-0 text-right font-mono tabular-nums",
+                            item.points ? "text-slate-700" : "text-slate-400",
+                          )}
+                        >
+                          {index === 0 ? item.points : `+${item.points}`}
                         </span>
                         <span className="truncate">
                           {item.detectionRuleRef?.name || item.detectionRef?.name}
@@ -203,6 +233,7 @@ const EntityTable = (props: {
                       to={`/risk/detections?triage=all&mode=all&states[]=ACTIVE&entityRef.kind=${ref.kind}&entityRef.name=${encodeURIComponent(ref.name)}`}
                       className="font-semibold text-slate-700 underline-offset-2 hover:underline"
                     >
+                      {morePoints > 0 && `+${morePoints} from more. `}
                       View all {plural(entity.contributionCount, "Detection")}
                     </Link>
                   )}
@@ -250,7 +281,7 @@ const EntityTable = (props: {
 const ENTITY_SORTS = [
   { value: "", label: "Highest score" },
   { value: "detections", label: "Most Detections" },
-  { value: "ending", label: "Ending first" },
+  { value: "ending", label: "Next to change" },
 ];
 
 const getOrderBy = (value: string) => {
@@ -302,6 +333,8 @@ export default () => {
     }),
   );
   const summary = useEntityRiskSummary();
+  const config = useClusterConfig();
+  const isHighestOnly = !!config.data?.response.spec?.scoring?.isHighestOnly;
 
   const latestParams = React.useRef(searchParams);
   React.useEffect(() => {
@@ -334,9 +367,12 @@ export default () => {
             </h2>
             <p className="mt-1 max-w-2xl text-xs font-normal leading-relaxed text-slate-500">
               The risk score is the highest score of the active Detections
-              that raise it. It decreases on its own as their scores decay and
-              they expire, and at once when they are closed. A confirmed threat
-              keeps its full score until it is closed.
+              that raise it
+              {!isHighestOnly &&
+                ", plus 15% of the highest score of every other behavior, up to 25 more"}
+              . It decreases on its own as their scores decay and they expire,
+              and at once when they are closed. A confirmed threat keeps its
+              full score until it is closed.
             </p>
           </div>
           <Button

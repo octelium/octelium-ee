@@ -133,7 +133,7 @@ const EntityRow = (props: { item: RiskP.EntityRisk; now: number }) => {
   const isSession = item.entityRef?.kind === "Session";
   const name = item.entityRef?.name || item.entityRef?.uid || "Unknown";
   const Icon = isSession ? Terminal : UserRound;
-  const end = toDate(item.scoreExpiresAt)?.getTime();
+  const end = toDate(item.expiresAt)?.getTime();
   return (
     <RowLink
       to={`/risk/entities?kind=${isSession ? "SESSION" : "USER"}&query=${encodeURIComponent(name)}`}

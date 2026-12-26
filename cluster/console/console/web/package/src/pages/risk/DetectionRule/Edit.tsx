@@ -3,7 +3,7 @@ import DurationPicker from "@/components/DurationPicker";
 import EmptyState from "@/components/EmptyState";
 import { formatSeconds } from "@/components/ResourceLayout/overview";
 import { useFormIssues } from "@/utils/forms";
-import { Button, NumberInput } from "@mantine/core";
+import { Autocomplete, Button, NumberInput } from "@mantine/core";
 import {
   BellRing,
   Crosshair,
@@ -40,13 +40,16 @@ import { addException } from "./filter";
 import { Preview } from "./edit/Preview";
 import { RuleEdit, RuleKindPicker } from "./edit/Rule";
 import {
+  behaviorIssue,
   describeRule,
   DEFAULT_MERGE_PERIOD,
+  getBehaviors,
   getDefaultRiskDuration,
   getKinds,
   getRuleKind,
   hasSessionSubject,
   hasUserSubject,
+  MAX_BEHAVIOR_LENGTH,
   MAX_CONFIDENCE,
   newRule,
   specIssues,
@@ -56,6 +59,7 @@ import {
   filterTemplates,
   TemplateCard,
   TemplateFilter,
+  useAllDetectionRules,
   useDetectionRuleTemplates,
 } from "./Templates";
 
@@ -142,6 +146,35 @@ const TemplatePicker = (props: {
   );
 };
 
+const BehaviorInput = (props: {
+  value: string;
+  onChange: (value: string) => void;
+}) => {
+  const templates = useDetectionRuleTemplates();
+  const rules = useAllDetectionRules();
+  const data = React.useMemo(
+    () =>
+      getBehaviors(
+        [...(templates.data ?? []), ...(rules.data ?? [])].map(
+          (item) => item.spec,
+        ),
+      ),
+    [templates.data, rules.data],
+  );
+  return (
+    <Autocomplete
+      label="Behavior"
+      description="Optional. Detections of all the rules with the same behavior count once in the risk score. Share it between rules that usually have the same cause. A change also applies to existing Detections."
+      placeholder="Counts on its own"
+      data={data}
+      maxLength={MAX_BEHAVIOR_LENGTH}
+      value={props.value}
+      error={behaviorIssue(props.value)}
+      onChange={props.onChange}
+    />
+  );
+};
+
 const useExceptionSeed = (item: RiskP.DetectionRule) => {
   const location = useLocation();
   const [seed] = React.useState(() => {
@@ -199,7 +232,11 @@ const Edit = (props: {
   const setRisk = (patch: Partial<RiskP.DetectionRule_Spec_Risk>) => {
     const risk = RiskP.DetectionRule_Spec_Risk.create({ ...spec.risk, ...patch });
     spec.risk =
-      risk.target || risk.baseScore || risk.duration || risk.decayInterval
+      risk.target ||
+      risk.baseScore ||
+      risk.duration ||
+      risk.decayInterval ||
+      risk.behavior
         ? risk
         : undefined;
   };
@@ -272,8 +309,9 @@ const Edit = (props: {
         Session and trigger Response Policies.
         {item.metadata?.uid && (
           <> Changing the Events or the rule retires its unexpired Detections.
-            After a change of the mode, the severity or the scoring, the next
-            matches raise new Detections.</>
+            After a change of the mode, the severity, the confidence or the
+            risk, except for its behavior, the next matches raise new
+            Detections.</>
         )}
       </InfoCallout>
 
@@ -419,6 +457,13 @@ const Edit = (props: {
             }}
           />
         </div>
+        <BehaviorInput
+          value={spec.risk?.behavior ?? ""}
+          onChange={(value) => {
+            setRisk({ behavior: value });
+            updateReq();
+          }}
+        />
         <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
           <DurationPicker
             title="Active for"

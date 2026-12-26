@@ -456,6 +456,30 @@ describe("Risk Detection Rules", () => {
     ]);
   });
 
+  it("validates and collects the behaviors", () => {
+    const issues = (behavior) =>
+      rules.specIssues(spec({ severity: "HIGH", impossibleTravel: {}, risk: { target: "USER", behavior } }));
+    for (const behavior of ["", "a", "denied-access", "tier-1-denied", "a".repeat(64)]) {
+      assert.deepEqual(issues(behavior), [], behavior);
+    }
+    for (const behavior of ["-", "-denied", "denied-", "denied--access", "Denied", "denied access", "denied_access", "a".repeat(65)]) {
+      assert.deepEqual(
+        issues(behavior),
+        ["The behavior must be lowercase letters, digits and hyphens such as denied-access, up to 64 characters"],
+        behavior,
+      );
+    }
+    assert.deepEqual(
+      rules.getBehaviors([
+        undefined,
+        ...["unusual-location", "", "denied-access", "unusual-location"].map((behavior) =>
+          spec({ severity: "HIGH", impossibleTravel: {}, risk: { behavior } }),
+        ),
+      ]),
+      ["denied-access", "unusual-location"],
+    );
+  });
+
   it("derives the defaults from the window and the severity", () => {
     assert.equal(rules.DEFAULT_MERGE_PERIOD, 24 * 3600);
     assert.deepEqual(
@@ -1967,6 +1991,29 @@ describe("Risk pages", () => {
     assert.ok(request.spec.condition.not.all.of[2].createdAt.to);
   });
 
+  it("shares a behavior between Detection Rules", async () => {
+    await open("/risk/rules/brute-force-then-success", {});
+    await overview();
+    await page.getByText("Its own", { exact: true }).waitFor();
+
+    await open("/risk/rules/brute-force-then-success/edit");
+    const behavior = page.getByRole("combobox", { name: "Behavior" });
+    await behavior.click();
+    await page.getByRole("option", { name: "cluster-administration", exact: true }).waitFor();
+    await behavior.fill("Unusual");
+    await page.getByText("The behavior must be lowercase letters", { exact: false }).first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
+    await behavior.fill("unusual");
+    await page.getByRole("option", { name: "unusual-location", exact: true }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateDetectionRule");
+    assert.deepEqual(request.spec.risk, { target: "USER", behavior: "unusual-location" });
+
+    await open("/risk/rules/impossible-travel");
+    await overview();
+    await page.getByText("unusual-location", { exact: true }).waitFor();
+  });
+
   it("resets the score when the severity changes and preserves the confidence", async () => {
     await open("/risk/rules/brute-force-then-success/edit");
     await page.getByPlaceholder("Default: 65").fill("72");
@@ -2119,6 +2166,45 @@ describe("Risk pages", () => {
     await row.getByText("When closed", { exact: true }).waitFor();
     assert.equal(request.duration, undefined);
     assert.equal(await row.count(), 1);
+  });
+
+  it("shows what every Detection adds to the risk of an entity", async () => {
+    await open("/risk/entities?query=grace", { behaviors: "true" });
+    await page.getByText("plus 15% of the highest score of every other behavior, up to 25 more", { exact: false }).waitFor();
+    const row = page.getByRole("row", { name: /grace/ });
+    await row.getByText("77/100", { exact: true }).waitFor();
+    assert.equal(
+      await row.getByRole("link", { name: "65 travel" }).getAttribute("title"),
+      "Score 65, the highest score\nBehavior: unusual-location",
+    );
+    assert.equal(
+      await row.getByRole("link", { name: "+6 denied-breadth" }).getAttribute("title"),
+      "Score 40, adds 6 as another behavior\nBehavior: denied-access",
+    );
+    assert.equal(
+      await row.getByRole("link", { name: "+6 dns-tunneling" }).getAttribute("title"),
+      "Score 40, adds 6 as another behavior",
+    );
+    assert.equal(await row.getByText("denied-burst").count(), 0);
+    await row.getByRole("link", { name: "View all 5 Detections", exact: true }).waitFor();
+  });
+
+  it("only uses the highest score after the behaviors are no longer combined", async () => {
+    await open("/risk/clusterconfig", { behaviors: "true" });
+    await page.getByRole("switch", { name: "Combine different behaviors" }).click();
+    await page.getByText("The risk score is only the highest score", { exact: false }).waitFor();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const request = await waitForCall("updateClusterConfig");
+    assert.deepEqual(request.spec.scoring, { isHighestOnly: true });
+    assert.equal(request.spec.publication, undefined);
+    assert.equal(request.spec.response.protectedUserRefs[0].name, "root");
+
+    await page.getByRole("switch", { name: "Combine different behaviors" }).click();
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page.waitForFunction(
+      () => window.riskPages.calls.filter((call) => call.method === "updateClusterConfig").length === 2,
+    );
+    assert.equal((await calls("updateClusterConfig")).at(-1).request.spec.scoring, undefined);
   });
 
   it("closes only the active Detections contributing to a Session", async () => {

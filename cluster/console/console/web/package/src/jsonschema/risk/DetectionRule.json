@@ -1051,6 +1051,10 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
                     "description": "DecayInterval lowers the score of an ACTIVE Detection by 25, which lowers its level by one, but never below 1, every time this duration passes since its last match (e.g. with a BaseScore of 65 and a DecayInterval of 1 hour, the score is 65 (HIGH) for 1 hour after the last match, then 40 (MEDIUM) for 1 hour, then 15 (LOW) for 1 hour and then 1 (LOW) until the Detection expires). A new match restores the BaseScore. The score does not decay if unset. It cannot be shorter than 5 minutes and it must be shorter than Duration."
+                },
+                "behavior": {
+                    "type": "string",
+                    "description": "Behavior is the name of what the DetectionRule detects (e.g. `denied-access`). The Detections of all the DetectionRules that have the same Behavior count only once in the Score of an EntityRisk, since they usually have the same cause (e.g. a User that lacks a permission can match several DetectionRules about denied requests). It consists of lowercase letters, digits and hyphens and it cannot be longer than 64 characters. A DetectionRule that does not set it is a Behavior of its own. A change also applies to the Detections that already exist."
                 }
             },
             "additionalProperties": false,
@@ -1181,7 +1185,7 @@
             "properties": {
                 "revision": {
                     "type": "string",
-                    "description": "Revision identifies the current logic of the DetectionRule. The Cluster sets a new one whenever the DetectionRule is created, whenever it is enabled and whenever its Condition or its type changes. The Detections of a previous revision that have not expired yet are RETIRED. The changes of the other fields of the specification do not change the revision and only apply to the Detections that are created afterwards. If the Mode, the Severity, the Confidence or the Risk changes, the next match of every group creates another Detection."
+                    "description": "Revision identifies the current logic of the DetectionRule. The Cluster sets a new one whenever the DetectionRule is created, whenever it is enabled and whenever its Condition or its type changes. The Detections of a previous revision that have not expired yet are RETIRED. The changes of the other fields of the specification do not change the revision and only apply to the Detections that are created afterwards, except for the Behavior of the Risk. If the Mode, the Severity, the Confidence or anything else in the Risk changes, the next match of every group creates another Detection."
                 },
                 "revisedAt": {
                     "type": "string",

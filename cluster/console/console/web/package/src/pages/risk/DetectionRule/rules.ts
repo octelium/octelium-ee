@@ -38,6 +38,7 @@ export const MIN_RISK_DURATION = 15 * 60;
 export const MAX_RISK_DURATION = 30 * 24 * 3600;
 export const MIN_DECAY_INTERVAL = 5 * 60;
 export const MAX_CONFIDENCE = 100;
+export const MAX_BEHAVIOR_LENGTH = 64;
 export const DEFAULT_MAX_SPEED = 1000;
 export const MIN_MAX_SPEED = 100;
 export const MAX_MAX_SPEED = 20000;
@@ -165,6 +166,18 @@ export const baseScoreIssue = (severity: RiskP.Severity, baseScore: number) => {
   }
   return `The base score of a ${SEVERITY_META[severity].label.toLowerCase()} Detection must be between ${low} and ${high}`;
 };
+
+export const behaviorIssue = (behavior?: string) =>
+  !behavior ||
+  (behavior.length <= MAX_BEHAVIOR_LENGTH &&
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(behavior))
+    ? undefined
+    : `The behavior must be lowercase letters, digits and hyphens such as denied-access, up to ${MAX_BEHAVIOR_LENGTH} characters`;
+
+export const getBehaviors = (specs: (RiskP.DetectionRule_Spec | undefined)[]) =>
+  [...new Set(specs.map((spec) => spec?.risk?.behavior ?? ""))]
+    .filter(Boolean)
+    .sort();
 
 const getRuleKinds = (spec?: RiskP.DetectionRule_Spec) => {
   const type = spec?.type;
@@ -380,6 +393,8 @@ const riskIssues = (spec: RiskP.DetectionRule_Spec) => {
   ) {
     issues.push("The decay interval must be shorter than the risk duration");
   }
+  const behavior = behaviorIssue(spec.risk.behavior);
+  if (behavior) issues.push(behavior);
   return issues;
 };
 

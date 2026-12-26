@@ -242,8 +242,13 @@ func (s *Server) doDetectionSummary(ctx context.Context, q queryer, req *vriskv1
 }
 
 func (s *Server) getEntityRiskSummary(ctx context.Context, now time.Time) (*vriskv1.GetEntityRiskSummaryResponse, error) {
+	scoring, err := s.getEntityScoring(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	b := &builder{}
-	query, err := getEntityRiskQuery(b, []string{"true"}, nil, now)
+	query, err := getEntityRiskQuery(b, scoring, []string{"true"}, nil, now)
 	if err != nil {
 		return nil, err
 	}

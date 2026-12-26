@@ -49,11 +49,14 @@ const (
 	maxSpeedKmh        = 20000
 	maxDistanceKm      = 20000
 	maxMitreTechniques = 16
+	maxBehaviorLen     = 64
 
 	maxEarthDistanceKm = 20016
 )
 
 var rgxMitreTechnique = regexp.MustCompile(`^T[0-9]{4}(\.[0-9]{3})?$`)
+
+var rgxBehavior = regexp.MustCompile(`^[a-z0-9]+(-[a-z0-9]+)*$`)
 
 func GetMode(spec *riskv1.DetectionRule_Spec) riskv1.DetectionRule_Spec_Mode {
 	if spec.GetMode() == riskv1.DetectionRule_Spec_MODE_UNSET {
@@ -357,6 +360,19 @@ func validateRisk(spec *riskv1.DetectionRule_Spec) error {
 		if GetDecayInterval(spec) >= GetRiskDuration(spec) {
 			return errors.Errorf("The risk decayInterval must be shorter than the risk duration")
 		}
+	}
+
+	return validateBehavior(spec.Risk.Behavior)
+}
+
+func validateBehavior(arg string) error {
+	if arg == "" {
+		return nil
+	}
+	if len(arg) > maxBehaviorLen || !rgxBehavior.MatchString(arg) {
+		return errors.Errorf(
+			"The risk behavior must only have lowercase letters, digits and single hyphens between them and must not exceed %d characters",
+			maxBehaviorLen)
 	}
 
 	return nil

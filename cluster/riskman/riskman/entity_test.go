@@ -241,7 +241,7 @@ func TestEntityRisk(t *testing.T) {
 	require.Len(t, items, 2)
 	assert.Equal(t, "uid-alice", items[0].EntityRef.Uid)
 	assert.Equal(t, ucorev1.KindUser, items[0].EntityRef.Kind)
-	assert.Equal(t, uint32(90), items[0].Score)
+	assert.Equal(t, uint32(99), items[0].Score)
 	assert.Equal(t, corev1.RiskState_CRITICAL, items[0].Level)
 	assert.Equal(t, uint32(2), items[0].ContributionCount)
 	assert.Equal(t, []uint32{90, 65}, getContributions(items[0]))
@@ -250,7 +250,7 @@ func TestEntityRisk(t *testing.T) {
 	assert.Equal(t, detHigh.item.Status.ExpiresAt.AsTime(), items[0].Contributions[1].ExpiresAt.AsTime())
 	assert.Equal(t, testBase.Add(30*time.Minute), items[0].Contributions[1].ScoreExpiresAt.AsTime())
 	assert.Equal(t, testBase.Add(10*time.Minute+72*time.Hour), items[0].ExpiresAt.AsTime())
-	assert.Equal(t, testBase.Add(10*time.Minute+72*time.Hour), items[0].ScoreExpiresAt.AsTime())
+	assert.Equal(t, testBase.Add(30*time.Minute), items[0].ScoreExpiresAt.AsTime())
 
 	assert.Equal(t, "uid-sess", items[1].EntityRef.Uid)
 	assert.Equal(t, ucorev1.KindSession, items[1].EntityRef.Kind)
@@ -280,7 +280,7 @@ func TestEntityRisk(t *testing.T) {
 	}
 
 	item := get(&metav1.ObjectReference{Kind: ucorev1.KindUser, Name: "alice"}, now)
-	assert.Equal(t, uint32(90), item.Score)
+	assert.Equal(t, uint32(99), item.Score)
 	assert.Equal(t, "uid-alice", item.EntityRef.Uid)
 
 	item = get(&metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: "uid-bob"}, now)

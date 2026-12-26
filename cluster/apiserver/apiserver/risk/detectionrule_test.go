@@ -216,6 +216,63 @@ func TestDetectionRule(t *testing.T) {
 	assert.True(t, grpcerr.IsNotFound(err))
 }
 
+func TestDetectionRuleBehavior(t *testing.T) {
+	ctx := context.Background()
+
+	tst, err := tests.Initialize(nil)
+	require.Nil(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	srv := &Server{
+		octeliumC: tst.C.OcteliumC,
+	}
+
+	spec := riskutils.GetTemplates()[0].Spec
+	assert.Equal(t, "failed-authentication", spec.Risk.Behavior)
+
+	create := func() (*riskv1.DetectionRule, error) {
+		return srv.CreateDetectionRule(ctx, &riskv1.DetectionRule{
+			Metadata: &metav1.Metadata{
+				Name: utilrand.GetRandomStringCanonical(8),
+			},
+			Spec: spec,
+		})
+	}
+
+	spec.Risk.Behavior = "Failed Authentication"
+	_, err = create()
+	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+
+	spec.Risk.Behavior = ""
+	rule, err := create()
+	require.Nil(t, err, "%+v", err)
+	revision := rule.Status.Revision
+
+	rule.Spec.Risk.Behavior = "failed-authentication"
+	rule, err = srv.UpdateDetectionRule(ctx, rule)
+	require.Nil(t, err, "%+v", err)
+	assert.Equal(t, "failed-authentication", rule.Spec.Risk.Behavior)
+	assert.Equal(t, revision, rule.Status.Revision)
+
+	rule.Spec.Risk.Behavior = "failed_authentication"
+	_, err = srv.UpdateDetectionRule(ctx, rule)
+	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+
+	cc, err := srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
+	require.Nil(t, err)
+	assert.False(t, cc.Spec.GetScoring().GetIsHighestOnly())
+
+	cc.Spec.Scoring = &riskv1.ClusterConfig_Spec_Scoring{IsHighestOnly: true}
+	_, err = srv.UpdateClusterConfig(ctx, cc)
+	require.Nil(t, err, "%+v", err)
+
+	cc, err = srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
+	require.Nil(t, err)
+	assert.True(t, cc.Spec.Scoring.IsHighestOnly)
+}
+
 func TestListDetectionRuleTemplate(t *testing.T) {
 	srv := &Server{}
 

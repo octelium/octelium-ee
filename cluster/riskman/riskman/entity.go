@@ -12,6 +12,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -22,11 +24,56 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 )
 
-const maxEntityContributions = 20
+const (
+	behaviorPointsPercent  = 15
+	maxBehaviorPoints      = riskutils.ScoreStep
+	maxEntityContributions = 30
+
+	contributionOrder = "score DESC, score_expires_at DESC, last_match_at DESC, uid"
+)
+
+type entityScoring struct {
+	behaviorPercent int
+	behaviors       map[string]string
+}
+
+func (s *Server) getEntityScoring(ctx context.Context) (*entityScoring, error) {
+	cfg, err := s.octeliumC.RiskC().GetClusterConfig(ctx, &rmetav1.GetOptions{Name: "default"})
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	rules, err := s.listRules(ctx)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
+	ret := &entityScoring{
+		behaviorPercent: behaviorPointsPercent,
+		behaviors:       make(map[string]string),
+	}
+	if cfg.GetSpec().GetScoring().GetIsHighestOnly() {
+		ret.behaviorPercent = 0
+	}
+
+	for _, rule := range rules {
+		if behavior := rule.GetSpec().GetRisk().GetBehavior(); behavior != "" {
+			ret.behaviors[rule.Metadata.Uid] = behavior
+		}
+	}
+
+	return ret, nil
+}
+
+type entityContribution struct {
+	uid    string
+	points uint32
+}
 
 type entityRow struct {
 	kind              riskv1.EntityRisk_Kind
@@ -38,7 +85,7 @@ type entityRow struct {
 	scoreExpiresAt    sql.NullTime
 	expiresAt         sql.NullTime
 	contributionCount uint32
-	contributions     []string
+	contributions     []*entityContribution
 }
 
 func (e *entityRow) toProto() *riskv1.EntityRisk {
@@ -58,7 +105,8 @@ func (e *entityRow) toProto() *riskv1.EntityRisk {
 	return ret
 }
 
-func getEntityRiskQuery(b *builder, conds []string, ruleRef *metav1.ObjectReference, now time.Time) (string, error) {
+func getEntityRiskQuery(b *builder, scoring *entityScoring, conds []string,
+	ruleRef *metav1.ObjectReference, now time.Time) (string, error) {
 	having := "true"
 	if ruleRef != nil {
 		cond, err := refCond(b, "rule_uid", "rule_name", ruleRef, uriskv1.KindDetectionRule)
@@ -68,25 +116,63 @@ func getEntityRiskQuery(b *builder, conds []string, ruleRef *metav1.ObjectRefere
 		having = fmt.Sprintf("bool_or(COALESCE(%s, false))", cond)
 	}
 
-	return fmt.Sprintf(`WITH c AS (
+	ruleUIDs := slices.Sorted(maps.Keys(scoring.behaviors))
+	behaviors := make([]string, 0, len(ruleUIDs))
+	for _, uid := range ruleUIDs {
+		behaviors = append(behaviors, scoring.behaviors[uid])
+	}
+
+	return fmt.Sprintf(`WITH b AS (
+	SELECT unnest(CAST(%s AS VARCHAR[])) AS behavior_rule_uid, unnest(CAST(%s AS VARCHAR[])) AS behavior
+), c AS (
 	SELECT entity_kind AS kind,
 		CASE entity_kind WHEN %d THEN session_uid ELSE user_uid END AS entity_uid,
 		CASE entity_kind WHEN %d THEN session_name ELSE user_name END AS entity_name,
 		user_uid, user_name, rule_uid, rule_name, uid, last_match_at, %s AS expires_at,
+		COALESCE(behavior, rule_uid, '') AS behavior,
 		detection_score(base_score, last_match_at, %s, %s) AS score,
 		detection_score_expires_at(base_score, last_match_at, %s, %s, %s) AS score_expires_at
-	FROM detection
+	FROM detection LEFT JOIN b ON behavior_rule_uid = rule_uid
 	WHERE entity_kind IS NOT NULL AND %s = %d AND %s
+), d AS (
+	SELECT *, ROW_NUMBER() OVER (PARTITION BY kind, entity_uid, behavior ORDER BY %s) = 1 AS is_counted FROM c
+), e AS (
+	SELECT *, CASE WHEN is_counted THEN score * %d // 100 ELSE 0 END AS share FROM d
+), f AS (
+	SELECT *, ROW_NUMBER() OVER w AS n, least(%d, %d - first_value(score) OVER w) AS max_added,
+		sum(share) OVER w - first_value(share) OVER w AS added
+	FROM e WINDOW w AS (PARTITION BY kind, entity_uid ORDER BY is_counted DESC, %s ROWS UNBOUNDED PRECEDING)
+), g AS (
+	SELECT *, CASE WHEN n = 1 THEN score ELSE least(added, max_added) - least(added - share, max_added) END AS points FROM f
 )
 SELECT kind, entity_uid, arg_max(entity_name, last_match_at) AS entity_name,
 	arg_max(user_uid, last_match_at), arg_max(user_name, last_match_at) AS entity_user_name,
-	max(score) AS score, arg_max(score_expires_at, struct_pack(s := score, e := score_expires_at)) AS score_expires_at,
+	CAST(sum(points) AS BIGINT) AS score, min(score_expires_at) FILTER (points > 0) AS score_expires_at,
 	max(expires_at) AS expires_at, count(*) AS contribution_count,
-	arg_min(uid, struct_pack(s := -score, l := -epoch_us(last_match_at), u := uid), %d)
-FROM c GROUP BY kind, entity_uid HAVING %s`,
-		riskv1.EntityRisk_SESSION, riskv1.EntityRisk_SESSION, expiresAtExpr,
+	list(struct_pack(uid := uid, points := CAST(points AS BIGINT)) ORDER BY points DESC, %s)[:%d]
+FROM g GROUP BY kind, entity_uid HAVING %s`,
+		b.p(ruleUIDs), b.p(behaviors), riskv1.EntityRisk_SESSION, riskv1.EntityRisk_SESSION, expiresAtExpr,
 		decayIntervalExpr, b.p(now), decayIntervalExpr, expiresAtExpr, b.p(now),
-		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, strings.Join(conds, " AND "), maxEntityContributions, having), nil
+		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, strings.Join(conds, " AND "),
+		contributionOrder, scoring.behaviorPercent, maxBehaviorPoints, riskutils.MaxScore, contributionOrder,
+		contributionOrder, maxEntityContributions, having), nil
+}
+
+func toEntityContributions(arg any) []*entityContribution {
+	items, _ := arg.([]any)
+
+	ret := make([]*entityContribution, 0, len(items))
+	for _, item := range items {
+		vals, _ := item.(map[string]any)
+		uid, _ := vals["uid"].(string)
+		points, _ := vals["points"].(int64)
+		ret = append(ret, &entityContribution{
+			uid:    uid,
+			points: uint32(points),
+		})
+	}
+
+	return ret
 }
 
 func scanEntityRow(row rowScanner) (*entityRow, error) {
@@ -100,12 +186,13 @@ func scanEntityRow(row rowScanner) (*entityRow, error) {
 	}
 
 	ret.name, ret.userUID, ret.userName = name.String, userUID.String, userName.String
-	ret.contributions = toStrings(contributions)
+	ret.contributions = toEntityContributions(contributions)
 
 	return ret, nil
 }
 
 type entityRiskReq struct {
+	scoring  *entityScoring
 	conds    []string
 	args     []any
 	ruleRef  *metav1.ObjectReference
@@ -137,7 +224,7 @@ func getEntityRiskOrderBy(orderBy *vriskv1.ListEntityRiskOptions_OrderBy) (strin
 func (s *Server) queryEntityRisks(ctx context.Context, q queryer, req *entityRiskReq,
 	now time.Time) ([]*riskv1.EntityRisk, uint32, error) {
 	b := &builder{args: req.args}
-	query, err := getEntityRiskQuery(b, req.conds, req.ruleRef, now)
+	query, err := getEntityRiskQuery(b, req.scoring, req.conds, req.ruleRef, now)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -177,7 +264,7 @@ ORDER BY %s LIMIT %d OFFSET %d`, query, where, orderBy, req.limit, req.offset),
 		return nil, 0, grpcutils.InternalWithErr(err)
 	}
 
-	ret, err := s.getEntityRisksProto(ctx, q, rows, now)
+	ret, err := s.getEntityRisksProto(ctx, q, req.scoring, rows, now)
 	if err != nil {
 		return nil, 0, grpcutils.InternalWithErr(err)
 	}
@@ -185,13 +272,15 @@ ORDER BY %s LIMIT %d OFFSET %d`, query, where, orderBy, req.limit, req.offset),
 	return ret, total, nil
 }
 
-func (s *Server) getEntityRisksProto(ctx context.Context, q queryer,
+func (s *Server) getEntityRisksProto(ctx context.Context, q queryer, scoring *entityScoring,
 	rows []*entityRow, now time.Time) ([]*riskv1.EntityRisk, error) {
 	ret := make([]*riskv1.EntityRisk, 0, len(rows))
 
 	var uids []string
 	for _, row := range rows {
-		uids = append(uids, row.contributions...)
+		for _, contribution := range row.contributions {
+			uids = append(uids, contribution.uid)
+		}
 	}
 
 	byUID := make(map[string]*detection)
@@ -207,17 +296,19 @@ func (s *Server) getEntityRisksProto(ctx context.Context, q queryer,
 
 	for _, row := range rows {
 		item := row.toProto()
-		for _, uid := range row.contributions {
-			det, ok := byUID[uid]
+		for _, contribution := range row.contributions {
+			det, ok := byUID[contribution.uid]
 			if !ok {
 				continue
 			}
 			status := det.getProto(now).Status
 			item.Contributions = append(item.Contributions, &riskv1.EntityRisk_Contribution{
-				DetectionRef:     getRiskRef(uriskv1.KindDetection, uid, det.item.Metadata.Name),
+				DetectionRef:     getRiskRef(uriskv1.KindDetection, contribution.uid, det.item.Metadata.Name),
 				DetectionRuleRef: status.DetectionRuleRef,
 				Mode:             status.Mode,
+				Behavior:         scoring.behaviors[status.DetectionRuleRef.GetUid()],
 				Score:            status.Score,
+				Points:           contribution.points,
 				Level:            status.Level,
 				ScoreExpiresAt:   status.ScoreExpiresAt,
 				ExpiresAt:        status.ExpiresAt,
@@ -236,6 +327,11 @@ func (s *Server) getEntityRisk(ctx context.Context,
 		return nil, err
 	}
 
+	scoring, err := s.getEntityScoring(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	kind, col, entityRef := riskv1.EntityRisk_USER, "user_uid", userRef
 	if sessRef != nil {
 		kind, col, entityRef = riskv1.EntityRisk_SESSION, "session_uid", sessRef
@@ -245,9 +341,10 @@ func (s *Server) getEntityRisk(ctx context.Context,
 	cond := fmt.Sprintf("entity_kind = %s AND %s = %s", b.p(int32(kind)), col, b.p(entityRef.Uid))
 
 	items, _, err := s.queryEntityRisks(ctx, s.db, &entityRiskReq{
-		conds: []string{cond},
-		args:  b.args,
-		limit: 1,
+		scoring: scoring,
+		conds:   []string{cond},
+		args:    b.args,
+		limit:   1,
 	}, now)
 	if err != nil {
 		return nil, err
@@ -306,6 +403,11 @@ func (s *Server) doListEntityRisk(ctx context.Context,
 		conds = append(conds, cond)
 	}
 
+	scoring, err := s.getEntityScoring(ctx)
+	if err != nil {
+		return nil, err
+	}
+
 	page, itemsPerPage := getPage(req.Common)
 	ret := &riskv1.EntityRiskList{
 		ApiVersion: uriskv1.APIVersion,
@@ -323,6 +425,7 @@ func (s *Server) doListEntityRisk(ctx context.Context,
 	defer tx.Rollback()
 
 	ret.Items, ret.ListResponseMeta.TotalCount, err = s.queryEntityRisks(ctx, tx, &entityRiskReq{
+		scoring:  scoring,
 		conds:    conds,
 		args:     b.args,
 		ruleRef:  req.DetectionRuleRef,

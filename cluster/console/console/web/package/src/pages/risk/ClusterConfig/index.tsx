@@ -7,7 +7,13 @@ import { useFormIssues } from "@/utils/forms";
 import { invalidateKey } from "@/utils/pb";
 import { Alert, Button, Code, Loader, Switch } from "@mantine/core";
 import { notifications } from "@mantine/notifications";
-import { AlertTriangle, Megaphone, ShieldCheck, Workflow } from "lucide-react";
+import {
+  AlertTriangle,
+  Gauge,
+  Megaphone,
+  ShieldCheck,
+  Workflow,
+} from "lucide-react";
 import * as React from "react";
 import { RefsPicker } from "../edit";
 import { useClusterConfig } from "../queries";
@@ -94,10 +100,32 @@ const Edit = (props: {
   const spec = req.spec;
   const published = !spec?.publication?.isDisabled;
   const responsesOff = spec?.response?.isDisabled ?? false;
+  const combined = !spec?.scoring?.isHighestOnly;
   useFormIssues(clusterConfigIssues(spec));
 
   return (
     <div className="w-full space-y-4 py-2">
+      <ConfigSection
+        icon={<Gauge size={15} strokeWidth={2.2} />}
+        title="Risk score"
+        description="The risk score of a User or a Session starts from the highest score of its active Detections. Repeated Detections of the same behavior never raise it further."
+      >
+        <ToggleRow
+          label="Combine different behaviors"
+          checked={combined}
+          tone="success"
+          on="Every other behavior adds 15% of its highest score, up to 25 in total, which raises the risk by one level at most."
+          off="The risk score is only the highest score, no matter how many behaviors are detected."
+          onChange={(checked) =>
+            update((value) => {
+              value.scoring = checked
+                ? undefined
+                : RiskP.ClusterConfig_Spec_Scoring.create({ isHighestOnly: true });
+            })
+          }
+        />
+      </ConfigSection>
+
       <ConfigSection
         icon={<Megaphone size={15} strokeWidth={2.2} />}
         title="Publish the risk to Policies"
@@ -107,8 +135,9 @@ const Edit = (props: {
             <Code>status.risk</Code>. Policies can check{" "}
             <Code>ctx.user.status.risk.score &gt;= 70</Code> or{" "}
             <Code>ctx.session.status.risk.level in ["HIGH", "CRITICAL"]</Code>.
-            The published score expires 10 minutes after the score changes or
-            when the risk ends, whichever comes first.
+            If the publication stops, the published score expires 10 minutes
+            after the highest score changes or when the risk ends, whichever
+            comes first.
           </>
         }
       >

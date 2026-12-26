@@ -39,6 +39,12 @@ type fakeRiskC struct {
 	rriskv1.ResourceServiceClient
 	items    []*riskv1.DetectionRule
 	policies []*riskv1.ResponsePolicy
+	cfg      *riskv1.ClusterConfig
+}
+
+func (c *fakeRiskC) GetClusterConfig(ctx context.Context,
+	req *rmetav1.GetOptions, opts ...grpc.CallOption) (*riskv1.ClusterConfig, error) {
+	return c.cfg, nil
 }
 
 func (c *fakeRiskC) ListDetectionRule(ctx context.Context,

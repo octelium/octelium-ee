@@ -285,7 +285,7 @@ func TestConfirmedEntityRisk(t *testing.T) {
 
 	items := list(now)
 	require.Len(t, items, 3)
-	assert.Equal(t, uint32(65), items["alice"].Score)
+	assert.Equal(t, uint32(67), items["alice"].Score)
 	assert.Equal(t, testBase.Add(24*time.Hour), items["alice"].ScoreExpiresAt.AsTime())
 	assert.Nil(t, items["alice"].ExpiresAt)
 	assert.Equal(t, uint32(65), items["bob"].Score)

@@ -153,8 +153,8 @@ func getRiskState(itm *riskv1.EntityRisk, now time.Time) *corev1.RiskState {
 	if itm.ExpiresAt != nil {
 		expiresAt = itm.ExpiresAt.AsTime()
 	}
-	if itm.ScoreExpiresAt != nil {
-		if scoreAt := itm.ScoreExpiresAt.AsTime().Add(publishScoreGrace); scoreAt.Before(expiresAt) {
+	if len(itm.Contributions) > 0 && itm.Contributions[0].ScoreExpiresAt != nil {
+		if scoreAt := itm.Contributions[0].ScoreExpiresAt.AsTime().Add(publishScoreGrace); scoreAt.Before(expiresAt) {
 			expiresAt = scoreAt
 		}
 	}

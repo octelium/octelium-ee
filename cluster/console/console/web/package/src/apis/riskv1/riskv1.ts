@@ -952,6 +952,19 @@ export interface DetectionRule_Spec_Risk {
      * @generated from protobuf field: octelium.api.main.meta.v1.Duration decayInterval = 4
      */
     decayInterval?: Duration;
+    /**
+     * Behavior is the name of what the DetectionRule detects (e.g.
+     * `denied-access`). The Detections of all the DetectionRules that have
+     * the same Behavior count only once in the Score of an EntityRisk, since
+     * they usually have the same cause (e.g. a User that lacks a permission
+     * can match several DetectionRules about denied requests). It consists
+     * of lowercase letters, digits and hyphens and it cannot be longer than
+     * 64 characters. A DetectionRule that does not set it is a Behavior of
+     * its own. A change also applies to the Detections that already exist.
+     *
+     * @generated from protobuf field: string behavior = 5
+     */
+    behavior: string;
 }
 /**
  * Threshold matches a group whenever its Events, within any period as
@@ -1170,9 +1183,10 @@ export interface DetectionRule_Status {
      * enabled and whenever its Condition or its type changes. The Detections
      * of a previous revision that have not expired yet are RETIRED. The
      * changes of the other fields of the specification do not change the
-     * revision and only apply to the Detections that are created afterwards. If
-     * the Mode, the Severity, the Confidence or the Risk changes, the next
-     * match of every group creates another Detection.
+     * revision and only apply to the Detections that are created afterwards,
+     * except for the Behavior of the Risk. If the Mode, the Severity, the
+     * Confidence or anything else in the Risk changes, the next match of every
+     * group creates another Detection.
      *
      * @generated from protobuf field: string revision = 1
      */
@@ -2469,9 +2483,13 @@ export interface CreateDetectionRequest {
     reason: string;
 }
 /**
- * EntityRisk is the current risk of a User or a Session. Its score is the
- * highest score of the ACTIVE Detections, including the SIGNAL ones, that raise
- * its risk.
+ * EntityRisk is the current risk of a User or a Session. It is computed from the
+ * ACTIVE Detections, including the SIGNAL ones, that raise its risk. Its Score
+ * is the highest score of these Detections, plus 15% of the highest score of
+ * every other Behavior, rounded down. The other Behaviors add at most 25 in
+ * total, which raises the level by one at most, and the Score never exceeds
+ * 100. The Detections of the same Behavior count only once and all the manual
+ * Detections are a single Behavior.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.EntityRisk
  */
@@ -2490,8 +2508,8 @@ export interface EntityRisk {
      */
     userRef?: ObjectReference;
     /**
-     * Score is the current risk score. It is the highest score of the
-     * Contributions.
+     * Score is the current risk score, from 1 to 100. It is the sum of the
+     * Points of the Contributions. It is 0 if there are none.
      *
      * @generated from protobuf field: uint32 score = 3
      */
@@ -2503,10 +2521,10 @@ export interface EntityRisk {
      */
     level: RiskState_Level;
     /**
-     * ScoreExpiresAt is the time at which the Score ends unless the Detections
-     * are matched again or other Detections are created. It is the latest
-     * ScoreExpiresAt of the Contributions that have the Score. It is unset if one
-     * of them is confirmed.
+     * ScoreExpiresAt is the time from which the Score can be lower unless the
+     * Detections are matched again or other Detections are created. It is the
+     * earliest ScoreExpiresAt of the Contributions that have Points. It is unset
+     * if all of them are confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp scoreExpiresAt = 5
      */
@@ -2520,8 +2538,10 @@ export interface EntityRisk {
     expiresAt?: Timestamp;
     /**
      * Contributions is the list of the Detections that currently raise the
-     * risk, highest score first and then most recently matched first. The first
-     * one sets the Score. At most 20 Contributions are included.
+     * risk, most Points first and then highest score first. The first one has
+     * the highest score and, among the ones that have it, it keeps it the
+     * longest. At most 30 Contributions are included, which always include all
+     * the ones that have Points.
      *
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.EntityRisk.Contribution contributions = 7
      */
@@ -2559,15 +2579,31 @@ export interface EntityRisk_Contribution {
      */
     mode: DetectionRule_Spec_Mode;
     /**
+     * Behavior is the current Behavior of the DetectionRule. It is unset if
+     * the DetectionRule does not set it or no longer exists and for the manual
+     * Detections.
+     *
+     * @generated from protobuf field: string behavior = 4
+     */
+    behavior: string;
+    /**
      * Score is the current score of the Detection.
      *
-     * @generated from protobuf field: uint32 score = 4
+     * @generated from protobuf field: uint32 score = 5
      */
     score: number;
     /**
+     * Points is what the Detection adds to the Score of the EntityRisk. It is
+     * the whole score of the first Contribution and it is 0 if another
+     * Detection already counts for the same Behavior.
+     *
+     * @generated from protobuf field: uint32 points = 6
+     */
+    points: number;
+    /**
      * Level is the current level of the Detection.
      *
-     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 5
+     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level level = 7
      */
     level: RiskState_Level;
     /**
@@ -2575,14 +2611,14 @@ export interface EntityRisk_Contribution {
      * ends unless it is matched again. It is unset while the Detection is
      * confirmed.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp scoreExpiresAt = 6
+     * @generated from protobuf field: google.protobuf.Timestamp scoreExpiresAt = 8
      */
     scoreExpiresAt?: Timestamp;
     /**
      * ExpiresAt is the time at which the Detection expires unless it is
      * matched again. It is unset while the Detection is confirmed.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 7
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 9
      */
     expiresAt?: Timestamp;
 }
@@ -3801,15 +3837,23 @@ export interface ClusterConfig_Spec {
      * @generated from protobuf field: octelium.api.main.risk.v1.ClusterConfig.Spec.Response response = 2
      */
     response?: ClusterConfig_Spec_Response;
+    /**
+     * Scoring sets how the Scores of the EntityRisks are computed.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.ClusterConfig.Spec.Scoring scoring = 3
+     */
+    scoring?: ClusterConfig_Spec_Scoring;
 }
 /**
  * Publication sets the publication of the risk to the `status.risk` field
  * of the Users and the Sessions where the Policies can use it (e.g.
  * `ctx.user.status.risk.score >= 70` or
  * `ctx.user.status.risk.level in ["HIGH", "CRITICAL"]`). The published
- * risk expires 10 minutes after the ScoreExpiresAt of the EntityRisk, or
- * at its ExpiresAt if it is earlier, so that a delayed publication keeps
- * a higher score only briefly and never removes a risk too early.
+ * risk is updated within seconds of any change. If the publication is
+ * interrupted, it expires 10 minutes after the ScoreExpiresAt of the first
+ * Contribution of the EntityRisk, or at the ExpiresAt of the EntityRisk if
+ * it is earlier. The Points of the other Contributions, which are at most
+ * 25 in total, never make it expire earlier.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Publication
  */
@@ -3855,6 +3899,21 @@ export interface ClusterConfig_Spec_Response {
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference protectedGroupRefs = 3
      */
     protectedGroupRefs: ObjectReference[];
+}
+/**
+ * Scoring sets how the Scores of the EntityRisks are computed
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Scoring
+ */
+export interface ClusterConfig_Spec_Scoring {
+    /**
+     * IsHighestOnly makes the Score of every EntityRisk the highest score of
+     * its Detections. The other Behaviors no longer add anything to it. The
+     * risk that is published to the Users and the Sessions follows it.
+     *
+     * @generated from protobuf field: bool isHighestOnly = 1
+     */
+    isHighestOnly: boolean;
 }
 /**
  * Status is the current status of the ClusterConfig
@@ -4961,13 +5020,15 @@ class DetectionRule_Spec_Risk$Type extends MessageType<DetectionRule_Spec_Risk> 
             { no: 1, name: "baseScore", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
             { no: 2, name: "target", kind: "enum", T: () => ["octelium.api.main.risk.v1.EntityRisk.Kind", EntityRisk_Kind] },
             { no: 3, name: "duration", kind: "message", T: () => Duration },
-            { no: 4, name: "decayInterval", kind: "message", T: () => Duration }
+            { no: 4, name: "decayInterval", kind: "message", T: () => Duration },
+            { no: 5, name: "behavior", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
         ]);
     }
     create(value?: PartialMessage<DetectionRule_Spec_Risk>): DetectionRule_Spec_Risk {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.baseScore = 0;
         message.target = 0;
+        message.behavior = "";
         if (value !== undefined)
             reflectionMergePartial<DetectionRule_Spec_Risk>(this, message, value);
         return message;
@@ -4988,6 +5049,9 @@ class DetectionRule_Spec_Risk$Type extends MessageType<DetectionRule_Spec_Risk> 
                     break;
                 case /* octelium.api.main.meta.v1.Duration decayInterval */ 4:
                     message.decayInterval = Duration.internalBinaryRead(reader, reader.uint32(), options, message.decayInterval);
+                    break;
+                case /* string behavior */ 5:
+                    message.behavior = reader.string();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -5013,6 +5077,9 @@ class DetectionRule_Spec_Risk$Type extends MessageType<DetectionRule_Spec_Risk> 
         /* octelium.api.main.meta.v1.Duration decayInterval = 4; */
         if (message.decayInterval)
             Duration.internalBinaryWrite(message.decayInterval, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* string behavior = 5; */
+        if (message.behavior !== "")
+            writer.tag(5, WireType.LengthDelimited).string(message.behavior);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7544,16 +7611,20 @@ class EntityRisk_Contribution$Type extends MessageType<EntityRisk_Contribution> 
             { no: 1, name: "detectionRef", kind: "message", T: () => ObjectReference },
             { no: 2, name: "detectionRuleRef", kind: "message", T: () => ObjectReference },
             { no: 3, name: "mode", kind: "enum", T: () => ["octelium.api.main.risk.v1.DetectionRule.Spec.Mode", DetectionRule_Spec_Mode] },
-            { no: 4, name: "score", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 5, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
-            { no: 6, name: "scoreExpiresAt", kind: "message", T: () => Timestamp },
-            { no: 7, name: "expiresAt", kind: "message", T: () => Timestamp }
+            { no: 4, name: "behavior", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "score", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 6, name: "points", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 7, name: "level", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
+            { no: 8, name: "scoreExpiresAt", kind: "message", T: () => Timestamp },
+            { no: 9, name: "expiresAt", kind: "message", T: () => Timestamp }
         ]);
     }
     create(value?: PartialMessage<EntityRisk_Contribution>): EntityRisk_Contribution {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.mode = 0;
+        message.behavior = "";
         message.score = 0;
+        message.points = 0;
         message.level = 0;
         if (value !== undefined)
             reflectionMergePartial<EntityRisk_Contribution>(this, message, value);
@@ -7573,16 +7644,22 @@ class EntityRisk_Contribution$Type extends MessageType<EntityRisk_Contribution> 
                 case /* octelium.api.main.risk.v1.DetectionRule.Spec.Mode mode */ 3:
                     message.mode = reader.int32();
                     break;
-                case /* uint32 score */ 4:
+                case /* string behavior */ 4:
+                    message.behavior = reader.string();
+                    break;
+                case /* uint32 score */ 5:
                     message.score = reader.uint32();
                     break;
-                case /* octelium.api.main.core.v1.RiskState.Level level */ 5:
+                case /* uint32 points */ 6:
+                    message.points = reader.uint32();
+                    break;
+                case /* octelium.api.main.core.v1.RiskState.Level level */ 7:
                     message.level = reader.int32();
                     break;
-                case /* google.protobuf.Timestamp scoreExpiresAt */ 6:
+                case /* google.protobuf.Timestamp scoreExpiresAt */ 8:
                     message.scoreExpiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.scoreExpiresAt);
                     break;
-                case /* google.protobuf.Timestamp expiresAt */ 7:
+                case /* google.protobuf.Timestamp expiresAt */ 9:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
                     break;
                 default:
@@ -7606,18 +7683,24 @@ class EntityRisk_Contribution$Type extends MessageType<EntityRisk_Contribution> 
         /* octelium.api.main.risk.v1.DetectionRule.Spec.Mode mode = 3; */
         if (message.mode !== 0)
             writer.tag(3, WireType.Varint).int32(message.mode);
-        /* uint32 score = 4; */
+        /* string behavior = 4; */
+        if (message.behavior !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.behavior);
+        /* uint32 score = 5; */
         if (message.score !== 0)
-            writer.tag(4, WireType.Varint).uint32(message.score);
-        /* octelium.api.main.core.v1.RiskState.Level level = 5; */
+            writer.tag(5, WireType.Varint).uint32(message.score);
+        /* uint32 points = 6; */
+        if (message.points !== 0)
+            writer.tag(6, WireType.Varint).uint32(message.points);
+        /* octelium.api.main.core.v1.RiskState.Level level = 7; */
         if (message.level !== 0)
-            writer.tag(5, WireType.Varint).int32(message.level);
-        /* google.protobuf.Timestamp scoreExpiresAt = 6; */
+            writer.tag(7, WireType.Varint).int32(message.level);
+        /* google.protobuf.Timestamp scoreExpiresAt = 8; */
         if (message.scoreExpiresAt)
-            Timestamp.internalBinaryWrite(message.scoreExpiresAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp expiresAt = 7; */
+            Timestamp.internalBinaryWrite(message.scoreExpiresAt, writer.tag(8, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp expiresAt = 9; */
         if (message.expiresAt)
-            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(7, WireType.LengthDelimited).fork(), options).join();
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(9, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9736,7 +9819,8 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
     constructor() {
         super("octelium.api.main.risk.v1.ClusterConfig.Spec", [
             { no: 1, name: "publication", kind: "message", T: () => ClusterConfig_Spec_Publication },
-            { no: 2, name: "response", kind: "message", T: () => ClusterConfig_Spec_Response }
+            { no: 2, name: "response", kind: "message", T: () => ClusterConfig_Spec_Response },
+            { no: 3, name: "scoring", kind: "message", T: () => ClusterConfig_Spec_Scoring }
         ]);
     }
     create(value?: PartialMessage<ClusterConfig_Spec>): ClusterConfig_Spec {
@@ -9756,6 +9840,9 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
                 case /* octelium.api.main.risk.v1.ClusterConfig.Spec.Response response */ 2:
                     message.response = ClusterConfig_Spec_Response.internalBinaryRead(reader, reader.uint32(), options, message.response);
                     break;
+                case /* octelium.api.main.risk.v1.ClusterConfig.Spec.Scoring scoring */ 3:
+                    message.scoring = ClusterConfig_Spec_Scoring.internalBinaryRead(reader, reader.uint32(), options, message.scoring);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -9774,6 +9861,9 @@ class ClusterConfig_Spec$Type extends MessageType<ClusterConfig_Spec> {
         /* octelium.api.main.risk.v1.ClusterConfig.Spec.Response response = 2; */
         if (message.response)
             ClusterConfig_Spec_Response.internalBinaryWrite(message.response, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ClusterConfig.Spec.Scoring scoring = 3; */
+        if (message.scoring)
+            ClusterConfig_Spec_Scoring.internalBinaryWrite(message.scoring, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9894,6 +9984,53 @@ class ClusterConfig_Spec_Response$Type extends MessageType<ClusterConfig_Spec_Re
  * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Response
  */
 export const ClusterConfig_Spec_Response = new ClusterConfig_Spec_Response$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ClusterConfig_Spec_Scoring$Type extends MessageType<ClusterConfig_Spec_Scoring> {
+    constructor() {
+        super("octelium.api.main.risk.v1.ClusterConfig.Spec.Scoring", [
+            { no: 1, name: "isHighestOnly", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
+    }
+    create(value?: PartialMessage<ClusterConfig_Spec_Scoring>): ClusterConfig_Spec_Scoring {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.isHighestOnly = false;
+        if (value !== undefined)
+            reflectionMergePartial<ClusterConfig_Spec_Scoring>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClusterConfig_Spec_Scoring): ClusterConfig_Spec_Scoring {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* bool isHighestOnly */ 1:
+                    message.isHighestOnly = reader.bool();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ClusterConfig_Spec_Scoring, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool isHighestOnly = 1; */
+        if (message.isHighestOnly !== false)
+            writer.tag(1, WireType.Varint).bool(message.isHighestOnly);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ClusterConfig.Spec.Scoring
+ */
+export const ClusterConfig_Spec_Scoring = new ClusterConfig_Spec_Scoring$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ClusterConfig_Status$Type extends MessageType<ClusterConfig_Status> {
     constructor() {

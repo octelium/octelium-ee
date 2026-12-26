@@ -1,9 +1,6 @@
-import { ListDetectionRuleOptions } from "@/apis/visibilityv1/risk/vriskv1";
 import EmptyState from "@/components/EmptyState";
 import Meta from "@/components/Meta";
 import RpcError from "@/components/RpcError";
-import { getClientVisibilityRisk } from "@/utils/client";
-import { useQuery } from "@tanstack/react-query";
 import { LayoutTemplate } from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router";
@@ -13,29 +10,18 @@ import {
   TemplateCard,
   TemplateFilter,
   templateYAML,
+  useAllDetectionRules,
   useDetectionRuleTemplates,
 } from "../DetectionRule/Templates";
-
-const useDetectionRuleNames = () =>
-  useQuery({
-    queryKey: ["risk", "detectionRuleNames"],
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-    queryFn: async ({ signal }) =>
-      new Set(
-        (
-          await getClientVisibilityRisk().listDetectionRule(
-            ListDetectionRuleOptions.create({ common: { itemsPerPage: 1000 } }),
-            { abort: signal },
-          )
-        ).response.items.map((item) => item.metadata?.name ?? ""),
-      ),
-  });
 
 export default () => {
   const navigate = useNavigate();
   const templates = useDetectionRuleTemplates();
-  const names = useDetectionRuleNames();
+  const rules = useAllDetectionRules();
+  const names = React.useMemo(
+    () => new Set((rules.data ?? []).map((item) => item.metadata?.name)),
+    [rules.data],
+  );
   const [filter, setFilter] = React.useState(EMPTY_TEMPLATE_FILTER);
 
   const items = filterTemplates(templates.data ?? [], filter);
@@ -84,7 +70,7 @@ export default () => {
               key={template.name}
               template={template}
               actionLabel="Create Detection Rule"
-              installed={names.data?.has(template.name)}
+              installed={names.has(template.name)}
               onPick={(picked) =>
                 navigate("/risk/rules/create", {
                   state: { seedYAML: templateYAML(picked) },

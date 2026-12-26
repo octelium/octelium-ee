@@ -10,6 +10,7 @@ package riskutils
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -676,6 +677,66 @@ func TestValidateRisk(t *testing.T) {
 	travel.Risk.Target = riskv1.EntityRisk_SESSION
 	assert.NotNil(t, ValidateDetectionRuleSpec(travel))
 	assert.Equal(t, []riskv1.Event_Field{riskv1.Event_USER}, GetGroupBy(travel))
+}
+
+func TestValidateBehavior(t *testing.T) {
+	spec := newThresholdSpec()
+	spec.Risk = &riskv1.DetectionRule_Spec_Risk{}
+
+	for _, behavior := range []string{"", "a", "denied-access", "tier-1-denied", strings.Repeat("a", 64)} {
+		spec.Risk.Behavior = behavior
+		assert.Nil(t, ValidateDetectionRuleSpec(spec), behavior)
+	}
+
+	for _, behavior := range []string{
+		"-", "-denied", "denied-", "denied--access", "Denied", "denied access", "denied_access", " denied", "denied\n",
+		"d\u00e9nied", strings.Repeat("a", 65),
+	} {
+		spec.Risk.Behavior = behavior
+		assert.NotNil(t, ValidateDetectionRuleSpec(spec), behavior)
+	}
+}
+
+func TestTemplateBehaviors(t *testing.T) {
+	behaviors := make(map[string][]string)
+	for _, tmpl := range GetTemplates() {
+		if behavior := tmpl.Spec.GetRisk().GetBehavior(); behavior != "" {
+			behaviors[behavior] = append(behaviors[behavior], tmpl.Name)
+			continue
+		}
+		behaviors[""] = append(behaviors[""], tmpl.Name)
+	}
+	for _, names := range behaviors {
+		slices.Sort(names)
+	}
+
+	assert.Equal(t, map[string][]string{
+		"": {
+			"cloud-metadata-access", "dns-tunneling", "llm-guardrail-violations", "many-users-one-ip-failures",
+			"mcp-destructive-tool-calls", "workload-ssh-shell",
+		},
+		"ai-agent-loop": {"llm-token-limit-exceeded", "mcp-tool-errors"},
+		"cluster-administration": {
+			"authenticator-removal", "bulk-deletions", "detection-settings-change", "identity-provider-change",
+			"log-export-change",
+		},
+		"data-export": {"http-large-downloads", "postgres-dump"},
+		"denied-access": {
+			"critical-service-denied-request-burst", "denied-access-breadth", "denied-admin-changes",
+			"denied-request-burst", "mcp-blocked-tool-calls",
+		},
+		"failed-authentication": {
+			"authentication-failure-burst", "disabled-user-authentication", "mfa-failures-then-success",
+			"revoked-credential-use",
+		},
+		"http-probing": {"http-scanning", "http-sensitive-paths"},
+		"kubernetes-administration": {
+			"kubernetes-mass-deletion", "kubernetes-privilege-change", "kubernetes-secrets-listing",
+			"kubernetes-system-pod-exec",
+		},
+		"unusual-access":   {"critical-service-fan-out", "remote-access-fan-out", "workload-new-service"},
+		"unusual-location": {"impossible-travel", "new-country", "workload-new-network"},
+	}, behaviors)
 }
 
 func TestValidateScore(t *testing.T) {

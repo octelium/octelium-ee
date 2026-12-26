@@ -122,7 +122,7 @@ const templateSpecs: JsonObject[] = [
       severity: "HIGH",
       mitreTechniqueIDs: ["T1078"],
       impossibleTravel: {},
-      risk: { target: "USER" },
+      risk: { target: "USER", behavior: "unusual-location" },
     },
   },
   {
@@ -136,7 +136,7 @@ const templateSpecs: JsonObject[] = [
       mitreTechniqueIDs: ["T1078"],
       condition: authentication("SUCCESS"),
       newValue: { groupBy: ["USER"], fields: ["COUNTRY"] },
-      risk: { target: "USER" },
+      risk: { target: "USER", behavior: "unusual-location" },
     },
   },
   {
@@ -168,7 +168,7 @@ const templateSpecs: JsonObject[] = [
         minCount: 20,
         window: { minutes: 15 },
       },
-      risk: { target: "USER" },
+      risk: { target: "USER", behavior: "cluster-administration" },
     },
   },
 ];
@@ -656,30 +656,71 @@ if (params.get("modes") === "true") {
   }
 }
 
+if (params.get("behaviors") === "true") {
+  for (const [name, score, behavior] of [
+    ["travel", 65, "unusual-location"],
+    ["denied-breadth", 40, "denied-access"],
+    ["denied-burst", 40, "denied-access"],
+    ["first-country", 40, "unusual-location"],
+    ["dns-tunneling", 40, ""],
+  ] as const) {
+    const level = score === 65 ? "HIGH" : "MEDIUM";
+    rules[name] = rule(name, name, 2, { risk: { target: "USER", behavior } });
+    detections[`${name}-a1b2c`] = detection(`${name}-a1b2c`, name, {
+      severity: level,
+      baseScore: score,
+      score,
+      level,
+      threshold: { count: 5 },
+      groupBy: [{ field: "USER", value: "grace", ref: userRef("grace") }],
+      userRef: userRef("grace"),
+      entityRef: userRef("grace"),
+    });
+  }
+}
+
 const entityRisks = () => {
+  const { isHighestOnly } = clusterConfig.spec?.scoring ?? {};
   const risks = new Map<string, RiskP.EntityRisk>();
   const active = Object.values(detections)
     .filter((item) => item.status?.state === RiskP.Detection_Status_State.ACTIVE && item.status.entityRef)
     .sort((a, b) => b.status!.score - a.status!.score);
   for (const item of active) {
     const { entityRef, userRef, score, level, scoreExpiresAt, expiresAt, detectionRuleRef } = item.status!;
-    const key = entityRef!.uid;
-    const entity = risks.get(key) ?? RiskP.EntityRisk.create({
-      entityRef, userRef, score, level, scoreExpiresAt, expiresAt,
-    });
+    const entity = risks.get(entityRef!.uid) ?? RiskP.EntityRisk.create({ entityRef, userRef, expiresAt });
+    const behavior = rules[detectionRuleRef?.name ?? ""]?.spec?.risk?.behavior ?? "";
+    const isCounted = !entity.contributions.some((cur) =>
+      behavior
+        ? cur.behavior === behavior
+        : !cur.behavior && cur.detectionRuleRef?.name === detectionRuleRef?.name,
+    );
+    const highest = entity.contributions[0]?.score;
+    const points = highest
+      ? isCounted && !isHighestOnly
+        ? Math.min(Math.floor(score * 0.15), Math.min(highest + 25, 100) - entity.score)
+        : 0
+      : score;
+    entity.score += points;
     entity.contributions.push(RiskP.EntityRisk_Contribution.create({
       detectionRef: ref("risk/v1", "Detection", item.metadata!.name),
       detectionRuleRef,
+      behavior,
       score,
+      points,
       level,
       scoreExpiresAt,
       expiresAt,
       mode: item.status!.mode,
     }));
     entity.contributionCount++;
-    risks.set(key, entity);
+    risks.set(entityRef!.uid, entity);
   }
-  return [...risks.values()];
+  for (const entity of risks.values()) {
+    entity.contributions.sort((a, b) => b.points - a.points || b.score - a.score);
+    entity.level = Math.ceil(entity.score / 25);
+    entity.scoreExpiresAt = entity.contributions[0].scoreExpiresAt;
+  }
+  return [...risks.values()].sort((a, b) => b.score - a.score);
 };
 
 const SEVERITY_COUNTS: Record<string, (index: number) => number> = {

@@ -287,6 +287,16 @@ export const MainInfo = (props: {
         ),
       },
       {
+        label: "Behavior",
+        group: "Detections",
+        hint: "Rules with the same behavior count once in the risk score.",
+        value: spec?.risk?.behavior ? (
+          <span className="font-mono text-xs">{spec.risk.behavior}</span>
+        ) : (
+          <MutedValue>Its own</MutedValue>
+        ),
+      },
+      {
         label: "Active for",
         group: "Detections",
         value: formatDuration(

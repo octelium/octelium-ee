@@ -1,7 +1,8 @@
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { Metadata } from "@/apis/metav1/metav1";
+import { ListDetectionRuleOptions } from "@/apis/visibilityv1/risk/vriskv1";
 import { twMerge } from "@/lib/utils";
-import { getClientRisk } from "@/utils/client";
+import { getClientRisk, getClientVisibilityRisk } from "@/utils/client";
 import { resourceToYAML } from "@/utils/pb";
 import { TextInput } from "@mantine/core";
 import { useQuery } from "@tanstack/react-query";
@@ -46,6 +47,20 @@ export const useDetectionRuleTemplates = () =>
       (
         await getClientRisk().listDetectionRuleTemplate(
           RiskP.ListDetectionRuleTemplateOptions.create(),
+          { abort: signal },
+        )
+      ).response.items,
+  });
+
+export const useAllDetectionRules = () =>
+  useQuery({
+    queryKey: ["risk", "allDetectionRules"],
+    staleTime: 30_000,
+    refetchOnWindowFocus: false,
+    queryFn: async ({ signal }) =>
+      (
+        await getClientVisibilityRisk().listDetectionRule(
+          ListDetectionRuleOptions.create({ common: { itemsPerPage: 1000 } }),
           { abort: signal },
         )
       ).response.items,
