@@ -159,9 +159,10 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 	}
 
 	query := fmt.Sprintf(`SELECT %s, idx FROM (
-	SELECT e.*, d.idx FROM %s JOIN (VALUES %s) d(%s) ON %s WHERE %s
-	QUALIFY row_number() OVER (PARTITION BY d.idx ORDER BY e.ts DESC, e.id DESC) <= %d
-) ORDER BY idx, ts, id`, eventCols, rq.from(),
+	SELECT e.*, d.idx, row_number() OVER (PARTITION BY d.idx ORDER BY %s) AS rn
+	FROM %s JOIN (VALUES %s) d(%s) ON %s WHERE %s
+	QUALIFY rn <= %d
+) ORDER BY idx, rn DESC`, eventCols, strings.Join(getEvidenceOrder(spec), ", "), rq.from(),
 		strings.Join(rows, ", "),
 		joinCols([]string{"idx", "first_at", "last_at", "last_id"}, fieldKeys("g", len(groupBy))),
 		strings.Join(conds, " AND "), rq.where, maxDetectionEvents)
@@ -175,6 +176,20 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 		ev.byMatch[items[idx]] = append(ev.byMatch[items[idx]], item)
 		return nil
 	})
+}
+
+func getEvidenceOrder(spec *riskv1.DetectionRule_Spec) []string {
+	var shares []string
+	for _, item := range spec.GetThreshold().GetSums() {
+		shares = append(shares, fmt.Sprintf("COALESCE(e.%s, 0) / %d", measureCols[item.Measure], item.Min))
+	}
+
+	var ret []string
+	if len(shares) > 0 {
+		ret = append(ret, "e.id = d.last_id DESC", fmt.Sprintf("greatest(%s) DESC", strings.Join(shares, ", ")))
+	}
+
+	return append(ret, "e.ts DESC", "e.id DESC")
 }
 
 func setEventsByID(ctx context.Context, q queryer, ids []string, ev *evidence) error {

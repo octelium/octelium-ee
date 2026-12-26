@@ -8,12 +8,15 @@ import {
   EVENT_KINDS,
   FIELD_META,
   getScoreBand,
+  MEASURE_META,
+  measureText,
   RuleKind,
   SEVERITY_META,
   Tone,
 } from "../common";
 import { mitreTechniqueIssues } from "../mitre";
 import {
+  ACCESS,
   ALL_KINDS,
   countNodes,
   filterIssues,
@@ -49,6 +52,7 @@ export const MAX_GROUP_BY = 3;
 export const MAX_NEW_VALUE_FIELDS = 3;
 export const MAX_DISTINCT_COUNTS = 4;
 export const MAX_THRESHOLD_MIN = 1_000_000_000;
+export const MAX_SUM_MIN = Number.MAX_SAFE_INTEGER;
 export const MAX_FIRST_COUNT = 10000;
 
 const RISK_DURATIONS: Record<number, number> = {
@@ -214,6 +218,9 @@ const getRuleKinds = (spec?: RiskP.DetectionRule_Spec) => {
     getFilterKinds(spec?.condition) &
       (type?.oneofKind === "impossibleTravel"
         ? 1 << RiskP.Event_Kind.AUTHENTICATION
+        : ALL_KINDS) &
+      (type?.oneofKind === "threshold" && type.threshold.sums.length > 0
+        ? ACCESS
         : ALL_KINDS),
   );
 };
@@ -264,8 +271,14 @@ const fieldsIssues = (
 
 const thresholdIssues = (spec: RiskP.DetectionRule_Spec_Threshold) => {
   const issues = fieldsIssues("grouping field", spec.groupBy, MAX_GROUP_BY);
-  if (spec.minCount === 0 && spec.distinctCounts.length === 0) {
-    issues.push("Set how many Events or distinct values are needed");
+  if (
+    spec.minCount === 0 &&
+    spec.distinctCounts.length === 0 &&
+    spec.sums.length === 0
+  ) {
+    issues.push(
+      "Set how many Events, distinct values, data or LLM tokens are needed",
+    );
   }
   if (spec.distinctCounts.length > MAX_DISTINCT_COUNTS) {
     issues.push(
@@ -288,6 +301,18 @@ const thresholdIssues = (spec: RiskP.DetectionRule_Spec_Threshold) => {
       issues.push(`${label} repeats another field`);
     }
     if (item.min < 1) issues.push(`${label} needs a minimum of at least 1`);
+  });
+  spec.sums.forEach((item, index) => {
+    const label = `Total ${index + 1}`;
+    if (!MEASURE_META[item.measure]) {
+      issues.push(`${label} needs what is added up`);
+    } else if (
+      spec.sums.slice(0, index).some((other) => other.measure === item.measure)
+    ) {
+      issues.push(`${label} repeats another total`);
+    }
+    if (item.min < 1) issues.push(`${label} needs a minimum of at least 1`);
+    if (item.min > MAX_SUM_MIN) issues.push(`${label} has a too large minimum`);
   });
   const window = durationIssue("window", spec.window, MIN_WINDOW, MAX_WINDOW);
   if (window) issues.push(window);
@@ -501,6 +526,7 @@ const thresholdText = (spec: RiskP.DetectionRule_Spec_Threshold) =>
       (item) =>
         `${item.min.toLocaleString()} distinct ${FIELD_META[item.field]?.plural ?? "values"}`,
     ),
+    ...spec.sums.map((item) => measureText(item.measure, item.min)),
   ].join(" and ") || "… Events";
 
 const learningText = (spec: RiskP.DetectionRule_Spec_NewValue) =>

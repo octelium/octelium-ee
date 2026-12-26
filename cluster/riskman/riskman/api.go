@@ -219,7 +219,8 @@ func (s *Server) listDetectionEvent(ctx context.Context, req *riskv1.ListDetecti
 
 const eventCols = `id, kind, ts, outcome, reason, mode, service_criticality, code,
 	user_uid, user_name, session_uid, session_name, device_uid, device_name,
-	service_uid, service_name, namespace_uid, namespace_name, source_ip, country, asn, flags`
+	service_uid, service_name, namespace_uid, namespace_name, source_ip, country, asn, flags,
+	COALESCE(sent_bytes, 0), COALESCE(received_bytes, 0), COALESCE(tokens, 0)`
 
 func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	var id string
@@ -229,13 +230,14 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	var code sql.NullInt32
 	var asn sql.NullInt64
 	var flags uint32
+	var sentBytes, receivedBytes, tokens uint64
 	refs := make([]sql.NullString, 10)
 
 	dests := []any{&id, &kind, &ts, &outcome, &reason, &mode, &serviceCriticality, &code}
 	for i := range refs {
 		dests = append(dests, &refs[i])
 	}
-	dests = append(dests, &sourceIP, &country, &asn, &flags)
+	dests = append(dests, &sourceIP, &country, &asn, &flags, &sentBytes, &receivedBytes, &tokens)
 	dests = append(dests, extra...)
 
 	if err := row.Scan(dests...); err != nil {
@@ -259,6 +261,9 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 		Country:            country.String,
 		Asn:                asn.Int64,
 		Flags:              getFlagsFromMask(flags),
+		SentBytes:          sentBytes,
+		ReceivedBytes:      receivedBytes,
+		Tokens:             tokens,
 	}
 	if code.Valid {
 		ret.Code = &code.Int32

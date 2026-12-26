@@ -455,7 +455,7 @@ func nullZeroTime(arg time.Time) any {
 	return arg.UTC()
 }
 
-func nullUint(arg uint32) any {
+func nullUint[T uint32 | uint64](arg T) any {
 	if arg == 0 {
 		return nil
 	}

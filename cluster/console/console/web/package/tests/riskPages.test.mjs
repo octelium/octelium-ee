@@ -299,7 +299,38 @@ describe("Risk Detection Rules", () => {
     [
       "a threshold without a minimum",
       { threshold: { groupBy: ["USER"] } },
-      "Set how many Events or distinct values are needed",
+      "Set how many Events, distinct values, data or LLM tokens are needed",
+    ],
+    [
+      "a total without a measure",
+      { threshold: { groupBy: ["USER"], sums: [{ min: "5" }] } },
+      "Total 1 needs what is added up",
+    ],
+    [
+      "a total without a minimum",
+      { threshold: { groupBy: ["USER"], sums: [{ measure: "TOKENS" }] } },
+      "Total 1 needs a minimum of at least 1",
+    ],
+    [
+      "a repeated total",
+      {
+        threshold: {
+          groupBy: ["USER"],
+          sums: [
+            { measure: "TOKENS", min: "1" },
+            { measure: "TOKENS", min: "2" },
+          ],
+        },
+      },
+      "Total 2 repeats another total",
+    ],
+    [
+      "a total of Events that have no size",
+      {
+        condition: { kind: "AUTHENTICATION" },
+        threshold: { groupBy: ["USER"], sums: [{ measure: "SENT_BYTES", min: "1" }] },
+      },
+      "The Detection Rule can never match any Event",
     ],
     [
       "a threshold without a group",
@@ -547,6 +578,19 @@ describe("Risk Detection Rules", () => {
       "At least 10 distinct Users for the same Source IP within 10m",
     );
     assert.equal(
+      describe({
+        threshold: {
+          groupBy: ["USER"],
+          sums: [
+            { measure: "SENT_BYTES", min: `${5 * 1024 ** 3}` },
+            { measure: "RECEIVED_BYTES", min: `${1.5 * 1024 ** 2}` },
+            { measure: "TOKENS", min: "50000000" },
+          ],
+        },
+      }),
+      "At least 5 GiB downloaded and 1.50 MiB uploaded and 50,000,000 LLM tokens for the same User within 5m",
+    );
+    assert.equal(
       describe({ impossibleTravel: {} }),
       "Two successful sign-ins of a User more than 500 km apart, faster than 1,000 km/h",
     );
@@ -555,6 +599,12 @@ describe("Risk Detection Rules", () => {
       "A Country not seen for the same User within the last 14d, once active on 3 days",
     );
     assert.equal(rules.describeRule(undefined), "No rule is configured");
+  });
+
+  it("only uses the access logs to add up data and tokens", () => {
+    const kinds = (sums) => rules.getKinds(spec(valid({ threshold: { groupBy: ["USER"], minCount: 1, sums } })));
+    assert.equal(kinds([]).length, 3);
+    assert.deepEqual(kinds([{ measure: "TOKENS", min: "1" }]), [risk.Event_Kind.ACCESS]);
   });
 
   it("lists the parameters of each rule", () => {
@@ -607,6 +657,18 @@ describe("Risk Detections", () => {
         "36 Events and 34 distinct source IPs",
       ],
       [{ threshold: { count: 1 } }, "1 Event"],
+      [
+        {
+          threshold: {
+            count: 4210,
+            sums: [
+              { measure: "SENT_BYTES", value: "6657199309" },
+              { measure: "TOKENS", value: "125000" },
+            ],
+          },
+        },
+        "4,210 Events, 6.20 GiB downloaded and 125,000 LLM tokens",
+      ],
       [
         {
           newValue: {
@@ -2037,6 +2099,58 @@ describe("Risk pages", () => {
     assert.deepEqual(request.spec.condition, authentication("FAILURE"));
     assert.equal(request.spec.severity, "HIGH");
     assert.deepEqual(request.spec.mitreTechniqueIDs, ["T1110"]);
+  });
+
+  it("edits the data and the tokens that a Detection Rule adds up", async () => {
+    const minimum = (index) => page.getByRole("textbox", { name: `Minimum of total ${index}` });
+    const choose = async (name, option) => {
+      await page.getByRole("combobox", { name }).click();
+      await page.getByRole("option", { name: option, exact: true }).click();
+    };
+    await open("/risk/templates", { sums: "true" });
+    await page.getByRole("button", { name: "Create Detection Rule: Large amount of downloaded data" }).click();
+    await page.getByText("What it detects").waitFor();
+    assert.equal(await minimum(1).inputValue(), "5");
+    assert.equal(await page.getByRole("combobox", { name: "Unit of total 1" }).inputValue(), "GiB");
+    await page.getByText("At least 5 GiB downloaded for the same User within 1h").first().waitFor();
+
+    await minimum(1).fill("1536");
+    assert.equal(await page.getByRole("combobox", { name: "Unit of total 1" }).inputValue(), "GiB");
+    await choose("Unit of total 1", "MiB");
+    assert.equal(await minimum(1).inputValue(), "1,536");
+    await page.getByText("At least 1.50 GiB downloaded for the same User within 1h").first().waitFor();
+
+    await page.getByRole("button", { name: "Add up data or tokens" }).click();
+    assert.equal(await page.getByRole("combobox", { name: "Measure of total 2" }).inputValue(), "Uploaded data");
+    await choose("Measure of total 2", "LLM tokens");
+    assert.equal(await minimum(2).inputValue(), "1,000,000");
+    assert.equal(await page.getByRole("combobox", { name: "Unit of total 2" }).count(), 0);
+    await minimum(2).fill("250000");
+    await page.getByRole("button", { name: "Add up data or tokens" }).click();
+    assert.equal(await page.getByRole("button", { name: "Add up data or tokens" }).count(), 0);
+    await page.getByRole("button", { name: "Remove total 3" }).click();
+
+    await page.getByRole("button", { name: "Create DetectionRule" }).click();
+    const request = await waitForCall("createDetectionRule");
+    assert.deepEqual(request.spec.threshold, {
+      groupBy: ["USER"],
+      sums: [
+        { measure: "SENT_BYTES", min: `${1536 * 1024 ** 2}` },
+        { measure: "TOKENS", min: "250000" },
+      ],
+      window: { minutes: 60 },
+    });
+  });
+
+  it("shows the data and the tokens of a Detection", async () => {
+    await open("/risk/detections/large-downloads-d4t4x", { sums: "true" });
+    await overview();
+    await page.getByText("4,210 Events and 6.20 GiB downloaded").first().waitFor();
+    await page.getByText("Downloaded data", { exact: true }).waitFor();
+    await page.getByText("6.20 GiB", { exact: true }).waitFor();
+    await events();
+    await page.getByText("1.50 GiB downloaded · 2 KiB uploaded", { exact: true }).waitFor();
+    await page.getByText("900 Bytes downloaded · 125,000 LLM tokens", { exact: true }).waitFor();
   });
 
   it("filters the templates by category", async () => {

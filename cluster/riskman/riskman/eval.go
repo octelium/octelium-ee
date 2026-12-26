@@ -309,7 +309,7 @@ func getRequiredConds(spec *riskv1.DetectionRule_Spec) []string {
 		ret = append(ret, fmt.Sprintf("e.%s IS NOT NULL", fieldCols[field].col))
 	}
 
-	return ret
+	return append(ret, getMeasureConds(spec)...)
 }
 
 func getRelevantConds(b *builder, spec *riskv1.DetectionRule_Spec) ([]string, error) {

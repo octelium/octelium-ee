@@ -704,6 +704,14 @@
                     "type": "string",
                     "description": "WindowStartAt is the creation time of the first Event within the window.",
                     "format": "date-time"
+                },
+                "sums": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Threshold.Sum"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Sums is the list of the sums that the DetectionRule has a minimum for."
                 }
             },
             "additionalProperties": false,
@@ -739,6 +747,29 @@
             "type": "object",
             "title": "Distinct Count",
             "description": "DistinctCount is the number of the distinct values of a field"
+        },
+        "octelium.api.main.risk.v1.Detection.Status.Threshold.Sum": {
+            "properties": {
+                "measure": {
+                    "enum": [
+                        "MEASURE_UNSET",
+                        "SENT_BYTES",
+                        "RECEIVED_BYTES",
+                        "TOKENS"
+                    ],
+                    "type": "string",
+                    "title": "Measure",
+                    "description": "Measure is a number of an Event that the DetectionRules can sum"
+                },
+                "value": {
+                    "type": "integer",
+                    "description": "Value is the sum within the window."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Sum",
+            "description": "Sum is the sum of a measure"
         },
         "octelium.api.main.risk.v1.Detection.Status.Triage": {
             "properties": {

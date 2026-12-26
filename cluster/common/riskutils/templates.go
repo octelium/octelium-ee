@@ -170,6 +170,22 @@ func countDistinct(field riskv1.Event_Field, min, window uint32,
 	}
 }
 
+func sumMeasure(measure riskv1.Event_Measure, min uint64, window uint32,
+	groupBy ...riskv1.Event_Field) *riskv1.DetectionRule_Spec_Threshold_ {
+	return &riskv1.DetectionRule_Spec_Threshold_{
+		Threshold: &riskv1.DetectionRule_Spec_Threshold{
+			GroupBy: groupBy,
+			Window:  minutes(window),
+			Sums: []*riskv1.DetectionRule_Spec_Threshold_Sum{
+				{
+					Measure: measure,
+					Min:     min,
+				},
+			},
+		},
+	}
+}
+
 func firstSeen(field riskv1.Event_Field, groupBy ...riskv1.Event_Field) *riskv1.DetectionRule_Spec_NewValue_ {
 	return &riskv1.DetectionRule_Spec_NewValue_{
 		NewValue: &riskv1.DetectionRule_Spec_NewValue{
@@ -589,25 +605,19 @@ var templates = []*riskv1.DetectionRuleTemplate{
 		},
 	},
 	{
-		Name:        "http-large-downloads",
-		DisplayName: "Repeated large downloads from an HTTP Service",
+		Name:        "large-downloads",
+		DisplayName: "Large amount of downloaded data",
 		Category:    riskv1.DetectionRuleTemplate_NETWORK,
-		Description: "A HUMAN User downloads at least 10 responses of 100 MiB or more from the same HTTP Service within an hour. It can be an export of data before leaving the company. The Services that serve large files (e.g. artifact registries) also match.",
+		Description: "A HUMAN User downloads at least 5 GiB from all the Services together within an hour, no matter how many files it is. It can be an export of data before leaving the company. The Services that serve large files (e.g. artifact registries) also match, exclude them in the Condition. The size of a TCP or SOCKS5 connection is only counted when it ends.",
 		Spec: &riskv1.DetectionRule_Spec{
 			Severity:          riskv1.Severity_MEDIUM,
 			MitreTechniqueIDs: []string{"T1213"},
 			Condition: matchAll(
-				matchAny(
-					matchMode(corev1.Service_Spec_HTTP),
-					matchMode(corev1.Service_Spec_WEB),
-				),
-				matchOutcome(riskv1.Event_ALLOWED),
-				matchCode(200, 299),
 				matchUserType(corev1.User_Spec_HUMAN),
-				matchCEL(`uint(ctx.accessLog.entry.info.http.response.bodyBytes) >= 104857600u`),
+				matchNot(matchMode(corev1.Service_Spec_RDP)),
 			),
 			Risk: userRisk("data-export"),
-			Type: countEvents(10, 60, riskv1.Event_USER, riskv1.Event_SERVICE),
+			Type: sumMeasure(riskv1.Event_SENT_BYTES, 5<<30, 60, riskv1.Event_USER),
 		},
 	},
 	{
@@ -679,6 +689,20 @@ var templates = []*riskv1.DetectionRuleTemplate{
 			),
 			Risk: userRisk("ai-agent-loop"),
 			Type: countEvents(20, 60, riskv1.Event_USER),
+		},
+	},
+	{
+		Name:        "llm-high-token-usage",
+		DisplayName: "High LLM token usage",
+		Category:    riskv1.DetectionRuleTemplate_AI,
+		Description: "A User consumes at least 50 million tokens of the LLM Services within an hour. It can be a stolen credential that is used to consume the model, or an AI agent in a loop. The coding agents send their whole context with every request, so several of them that run at the same time also match.",
+		Spec: &riskv1.DetectionRule_Spec{
+			Mode:              riskv1.DetectionRule_Spec_SIGNAL,
+			Severity:          riskv1.Severity_LOW,
+			MitreTechniqueIDs: []string{"T1496.004"},
+			Condition:         matchMode(corev1.Service_Spec_LLM),
+			Risk:              userRisk("ai-agent-loop"),
+			Type:              sumMeasure(riskv1.Event_TOKENS, 50_000_000, 60, riskv1.Event_USER),
 		},
 	},
 	{

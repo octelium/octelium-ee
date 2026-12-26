@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "8"
+const schemaVersion = "9"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -44,7 +44,10 @@ var schemaQueries = []string{
 	flags UINTEGER NOT NULL,
 	seq UBIGINT,
 	expr_through UINTEGER,
-	service_criticality UTINYINT DEFAULT 0
+	service_criticality UTINYINT DEFAULT 0,
+	sent_bytes UBIGINT,
+	received_bytes UBIGINT,
+	tokens UBIGINT
 )`,
 	`CREATE TABLE IF NOT EXISTS source_state (
 	kind UTINYINT PRIMARY KEY,
@@ -71,6 +74,12 @@ var schemaQueries = []string{
 	source_ip VARCHAR,
 	country VARCHAR,
 	asn BIGINT,
+	updated_at TIMESTAMP NOT NULL
+)`,
+	`CREATE TABLE IF NOT EXISTS connection_size (
+	connection_id VARCHAR PRIMARY KEY,
+	sent_bytes UBIGINT NOT NULL,
+	received_bytes UBIGINT NOT NULL,
 	updated_at TIMESTAMP NOT NULL
 )`,
 	`CREATE TABLE IF NOT EXISTS dim_user (
@@ -219,8 +228,8 @@ var schemaQueries = []string{
 }
 
 var schemaTables = []string{
-	"event", "source_state", "coverage_gap", "session_location", "dim_user", "rule_state", "detection",
-	"detection_feed", "detection_activity", "pending_audit_log", "match_expr", "event_match",
+	"event", "source_state", "coverage_gap", "session_location", "connection_size", "dim_user", "rule_state",
+	"detection", "detection_feed", "detection_activity", "pending_audit_log", "match_expr", "event_match",
 }
 
 var legacyTables = []string{"detection_state", "match", "signal", "entity_risk", "risk_override", "response_episode"}
@@ -255,7 +264,7 @@ func (s *Server) initDB(ctx context.Context) error {
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}
-	case "1", "2", "3", "4", "5", "6", "7":
+	case "1", "2", "3", "4", "5", "6", "7", "8":
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}

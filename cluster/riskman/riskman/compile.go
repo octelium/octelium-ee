@@ -43,6 +43,12 @@ var fieldCols = map[riskv1.Event_Field]fieldCol{
 	riskv1.Event_REASON:    {col: "reason"},
 }
 
+var measureCols = map[riskv1.Event_Measure]string{
+	riskv1.Event_SENT_BYTES:     "sent_bytes",
+	riskv1.Event_RECEIVED_BYTES: "received_bytes",
+	riskv1.Event_TOKENS:         "tokens",
+}
+
 func (f fieldCol) nameCol() string {
 	if f.name != "" {
 		return f.name
@@ -160,6 +166,7 @@ func newRuleQuery(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Tim
 		return nil, err
 	}
 	items = append(items, filter)
+	items = append(items, getMeasureConds(spec)...)
 
 	for _, field := range notNull {
 		items = append(items, fmt.Sprintf("e.%s IS NOT NULL", fieldCols[field].col))
@@ -169,6 +176,18 @@ func newRuleQuery(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Tim
 	ret.where = strings.Join(items, " AND ")
 
 	return ret, nil
+}
+
+func getMeasureConds(spec *riskv1.DetectionRule_Spec) []string {
+	var conds []string
+	for _, item := range spec.GetThreshold().GetSums() {
+		conds = append(conds, fmt.Sprintf("e.%s IS NOT NULL", measureCols[item.Measure]))
+	}
+	if len(conds) == 0 {
+		return nil
+	}
+
+	return []string{"(" + strings.Join(conds, " OR ") + ")"}
 }
 
 func (q *ruleQuery) setGroups(fields []riskv1.Event_Field, groups []string) {
@@ -391,6 +410,14 @@ func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time
 		countNames = append(countNames, fmt.Sprintf("c%d", i))
 		conds = append(conds, fmt.Sprintf("c%d >= %d", i, item.Min))
 	}
+	for i, item := range threshold.Sums {
+		col := measureCols[item.Measure]
+		groupConds = append(groupConds, fmt.Sprintf("SUM(e.%s) >= %d", col, item.Min))
+		fields = append(fields, fmt.Sprintf("e.%s AS m%d", col, i))
+		counts = append(counts, fmt.Sprintf("SUM(m%d) OVER win AS s%d", i, i))
+		countNames = append(countNames, fmt.Sprintf("CAST(least(s%d, %d) AS UBIGINT)", i, uint64(riskutils.MaxMeasure)))
+		conds = append(conds, fmt.Sprintf("s%d >= %d", i, item.Min))
+	}
 
 	var groupCols []string
 	for i, field := range groupBy {
@@ -426,6 +453,11 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 					Field: item.Field,
 				})
 			}
+			for _, item := range threshold.Sums {
+				res.Sums = append(res.Sums, &riskv1.Detection_Status_Threshold_Sum{
+					Measure: item.Measure,
+				})
+			}
 
 			refDests, setRefs := scanRefs(&ret.refs)
 
@@ -433,6 +465,9 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 			dests := []any{&id, &ret.at, &ret.firstAt, &res.Count}
 			for _, item := range res.DistinctCounts {
 				dests = append(dests, &item.Count)
+			}
+			for _, item := range res.Sums {
+				dests = append(dests, &item.Value)
 			}
 			dests = append(dests, getFieldDests(vals)...)
 			dests = append(dests, refDests...)

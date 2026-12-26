@@ -5,6 +5,7 @@ import { hasRef } from "@/components/ResourceLayout/overviewItems";
 import {
   DetectionState,
   FIELD_META,
+  measureText,
   SCORE_STEP,
   TriageStatus,
   Verdict,
@@ -53,13 +54,14 @@ export const describeResult = (status?: Status): string => {
   const type = status?.type;
   switch (type?.oneofKind) {
     case "threshold": {
-      const { count, distinctCounts } = type.threshold;
+      const { count, distinctCounts, sums } = type.threshold;
       return joinAnd([
         ...(count > 0 ? [countText(count, "Event", "Events")] : []),
         ...distinctCounts.map(
           (item) =>
             `${item.count.toLocaleString()} distinct ${FIELD_META[item.field]?.plural ?? "values"}`,
         ),
+        ...sums.map((item) => measureText(item.measure, item.value)),
       ]);
     }
     case "newValue": {

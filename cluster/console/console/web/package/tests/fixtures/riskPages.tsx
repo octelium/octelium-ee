@@ -656,6 +656,74 @@ if (params.get("modes") === "true") {
   }
 }
 
+if (params.get("sums") === "true") {
+  templates.push(
+    RiskP.DetectionRuleTemplate.fromJson({
+      name: "large-downloads",
+      displayName: "Large amount of downloaded data",
+      category: "NETWORK",
+      description: "A HUMAN User downloads at least 5 GiB from all the Services together within an hour.",
+      spec: {
+        severity: "MEDIUM",
+        mitreTechniqueIDs: ["T1213"],
+        condition: all({ userType: "HUMAN" }, { not: { mode: "RDP" } }),
+        threshold: {
+          groupBy: ["USER"],
+          sums: [{ measure: "SENT_BYTES", min: `${5 * 1024 ** 3}` }],
+          window: { minutes: 60 },
+        },
+        risk: { target: "USER", behavior: "data-export" },
+      },
+    } as any),
+  );
+  rules["large-downloads"] = rule(
+    "large-downloads",
+    "Large amount of downloaded data",
+    templates.length - 1,
+  );
+  detections["large-downloads-d4t4x"] = detection("large-downloads-d4t4x", "large-downloads", {
+    severity: "MEDIUM",
+    mitreTechniqueIDs: ["T1213"],
+    threshold: {
+      count: 4210,
+      windowStartAt: at(-2 * HOUR),
+      sums: [{ measure: "SENT_BYTES", value: "6657199309" }],
+    },
+    events: [
+      event("01JF8ZDOWNLOAD1", 80 * MINUTE, {
+        kind: "ACCESS",
+        outcome: "ALLOWED",
+        mode: "HTTP",
+        code: 200,
+        serviceRef: ref("core/v1", "Service", "files.default"),
+        sentBytes: "1610612736",
+        receivedBytes: "2048",
+        accessLog: {
+          metadata: { id: "01JF8ZDOWNLOAD1", createdAt: at(-80 * MINUTE) },
+          entry: {
+            common: { status: "ALLOWED", userRef: userRef("alice") },
+            info: { http: { request: { method: "GET", path: "/exports/customers.csv" }, response: { code: 200 } } },
+          },
+        },
+      }),
+      event("01JF8ZLLMTOKENS", 75 * MINUTE, {
+        kind: "ACCESS",
+        outcome: "ALLOWED",
+        mode: "LLM",
+        serviceRef: ref("core/v1", "Service", "openai.default"),
+        sentBytes: "900",
+        tokens: "125000",
+      }),
+      event("01JF8ZNOTHING01", 74 * MINUTE, {
+        kind: "ACCESS",
+        outcome: "ALLOWED",
+        mode: "SSH",
+        serviceRef: ref("core/v1", "Service", "bastion.default"),
+      }),
+    ],
+  });
+}
+
 if (params.get("behaviors") === "true") {
   for (const [name, score, behavior] of [
     ["travel", 65, "unusual-location"],

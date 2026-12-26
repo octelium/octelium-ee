@@ -229,7 +229,7 @@
                 "threshold": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold",
                     "additionalProperties": false,
-                    "description": "Threshold matches a number of Events or of distinct values."
+                    "description": "Threshold matches a number of Events or of distinct values, or a sum of a measure."
                 },
                 "newValue": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.NewValue",
@@ -1026,7 +1026,7 @@
                 },
                 "minCount": {
                     "type": "integer",
-                    "description": "MinCount is the minimum number of the Events. Required unless DistinctCounts is set."
+                    "description": "MinCount is the minimum number of the Events. Required unless DistinctCounts or Sums is set."
                 },
                 "distinctCounts": {
                     "items": {
@@ -1035,6 +1035,14 @@
                     "additionalProperties": false,
                     "type": "array",
                     "description": "DistinctCounts is the list of the minimum numbers of distinct values."
+                },
+                "sums": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Sums is the list of the minimum sums of measures (e.g. the bytes that a User downloads). If it is set, the Events that have none of its measures are ignored."
                 }
             },
             "additionalProperties": false,
@@ -1070,6 +1078,29 @@
             "type": "object",
             "title": "Distinct Count",
             "description": "DistinctCount is a minimum number of the distinct values of a field"
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum": {
+            "properties": {
+                "measure": {
+                    "enum": [
+                        "MEASURE_UNSET",
+                        "SENT_BYTES",
+                        "RECEIVED_BYTES",
+                        "TOKENS"
+                    ],
+                    "type": "string",
+                    "title": "Measure",
+                    "description": "Measure is a number of an Event that the DetectionRules can sum"
+                },
+                "min": {
+                    "type": "integer",
+                    "description": "Min is the minimum sum. It cannot be larger than 9007199254740991. Required."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Sum",
+            "description": "Sum is a minimum sum of a measure"
         }
     }
 }

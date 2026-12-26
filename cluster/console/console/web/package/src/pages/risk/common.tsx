@@ -6,6 +6,7 @@ import { TONE_DOT, TONE_SOFT } from "@/components/ResourceLayout/overview";
 import { hasRef, RefLabel } from "@/components/ResourceLayout/overviewItems";
 import { twMerge } from "@/lib/utils";
 import type { ResourceStatusTone } from "@/pages/utils/types";
+import { formatBytes } from "@/utils";
 import { seriesColor, STATUS_COLORS } from "@/utils/charts/palette";
 import {
   Ban,
@@ -191,6 +192,36 @@ export const fieldLabel = (field: RiskP.Event_Field) =>
 export const fieldList = (fields: RiskP.Event_Field[]) =>
   fields.map((field) => fieldLabel(field)).join(", ");
 
+export const MEASURE_META: Record<number, { label: string; text: string }> = {
+  [RiskP.Event_Measure.SENT_BYTES]: { label: "Downloaded data", text: "downloaded" },
+  [RiskP.Event_Measure.RECEIVED_BYTES]: { label: "Uploaded data", text: "uploaded" },
+  [RiskP.Event_Measure.TOKENS]: { label: "LLM tokens", text: "LLM tokens" },
+};
+
+export const MEASURES = Object.keys(MEASURE_META).map(
+  (key) => Number(key) as RiskP.Event_Measure,
+);
+
+export const measureValueText = (measure: RiskP.Event_Measure, value: number) =>
+  measure === RiskP.Event_Measure.TOKENS
+    ? value.toLocaleString()
+    : formatBytes(value, { useBinaryUnits: true }).replace(".00 ", " ");
+
+export const measureText = (measure: RiskP.Event_Measure, value: number) =>
+  `${measureValueText(measure, value)} ${MEASURE_META[measure]?.text ?? "of an unknown measure"}`;
+
+export const eventMeasuresText = (event: RiskP.Event) =>
+  (
+    [
+      [RiskP.Event_Measure.SENT_BYTES, event.sentBytes],
+      [RiskP.Event_Measure.RECEIVED_BYTES, event.receivedBytes],
+      [RiskP.Event_Measure.TOKENS, event.tokens],
+    ] as const
+  )
+    .filter(([, value]) => value > 0)
+    .map(([measure, value]) => measureText(measure, value))
+    .join(" · ");
+
 export const EVENT_KIND_META: Record<number, { label: string; short: string }> = {
   [RiskP.Event_Kind.ACCESS]: { label: "Access logs", short: "Access" },
   [RiskP.Event_Kind.AUTHENTICATION]: {
@@ -244,7 +275,7 @@ export const RULE_META: Record<
   threshold: {
     label: "Threshold",
     icon: TrendingUp,
-    description: "Too many Events, or too many distinct values, within a window.",
+    description: "Too many Events, distinct values, data or LLM tokens within a window.",
   },
   newValue: {
     label: "New value",

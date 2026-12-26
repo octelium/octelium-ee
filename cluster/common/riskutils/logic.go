@@ -128,12 +128,23 @@ func getCanonicalLogic(spec *riskv1.DetectionRule_Spec) *riskv1.DetectionRule_Sp
 		slices.SortFunc(distinctCounts, func(a, b *riskv1.DetectionRule_Spec_Threshold_DistinctCount) int {
 			return int(a.Field) - int(b.Field)
 		})
+		sums := make([]*riskv1.DetectionRule_Spec_Threshold_Sum, 0, len(cur.Sums))
+		for _, itm := range cur.Sums {
+			sums = append(sums, &riskv1.DetectionRule_Spec_Threshold_Sum{
+				Measure: itm.GetMeasure(),
+				Min:     itm.GetMin(),
+			})
+		}
+		slices.SortFunc(sums, func(a, b *riskv1.DetectionRule_Spec_Threshold_Sum) int {
+			return int(a.Measure) - int(b.Measure)
+		})
 		ret.Type = &riskv1.DetectionRule_Spec_Threshold_{
 			Threshold: &riskv1.DetectionRule_Spec_Threshold{
 				GroupBy:        toCanonicalFields(cur.GroupBy),
 				Window:         toCanonicalDuration(GetWindow(spec)),
 				MinCount:       cur.MinCount,
 				DistinctCounts: distinctCounts,
+				Sums:           sums,
 			},
 		}
 	case *riskv1.DetectionRule_Spec_NewValue_:

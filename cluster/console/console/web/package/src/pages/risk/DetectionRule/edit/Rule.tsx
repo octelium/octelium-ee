@@ -13,6 +13,8 @@ import * as React from "react";
 import {
   FIELDS,
   FIELD_META,
+  MEASURES,
+  MEASURE_META,
   RULE_KINDS,
   RULE_META,
   RuleKind,
@@ -31,6 +33,7 @@ import {
   MAX_MAX_SPEED,
   MAX_MIN_DISTANCE,
   MAX_NEW_VALUE_FIELDS,
+  MAX_SUM_MIN,
   MAX_THRESHOLD_MIN,
   MIN_MAX_SPEED,
 } from "../rules";
@@ -71,6 +74,110 @@ const GroupByEdit = (props: {
   />
 );
 
+const SIZE_UNITS = ["bytes", "KiB", "MiB", "GiB", "TiB"].map((label, index) => ({
+  label,
+  size: 1024 ** index,
+}));
+
+const getSizeUnit = (value: number) =>
+  [...SIZE_UNITS]
+    .reverse()
+    .find((unit) => value >= unit.size && value % unit.size === 0) ??
+  SIZE_UNITS[0];
+
+const newSum = (measure: RiskP.Event_Measure) =>
+  RiskP.DetectionRule_Spec_Threshold_Sum.create({
+    measure,
+    min: measure === RiskP.Event_Measure.TOKENS ? 1_000_000 : 1024 ** 3,
+  });
+
+const SumEdit = (props: {
+  item: RiskP.DetectionRule_Spec_Threshold_Sum;
+  index: number;
+  used: RiskP.Event_Measure[];
+  onUpdate: () => void;
+  onRemove: () => void;
+}) => {
+  const { item, index, used, onUpdate } = props;
+  const isSize = item.measure !== RiskP.Event_Measure.TOKENS;
+  const [chosen, setChosen] = React.useState(() => getSizeUnit(item.min));
+  const unit = !isSize
+    ? SIZE_UNITS[0]
+    : item.min % chosen.size === 0
+      ? chosen
+      : getSizeUnit(item.min);
+  return (
+    <li className="flex min-w-0 flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2">
+      <NumberInput
+        className={isSize ? "w-28" : "w-36"}
+        aria-label={`Minimum of total ${index + 1}`}
+        min={1}
+        max={Math.floor(MAX_SUM_MIN / unit.size)}
+        allowDecimal={false}
+        allowNegative={false}
+        thousandSeparator=","
+        value={item.min / unit.size || ""}
+        onChange={(value) => {
+          setChosen(unit);
+          item.min = (Number(value) || 0) * unit.size;
+          onUpdate();
+        }}
+      />
+      {isSize && (
+        <Select
+          className="w-24"
+          aria-label={`Unit of total ${index + 1}`}
+          allowDeselect={false}
+          data={SIZE_UNITS.map(({ label }) => label)}
+          value={unit.label}
+          onChange={(value) => {
+            const next = SIZE_UNITS.find(({ label }) => label === value) ?? unit;
+            setChosen(next);
+            item.min = Math.min(
+              (item.min / unit.size) * next.size,
+              Math.floor(MAX_SUM_MIN / next.size) * next.size,
+            );
+            onUpdate();
+          }}
+        />
+      )}
+      <Select
+        className="w-44"
+        aria-label={`Measure of total ${index + 1}`}
+        placeholder="Choose what to add up"
+        allowDeselect={false}
+        data={MEASURES.map((measure) => ({
+          value: `${measure}`,
+          label: MEASURE_META[measure].label,
+          disabled: measure !== item.measure && used.includes(measure),
+        }))}
+        value={item.measure ? `${item.measure}` : null}
+        onChange={(value) => {
+          const next = newSum(Number(value ?? 0));
+          if (isSize !== (next.measure !== RiskP.Event_Measure.TOKENS)) {
+            item.min = next.min;
+            setChosen(getSizeUnit(next.min));
+          }
+          item.measure = next.measure;
+          onUpdate();
+        }}
+      />
+      <Tooltip label="Remove total" withArrow>
+        <ActionIcon
+          variant="subtle"
+          color="red"
+          size="sm"
+          className="ml-auto"
+          aria-label={`Remove total ${index + 1}`}
+          onClick={props.onRemove}
+        >
+          <Trash2 size={13} />
+        </ActionIcon>
+      </Tooltip>
+    </li>
+  );
+};
+
 const ThresholdEdit = (props: {
   rule: RiskP.DetectionRule_Spec_Threshold;
   onUpdate: () => void;
@@ -78,6 +185,8 @@ const ThresholdEdit = (props: {
   const rows = useListKeys();
   const { rule, onUpdate } = props;
   const counted = rule.distinctCounts.map((item) => item.field);
+  const summed = rule.sums.map((item) => item.measure);
+  const unused = MEASURES.find((measure) => !summed.includes(measure));
   return (
     <>
       <GroupByEdit
@@ -92,7 +201,7 @@ const ThresholdEdit = (props: {
       <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
         <NumberInput
           label="At least this many Events"
-          description="Leave empty to only count distinct values."
+          description="Leave empty to only use the other minimums."
           placeholder="Not counted"
           min={0}
           max={MAX_THRESHOLD_MIN}
@@ -202,6 +311,50 @@ const ThresholdEdit = (props: {
             }}
           >
             Count distinct values
+          </Button>
+        )}
+      </div>
+      <div className="flex min-w-0 flex-col gap-2">
+        <span className="flex flex-col">
+          <span className="text-xs font-semibold text-slate-800">
+            At least this much data or this many LLM tokens
+          </span>
+          <span className="text-micro leading-4 text-slate-500">
+            For instance 5 GiB that the same User downloads. The logs without a
+            size, such as the SSH, PostgreSQL and MySQL ones, are ignored. The
+            size of a TCP, RDP or SOCKS5 connection is only counted when it ends.
+          </span>
+        </span>
+        {rule.sums.length > 0 && (
+          <ul className="flex min-w-0 flex-col gap-2">
+            {rule.sums.map((item, index) => (
+              <SumEdit
+                key={rows.keyAt("sums", index)}
+                item={item}
+                index={index}
+                used={summed}
+                onUpdate={onUpdate}
+                onRemove={() => {
+                  rule.sums.splice(index, 1);
+                  rows.removeAt("sums", index);
+                  onUpdate();
+                }}
+              />
+            ))}
+          </ul>
+        )}
+        {unused !== undefined && (
+          <Button
+            variant="default"
+            size="compact-sm"
+            className="w-fit"
+            leftSection={<Plus size={13} />}
+            onClick={() => {
+              rule.sums.push(newSum(unused));
+              onUpdate();
+            }}
+          >
+            Add up data or tokens
           </Button>
         )}
       </div>

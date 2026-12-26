@@ -3372,6 +3372,18 @@
                     "type": "string",
                     "title": "Criticality"
                 },
+                "sentBytes": {
+                    "type": "integer",
+                    "description": "SentBytes is the number of the bytes sent to the downstream (e.g. a download). It is only set for the allowed ACCESS Events of the modes whose logs have sizes, which are HTTP, WEB, GRPC, KUBERNETES, LLM, MCP, TCP, RDP and SOCKS5. The size of a TCP, RDP or SOCKS5 connection and of a KUBERNETES, LLM or MCP stream is only known once it ends, so it only belongs to its last Event. Every Event of an HTTP, WEB or GRPC stream has the bytes that were sent since the previous one."
+                },
+                "receivedBytes": {
+                    "type": "integer",
+                    "description": "ReceivedBytes is the number of the bytes received from the downstream (e.g. an upload). It is set for the same Events as SentBytes. For the modes that are based on HTTP, it is the length that the request declares, so it is unset if the request does not declare any."
+                },
+                "tokens": {
+                    "type": "integer",
+                    "description": "Tokens is the number of the input and output tokens of the ACCESS Events of the LLM mode. It is the total that the provider reports. If the provider does not report any, it is the number of the input tokens that Octelium estimates, so it is lower than the actual total."
+                },
                 "accessLog": {
                     "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog",
                     "additionalProperties": false,

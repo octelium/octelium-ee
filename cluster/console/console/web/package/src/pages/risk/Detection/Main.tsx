@@ -37,9 +37,12 @@ import {
   Chips,
   DetectionState,
   EVENT_KIND_META,
+  eventMeasuresText,
   FIELD_META,
   FLAG_META,
   getHiddenMode,
+  MEASURE_META,
+  measureValueText,
   OUTCOME_META,
   refValue,
   RETIREMENT_META,
@@ -114,6 +117,7 @@ const EventsTable = (props: { item: RiskP.Detection; events: RiskP.Event[] }) =>
               const known = !!event.createdAt;
               const outcome = OUTCOME_META[event.outcome];
               const log = getEventLog(event);
+              const measures = eventMeasuresText(event);
               return (
                 <tr key={`${event.id}-${index}`} className="align-top">
                   <td className="px-3 py-2">
@@ -170,6 +174,7 @@ const EventsTable = (props: { item: RiskP.Detection; events: RiskP.Event[] }) =>
                         ) : (
                           <span className="text-micro text-slate-400">The log is not available</span>
                         )}
+                        {measures && <span className="text-micro text-slate-500">{measures}</span>}
                         {event.flags.length > 0 && (
                           <Chips>
                             {event.flags.map((flag) => (
@@ -501,6 +506,11 @@ const resultItems = (status?: RiskP.Detection_Status): NonNullable<ResourceMainI
           label: `Distinct ${FIELD_META[item.field]?.plural ?? "values"}`,
           group,
           value: item.count.toLocaleString(),
+        })),
+        ...type.threshold.sums.map((item) => ({
+          label: MEASURE_META[item.measure]?.label ?? "Total",
+          group,
+          value: measureValueText(item.measure, item.value),
         })),
       ];
     case "newValue":

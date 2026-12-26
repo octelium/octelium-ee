@@ -186,6 +186,23 @@ func newHTTPLog(user, path string, code uint32, size uint64) *templateLog {
 	return ret
 }
 
+func newTCPLog(user string, size uint64) *templateLog {
+	ret := newAccessLog(user, "tcp", corev1.Service_Spec_TCP)
+	ret.access.Info.Type = &corev1.AccessLog_Entry_Info_Tcp{
+		Tcp: &corev1.AccessLog_Entry_Info_TCP{
+			Type:      corev1.AccessLog_Entry_Info_TCP_END,
+			SentBytes: size,
+		},
+	}
+	return ret
+}
+
+func newRDPLog(user string, size uint64) *templateLog {
+	ret := newTCPLog(user, size)
+	ret.access.Common.Mode = corev1.Service_Spec_RDP
+	return ret
+}
+
 func newSSHLog(user, svc string, info *corev1.AccessLog_Entry_Info_SSH) *templateLog {
 	ret := newAccessLog(user, svc, corev1.Service_Spec_SSH)
 	ret.access.Info.Type = &corev1.AccessLog_Entry_Info_Ssh{
@@ -261,6 +278,18 @@ func newLLMLog(info *corev1.AccessLog_Entry_Info_LLM) *templateLog {
 		Llm: info,
 	}
 	return ret
+}
+
+func newTokensLog(tokens uint64) *templateLog {
+	return newLLMLog(&corev1.AccessLog_Entry_Info_LLM{
+		Type:              corev1.AccessLog_Entry_Info_LLM_COMPLETE,
+		Source:            corev1.AccessLog_Entry_Info_LLM_UPSTREAM,
+		IsUpstreamInvoked: true,
+		Usage: &corev1.AccessLog_Entry_Info_LLM_Usage{
+			State:       corev1.AccessLog_Entry_Info_LLM_Usage_COMPLETE,
+			TotalTokens: tokens,
+		},
+	})
 }
 
 func newGuardrailLog(result corev1.AccessLog_Entry_Info_LLM_Guardrail_Result) *templateLog {
@@ -746,22 +775,28 @@ func TestTemplates(t *testing.T) {
 				},
 			},
 		},
-		"http-large-downloads": {
+		"large-downloads": {
 			matched: [][]*templateLog{
-				repeatLog(10, time.Minute, func(_ int) *templateLog {
-					return newHTTPLog("alice", "/export", 200, 200<<20)
+				repeatLog(512, time.Second, func(i int) *templateLog {
+					return newHTTPLog("alice", fmt.Sprintf("/files/%d", i), 200, 10<<20)
 				}),
+				{newTCPLog("alice", 5<<30)},
+				{
+					newTCPLog("alice", 3<<30),
+					newHTTPLog("alice", "/export", 200, 2<<30).after(59 * time.Minute),
+				},
 			},
 			unmatched: [][]*templateLog{
-				repeatLog(10, time.Minute, func(_ int) *templateLog {
-					return newHTTPLog("ci", "/export", 200, 200<<20)
+				repeatLog(511, time.Second, func(i int) *templateLog {
+					return newHTTPLog("alice", fmt.Sprintf("/files/%d", i), 200, 10<<20)
 				}),
-				repeatLog(10, time.Minute, func(_ int) *templateLog {
-					return newHTTPLog("alice", "/export", 200, 9<<20)
-				}),
-				repeatLog(10, time.Minute, func(_ int) *templateLog {
-					return newHTTPLog("alice", "/export", 200, 0)
-				}),
+				{newHTTPLog("ci", "/export", 200, 10<<30)},
+				{newHTTPLog("alice", "/export", 403, 10<<30).denied(noPolicyMatch)},
+				{
+					newTCPLog("alice", 3<<30),
+					newHTTPLog("alice", "/export", 200, 2<<30).after(60 * time.Minute),
+				},
+				{newRDPLog("alice", 10<<30)},
 			},
 		},
 		"cloud-metadata-access": {
@@ -813,6 +848,18 @@ func TestTemplates(t *testing.T) {
 			unmatched: [][]*templateLog{
 				repeatLog(40, time.Minute, func(_ int) *templateLog {
 					return newTokenLimitLog(corev1.AccessLog_Entry_Info_LLM_TokenRateLimit_ALLOWED)
+				}),
+			},
+		},
+		"llm-high-token-usage": {
+			matched: [][]*templateLog{
+				repeatLog(250, 10*time.Second, func(_ int) *templateLog {
+					return newTokensLog(200_000)
+				}),
+			},
+			unmatched: [][]*templateLog{
+				repeatLog(249, 10*time.Second, func(_ int) *templateLog {
+					return newTokensLog(200_000)
 				}),
 			},
 		},

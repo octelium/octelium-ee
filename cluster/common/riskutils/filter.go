@@ -302,6 +302,10 @@ func getRuleKinds(spec *riskv1.DetectionRule_Spec) kindSet {
 		ret &= kindSetAuthentication
 	}
 
+	if len(spec.GetThreshold().GetSums()) > 0 {
+		ret &= kindSetAccess
+	}
+
 	return ret
 }
 

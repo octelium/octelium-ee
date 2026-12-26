@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
@@ -26,6 +27,8 @@ type eventRecord struct {
 	coordinates *corev1.GeoIP_Coordinates
 	seq         uint64
 	item        *criskv1.ReadLogsResponse_Item
+
+	connectionID string
 }
 
 func getEventRecord(item *criskv1.ReadLogsResponse_Item) *eventRecord {
@@ -137,9 +140,67 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		ev.Flags = append(ev.Flags, riskv1.Event_RESPONSE_DENIED)
 	}
 
-	return &eventRecord{
+	ret := &eventRecord{
 		ev: ev,
 	}
+	setMeasures(ret, log.GetEntry())
+
+	return ret
+}
+
+func setMeasures(record *eventRecord, entry *corev1.AccessLog_Entry) {
+	ev := record.ev
+	if ev.Outcome == riskv1.Event_DENIED {
+		return
+	}
+
+	setHTTPSizes := func(info *corev1.AccessLog_Entry_Info_HTTP) {
+		ev.SentBytes = info.GetResponse().GetBodyBytes()
+		ev.ReceivedBytes = info.GetRequest().GetBodyBytes()
+	}
+
+	info := entry.GetInfo()
+
+	switch {
+	case info.GetHttp() != nil:
+		setHTTPSizes(info.GetHttp())
+		record.connectionID = entry.GetCommon().ConnectionID
+	case info.GetGrpc() != nil:
+		setHTTPSizes(info.GetGrpc().GetHttp())
+		record.connectionID = entry.GetCommon().ConnectionID
+	case info.GetKubernetes() != nil:
+		if info.GetKubernetes().Type != corev1.AccessLog_Entry_Info_Kubernetes_STREAM_START {
+			setHTTPSizes(info.GetKubernetes().GetHttp())
+		}
+	case info.GetMcp() != nil:
+		setHTTPSizes(info.GetMcp().GetHttp())
+	case info.GetLlm() != nil:
+		setHTTPSizes(info.GetLlm().GetHttp())
+		ev.Tokens = getLLMTokens(info.GetLlm())
+	case info.GetTcp() != nil:
+		ev.SentBytes = info.GetTcp().SentBytes
+		ev.ReceivedBytes = info.GetTcp().ReceivedBytes
+	case info.GetSocks5() != nil:
+		ev.SentBytes = info.GetSocks5().SentBytes
+		ev.ReceivedBytes = info.GetSocks5().ReceivedBytes
+	}
+
+	ev.SentBytes = min(ev.SentBytes, riskutils.MaxMeasure)
+	ev.ReceivedBytes = min(ev.ReceivedBytes, riskutils.MaxMeasure)
+	ev.Tokens = min(ev.Tokens, riskutils.MaxMeasure)
+}
+
+func getLLMTokens(llm *corev1.AccessLog_Entry_Info_LLM) uint64 {
+	if llm.Usage != nil {
+		return llm.Usage.TotalTokens
+	}
+
+	isFailed := llm.Source == corev1.AccessLog_Entry_Info_LLM_UPSTREAM && llm.GetHttp().GetResponse().GetCode() >= 400
+	if !llm.IsUpstreamInvoked || isFailed {
+		return 0
+	}
+
+	return llm.EstimatedInputTokens
 }
 
 func isResponseDenied(common *corev1.AccessLog_Entry_Common) bool {

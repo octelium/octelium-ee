@@ -40,6 +40,7 @@ const (
 	MaxConfidence          = 100
 	DefaultMaxSpeedKmh     = 1000
 	DefaultMinDistanceKm   = 500
+	MaxMeasure             = 1<<53 - 1
 
 	maxGroupBy         = 3
 	maxNewValueField   = 3
@@ -455,8 +456,8 @@ func validateThreshold(spec *riskv1.DetectionRule_Spec_Threshold) error {
 		return err
 	}
 
-	if spec.MinCount == 0 && len(spec.DistinctCounts) == 0 {
-		return errors.Errorf("Either minCount or distinctCounts must be set")
+	if spec.MinCount == 0 && len(spec.DistinctCounts) == 0 && len(spec.Sums) == 0 {
+		return errors.Errorf("At least one of minCount, distinctCounts and sums must be set")
 	}
 	if len(spec.DistinctCounts) > maxDistinctCounts {
 		return errors.Errorf("The distinctCounts must not exceed %d", maxDistinctCounts)
@@ -476,6 +477,20 @@ func validateThreshold(spec *riskv1.DetectionRule_Spec_Threshold) error {
 			return o.Field == item.Field
 		}) {
 			return errors.Errorf("Duplicate distinctCount field: %s", item.Field)
+		}
+	}
+
+	for i, item := range spec.Sums {
+		if _, ok := riskv1.Event_Measure_name[int32(item.GetMeasure())]; !ok || item.GetMeasure() == riskv1.Event_MEASURE_UNSET {
+			return errors.Errorf("Invalid measure: %d", item.GetMeasure())
+		}
+		if item.Min == 0 || item.Min > MaxMeasure {
+			return errors.Errorf("The min of a sum must be between 1 and %d", uint64(MaxMeasure))
+		}
+		if slices.ContainsFunc(spec.Sums[:i], func(o *riskv1.DetectionRule_Spec_Threshold_Sum) bool {
+			return o.Measure == item.Measure
+		}) {
+			return errors.Errorf("Duplicate sum measure: %s", item.Measure)
 		}
 	}
 

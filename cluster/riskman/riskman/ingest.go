@@ -246,6 +246,10 @@ func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 		return err
 	}
 
+	if err := s.setConnectionSizes(ctx, tx, records); err != nil {
+		return err
+	}
+
 	if err := s.insertEvents(ctx, conn, records, s.lastExprID, s.getIngestedAtLocked()); err != nil {
 		return err
 	}
@@ -405,6 +409,72 @@ WHERE excluded.updated_at >= session_location.updated_at`,
 	return nil
 }
 
+func (s *Server) setConnectionSizes(ctx context.Context, tx *sql.Tx, records []*eventRecord) error {
+	type size struct {
+		sent      uint64
+		received  uint64
+		updatedAt time.Time
+	}
+
+	sizes := make(map[string]*size)
+	var ids []string
+	for _, record := range records {
+		if id := record.connectionID; id != "" && sizes[id] == nil {
+			sizes[id] = &size{}
+			ids = append(ids, id)
+		}
+	}
+
+	if len(ids) == 0 {
+		return nil
+	}
+
+	if err := queryRows(ctx, tx, `SELECT connection_id, sent_bytes, received_bytes, updated_at FROM connection_size
+WHERE connection_id IN (SELECT unnest(?))`, []any{ids}, func(row rowScanner) error {
+		var id string
+		item := &size{}
+		if err := row.Scan(&id, &item.sent, &item.received, &item.updatedAt); err != nil {
+			return err
+		}
+		sizes[id] = item
+		return nil
+	}); err != nil {
+		return err
+	}
+
+	for _, record := range records {
+		cur := sizes[record.connectionID]
+		if cur == nil {
+			continue
+		}
+
+		ev := record.ev
+		sent, received := max(cur.sent, ev.SentBytes), max(cur.received, ev.ReceivedBytes)
+		ev.SentBytes, ev.ReceivedBytes = sent-cur.sent, received-cur.received
+		cur.sent, cur.received = sent, received
+		if t := ev.CreatedAt.AsTime(); t.After(cur.updatedAt) {
+			cur.updatedAt = t
+		}
+	}
+
+	var sent, received []uint64
+	var updatedAt []time.Time
+	for _, id := range ids {
+		sent = append(sent, sizes[id].sent)
+		received = append(received, sizes[id].received)
+		updatedAt = append(updatedAt, sizes[id].updatedAt.UTC())
+	}
+
+	_, err := tx.ExecContext(ctx, `
+INSERT INTO connection_size (connection_id, sent_bytes, received_bytes, updated_at)
+SELECT unnest(?), unnest(?), unnest(?), unnest(?)
+ON CONFLICT (connection_id) DO UPDATE SET sent_bytes = excluded.sent_bytes,
+	received_bytes = excluded.received_bytes, updated_at = excluded.updated_at`,
+		ids, sent, received, updatedAt)
+
+	return err
+}
+
 func (s *Server) getIngestedAtLocked() time.Time {
 	ret := time.Now().UTC().Truncate(time.Microsecond)
 	if !ret.After(s.lastIngestedAt) {
@@ -444,7 +514,8 @@ func (s *Server) insertEvents(ctx context.Context, conn *sql.Conn,
 				nullStr(ev.GetServiceRef().GetUid()), nullStr(ev.GetServiceRef().GetName()),
 				nullStr(ev.GetNamespaceRef().GetUid()), nullStr(ev.GetNamespaceRef().GetName()),
 				nullStr(ev.SourceIP), nullStr(getIPKey(ev.SourceIP)), nullStr(ev.Country), nullInt(ev.Asn),
-				lat, lon, radius, getFlagsMask(ev.Flags), nullSeq(record.seq), exprThrough, uint8(ev.ServiceCriticality)); err != nil {
+				lat, lon, radius, getFlagsMask(ev.Flags), nullUint(record.seq), exprThrough, uint8(ev.ServiceCriticality),
+				nullUint(ev.SentBytes), nullUint(ev.ReceivedBytes), nullUint(ev.Tokens)); err != nil {
 				appender.Close()
 				return err
 			}
@@ -545,14 +616,6 @@ func nullCode(arg *int32) any {
 	}
 
 	return *arg
-}
-
-func nullSeq(arg uint64) any {
-	if arg == 0 {
-		return nil
-	}
-
-	return arg
 }
 
 func nullTime(arg time.Time) any {

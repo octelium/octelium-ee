@@ -326,7 +326,7 @@ export const filterIssues = (filter?: EventFilter, label = "The filter") => {
   return [...new Set(issues)];
 };
 
-const ACCESS = 1 << RiskP.Event_Kind.ACCESS;
+export const ACCESS = 1 << RiskP.Event_Kind.ACCESS;
 const AUTHENTICATION = 1 << RiskP.Event_Kind.AUTHENTICATION;
 const AUDIT = 1 << RiskP.Event_Kind.AUDIT;
 

@@ -160,6 +160,36 @@ export interface Event {
      */
     serviceCriticality: Service_Spec_Criticality;
     /**
+     * SentBytes is the number of the bytes sent to the downstream (e.g. a
+     * download). It is only set for the allowed ACCESS Events of the modes whose
+     * logs have sizes, which are HTTP, WEB, GRPC, KUBERNETES, LLM, MCP, TCP, RDP
+     * and SOCKS5. The size of a TCP, RDP or SOCKS5 connection and of a
+     * KUBERNETES, LLM or MCP stream is only known once it ends, so it only
+     * belongs to its last Event. Every Event of an HTTP, WEB or GRPC stream has
+     * the bytes that were sent since the previous one.
+     *
+     * @generated from protobuf field: uint64 sentBytes = 18
+     */
+    sentBytes: number;
+    /**
+     * ReceivedBytes is the number of the bytes received from the downstream (e.g.
+     * an upload). It is set for the same Events as SentBytes. For the modes that
+     * are based on HTTP, it is the length that the request declares, so it is
+     * unset if the request does not declare any.
+     *
+     * @generated from protobuf field: uint64 receivedBytes = 19
+     */
+    receivedBytes: number;
+    /**
+     * Tokens is the number of the input and output tokens of the ACCESS Events of
+     * the LLM mode. It is the total that the provider reports. If the provider
+     * does not report any, it is the number of the input tokens that Octelium
+     * estimates, so it is lower than the actual total.
+     *
+     * @generated from protobuf field: uint64 tokens = 20
+     */
+    tokens: number;
+    /**
      * @generated from protobuf oneof: log
      */
     log: {
@@ -169,7 +199,7 @@ export interface Event {
          * ListDetectionEvent method, while the log is still stored. It only has
          * the content that is available to the Condition Match type.
          *
-         * @generated from protobuf field: octelium.api.main.core.v1.AccessLog accessLog = 18
+         * @generated from protobuf field: octelium.api.main.core.v1.AccessLog accessLog = 21
          */
         accessLog: AccessLog;
     } | {
@@ -179,7 +209,7 @@ export interface Event {
          * by the ListDetectionEvent method, while the log is still stored. It only
          * has the content that is available to the Condition Match type.
          *
-         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 19
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 22
          */
         authenticationLog: AuthenticationLog;
     } | {
@@ -189,7 +219,7 @@ export interface Event {
          * ListDetectionEvent method, while the log is still stored. It only has
          * the content that is available to the Condition Match type.
          *
-         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuditLog auditLog = 20
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuditLog auditLog = 23
          */
         auditLog: AuditLog;
     } | {
@@ -401,6 +431,37 @@ export enum Event_Field {
     REASON = 9
 }
 /**
+ * Measure is a number of an Event that the DetectionRules can sum
+ *
+ * @generated from protobuf enum octelium.api.main.risk.v1.Event.Measure
+ */
+export enum Event_Measure {
+    /**
+     * MEASURE_UNSET is the default unset value.
+     *
+     * @generated from protobuf enum value: MEASURE_UNSET = 0;
+     */
+    MEASURE_UNSET = 0,
+    /**
+     * SENT_BYTES is the SentBytes of the Event.
+     *
+     * @generated from protobuf enum value: SENT_BYTES = 1;
+     */
+    SENT_BYTES = 1,
+    /**
+     * RECEIVED_BYTES is the ReceivedBytes of the Event.
+     *
+     * @generated from protobuf enum value: RECEIVED_BYTES = 2;
+     */
+    RECEIVED_BYTES = 2,
+    /**
+     * TOKENS is the Tokens of the Event.
+     *
+     * @generated from protobuf enum value: TOKENS = 3;
+     */
+    TOKENS = 3
+}
+/**
  * EventList is the list of Events returned by the ListDetectionEvent method.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.EventList
@@ -546,7 +607,8 @@ export interface DetectionRule_Spec {
     type: {
         oneofKind: "threshold";
         /**
-         * Threshold matches a number of Events or of distinct values.
+         * Threshold matches a number of Events or of distinct values, or a sum of a
+         * measure.
          *
          * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Threshold threshold = 9
          */
@@ -992,7 +1054,7 @@ export interface DetectionRule_Spec_Threshold {
     window?: Duration;
     /**
      * MinCount is the minimum number of the Events. Required unless
-     * DistinctCounts is set.
+     * DistinctCounts or Sums is set.
      *
      * @generated from protobuf field: uint32 minCount = 3
      */
@@ -1003,6 +1065,14 @@ export interface DetectionRule_Spec_Threshold {
      * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount distinctCounts = 4
      */
     distinctCounts: DetectionRule_Spec_Threshold_DistinctCount[];
+    /**
+     * Sums is the list of the minimum sums of measures (e.g. the bytes that a
+     * User downloads). If it is set, the Events that have none of its
+     * measures are ignored.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum sums = 5
+     */
+    sums: DetectionRule_Spec_Threshold_Sum[];
 }
 /**
  * DistinctCount is a minimum number of the distinct values of a field
@@ -1020,6 +1090,26 @@ export interface DetectionRule_Spec_Threshold_DistinctCount {
      * Min is the minimum number of the distinct values. Required.
      *
      * @generated from protobuf field: uint32 min = 2
+     */
+    min: number;
+}
+/**
+ * Sum is a minimum sum of a measure
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum
+ */
+export interface DetectionRule_Spec_Threshold_Sum {
+    /**
+     * Measure is the measure that is summed. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Measure measure = 1
+     */
+    measure: Event_Measure;
+    /**
+     * Min is the minimum sum. It cannot be larger than 9007199254740991.
+     * Required.
+     *
+     * @generated from protobuf field: uint64 min = 2
      */
     min: number;
 }
@@ -1842,6 +1932,12 @@ export interface Detection_Status_Threshold {
      * @generated from protobuf field: google.protobuf.Timestamp windowStartAt = 3
      */
     windowStartAt?: Timestamp;
+    /**
+     * Sums is the list of the sums that the DetectionRule has a minimum for.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Threshold.Sum sums = 4
+     */
+    sums: Detection_Status_Threshold_Sum[];
 }
 /**
  * DistinctCount is the number of the distinct values of a field
@@ -1861,6 +1957,25 @@ export interface Detection_Status_Threshold_DistinctCount {
      * @generated from protobuf field: uint32 count = 2
      */
     count: number;
+}
+/**
+ * Sum is the sum of a measure
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold.Sum
+ */
+export interface Detection_Status_Threshold_Sum {
+    /**
+     * Measure is the measure that is summed.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.Event.Measure measure = 1
+     */
+    measure: Event_Measure;
+    /**
+     * Value is the sum within the window.
+     *
+     * @generated from protobuf field: uint64 value = 2
+     */
+    value: number;
 }
 /**
  * NewValue is the result of a NewValue DetectionRule
@@ -4246,9 +4361,12 @@ class Event$Type extends MessageType<Event> {
             { no: 15, name: "asn", kind: "scalar", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 16, name: "flags", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Flag", Event_Flag] },
             { no: 17, name: "serviceCriticality", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] },
-            { no: 18, name: "accessLog", kind: "message", oneof: "log", T: () => AccessLog },
-            { no: 19, name: "authenticationLog", kind: "message", oneof: "log", T: () => AuthenticationLog },
-            { no: 20, name: "auditLog", kind: "message", oneof: "log", T: () => AuditLog }
+            { no: 18, name: "sentBytes", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 19, name: "receivedBytes", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 20, name: "tokens", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 21, name: "accessLog", kind: "message", oneof: "log", T: () => AccessLog },
+            { no: 22, name: "authenticationLog", kind: "message", oneof: "log", T: () => AuthenticationLog },
+            { no: 23, name: "auditLog", kind: "message", oneof: "log", T: () => AuditLog }
         ]);
     }
     create(value?: PartialMessage<Event>): Event {
@@ -4263,6 +4381,9 @@ class Event$Type extends MessageType<Event> {
         message.asn = 0;
         message.flags = [];
         message.serviceCriticality = 0;
+        message.sentBytes = 0;
+        message.receivedBytes = 0;
+        message.tokens = 0;
         message.log = { oneofKind: undefined };
         if (value !== undefined)
             reflectionMergePartial<Event>(this, message, value);
@@ -4328,19 +4449,28 @@ class Event$Type extends MessageType<Event> {
                 case /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality */ 17:
                     message.serviceCriticality = reader.int32();
                     break;
-                case /* octelium.api.main.core.v1.AccessLog accessLog */ 18:
+                case /* uint64 sentBytes */ 18:
+                    message.sentBytes = reader.uint64().toNumber();
+                    break;
+                case /* uint64 receivedBytes */ 19:
+                    message.receivedBytes = reader.uint64().toNumber();
+                    break;
+                case /* uint64 tokens */ 20:
+                    message.tokens = reader.uint64().toNumber();
+                    break;
+                case /* octelium.api.main.core.v1.AccessLog accessLog */ 21:
                     message.log = {
                         oneofKind: "accessLog",
                         accessLog: AccessLog.internalBinaryRead(reader, reader.uint32(), options, (message.log as any).accessLog)
                     };
                     break;
-                case /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog */ 19:
+                case /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog */ 22:
                     message.log = {
                         oneofKind: "authenticationLog",
                         authenticationLog: AuthenticationLog.internalBinaryRead(reader, reader.uint32(), options, (message.log as any).authenticationLog)
                     };
                     break;
-                case /* octelium.api.main.enterprise.v1.AuditLog auditLog */ 20:
+                case /* octelium.api.main.enterprise.v1.AuditLog auditLog */ 23:
                     message.log = {
                         oneofKind: "auditLog",
                         auditLog: AuditLog.internalBinaryRead(reader, reader.uint32(), options, (message.log as any).auditLog)
@@ -4413,15 +4543,24 @@ class Event$Type extends MessageType<Event> {
         /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 17; */
         if (message.serviceCriticality !== 0)
             writer.tag(17, WireType.Varint).int32(message.serviceCriticality);
-        /* octelium.api.main.core.v1.AccessLog accessLog = 18; */
+        /* uint64 sentBytes = 18; */
+        if (message.sentBytes !== 0)
+            writer.tag(18, WireType.Varint).uint64(message.sentBytes);
+        /* uint64 receivedBytes = 19; */
+        if (message.receivedBytes !== 0)
+            writer.tag(19, WireType.Varint).uint64(message.receivedBytes);
+        /* uint64 tokens = 20; */
+        if (message.tokens !== 0)
+            writer.tag(20, WireType.Varint).uint64(message.tokens);
+        /* octelium.api.main.core.v1.AccessLog accessLog = 21; */
         if (message.log.oneofKind === "accessLog")
-            AccessLog.internalBinaryWrite(message.log.accessLog, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 19; */
+            AccessLog.internalBinaryWrite(message.log.accessLog, writer.tag(21, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 22; */
         if (message.log.oneofKind === "authenticationLog")
-            AuthenticationLog.internalBinaryWrite(message.log.authenticationLog, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.enterprise.v1.AuditLog auditLog = 20; */
+            AuthenticationLog.internalBinaryWrite(message.log.authenticationLog, writer.tag(22, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.AuditLog auditLog = 23; */
         if (message.log.oneofKind === "auditLog")
-            AuditLog.internalBinaryWrite(message.log.auditLog, writer.tag(20, WireType.LengthDelimited).fork(), options).join();
+            AuditLog.internalBinaryWrite(message.log.auditLog, writer.tag(23, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -5345,7 +5484,8 @@ class DetectionRule_Spec_Threshold$Type extends MessageType<DetectionRule_Spec_T
             { no: 1, name: "groupBy", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Field", Event_Field] },
             { no: 2, name: "window", kind: "message", T: () => Duration },
             { no: 3, name: "minCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 4, name: "distinctCounts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule_Spec_Threshold_DistinctCount }
+            { no: 4, name: "distinctCounts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule_Spec_Threshold_DistinctCount },
+            { no: 5, name: "sums", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule_Spec_Threshold_Sum }
         ]);
     }
     create(value?: PartialMessage<DetectionRule_Spec_Threshold>): DetectionRule_Spec_Threshold {
@@ -5353,6 +5493,7 @@ class DetectionRule_Spec_Threshold$Type extends MessageType<DetectionRule_Spec_T
         message.groupBy = [];
         message.minCount = 0;
         message.distinctCounts = [];
+        message.sums = [];
         if (value !== undefined)
             reflectionMergePartial<DetectionRule_Spec_Threshold>(this, message, value);
         return message;
@@ -5377,6 +5518,9 @@ class DetectionRule_Spec_Threshold$Type extends MessageType<DetectionRule_Spec_T
                     break;
                 case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount distinctCounts */ 4:
                     message.distinctCounts.push(DetectionRule_Spec_Threshold_DistinctCount.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum sums */ 5:
+                    message.sums.push(DetectionRule_Spec_Threshold_Sum.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -5406,6 +5550,9 @@ class DetectionRule_Spec_Threshold$Type extends MessageType<DetectionRule_Spec_T
         /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount distinctCounts = 4; */
         for (let i = 0; i < message.distinctCounts.length; i++)
             DetectionRule_Spec_Threshold_DistinctCount.internalBinaryWrite(message.distinctCounts[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum sums = 5; */
+        for (let i = 0; i < message.sums.length; i++)
+            DetectionRule_Spec_Threshold_Sum.internalBinaryWrite(message.sums[i], writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -5471,6 +5618,61 @@ class DetectionRule_Spec_Threshold_DistinctCount$Type extends MessageType<Detect
  * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.DistinctCount
  */
 export const DetectionRule_Spec_Threshold_DistinctCount = new DetectionRule_Spec_Threshold_DistinctCount$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Threshold_Sum$Type extends MessageType<DetectionRule_Spec_Threshold_Sum> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum", [
+            { no: 1, name: "measure", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Measure", Event_Measure] },
+            { no: 2, name: "min", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Threshold_Sum>): DetectionRule_Spec_Threshold_Sum {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.measure = 0;
+        message.min = 0;
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Threshold_Sum>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Threshold_Sum): DetectionRule_Spec_Threshold_Sum {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Event.Measure measure */ 1:
+                    message.measure = reader.int32();
+                    break;
+                case /* uint64 min */ 2:
+                    message.min = reader.uint64().toNumber();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Threshold_Sum, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Event.Measure measure = 1; */
+        if (message.measure !== 0)
+            writer.tag(1, WireType.Varint).int32(message.measure);
+        /* uint64 min = 2; */
+        if (message.min !== 0)
+            writer.tag(2, WireType.Varint).uint64(message.min);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Threshold.Sum
+ */
+export const DetectionRule_Spec_Threshold_Sum = new DetectionRule_Spec_Threshold_Sum$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class DetectionRule_Spec_NewValue$Type extends MessageType<DetectionRule_Spec_NewValue> {
     constructor() {
@@ -6732,13 +6934,15 @@ class Detection_Status_Threshold$Type extends MessageType<Detection_Status_Thres
         super("octelium.api.main.risk.v1.Detection.Status.Threshold", [
             { no: 1, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
             { no: 2, name: "distinctCounts", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_Threshold_DistinctCount },
-            { no: 3, name: "windowStartAt", kind: "message", T: () => Timestamp }
+            { no: 3, name: "windowStartAt", kind: "message", T: () => Timestamp },
+            { no: 4, name: "sums", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_Threshold_Sum }
         ]);
     }
     create(value?: PartialMessage<Detection_Status_Threshold>): Detection_Status_Threshold {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.count = 0;
         message.distinctCounts = [];
+        message.sums = [];
         if (value !== undefined)
             reflectionMergePartial<Detection_Status_Threshold>(this, message, value);
         return message;
@@ -6756,6 +6960,9 @@ class Detection_Status_Threshold$Type extends MessageType<Detection_Status_Thres
                     break;
                 case /* google.protobuf.Timestamp windowStartAt */ 3:
                     message.windowStartAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.windowStartAt);
+                    break;
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.Threshold.Sum sums */ 4:
+                    message.sums.push(Detection_Status_Threshold_Sum.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -6778,6 +6985,9 @@ class Detection_Status_Threshold$Type extends MessageType<Detection_Status_Thres
         /* google.protobuf.Timestamp windowStartAt = 3; */
         if (message.windowStartAt)
             Timestamp.internalBinaryWrite(message.windowStartAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.Detection.Status.Threshold.Sum sums = 4; */
+        for (let i = 0; i < message.sums.length; i++)
+            Detection_Status_Threshold_Sum.internalBinaryWrite(message.sums[i], writer.tag(4, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -6843,6 +7053,61 @@ class Detection_Status_Threshold_DistinctCount$Type extends MessageType<Detectio
  * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold.DistinctCount
  */
 export const Detection_Status_Threshold_DistinctCount = new Detection_Status_Threshold_DistinctCount$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_Threshold_Sum$Type extends MessageType<Detection_Status_Threshold_Sum> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.Threshold.Sum", [
+            { no: 1, name: "measure", kind: "enum", T: () => ["octelium.api.main.risk.v1.Event.Measure", Event_Measure] },
+            { no: 2, name: "value", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_Threshold_Sum>): Detection_Status_Threshold_Sum {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.measure = 0;
+        message.value = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_Threshold_Sum>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_Threshold_Sum): Detection_Status_Threshold_Sum {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.Event.Measure measure */ 1:
+                    message.measure = reader.int32();
+                    break;
+                case /* uint64 value */ 2:
+                    message.value = reader.uint64().toNumber();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_Threshold_Sum, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.Event.Measure measure = 1; */
+        if (message.measure !== 0)
+            writer.tag(1, WireType.Varint).int32(message.measure);
+        /* uint64 value = 2; */
+        if (message.value !== 0)
+            writer.tag(2, WireType.Varint).uint64(message.value);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Threshold.Sum
+ */
+export const Detection_Status_Threshold_Sum = new Detection_Status_Threshold_Sum$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Detection_Status_NewValue$Type extends MessageType<Detection_Status_NewValue> {
     constructor() {

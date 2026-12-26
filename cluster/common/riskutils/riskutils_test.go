@@ -559,7 +559,7 @@ func TestTemplateModes(t *testing.T) {
 
 	assert.ElementsMatch(t, []string{
 		"new-country", "denied-request-burst", "workload-new-service",
-		"http-scanning", "llm-token-limit-exceeded", "mcp-tool-errors",
+		"http-scanning", "llm-token-limit-exceeded", "llm-high-token-usage", "mcp-tool-errors",
 	}, signals)
 }
 
@@ -715,12 +715,12 @@ func TestTemplateBehaviors(t *testing.T) {
 			"cloud-metadata-access", "dns-tunneling", "llm-guardrail-violations", "many-users-one-ip-failures",
 			"mcp-destructive-tool-calls", "workload-ssh-shell",
 		},
-		"ai-agent-loop": {"llm-token-limit-exceeded", "mcp-tool-errors"},
+		"ai-agent-loop": {"llm-high-token-usage", "llm-token-limit-exceeded", "mcp-tool-errors"},
 		"cluster-administration": {
 			"authenticator-removal", "bulk-deletions", "detection-settings-change", "identity-provider-change",
 			"log-export-change",
 		},
-		"data-export": {"http-large-downloads", "postgres-dump"},
+		"data-export": {"large-downloads", "postgres-dump"},
 		"denied-access": {
 			"critical-service-denied-request-burst", "denied-access-breadth", "denied-admin-changes",
 			"denied-request-burst", "mcp-blocked-tool-calls",
@@ -856,6 +856,9 @@ func TestGetLogicHash(t *testing.T) {
 	for _, fn := range []func(*riskv1.DetectionRule_Spec){
 		func(s *riskv1.DetectionRule_Spec) { s.GetThreshold().MinCount = 11 },
 		func(s *riskv1.DetectionRule_Spec) { s.GetThreshold().Window = minutes(6) },
+		func(s *riskv1.DetectionRule_Spec) {
+			s.GetThreshold().Sums = []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_TOKENS, 1)}
+		},
 		func(s *riskv1.DetectionRule_Spec) { s.Condition = nil },
 		func(s *riskv1.DetectionRule_Spec) { s.GetCondition().GetAll().Of[1].GetUserRef().Uid = "u2" },
 		func(s *riskv1.DetectionRule_Spec) { s.GetThreshold().GroupBy = []riskv1.Event_Field{riskv1.Event_USER} },
@@ -884,6 +887,76 @@ func TestGetLogicHash(t *testing.T) {
 		}
 		assert.Equal(t, getHash(tpl.Spec), getHash(explicit), tpl.Name)
 	}
+}
+
+func newSum(measure riskv1.Event_Measure, min uint64) *riskv1.DetectionRule_Spec_Threshold_Sum {
+	return &riskv1.DetectionRule_Spec_Threshold_Sum{
+		Measure: measure,
+		Min:     min,
+	}
+}
+
+func TestValidateSums(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		sums    []*riskv1.DetectionRule_Spec_Threshold_Sum
+		isValid bool
+	}{
+		{"none", nil, false},
+		{"nil", []*riskv1.DetectionRule_Spec_Threshold_Sum{nil}, false},
+		{"no measure", []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(0, 1)}, false},
+		{"unknown measure", []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(100, 1)}, false},
+		{"no min", []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_TOKENS, 0)}, false},
+		{"lowest min", []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_TOKENS, 1)}, true},
+		{"highest min", []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_TOKENS, MaxMeasure)}, true},
+		{"too high min", []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_TOKENS, MaxMeasure+1)}, false},
+		{"all measures", []*riskv1.DetectionRule_Spec_Threshold_Sum{
+			newSum(riskv1.Event_TOKENS, 1), newSum(riskv1.Event_SENT_BYTES, 2), newSum(riskv1.Event_RECEIVED_BYTES, 3),
+		}, true},
+		{"duplicate", []*riskv1.DetectionRule_Spec_Threshold_Sum{
+			newSum(riskv1.Event_TOKENS, 1), newSum(riskv1.Event_TOKENS, 2),
+		}, false},
+	} {
+		spec := newThresholdSpec()
+		spec.Condition = nil
+		spec.GetThreshold().MinCount = 0
+		spec.GetThreshold().Sums = tc.sums
+		assert.Equal(t, tc.isValid, ValidateDetectionRuleSpec(spec) == nil, tc.name)
+	}
+
+	spec := newThresholdSpec()
+	spec.Condition = matchKind(riskv1.Event_AUTHENTICATION)
+	assert.Nil(t, ValidateDetectionRuleSpec(spec))
+	spec.GetThreshold().Sums = []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_SENT_BYTES, 1)}
+	assert.NotNil(t, ValidateDetectionRuleSpec(spec))
+}
+
+func TestSumKinds(t *testing.T) {
+	spec := newThresholdSpec()
+	spec.Condition = nil
+	assert.Equal(t, []riskv1.Event_Kind{
+		riskv1.Event_ACCESS, riskv1.Event_AUTHENTICATION, riskv1.Event_AUDIT,
+	}, GetKinds(spec))
+
+	spec.GetThreshold().Sums = []*riskv1.DetectionRule_Spec_Threshold_Sum{newSum(riskv1.Event_SENT_BYTES, 1)}
+	assert.Equal(t, []riskv1.Event_Kind{riskv1.Event_ACCESS}, GetKinds(spec))
+}
+
+func TestSumLogicHash(t *testing.T) {
+	getHash := func(sums ...*riskv1.DetectionRule_Spec_Threshold_Sum) string {
+		spec := newThresholdSpec()
+		spec.GetThreshold().Sums = sums
+		ret, err := GetLogicHash(spec)
+		assert.Nil(t, err)
+		return ret
+	}
+
+	sent, tokens := newSum(riskv1.Event_SENT_BYTES, 1), newSum(riskv1.Event_TOKENS, 1)
+	assert.Equal(t, getHash(sent, tokens), getHash(tokens, sent))
+
+	hashes := []string{getHash(), getHash(sent), getHash(tokens), getHash(sent, tokens), getHash(newSum(riskv1.Event_SENT_BYTES, 2))}
+	slices.Sort(hashes)
+	assert.Len(t, slices.Compact(hashes), 5)
 }
 
 func TestRejectNow(t *testing.T) {
