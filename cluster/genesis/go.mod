@@ -7,9 +7,9 @@ require (
 	github.com/lib/pq v1.12.3
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/cluster/common v0.0.0-20261225030116-95dbc0bd591e
-	github.com/octelium/octelium/cluster/genesis v0.0.0-20261225030116-95dbc0bd591e
-	github.com/octelium/octelium/pkg v0.0.0-20261225030116-95dbc0bd591e
+	github.com/octelium/octelium/cluster/common v0.0.0-20261226045232-cc68fd1f1c85
+	github.com/octelium/octelium/cluster/genesis v0.0.0-20261226045232-cc68fd1f1c85
+	github.com/octelium/octelium/pkg v0.0.0-20261226045232-cc68fd1f1c85
 	github.com/pkg/errors v0.9.1
 	github.com/spf13/cobra v1.10.2
 	github.com/stretchr/testify v1.12.1
@@ -107,8 +107,8 @@ require (
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/octelium/octelium-ee/pkg v0.0.0-00010101000000-000000000000 // indirect
-	github.com/octelium/octelium/cluster/apiserver v0.0.0-20261225030116-95dbc0bd591e // indirect
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261225030116-95dbc0bd591e // indirect
+	github.com/octelium/octelium/cluster/apiserver v0.0.0-20261226045232-cc68fd1f1c85 // indirect
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261226045232-cc68fd1f1c85 // indirect
 	github.com/oklog/ulid/v2 v2.1.1 // indirect
 	github.com/open-policy-agent/opa v1.22.2 // indirect
 	github.com/oschwald/geoip2-golang/v2 v2.5.0 // indirect

@@ -6,9 +6,9 @@ require (
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/pkg v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/cluster/common v0.0.0-20261225030116-95dbc0bd591e
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261225030116-95dbc0bd591e
-	github.com/octelium/octelium/pkg v0.0.0-20261225030116-95dbc0bd591e
+	github.com/octelium/octelium/cluster/common v0.0.0-20261226045232-cc68fd1f1c85
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261226045232-cc68fd1f1c85
+	github.com/octelium/octelium/pkg v0.0.0-20261226045232-cc68fd1f1c85
 	github.com/pkg/errors v0.9.1
 	github.com/spf13/cobra v1.8.1
 	github.com/stretchr/testify v1.12.1
