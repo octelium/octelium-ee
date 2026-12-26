@@ -12320,30 +12320,44 @@ export interface Policy_Spec_Rule_Action {
  * StepUp requires the Session to have recently authenticated via an
  * Authenticator. The Rule is ignored if the Session satisfies the
  * StepUp. Otherwise, the request is denied and the User is asked to
- * authenticate whenever that is enough to have the request allowed. It
- * can only be used with the DENY effect.
+ * authenticate whenever that is enough to have the request allowed. By
+ * default, the Rule is also ignored for the WORKLOAD Users. It can only
+ * be used with the DENY effect.
  *
  * @generated from protobuf message octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp
  */
 export interface Policy_Spec_Rule_Action_StepUp {
     /**
-     * Types is the list of the Authenticator types that satisfy the
-     * StepUp. At least one type must be set. Note that a TPM
+     * AuthenticatorTypes is the list of the Authenticator types that
+     * satisfy the StepUp. An authentication via any one of them is
+     * enough. At least one type must be set. Note that a TPM
      * Authenticator proves the presence of the Device but not the
      * presence of the User.
      *
-     * @generated from protobuf field: repeated octelium.api.main.core.v1.Authenticator.Status.Type types = 1
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.Authenticator.Status.Type authenticatorTypes = 1
      */
-    types: Authenticator_Status_Type[];
+    authenticatorTypes: Authenticator_Status_Type[];
     /**
      * MaxAge is the maximum duration since the Session was last
-     * authenticated via any of the Types. It cannot be shorter than 1
-     * minute. If not set, then any of the authentications that are still
-     * recorded by the Session satisfies the StepUp.
+     * authenticated via any of the AuthenticatorTypes. It cannot be
+     * shorter than 1 minute. If not set, then any of the authentications
+     * that are still recorded by the Session satisfies the StepUp.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.Duration maxAge = 2
      */
     maxAge?: Duration;
+    /**
+     * UserTypes is the list of the User types that the StepUp applies to.
+     * The Rule is ignored for the Users of any other type, whose access
+     * is then decided by the other Rules. If not set, then the StepUp
+     * only applies to the HUMAN Users. Note that the WORKLOAD Users can
+     * only use TPM Authenticators. If WORKLOAD is set but TPM is not one
+     * of the AuthenticatorTypes, then the Rule denies all of their
+     * requests.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.User.Spec.Type userTypes = 3
+     */
+    userTypes: User_Spec_Type[];
 }
 /**
  * Effect is the decision of the Rule once its Condition matches
@@ -38458,13 +38472,15 @@ export const Policy_Spec_Rule_Action = new Policy_Spec_Rule_Action$Type();
 class Policy_Spec_Rule_Action_StepUp$Type extends MessageType<Policy_Spec_Rule_Action_StepUp> {
     constructor() {
         super("octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp", [
-            { no: 1, name: "types", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.core.v1.Authenticator.Status.Type", Authenticator_Status_Type] },
-            { no: 2, name: "maxAge", kind: "message", T: () => Duration }
+            { no: 1, name: "authenticatorTypes", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.core.v1.Authenticator.Status.Type", Authenticator_Status_Type] },
+            { no: 2, name: "maxAge", kind: "message", T: () => Duration },
+            { no: 3, name: "userTypes", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.core.v1.User.Spec.Type", User_Spec_Type] }
         ]);
     }
     create(value?: PartialMessage<Policy_Spec_Rule_Action_StepUp>): Policy_Spec_Rule_Action_StepUp {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.types = [];
+        message.authenticatorTypes = [];
+        message.userTypes = [];
         if (value !== undefined)
             reflectionMergePartial<Policy_Spec_Rule_Action_StepUp>(this, message, value);
         return message;
@@ -38474,15 +38490,22 @@ class Policy_Spec_Rule_Action_StepUp$Type extends MessageType<Policy_Spec_Rule_A
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
-                case /* repeated octelium.api.main.core.v1.Authenticator.Status.Type types */ 1:
+                case /* repeated octelium.api.main.core.v1.Authenticator.Status.Type authenticatorTypes */ 1:
                     if (wireType === WireType.LengthDelimited)
                         for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.types.push(reader.int32());
+                            message.authenticatorTypes.push(reader.int32());
                     else
-                        message.types.push(reader.int32());
+                        message.authenticatorTypes.push(reader.int32());
                     break;
                 case /* octelium.api.main.meta.v1.Duration maxAge */ 2:
                     message.maxAge = Duration.internalBinaryRead(reader, reader.uint32(), options, message.maxAge);
+                    break;
+                case /* repeated octelium.api.main.core.v1.User.Spec.Type userTypes */ 3:
+                    if (wireType === WireType.LengthDelimited)
+                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
+                            message.userTypes.push(reader.int32());
+                    else
+                        message.userTypes.push(reader.int32());
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -38496,16 +38519,23 @@ class Policy_Spec_Rule_Action_StepUp$Type extends MessageType<Policy_Spec_Rule_A
         return message;
     }
     internalBinaryWrite(message: Policy_Spec_Rule_Action_StepUp, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
-        /* repeated octelium.api.main.core.v1.Authenticator.Status.Type types = 1; */
-        if (message.types.length) {
+        /* repeated octelium.api.main.core.v1.Authenticator.Status.Type authenticatorTypes = 1; */
+        if (message.authenticatorTypes.length) {
             writer.tag(1, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.types.length; i++)
-                writer.int32(message.types[i]);
+            for (let i = 0; i < message.authenticatorTypes.length; i++)
+                writer.int32(message.authenticatorTypes[i]);
             writer.join();
         }
         /* octelium.api.main.meta.v1.Duration maxAge = 2; */
         if (message.maxAge)
             Duration.internalBinaryWrite(message.maxAge, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.core.v1.User.Spec.Type userTypes = 3; */
+        if (message.userTypes.length) {
+            writer.tag(3, WireType.LengthDelimited).fork();
+            for (let i = 0; i < message.userTypes.length; i++)
+                writer.int32(message.userTypes[i]);
+            writer.join();
+        }
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

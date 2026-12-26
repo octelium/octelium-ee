@@ -1048,7 +1048,7 @@ func TestMainCatalogInlinePolicyStepUp(t *testing.T) {
 	stepUp := func(maxAge *metav1.Duration, types ...corev1.Authenticator_Status_Type) *corev1.Policy_Spec_Rule_Action {
 		return &corev1.Policy_Spec_Rule_Action{
 			Type: &corev1.Policy_Spec_Rule_Action_StepUp_{
-				StepUp: &corev1.Policy_Spec_Rule_Action_StepUp{Types: types, MaxAge: maxAge},
+				StepUp: &corev1.Policy_Spec_Rule_Action_StepUp{AuthenticatorTypes: types, MaxAge: maxAge},
 			},
 		}
 	}
@@ -1099,7 +1099,7 @@ func TestMainCatalogInlinePolicyStepUp(t *testing.T) {
 
 	rules := catalog.Spec.AccessLevels[0].GetRestricted().InlinePolicies[0].Spec.Rules
 	require.Len(t, rules, 2)
-	assert.Equal(t, []corev1.Authenticator_Status_Type{fido}, rules[1].Action.GetStepUp().Types)
+	assert.Equal(t, []corev1.Authenticator_Status_Type{fido}, rules[1].Action.GetStepUp().AuthenticatorTypes)
 
 	rules[1].Effect = allow
 	_, err = l.mainSrv.UpdateCatalog(l.ctx, catalog)

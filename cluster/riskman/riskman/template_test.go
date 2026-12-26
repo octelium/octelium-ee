@@ -444,7 +444,7 @@ func TestTemplateStepUpRequired(t *testing.T) {
 	}
 
 	stepUp := &corev1.Policy_Spec_Rule_Action_StepUp{
-		Types: []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_FIDO},
+		AuthenticatorTypes: []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_FIDO},
 	}
 
 	for name, tc := range map[string]struct {

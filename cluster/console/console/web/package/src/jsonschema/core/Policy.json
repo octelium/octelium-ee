@@ -366,7 +366,7 @@
         },
         "octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp": {
             "properties": {
-                "types": {
+                "authenticatorTypes": {
                     "items": {
                         "enum": [
                             "TYPE_UNKNOWN",
@@ -382,13 +382,25 @@
                 "maxAge": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "MaxAge is the maximum duration since the Session was last authenticated via any of the Types. It cannot be shorter than 1 minute. If not set, then any of the authentications that are still recorded by the Session satisfies the StepUp."
+                    "description": "MaxAge is the maximum duration since the Session was last authenticated via any of the AuthenticatorTypes. It cannot be shorter than 1 minute. If not set, then any of the authentications that are still recorded by the Session satisfies the StepUp."
+                },
+                "userTypes": {
+                    "items": {
+                        "enum": [
+                            "TYPE_UNKNOWN",
+                            "HUMAN",
+                            "WORKLOAD"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Type",
+                    "description": "Type is the type of the User"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Step Up",
-            "description": "StepUp requires the Session to have recently authenticated via an Authenticator. The Rule is ignored if the Session satisfies the StepUp. Otherwise, the request is denied and the User is asked to authenticate whenever that is enough to have the request allowed. It can only be used with the DENY effect."
+            "description": "StepUp requires the Session to have recently authenticated via an Authenticator. The Rule is ignored if the Session satisfies the StepUp. Otherwise, the request is denied and the User is asked to authenticate whenever that is enough to have the request allowed. By default, the Rule is also ignored for the WORKLOAD Users. It can only be used with the DENY effect."
         },
         "octelium.api.main.core.v1.Policy.Status": {
             "properties": {
