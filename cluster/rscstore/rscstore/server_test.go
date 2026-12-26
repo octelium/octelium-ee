@@ -103,7 +103,7 @@ func newRscStoreMetadata(name string, createdAt time.Time) *metav1.Metadata {
 func insertRscStoreObject(t *testing.T, env *rscStoreTestEnv, rsc umetav1.ResourceObjectI) {
 	t.Helper()
 
-	err := env.srv.upsertResource(env.ctx, rsc)
+	err := env.srv.insertResource(env.ctx, rsc)
 	assert.Nil(t, err, "%+v", err)
 }
 

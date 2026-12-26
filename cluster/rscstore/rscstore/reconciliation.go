@@ -1030,29 +1030,7 @@ func (s *Server) listLocalUIDsTx(
 	return ret, nil
 }
 
-type execer interface {
-	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
-}
-
-func (s *Server) upsertResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
-	tx, err := s.db.BeginTx(ctx, nil)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	if err := s.upsertResourceExec(ctx, tx, rsc); err != nil {
-		return err
-	}
-
-	return tx.Commit()
-}
-
 func (s *Server) upsertResourceTx(ctx context.Context, tx *sql.Tx, rsc umetav1.ResourceObjectI) error {
-	return s.upsertResourceExec(ctx, tx, rsc)
-}
-
-func (s *Server) upsertResourceExec(ctx context.Context, e execer, rsc umetav1.ResourceObjectI) error {
 	if rsc == nil || rsc.GetMetadata() == nil {
 		return nil
 	}
@@ -1074,11 +1052,11 @@ func (s *Server) upsertResourceExec(ctx context.Context, e execer, rsc umetav1.R
 		return err
 	}
 
-	if _, err := e.ExecContext(ctx, `DELETE FROM resources WHERE uid = ?`, uid); err != nil {
+	if _, err := tx.ExecContext(ctx, `DELETE FROM resources WHERE uid = ?`, uid); err != nil {
 		return err
 	}
 
-	_, err = e.ExecContext(ctx, getResourceInsertQuery(),
+	_, err = tx.ExecContext(ctx, getResourceInsertQuery(),
 		getResourceInsertArgs(api, version, kind, uid, resourceVersion, string(rscJSON), rscStr)...)
 
 	return err

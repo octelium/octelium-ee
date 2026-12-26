@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"slices"
 
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/pkg/errors"
 )
@@ -184,10 +185,7 @@ var schemaQueries = []string{
 	CHECK ((type = 1) = (new_status IS NOT NULL)),
 	CHECK (type = 1 OR (old_status IS NULL AND text IS NOT NULL))
 )`,
-	`CREATE TABLE IF NOT EXISTS pending_audit_log (
-	uid VARCHAR PRIMARY KEY,
-	log BLOB NOT NULL
-)`,
+	auditutils.PendingAuditLogTable,
 	`CREATE TABLE IF NOT EXISTS match_expr (
 	id UINTEGER PRIMARY KEY,
 	expression VARCHAR NOT NULL,

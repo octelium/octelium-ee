@@ -12,6 +12,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
@@ -208,7 +209,7 @@ func TestExportAuditLogsMany(t *testing.T) {
 	actor, err := ts.srv.getActor(ts.newActorCtx(t), "Test")
 	require.Nil(t, err)
 
-	want := maxExportAuditLogs + 1
+	want := auditutils.MaxExportAuditLogs + 1
 	items := make([]*enterprisev1.AuditLog, 0, want)
 	for range want {
 		items = append(items, actor.newAuditLog(det, nil, testBase))
@@ -216,7 +217,7 @@ func TestExportAuditLogsMany(t *testing.T) {
 
 	tx, err := ts.srv.db.BeginTx(ts.ctx, nil)
 	require.Nil(t, err)
-	require.Nil(t, insertAuditLogs(ts.ctx, tx, items...))
+	require.Nil(t, auditutils.InsertAuditLogs(ts.ctx, tx, items...))
 	require.Nil(t, tx.Commit())
 
 	require.Nil(t, ts.srv.exportAuditLogs(ts.ctx))

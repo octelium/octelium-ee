@@ -10,63 +10,81 @@ package rscstore
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"fmt"
 	"strings"
-	"time"
 
 	_ "github.com/duckdb/duckdb-go/v2"
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
-	"go.uber.org/zap"
 )
 
 func (s *Server) insertResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
-	s.setAuditLog(ctx, rsc, nil)
-
-	return s.doInsertResource(ctx, rsc)
+	return s.updateResource(ctx, rsc, nil)
 }
 
 func (s *Server) updateResource(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) error {
-	s.setAuditLog(ctx, rsc, oldRsc)
+	auditLogs := s.getAuditLogs(ctx, rsc, oldRsc)
 
-	return s.doInsertResource(ctx, rsc)
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if err := auditutils.InsertAuditLogs(ctx, tx, auditLogs...); err != nil {
+			return err
+		}
+
+		if s.isRemovedResource(rsc) {
+			return nil
+		}
+
+		return s.upsertResourceTx(ctx, tx, rsc)
+	})
 }
 
-func (s *Server) doInsertResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
-	s.writeMu.Lock()
-	defer s.writeMu.Unlock()
-
-	if s.isRemovedResource(rsc) {
+func (s *Server) updateClusterConfig(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) error {
+	auditLogs := s.getAuditLogs(ctx, rsc, oldRsc)
+	if len(auditLogs) == 0 {
 		return nil
 	}
 
-	if err := s.upsertResource(ctx, rsc); err != nil {
-		return err
-	}
-
-	return nil
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		return auditutils.InsertAuditLogs(ctx, tx, auditLogs...)
+	})
 }
 
 func (s *Server) removeResource(ctx context.Context, rsc umetav1.ResourceObjectI) error {
-	s.setAuditLog(ctx, rsc, nil)
-
 	if rsc == nil || rsc.GetMetadata() == nil || rsc.GetMetadata().GetUid() == "" {
 		return nil
 	}
 
+	auditLogs := s.getAuditLogs(ctx, rsc, nil)
+
+	return s.withTx(ctx, func(tx *sql.Tx) error {
+		if err := auditutils.InsertAuditLogs(ctx, tx, auditLogs...); err != nil {
+			return err
+		}
+
+		s.removedUIDs.SetDefault(rsc.GetMetadata().GetUid(), struct{}{})
+
+		_, err := tx.ExecContext(ctx, `DELETE FROM resources WHERE uid = ?`, rsc.GetMetadata().GetUid())
+		return err
+	})
+}
+
+func (s *Server) withTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 
-	s.removedUIDs.SetDefault(rsc.GetMetadata().GetUid(), struct{}{})
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
 
-	if _, err := s.db.ExecContext(ctx,
-		`DELETE FROM resources WHERE uid = ?`,
-		rsc.GetMetadata().GetUid(),
-	); err != nil {
+	if err := fn(tx); err != nil {
 		return err
 	}
 
-	return nil
+	return tx.Commit()
 }
 
 func (s *Server) isRemovedResource(rsc umetav1.ResourceObjectI) bool {
@@ -76,31 +94,6 @@ func (s *Server) isRemovedResource(rsc umetav1.ResourceObjectI) bool {
 
 	_, ok := s.removedUIDs.Get(rsc.GetMetadata().GetUid())
 	return ok
-}
-
-func (s *Server) setAuditLog(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) {
-	if rsc == nil {
-		return
-	}
-	md := rsc.GetMetadata()
-	if md == nil {
-		return
-	}
-
-	if md.ActorRef == nil {
-		return
-	}
-
-	select {
-	case s.auditLogItem <- auditLogResource{rsc: rsc, oldRsc: oldRsc}:
-	case <-ctx.Done():
-		return
-	case <-time.After(3 * time.Second):
-		zap.L().Error("Dropping audit log",
-			zap.String("uid", rsc.GetMetadata().GetUid()),
-			zap.String("kind", rsc.GetKind()),
-		)
-	}
 }
 
 func (s *Server) getRSCStr(rscJSON []byte) (string, error) {

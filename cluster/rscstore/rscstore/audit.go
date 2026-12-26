@@ -10,6 +10,8 @@ package rscstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -19,46 +21,60 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
-	"go.opentelemetry.io/collector/pdata/pcommon"
-	"go.opentelemetry.io/collector/pdata/plog"
-	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"go.uber.org/zap"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
-type auditLogResource struct {
-	rsc    umetav1.ResourceObjectI
-	oldRsc umetav1.ResourceObjectI
+func (s *Server) startExportAuditLogLoop(ctx context.Context) {
+	auditutils.RunExport(ctx, s.getAuditExportOpts())
 }
 
-func (s *Server) startProcessAuditLogLoop(ctx context.Context) {
-	defer zap.L().Debug("Exiting process loop")
-
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case lr := <-s.auditLogItem:
-			s.processAuditLog(ctx, lr.rsc, lr.oldRsc)
-		}
+func (s *Server) getAuditExportOpts() *auditutils.ExportOpts {
+	return &auditutils.ExportOpts{
+		DB:     s.db,
+		Client: s.client,
+		WithTx: s.withTx,
 	}
 }
 
-func (s *Server) processAuditLog(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) error {
+func (s *Server) setAuditedVersions(ctx context.Context) error {
+	rows, err := s.db.QueryContext(ctx, `SELECT resource_version FROM resources WHERE resource_version <> ''`)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
 
+	s.auditedVersions = make(map[string]struct{})
+	for rows.Next() {
+		var resourceVersion string
+		if err := rows.Scan(&resourceVersion); err != nil {
+			return err
+		}
+		s.auditedVersions[resourceVersion] = struct{}{}
+	}
+
+	return rows.Err()
+}
+
+func (s *Server) getAuditLogs(ctx context.Context, rsc, oldRsc umetav1.ResourceObjectI) []*enterprisev1.AuditLog {
 	if rsc == nil || rsc.GetMetadata() == nil || rsc.GetMetadata().ActorRef == nil {
+		return nil
+	}
+
+	if _, ok := s.auditedVersions[rsc.GetMetadata().ResourceVersion]; ok {
 		return nil
 	}
 
 	sess, err := s.getSessionFromActorRef(ctx, rsc.GetMetadata().ActorRef)
 	if err != nil {
-		zap.L().Warn("Could not getSessionFromActorRef")
+		zap.L().Warn("Could not getSessionFromActorRef", zap.Error(err))
 	}
 
-	lg := auditutils.NewAuditLog(&auditutils.Opts{
+	ret := auditutils.NewAuditLog(&auditutils.Opts{
 		Resource:  rsc,
 		ActorRef:  rsc.GetMetadata().ActorRef,
 		Session:   sess,
@@ -73,20 +89,11 @@ func (s *Server) processAuditLog(ctx context.Context, rsc, oldRsc umetav1.Resour
 		ChangedPaths: diffutils.CollapseChangedPaths(diffutils.GetChangedPaths(oldRsc, rsc)),
 	})
 
-	switch {
-	case strings.HasPrefix(lg.Entry.Package, "octelium.api.main.user"):
+	if strings.HasPrefix(ret.Entry.Package, "octelium.api.main.user") {
 		return nil
 	}
 
-	lgs := plog.NewLogs()
-	lgs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty()
-	logRecords := lgs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
-	lr := logRecords.AppendEmpty()
-
-	convertLogRecord(lg, lr)
-
-	_, err = s.client.Export(ctx, plogotlp.NewExportRequestFromLogs(lgs))
-	return err
+	return []*enterprisev1.AuditLog{ret}
 }
 
 func (s *Server) getSessionFromActorRef(ctx context.Context, actorRef *metav1.ObjectReference) (*corev1.Session, error) {
@@ -105,6 +112,10 @@ func (s *Server) getSessionFromActorRef(ctx context.Context, actorRef *metav1.Ob
 	var rscJSON []byte
 
 	if err := s.db.QueryRowContext(ctx, sqln, sqlargs...).Scan(&rscJSON); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return s.octeliumC.CoreC().GetSession(ctx, &rmetav1.GetOptions{Uid: actorRef.Uid})
+		}
+
 		return nil, err
 	}
 
@@ -113,14 +124,4 @@ func (s *Server) getSessionFromActorRef(ctx context.Context, actorRef *metav1.Ob
 	}
 
 	return ret, nil
-}
-
-func convertLogRecord(in *enterprisev1.AuditLog, ret plog.LogRecord) {
-	inMap := pbutils.MustConvertToMap(in)
-
-	ret.SetTimestamp(pcommon.NewTimestampFromTime(in.Metadata.CreatedAt.AsTime()))
-	ret.SetObservedTimestamp(pcommon.NewTimestampFromTime(in.Metadata.CreatedAt.AsTime()))
-	ret.SetSeverityNumber(plog.SeverityNumberInfo)
-	ret.SetSeverityText(plog.SeverityNumberInfo.String())
-	ret.Body().SetEmptyMap().FromRaw(inMap)
 }

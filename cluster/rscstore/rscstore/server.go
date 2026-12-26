@@ -20,6 +20,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
+	"github.com/octelium/octelium-ee/cluster/common/logutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	watchersee "github.com/octelium/octelium-ee/cluster/common/watchers"
@@ -36,7 +38,6 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
-	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	watchercore "github.com/octelium/octelium/cluster/common/watchers"
@@ -59,32 +60,23 @@ type Server struct {
 	clusterDomain string
 	genCache      *cache.Cache
 	db            *sql.DB
-	auditLogItem  chan auditLogResource
 	client        plogotlp.GRPCClient
 
-	writeMu     sync.Mutex
-	removedUIDs *cache.Cache
+	writeMu         sync.Mutex
+	removedUIDs     *cache.Cache
+	auditedVersions map[string]struct{}
 
 	cordiumMu         sync.Mutex
 	isWatchingCordium bool
-}
-
-func getAddr() string {
-	if ldflags.IsTest() {
-		return "localhost:54321"
-	}
-
-	return "octeliumee-logstore.octelium.svc:8080"
 }
 
 func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Server, error) {
 
 	var err error
 	ret := &Server{
-		octeliumC:    octeliumC,
-		genCache:     cache.New(cache.NoExpiration, 1*time.Minute),
-		auditLogItem: make(chan auditLogResource, 10000),
-		removedUIDs:  cache.New(removedResourceTTL, 10*time.Minute),
+		octeliumC:   octeliumC,
+		genCache:    cache.New(cache.NoExpiration, 1*time.Minute),
+		removedUIDs: cache.New(removedResourceTTL, 10*time.Minute),
 	}
 
 	cc, err := octeliumC.CoreV1Utils().GetClusterConfig(ctx)
@@ -99,18 +91,9 @@ func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Serve
 		return nil, err
 	}
 
-	{
-		grpcOpts, err := oc.DefaultDialOpts(ctx)
-		if err != nil {
-			return nil, err
-		}
-
-		conn, err := grpc.NewClient(getAddr(), grpcOpts...)
-		if err != nil {
-			return nil, err
-		}
-
-		ret.client = plogotlp.NewGRPCClient(conn)
+	ret.client, err = logutils.NewClient(ctx)
+	if err != nil {
+		return nil, err
 	}
 
 	return ret, nil
@@ -153,7 +136,7 @@ func (s *Server) Run(ctx context.Context) error {
 		zap.L().Warn("Could not set Cordium resources", zap.Error(err))
 	}
 
-	go s.startProcessAuditLogLoop(ctx)
+	go s.startExportAuditLogLoop(ctx)
 	go s.startReconciliationLoop(ctx)
 
 	return nil
@@ -256,7 +239,15 @@ func (s *Server) initDB(ctx context.Context) error {
 		return err
 	}
 
+	if _, err := s.db.ExecContext(ctx, auditutils.PendingAuditLogTable); err != nil {
+		return err
+	}
+
 	if err := s.initResourceColumns(ctx); err != nil {
+		return err
+	}
+
+	if err := s.setAuditedVersions(ctx); err != nil {
 		return err
 	}
 
@@ -494,7 +485,21 @@ func (s *Server) setResources(ctx context.Context) error {
 		return err
 	}
 
+	if err := w.ClusterConfig(ctx, nil,
+		func(ctx context.Context, new, old *corev1.ClusterConfig) error {
+			return s.updateClusterConfig(ctx, new, old)
+		}); err != nil {
+		return err
+	}
+
 	we := watchersee.NewEnterpriseV1(s.octeliumC)
+
+	if err := we.ClusterConfig(ctx, nil,
+		func(ctx context.Context, new, old *enterprisev1.ClusterConfig) error {
+			return s.updateClusterConfig(ctx, new, old)
+		}); err != nil {
+		return err
+	}
 
 	if err := we.CollectorExporter(ctx, nil,
 		func(ctx context.Context, item *enterprisev1.CollectorExporter) error {
@@ -607,6 +612,13 @@ func (s *Server) setResources(ctx context.Context) error {
 	}
 
 	wa := watchersee.NewAccessV1(s.octeliumC)
+
+	if err := wa.ClusterConfig(ctx, nil,
+		func(ctx context.Context, new, old *accessv1.ClusterConfig) error {
+			return s.updateClusterConfig(ctx, new, old)
+		}); err != nil {
+		return err
+	}
 
 	if err := wa.Catalog(ctx, nil,
 		func(ctx context.Context, item *accessv1.Catalog) error {
@@ -733,8 +745,7 @@ func (s *Server) setResources(ctx context.Context) error {
 
 	return wr.ClusterConfig(ctx, nil,
 		func(ctx context.Context, new, old *riskv1.ClusterConfig) error {
-			s.setAuditLog(ctx, new, old)
-			return nil
+			return s.updateClusterConfig(ctx, new, old)
 		})
 }
 
@@ -773,6 +784,13 @@ func (s *Server) watchCordiumResources(ctx context.Context) error {
 	}
 
 	w := watchersee.NewCordiumV1(s.octeliumC)
+
+	if err := w.ClusterConfig(ctx, nil,
+		func(ctx context.Context, new, old *cordiumv1.ClusterConfig) error {
+			return s.updateClusterConfig(ctx, new, old)
+		}); err != nil {
+		return err
+	}
 
 	if err := w.Workspace(ctx, nil,
 		func(ctx context.Context, item *cordiumv1.Workspace) error {

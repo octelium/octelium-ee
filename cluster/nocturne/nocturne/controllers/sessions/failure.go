@@ -28,7 +28,6 @@ import (
 const (
 	failureGroup             = "octeliumee-nocturne"
 	failureAckTimeoutSeconds = 60
-	failureExportTimeout     = 10 * time.Second
 	failureRetryBackoff      = 5 * time.Second
 	failureUnimplementedWait = 1 * time.Minute
 )
@@ -117,10 +116,7 @@ func (c *Controller) handleFailures(ctx context.Context, msgs []*rpubsubv1.Messa
 	}
 
 	if len(items) > 0 {
-		exportCtx, cancel := context.WithTimeout(ctx, failureExportTimeout)
-		defer cancel()
-
-		if err := c.exportLogs(exportCtx, items); err != nil {
+		if err := c.exportLogs(ctx, items); err != nil {
 			return err
 		}
 	}

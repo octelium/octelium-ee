@@ -326,6 +326,53 @@ func TestRunFailures(t *testing.T) {
 	}
 }
 
+type flakyLogClient struct {
+	fakeLogClient
+	failures int
+	calls    int
+	ids      []string
+}
+
+func (c *flakyLogClient) Export(ctx context.Context,
+	req plogotlp.ExportRequest, opts ...grpc.CallOption) (plogotlp.ExportResponse, error) {
+	c.calls++
+	metadata, _ := req.Logs().ResourceLogs().At(0).ScopeLogs().At(0).LogRecords().At(0).Body().Map().Get("metadata")
+	id, _ := metadata.Map().Get("id")
+	c.ids = append(c.ids, id.Str())
+
+	if c.calls <= c.failures {
+		return plogotlp.NewExportResponse(), errors.New("the Collector is not available")
+	}
+
+	return c.fakeLogClient.Export(ctx, req, opts...)
+}
+
+func TestAuthenticationLogRetriesWhileCollectorIsUnavailable(t *testing.T) {
+	sess := &corev1.Session{
+		Metadata: &metav1.Metadata{Uid: vutils.UUIDv4(), Name: "session", CreatedAt: pbutils.Now()},
+		Status: &corev1.Session_Status{
+			TotalAuthentications: 1,
+			Authentication:       &corev1.Session_Status_Authentication{SetAt: pbutils.Now()},
+		},
+	}
+
+	client := &flakyLogClient{failures: 2}
+	ctl := &Controller{client: client}
+	require.NoError(t, ctl.OnAdd(t.Context(), sess))
+	require.Len(t, client.getLogs(), 1)
+	assert.Equal(t, 3, client.calls)
+	assert.NotEmpty(t, client.ids[0])
+	assert.Equal(t, []string{client.ids[0], client.ids[0], client.ids[0]}, client.ids)
+
+	client = &flakyLogClient{failures: 100}
+	ctl = &Controller{client: client}
+	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	defer cancel()
+	assert.Error(t, ctl.OnAdd(ctx, sess))
+	assert.Empty(t, client.getLogs())
+	assert.Equal(t, 1, client.calls)
+}
+
 func TestSessionEventLoggingAndReplayGuards(t *testing.T) {
 	logs := &fakeLogClient{}
 	ctl := &Controller{client: logs}

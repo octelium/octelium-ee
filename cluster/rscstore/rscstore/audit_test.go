@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -27,7 +28,6 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -105,6 +105,33 @@ func setAuditCaptureClient(t *testing.T, env *rscStoreTestEnv) *auditCaptureServ
 	return capture
 }
 
+func exportAuditLog(env *rscStoreTestEnv, rsc, oldRsc umetav1.ResourceObjectI) error {
+	if err := env.srv.updateClusterConfig(env.ctx, rsc, oldRsc); err != nil {
+		return err
+	}
+
+	return auditutils.ExportAuditLogs(env.ctx, env.srv.getAuditExportOpts())
+}
+
+func countPendingAuditLogs(t *testing.T, env *rscStoreTestEnv) int {
+	t.Helper()
+
+	var ret int
+	require.NoError(t, env.srv.db.QueryRow(`SELECT COUNT(*) FROM pending_audit_log`).Scan(&ret))
+	return ret
+}
+
+func newAuditActorCtx(t *testing.T, ctx context.Context, session *corev1.Session, method string) context.Context {
+	t.Helper()
+
+	refJSON, err := pbutils.MarshalJSON(umetav1.GetObjectReference(session), false)
+	require.NoError(t, err)
+
+	return metadata.AppendToOutgoingContext(ctx,
+		"x-octelium-session-ref", string(refJSON),
+		"x-octelium-req-path", method)
+}
+
 func insertAuditActorSession(t *testing.T, env *rscStoreTestEnv) (*corev1.Session, *metav1.ObjectReference, *metav1.ObjectReference) {
 	t.Helper()
 
@@ -153,7 +180,7 @@ func TestProcessAuditLogExportsEnrichedAuditLog(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource, nil)
+	err := exportAuditLog(env, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -199,7 +226,7 @@ func TestProcessAuditLogMalformedOperationDoesNotPanic(t *testing.T) {
 
 	var err error
 	if !assert.NotPanics(t, func() {
-		err = env.srv.processAuditLog(env.ctx, resource, nil)
+		err = exportAuditLog(env, resource, nil)
 	}) {
 		return
 	}
@@ -238,7 +265,7 @@ func TestProcessAuditLogSkipsUserAPIResources(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource, nil)
+	err := exportAuditLog(env, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -270,7 +297,7 @@ func TestProcessAuditLogMissingActorSessionStillExports(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource, nil)
+	err := exportAuditLog(env, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -281,6 +308,40 @@ func TestProcessAuditLogMissingActorSessionStillExports(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		assert.Fail(t, "Audit log was not exported")
 	}
+}
+
+func TestProcessAuditLogGetsSessionThatIsNotStoredYet(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+	capture := setAuditCaptureClient(t, env)
+
+	userRef := &metav1.ObjectReference{Uid: vutils.UUIDv4(), Name: "usr"}
+	sess, err := env.srv.octeliumC.CoreC().CreateSession(env.ctx, &corev1.Session{
+		ApiVersion: ucorev1.APIVersion,
+		Kind:       ucorev1.KindSession,
+		Metadata:   &metav1.Metadata{Name: "sess-" + utilrand.GetRandomStringCanonical(6)},
+		Spec:       &corev1.Session_Spec{State: corev1.Session_Spec_ACTIVE},
+		Status:     &corev1.Session_Status{UserRef: userRef},
+	})
+	require.NoError(t, err)
+
+	grp := &corev1.Group{
+		ApiVersion: ucorev1.APIVersion,
+		Kind:       ucorev1.KindGroup,
+		Metadata:   newRscStoreMetadata("group", time.Now()),
+		Spec:       &corev1.Group_Spec{},
+		Status:     &corev1.Group_Status{},
+	}
+	grp.Metadata.ActorRef = umetav1.GetObjectReference(sess)
+	grp.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/CreateGroup"
+
+	require.NoError(t, env.srv.insertResource(env.ctx, grp))
+	require.NoError(t, auditutils.ExportAuditLogs(env.ctx, env.srv.getAuditExportOpts()))
+
+	require.Len(t, capture.itemCh, 1)
+	itm := <-capture.itemCh
+	assert.Equal(t, grp.Metadata.Uid, itm.Entry.ResourceRef.Uid)
+	assert.Equal(t, userRef.Uid, itm.Entry.UserRef.GetUid())
 }
 
 func TestProcessAuditLogWithoutActorDoesNothing(t *testing.T) {
@@ -299,7 +360,7 @@ func TestProcessAuditLogWithoutActorDoesNothing(t *testing.T) {
 		Status:     &corev1.User_Status{},
 	}
 
-	err := env.srv.processAuditLog(env.ctx, resource, nil)
+	err := exportAuditLog(env, resource, nil)
 	assert.Nil(t, err, "%+v", err)
 
 	select {
@@ -309,7 +370,7 @@ func TestProcessAuditLogWithoutActorDoesNothing(t *testing.T) {
 	}
 }
 
-func TestSetAuditLogQueuesOnlyResourcesWithActor(t *testing.T) {
+func TestInsertAuditLogOnlyResourcesWithActor(t *testing.T) {
 	env := newRscStoreTestEnv(t)
 	if env == nil {
 		return
@@ -322,8 +383,8 @@ func TestSetAuditLogQueuesOnlyResourcesWithActor(t *testing.T) {
 		Spec:       &corev1.User_Spec{},
 		Status:     &corev1.User_Status{},
 	}
-	env.srv.setAuditLog(env.ctx, withoutActor, nil)
-	assert.Zero(t, len(env.srv.auditLogItem))
+	require.NoError(t, env.srv.insertResource(env.ctx, withoutActor))
+	assert.Zero(t, countPendingAuditLogs(t, env))
 
 	withActor := &corev1.User{
 		ApiVersion: ucorev1.APIVersion,
@@ -333,34 +394,8 @@ func TestSetAuditLogQueuesOnlyResourcesWithActor(t *testing.T) {
 		Status:     &corev1.User_Status{},
 	}
 	withActor.Metadata.ActorRef = &metav1.ObjectReference{Uid: vutils.UUIDv4()}
-	env.srv.setAuditLog(env.ctx, withActor, nil)
-	assert.Equal(t, 1, len(env.srv.auditLogItem))
-}
-
-func TestConvertLogRecord(t *testing.T) {
-	createdAt := time.Now().UTC().Truncate(time.Millisecond)
-	auditLog := &enterprisev1.AuditLog{
-		Metadata: &metav1.LogMetadata{
-			Id:        vutils.GenerateLogID(),
-			CreatedAt: pbutils.Timestamp(createdAt),
-		},
-		Entry: &enterprisev1.AuditLog_Entry{
-			Operation: "test-operation",
-		},
-	}
-
-	record := plog.NewLogRecord()
-	convertLogRecord(auditLog, record)
-
-	assert.Equal(t, createdAt.UnixNano(), record.Timestamp().AsTime().UnixNano())
-	assert.Equal(t, createdAt.UnixNano(), record.ObservedTimestamp().AsTime().UnixNano())
-	assert.Equal(t, plog.SeverityNumberInfo, record.SeverityNumber())
-	assert.Equal(t, plog.SeverityNumberInfo.String(), record.SeverityText())
-
-	decoded := &enterprisev1.AuditLog{}
-	err := pbutils.UnmarshalFromMap(record.Body().Map().AsRaw(), decoded)
-	assert.Nil(t, err, "%+v", err)
-	assert.Equal(t, auditLog.Entry.Operation, decoded.Entry.Operation)
+	require.NoError(t, env.srv.insertResource(env.ctx, withActor))
+	assert.Equal(t, 1, countPendingAuditLogs(t, env))
 }
 
 type rscStoreAuditExportClient struct {
@@ -383,10 +418,9 @@ func TestAuditQueueProcessingLifecycle(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		env.srv.startProcessAuditLogLoop(ctx)
+		env.srv.startExportAuditLogLoop(ctx)
 	}()
 
-	env.srv.auditLogItem <- auditLogResource{}
 	var want []string
 	for _, name := range []string{"first-queued-user", "second-queued-user"} {
 		usr := &corev1.User{
@@ -446,56 +480,11 @@ func TestAuditExportFailureAndRecovery(t *testing.T) {
 			return plogotlp.NewExportResponse(), nil
 		},
 	}
-	assert.ErrorIs(t, env.srv.processAuditLog(env.ctx, usr, nil), wantErr)
-	assert.NoError(t, env.srv.processAuditLog(env.ctx, usr, nil))
+	assert.ErrorIs(t, exportAuditLog(env, usr, nil), wantErr)
+	assert.Equal(t, 1, countPendingAuditLogs(t, env))
+	assert.NoError(t, auditutils.ExportAuditLogs(env.ctx, env.srv.getAuditExportOpts()))
+	assert.Zero(t, countPendingAuditLogs(t, env))
 	assert.Equal(t, 2, calls)
-}
-
-func TestAuditQueueBackpressure(t *testing.T) {
-	usr := &corev1.User{
-		Kind:     ucorev1.KindUser,
-		Metadata: newRscStoreMetadata("queued-actor", time.Now()),
-	}
-	usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: vutils.UUIDv4()}
-	srv := &Server{auditLogItem: make(chan auditLogResource, 1)}
-
-	for _, itm := range []umetav1.ResourceObjectI{nil, &corev1.User{},
-		&corev1.User{Metadata: &metav1.Metadata{}}} {
-		srv.setAuditLog(context.Background(), itm, nil)
-	}
-	assert.Empty(t, srv.auditLogItem)
-	srv.auditLogItem <- auditLogResource{rsc: usr}
-
-	t.Run("Canceled", func(t *testing.T) {
-		ctx, cancel := context.WithCancel(context.Background())
-		cancel()
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			srv.setAuditLog(ctx, usr, nil)
-		}()
-		select {
-		case <-done:
-		case <-time.After(time.Second):
-			t.Fatal("Canceled enqueue did not return")
-		}
-		assert.Len(t, srv.auditLogItem, 1)
-	})
-
-	t.Run("Full", func(t *testing.T) {
-		done := make(chan struct{})
-		go func() {
-			defer close(done)
-			srv.setAuditLog(context.Background(), usr, nil)
-		}()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			t.Fatal("Full audit queue blocked indefinitely")
-		}
-		assert.Same(t, usr, (<-srv.auditLogItem).rsc)
-		assert.Empty(t, srv.auditLogItem)
-	})
 }
 
 func TestProcessAuditLogChangedPaths(t *testing.T) {
@@ -534,10 +523,10 @@ func TestProcessAuditLogChangedPaths(t *testing.T) {
 	updated.Spec.Groups = append(updated.Spec.Groups, "admins")
 	updated.Spec.Authorization = &corev1.User_Spec_Authorization{Policies: []string{"allow-all"}}
 
-	require.NoError(t, env.srv.processAuditLog(env.ctx, usr, nil))
+	require.NoError(t, exportAuditLog(env, usr, nil))
 	assert.Empty(t, getAuditLog().Entry.ChangedPaths)
 
-	require.NoError(t, env.srv.processAuditLog(env.ctx, updated, usr))
+	require.NoError(t, exportAuditLog(env, updated, usr))
 	auditLog := getAuditLog()
 	assert.Equal(t, "UpdateUser", auditLog.Entry.Method)
 	assert.Equal(t, []string{"spec.groups", "spec.authorization.policies"}, auditLog.Entry.ChangedPaths)
@@ -556,34 +545,12 @@ func TestProcessAuditLogChangedPaths(t *testing.T) {
 	secUpdated.Metadata.ResourceVersion = vutils.UUIDv7()
 	secUpdated.Data.Type = &corev1.Secret_Data_Value{Value: "new-s3cr3t"}
 
-	require.NoError(t, env.srv.processAuditLog(env.ctx, secUpdated, sec))
+	require.NoError(t, exportAuditLog(env, secUpdated, sec))
 	auditLog = getAuditLog()
 	assert.Equal(t, []string{"data"}, auditLog.Entry.ChangedPaths)
 	logJSON, err := pbutils.MarshalJSON(auditLog, false)
 	require.NoError(t, err)
 	assert.NotContains(t, string(logJSON), "s3cr3t")
-}
-
-func TestSetAuditLogQueuesOldResource(t *testing.T) {
-	srv := &Server{auditLogItem: make(chan auditLogResource, 2)}
-
-	usr := &corev1.User{
-		Kind:     ucorev1.KindUser,
-		Metadata: newRscStoreMetadata("queued-old", time.Now()),
-	}
-	usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: vutils.UUIDv4()}
-	old := proto.Clone(usr).(*corev1.User)
-
-	srv.setAuditLog(context.Background(), usr, old)
-	srv.setAuditLog(context.Background(), usr, nil)
-
-	itm := <-srv.auditLogItem
-	assert.Same(t, usr, itm.rsc)
-	assert.Same(t, old, itm.oldRsc)
-
-	itm = <-srv.auditLogItem
-	assert.Same(t, usr, itm.rsc)
-	assert.Nil(t, itm.oldRsc)
 }
 
 func TestAuditLogChangedPathsFromWatch(t *testing.T) {
@@ -595,7 +562,7 @@ func TestAuditLogChangedPathsFromWatch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(env.ctx)
 	t.Cleanup(cancel)
-	go env.srv.startProcessAuditLogLoop(ctx)
+	go env.srv.startExportAuditLogLoop(ctx)
 	require.NoError(t, env.srv.setResources(ctx))
 
 	refJSON, err := pbutils.MarshalJSON(umetav1.GetObjectReference(session), false)
@@ -683,7 +650,7 @@ func TestAuditLogRiskClusterConfigFromWatch(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(env.ctx)
 	t.Cleanup(cancel)
-	go env.srv.startProcessAuditLogLoop(ctx)
+	go env.srv.startExportAuditLogLoop(ctx)
 	require.NoError(t, env.srv.setResources(ctx))
 
 	refJSON, err := pbutils.MarshalJSON(umetav1.GetObjectReference(session), false)
@@ -719,4 +686,312 @@ func TestAuditLogRiskClusterConfigFromWatch(t *testing.T) {
 	require.NoError(t, env.srv.db.QueryRow(
 		`SELECT COUNT(*) FROM resources WHERE rsc->>'$.metadata.uid' = ?`, cfg.Metadata.Uid).Scan(&count))
 	assert.Equal(t, 0, count)
+}
+
+func TestAuditLogsSurviveRestartAndCollectorOutage(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+	session, userRef, _ := insertAuditActorSession(t, env)
+
+	env.srv.client = &rscStoreAuditExportClient{
+		export: func(ctx context.Context, req plogotlp.ExportRequest) (plogotlp.ExportResponse, error) {
+			return plogotlp.NewExportResponse(), status.Error(codes.Unavailable, "collector unavailable")
+		},
+	}
+
+	var want []string
+	for _, name := range []string{"first", "second", "third"} {
+		usr := &corev1.User{
+			ApiVersion: ucorev1.APIVersion,
+			Kind:       ucorev1.KindUser,
+			Metadata:   newRscStoreMetadata(name, time.Now()),
+			Spec:       &corev1.User_Spec{Type: corev1.User_Spec_HUMAN},
+			Status:     &corev1.User_Status{},
+		}
+		usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: session.Metadata.Uid}
+		usr.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/CreateUser"
+		require.NoError(t, env.srv.insertResource(env.ctx, usr))
+		want = append(want, usr.Metadata.Uid)
+	}
+
+	assert.Error(t, auditutils.ExportAuditLogs(env.ctx, env.srv.getAuditExportOpts()))
+	assert.Equal(t, len(want), countPendingAuditLogs(t, env))
+
+	require.NoError(t, env.srv.initDB(env.ctx))
+	assert.Equal(t, len(want), countPendingAuditLogs(t, env))
+
+	capture := setAuditCaptureClient(t, env)
+	require.NoError(t, auditutils.ExportAuditLogs(env.ctx, env.srv.getAuditExportOpts()))
+	assert.Zero(t, countPendingAuditLogs(t, env))
+
+	require.Len(t, capture.itemCh, len(want))
+	for _, uid := range want {
+		itm := <-capture.itemCh
+		assert.Equal(t, uid, itm.Entry.ResourceRef.Uid)
+		assert.Equal(t, userRef.Uid, itm.Entry.UserRef.GetUid())
+	}
+}
+
+func TestAuditLogsAreNotRepeatedAfterRestart(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+
+	session, _, _ := insertAuditActorSession(t, env)
+	core := env.srv.octeliumC.CoreC()
+
+	createGroup := func() *corev1.Group {
+		t.Helper()
+		ret, err := core.CreateGroup(newAuditActorCtx(t, env.ctx, session,
+			"/octelium.api.main.core.v1.MainService/CreateGroup"), &corev1.Group{
+			ApiVersion: ucorev1.APIVersion,
+			Kind:       ucorev1.KindGroup,
+			Metadata:   &metav1.Metadata{Name: "audit-restart-" + utilrand.GetRandomStringCanonical(6)},
+			Spec:       &corev1.Group_Spec{},
+			Status:     &corev1.Group_Status{},
+		})
+		require.NoError(t, err)
+		return ret
+	}
+
+	getMethods := func(uid string) []string {
+		t.Helper()
+		var ret []string
+		rows, err := env.srv.db.Query(`SELECT log FROM pending_audit_log ORDER BY uid`)
+		require.NoError(t, err)
+		defer rows.Close()
+		for rows.Next() {
+			var logBytes []byte
+			require.NoError(t, rows.Scan(&logBytes))
+			itm := &enterprisev1.AuditLog{}
+			require.NoError(t, pbutils.Unmarshal(logBytes, itm))
+			if itm.Entry.ResourceRef.GetUid() == uid {
+				ret = append(ret, itm.Entry.Method)
+			}
+		}
+		require.NoError(t, rows.Err())
+		return ret
+	}
+
+	start := func() context.CancelFunc {
+		t.Helper()
+		ctx, cancel := context.WithCancel(env.ctx)
+		require.NoError(t, env.srv.initDB(ctx))
+		require.NoError(t, env.srv.setResources(ctx))
+		return cancel
+	}
+
+	waitFor := func(grp *corev1.Group) {
+		t.Helper()
+		require.Eventually(t, func() bool {
+			var count int
+			require.NoError(t, env.srv.db.QueryRow(
+				`SELECT COUNT(*) FROM resources WHERE uid = ? AND resource_version = ?`,
+				grp.Metadata.Uid, grp.Metadata.ResourceVersion).Scan(&count))
+			return count == 1
+		}, 10*time.Second, 20*time.Millisecond)
+	}
+
+	unchanged, changed := createGroup(), createGroup()
+
+	stop := start()
+	waitFor(unchanged)
+	waitFor(changed)
+	assert.Equal(t, []string{"CreateGroup"}, getMethods(unchanged.Metadata.Uid))
+	assert.Equal(t, []string{"CreateGroup"}, getMethods(changed.Metadata.Uid))
+	stop()
+
+	changed.Metadata.Description = "changed while RscStore was down"
+	changed, err := core.UpdateGroup(newAuditActorCtx(t, env.ctx, session,
+		"/octelium.api.main.core.v1.MainService/UpdateGroup"), changed)
+	require.NoError(t, err)
+	created := createGroup()
+
+	for range 2 {
+		stop = start()
+		waitFor(changed)
+		waitFor(created)
+		last := createGroup()
+		waitFor(last)
+
+		assert.Equal(t, []string{"CreateGroup"}, getMethods(unchanged.Metadata.Uid))
+		assert.Equal(t, []string{"CreateGroup", "UpdateGroup"}, getMethods(changed.Metadata.Uid))
+		assert.Equal(t, []string{"CreateGroup"}, getMethods(created.Metadata.Uid))
+		assert.Equal(t, []string{"CreateGroup"}, getMethods(last.Metadata.Uid))
+		stop()
+	}
+
+	stop = start()
+	defer stop()
+	waitFor(unchanged)
+	waitFor(createGroup())
+	_, err = core.DeleteGroup(newAuditActorCtx(t, env.ctx, session,
+		"/octelium.api.main.core.v1.MainService/DeleteGroup"), &rmetav1.DeleteOptions{Uid: unchanged.Metadata.Uid})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		return len(getMethods(unchanged.Metadata.Uid)) > 1
+	}, 10*time.Second, 20*time.Millisecond)
+	assert.Equal(t, []string{"CreateGroup", "DeleteGroup"}, getMethods(unchanged.Metadata.Uid))
+}
+
+func TestAuditLogIsStoredWithItsResource(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+	session, _, _ := insertAuditActorSession(t, env)
+
+	usr := &corev1.User{
+		ApiVersion: ucorev1.APIVersion,
+		Kind:       ucorev1.KindUser,
+		Metadata:   newRscStoreMetadata("atomic", time.Now()),
+		Spec:       &corev1.User_Spec{Type: corev1.User_Spec_HUMAN},
+		Status:     &corev1.User_Status{},
+	}
+	usr.Metadata.ActorRef = &metav1.ObjectReference{Uid: session.Metadata.Uid}
+	usr.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/CreateUser"
+
+	countResources := func() int {
+		t.Helper()
+		var ret int
+		require.NoError(t, env.srv.db.QueryRow(
+			`SELECT COUNT(*) FROM resources WHERE uid = ?`, usr.Metadata.Uid).Scan(&ret))
+		return ret
+	}
+
+	_, err := env.srv.db.Exec(`ALTER TABLE pending_audit_log RENAME TO tmp_audit_log`)
+	require.NoError(t, err)
+	assert.Error(t, env.srv.insertResource(env.ctx, usr))
+	assert.Zero(t, countResources())
+
+	_, err = env.srv.db.Exec(`ALTER TABLE tmp_audit_log RENAME TO pending_audit_log`)
+	require.NoError(t, err)
+	_, err = env.srv.db.Exec(`ALTER TABLE resources RENAME TO tmp_resources`)
+	require.NoError(t, err)
+	assert.Error(t, env.srv.insertResource(env.ctx, usr))
+	assert.Zero(t, countPendingAuditLogs(t, env))
+
+	_, err = env.srv.db.Exec(`ALTER TABLE tmp_resources RENAME TO resources`)
+	require.NoError(t, err)
+	require.NoError(t, env.srv.insertResource(env.ctx, usr))
+	assert.Equal(t, 1, countResources())
+	assert.Equal(t, 1, countPendingAuditLogs(t, env))
+
+	removed := proto.Clone(usr).(*corev1.User)
+	removed.Metadata.ResourceVersion = vutils.UUIDv7()
+	removed.Metadata.ActorOperation = "octelium.api.main.core.v1.MainService/DeleteUser"
+	require.NoError(t, env.srv.removeResource(env.ctx, removed))
+	assert.Zero(t, countResources())
+	assert.Equal(t, 2, countPendingAuditLogs(t, env))
+
+	late := proto.Clone(usr).(*corev1.User)
+	late.Metadata.ResourceVersion = vutils.UUIDv7()
+	require.NoError(t, env.srv.updateResource(env.ctx, late, usr))
+	assert.Zero(t, countResources())
+	assert.Equal(t, 3, countPendingAuditLogs(t, env))
+}
+
+func TestAuditLogClusterConfigsFromWatch(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	require.NotNil(t, env)
+
+	capture := setAuditCaptureClient(t, env)
+	session, userRef, _ := insertAuditActorSession(t, env)
+
+	ctx, cancel := context.WithCancel(env.ctx)
+	t.Cleanup(cancel)
+	go env.srv.startExportAuditLogLoop(ctx)
+	require.NoError(t, env.srv.setResources(ctx))
+	require.NoError(t, env.srv.watchCordiumResources(ctx))
+
+	getOpts := &rmetav1.GetOptions{Name: "default"}
+	octeliumC := env.srv.octeliumC
+
+	getAuditLog := func(uid string) *enterprisev1.AuditLog {
+		for {
+			select {
+			case itm := <-capture.itemCh:
+				if itm.Entry.ResourceRef.GetUid() == uid {
+					return itm
+				}
+			case <-time.After(2 * time.Second):
+				return nil
+			}
+		}
+	}
+
+	for _, tc := range []struct {
+		pkg    string
+		update func(ctx context.Context, description string) (umetav1.ResourceObjectI, error)
+	}{
+		{
+			pkg: "octelium.api.main.core.v1",
+			update: func(ctx context.Context, description string) (umetav1.ResourceObjectI, error) {
+				cc, err := octeliumC.CoreC().GetClusterConfig(ctx, getOpts)
+				if err != nil {
+					return nil, err
+				}
+				cc.Metadata.Description = description
+				return octeliumC.CoreC().UpdateClusterConfig(ctx, cc)
+			},
+		},
+		{
+			pkg: "octelium.api.main.enterprise.v1",
+			update: func(ctx context.Context, description string) (umetav1.ResourceObjectI, error) {
+				cc, err := octeliumC.EnterpriseC().GetClusterConfig(ctx, getOpts)
+				if err != nil {
+					return nil, err
+				}
+				cc.Metadata.Description = description
+				return octeliumC.EnterpriseC().UpdateClusterConfig(ctx, cc)
+			},
+		},
+		{
+			pkg: "octelium.api.main.access.v1",
+			update: func(ctx context.Context, description string) (umetav1.ResourceObjectI, error) {
+				cc, err := octeliumC.AccessC().GetClusterConfig(ctx, getOpts)
+				if err != nil {
+					return nil, err
+				}
+				cc.Metadata.Description = description
+				return octeliumC.AccessC().UpdateClusterConfig(ctx, cc)
+			},
+		},
+		{
+			pkg: "octelium.api.main.cordium.v1",
+			update: func(ctx context.Context, description string) (umetav1.ResourceObjectI, error) {
+				cc, err := octeliumC.CordiumC().GetClusterConfig(ctx, getOpts)
+				if err != nil {
+					return nil, err
+				}
+				cc.Metadata.Description = description
+				return octeliumC.CordiumC().UpdateClusterConfig(ctx, cc)
+			},
+		},
+	} {
+		t.Run(tc.pkg, func(t *testing.T) {
+			actorCtx := newAuditActorCtx(t, ctx, session, "/"+tc.pkg+".MainService/UpdateClusterConfig")
+
+			var cc umetav1.ResourceObjectI
+			var itm *enterprisev1.AuditLog
+			for range 10 {
+				var err error
+				cc, err = tc.update(actorCtx, utilrand.GetRandomStringCanonical(8))
+				require.NoError(t, err)
+				if itm = getAuditLog(cc.GetMetadata().Uid); itm != nil {
+					break
+				}
+			}
+			require.NotNil(t, itm)
+
+			assert.Equal(t, cc.GetKind(), itm.Entry.ResourceRef.Kind)
+			assert.Equal(t, cc.GetApiVersion(), itm.Entry.ResourceRef.ApiVersion)
+			assert.Equal(t, tc.pkg, itm.Entry.Package)
+			assert.Equal(t, "UpdateClusterConfig", itm.Entry.Method)
+			assert.Equal(t, userRef.Uid, itm.Entry.UserRef.GetUid())
+			assert.Equal(t, []string{"metadata.description"}, itm.Entry.ChangedPaths)
+
+			var count int
+			require.NoError(t, env.srv.db.QueryRow(
+				`SELECT COUNT(*) FROM resources WHERE uid = ?`, cc.GetMetadata().Uid).Scan(&count))
+			assert.Zero(t, count)
+		})
+	}
 }

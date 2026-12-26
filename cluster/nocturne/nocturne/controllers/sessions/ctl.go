@@ -12,20 +12,23 @@ import (
 	"context"
 	"time"
 
+	"github.com/octelium/octelium-ee/cluster/common/logutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
-	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
-	"github.com/octelium/octelium/pkg/utils/ldflags"
-	"go.opentelemetry.io/collector/pdata/pcommon"
-	"go.opentelemetry.io/collector/pdata/plog"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
-	"google.golang.org/grpc"
+	"go.uber.org/zap"
+)
+
+const (
+	exportTimeout    = 10 * time.Second
+	exportMinBackoff = 500 * time.Millisecond
+	exportMaxBackoff = 15 * time.Second
 )
 
 type Controller struct {
@@ -33,32 +36,19 @@ type Controller struct {
 	client    plogotlp.GRPCClient
 }
 
-func getAddr() string {
-	if ldflags.IsTest() {
-		return "localhost:54321"
-	}
-
-	return "octeliumee-logstore.octelium.svc:8080"
-}
-
 func NewController(
 	ctx context.Context,
 	octeliumC octeliumc.ClientInterface,
 ) (*Controller, error) {
 
-	grpcOpts, err := oc.DefaultDialOpts(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	conn, err := grpc.NewClient(getAddr(), grpcOpts...)
+	client, err := logutils.NewClient(ctx)
 	if err != nil {
 		return nil, err
 	}
 
 	return &Controller{
 		octeliumC: octeliumC,
-		client:    plogotlp.NewGRPCClient(conn),
+		client:    client,
 	}, nil
 }
 
@@ -110,33 +100,34 @@ func (c *Controller) doAuthenticationLog(ctx context.Context, sess *corev1.Sessi
 
 	// zap.L().Debug("Created authenticationLog", zap.Any("log", lg))
 
-	return c.exportLogs(ctx, []*enterprisev1.AuthenticationLog{lg})
+	return c.exportLogsWithRetry(ctx, []*enterprisev1.AuthenticationLog{lg})
+}
+
+func (c *Controller) exportLogsWithRetry(ctx context.Context, items []*enterprisev1.AuthenticationLog) error {
+	backoff := exportMinBackoff
+
+	for {
+		err := c.exportLogs(ctx, items)
+		if err == nil {
+			return nil
+		}
+
+		zap.L().Warn("Could not export the AuthenticationLogs. Trying again...",
+			zap.Duration("backoff", backoff), zap.Error(err))
+
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(backoff):
+		}
+
+		backoff = min(backoff*2, exportMaxBackoff)
+	}
 }
 
 func (c *Controller) exportLogs(ctx context.Context, items []*enterprisev1.AuthenticationLog) error {
-	lgs := plog.NewLogs()
-	lgs.ResourceLogs().AppendEmpty().ScopeLogs().AppendEmpty()
-	logRecords := lgs.ResourceLogs().At(0).ScopeLogs().At(0).LogRecords()
+	ctx, cancel := context.WithTimeout(ctx, exportTimeout)
+	defer cancel()
 
-	for _, itm := range items {
-		convertLogRecord(itm, logRecords.AppendEmpty())
-	}
-
-	_, err := c.client.Export(ctx, plogotlp.NewExportRequestFromLogs(lgs))
-	return err
-}
-
-func convertLogRecord(in *enterprisev1.AuthenticationLog, ret plog.LogRecord) {
-	inMap := pbutils.MustConvertToMap(in)
-
-	severity := plog.SeverityNumberInfo
-	if in.Entry.GetStatus() == enterprisev1.AuthenticationLog_Entry_FAILURE {
-		severity = plog.SeverityNumberWarn
-	}
-
-	ret.SetTimestamp(pcommon.NewTimestampFromTime(in.Metadata.CreatedAt.AsTime()))
-	ret.SetObservedTimestamp(pcommon.NewTimestampFromTime(in.Metadata.CreatedAt.AsTime()))
-	ret.SetSeverityNumber(severity)
-	ret.SetSeverityText(severity.String())
-	ret.Body().SetEmptyMap().FromRaw(inMap)
+	return logutils.Export(ctx, c.client, items)
 }

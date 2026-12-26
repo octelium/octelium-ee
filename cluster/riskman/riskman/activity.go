@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -297,7 +298,7 @@ func (s *Server) createDetectionComment(ctx context.Context,
 			return err
 		}
 
-		return insertAuditLogs(ctx, tx, actor.newAuditLog(det, nil, now))
+		return auditutils.InsertAuditLogs(ctx, tx, actor.newAuditLog(det, nil, now))
 	}); err != nil {
 		if _, ok := status.FromError(err); ok {
 			return nil, err

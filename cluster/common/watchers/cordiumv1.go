@@ -28,6 +28,14 @@ func NewCordiumV1(octeliumC octeliumc.ClientInterface) *CordiumV1Watcher {
 	}
 }
 
+func (c *CordiumV1Watcher) ClusterConfig(
+	ctx context.Context,
+	opts *watchers.Opts,
+	onUpdate func(ctx context.Context, new, old *cordiumv1.ClusterConfig) error,
+) error {
+	return runWatcherCordiumV1(ctx, c.octeliumC, opts, ucordiumv1.KindClusterConfig, nil, onUpdate, nil)
+}
+
 func (c *CordiumV1Watcher) Workspace(
 	ctx context.Context,
 	opts *watchers.Opts,

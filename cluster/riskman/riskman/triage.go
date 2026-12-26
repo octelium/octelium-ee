@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/octelium/octelium-ee/cluster/common/auditutils"
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -243,7 +244,7 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 	for i, item := range changed {
 		auditLogs = append(auditLogs, actor.newAuditLog(item.det, changedPaths[i], now))
 	}
-	if err := insertAuditLogs(ctx, tx, auditLogs...); err != nil {
+	if err := auditutils.InsertAuditLogs(ctx, tx, auditLogs...); err != nil {
 		return err
 	}
 
@@ -373,7 +374,7 @@ func (s *Server) createDetection(ctx context.Context,
 		if err := insertActivities(ctx, tx, []*activity{act}); err != nil {
 			return err
 		}
-		return insertAuditLogs(ctx, tx, actor.newAuditLog(det, nil, now))
+		return auditutils.InsertAuditLogs(ctx, tx, actor.newAuditLog(det, nil, now))
 	}); err != nil {
 		return nil, grpcutils.InternalWithErr(fmt.Errorf("Could not create the Detection: %w", err))
 	}

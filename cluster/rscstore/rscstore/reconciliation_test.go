@@ -201,7 +201,7 @@ func TestReconcileRemovesOrphan(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err = srv.upsertResource(ctx, orphan)
+	err = srv.insertResource(ctx, orphan)
 	assert.Nil(t, err, "%+v", err)
 	assert.True(t, localExists(ctx, t, srv, orphan.Metadata.Uid))
 
@@ -328,7 +328,7 @@ func TestReconcileScopedByKind(t *testing.T) {
 		Status: &corev1.User_Status{},
 	}
 
-	err = srv.upsertResource(ctx, orphan)
+	err = srv.insertResource(ctx, orphan)
 	assert.Nil(t, err, "%+v", err)
 	assert.True(t, localExists(ctx, t, srv, orphan.Metadata.Uid))
 

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	_ "github.com/duckdb/duckdb-go/v2"
+	"github.com/octelium/octelium-ee/cluster/common/logutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
@@ -149,7 +150,10 @@ func Run(ctx context.Context) error {
 	db.SetConnMaxLifetime(0)
 
 	s := newServer(octeliumC, criskv1.NewLogTailServiceClient(conn), db)
-	s.logC = plogotlp.NewGRPCClient(conn)
+	s.logC, err = logutils.NewClient(ctx)
+	if err != nil {
+		return err
+	}
 
 	if err := s.initDB(ctx); err != nil {
 		return err

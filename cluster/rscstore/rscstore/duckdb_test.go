@@ -92,7 +92,9 @@ func TestOpenRscStoreDBRecreatesADuckDBV155Database(t *testing.T) {
 				Metadata:   newRscStoreMetadata("rebuilt-user", time.Now().UTC()),
 				Spec:       &corev1.User_Spec{Type: corev1.User_Spec_HUMAN},
 			}
-			require.NoError(t, srv.upsertResource(ctx, usr))
+			require.NoError(t, srv.withTx(ctx, func(tx *sql.Tx) error {
+				return srv.upsertResourceTx(ctx, tx, usr)
+			}))
 
 			for i := 0; i < 2; i++ {
 				require.NoError(t, srv.db.Close())

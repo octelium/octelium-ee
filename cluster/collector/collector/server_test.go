@@ -26,8 +26,10 @@ import (
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumdecoupleprocessor"
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumotlpexporter"
 	"github.com/octelium/octelium-ee/cluster/collector/collector/octeliumotlpreceiver"
+	"github.com/octelium/octelium-ee/cluster/common/logutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
@@ -551,6 +553,99 @@ func TestServerExportsLogsAndMetricsThroughSameReceiver(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return internalMetricstore.metricPointCount() >= 1
 	}, 15*time.Second, 200*time.Millisecond)
+}
+
+func TestServerExportsAuditAndAuthenticationLogs(t *testing.T) {
+	tst, err := otests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { tst.Destroy() })
+
+	ctx, cancel := context.WithCancel(context.Background())
+
+	logstore := newOTLPGRPCSink(t)
+	t.Cleanup(logstore.close)
+	metricstore := newOTLPGRPCSink(t)
+	t.Cleanup(metricstore.close)
+
+	srv := &Server{
+		octeliumC:                   tst.C.OcteliumC,
+		receiverPort:                tests.GetPort(),
+		internalLogstoreEndpoint:    logstore.endpoint(),
+		internalMetricstoreEndpoint: metricstore.endpoint(),
+	}
+
+	allSink, auditSink := newOTLPSink(t), newOTLPSink(t)
+	t.Cleanup(allSink.close)
+	t.Cleanup(auditSink.close)
+
+	all := createOTLPHTTPExporter(ctx, t, tst.C.OcteliumC, allSink.endpoint(), nil, false)
+	audit := createOTLPHTTPExporter(ctx, t, tst.C.OcteliumC, auditSink.endpoint(), nil, false)
+	audit.Spec.LogCondition = matchCondition(`ctx.auditLog.entry.method == "UpdatePolicy"`)
+	audit, err = tst.C.OcteliumC.EnterpriseC().UpdateCollectorExporter(ctx, audit)
+	require.NoError(t, err)
+
+	setCollectorPipelines(ctx, t, tst.C.OcteliumC, []*enterprisev1.ClusterConfig_Spec_Collector_Pipeline{
+		{
+			Name:      "logs",
+			Type:      enterprisev1.ClusterConfig_Spec_Collector_Pipeline_LOGS,
+			Exporters: []string{all.Metadata.Name, audit.Metadata.Name},
+		},
+	})
+
+	require.NoError(t, srv.Run(ctx))
+	t.Cleanup(func() {
+		cancel()
+		srv.waitCollector(collectorStopTimeout)
+	})
+
+	conn, err := newOTLPGRPCConn(ctx, srv.receiverPort)
+	require.NoError(t, err)
+	t.Cleanup(func() { conn.Close() })
+	client := plogotlp.NewGRPCClient(conn)
+
+	newMetadata := func() *metav1.LogMetadata {
+		return &metav1.LogMetadata{
+			Id:        utilrand.GetRandomStringCanonical(18),
+			CreatedAt: pbutils.Now(),
+		}
+	}
+
+	auditLogs := []*enterprisev1.AuditLog{
+		{
+			ApiVersion: uenterprisev1.APIVersion,
+			Kind:       uenterprisev1.KindAuditLog,
+			Metadata:   newMetadata(),
+			Entry:      &enterprisev1.AuditLog_Entry{Method: "UpdatePolicy"},
+		},
+		{
+			ApiVersion: uenterprisev1.APIVersion,
+			Kind:       uenterprisev1.KindAuditLog,
+			Metadata:   newMetadata(),
+			Entry:      &enterprisev1.AuditLog_Entry{Method: "CreateUser"},
+		},
+	}
+
+	require.Eventually(t, func() bool {
+		return logutils.Export(ctx, client, auditLogs) == nil
+	}, 20*time.Second, 100*time.Millisecond)
+
+	require.NoError(t, logutils.Export(ctx, client, []*enterprisev1.AuthenticationLog{
+		{
+			ApiVersion: uenterprisev1.APIVersion,
+			Kind:       uenterprisev1.KindAuthenticationLog,
+			Metadata:   newMetadata(),
+			Entry:      &enterprisev1.AuthenticationLog_Entry{Status: enterprisev1.AuthenticationLog_Entry_FAILURE},
+		},
+	}))
+
+	require.Eventually(t, func() bool {
+		return logstore.logRecordCount() == 3 && allSink.logRecordCount() == 3 && auditSink.logRecordCount() == 1
+	}, 20*time.Second, 50*time.Millisecond)
+
+	time.Sleep(500 * time.Millisecond)
+	assert.Equal(t, 3, logstore.logRecordCount())
+	assert.Equal(t, 3, allSink.logRecordCount())
+	assert.Equal(t, 1, auditSink.logRecordCount())
 }
 
 func TestServerReloadRoutesToUpdatedExporter(t *testing.T) {
