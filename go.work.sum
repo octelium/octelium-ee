@@ -2070,6 +2070,7 @@ github.com/octelium/octelium/client/common v0.0.0-20261202053902-ca93d2af65e9 h1
 github.com/octelium/octelium/client/common v0.0.0-20261202053902-ca93d2af65e9/go.mod h1:1ix3jEtCFZ6RLrXn679XWCl8rr5fU0bOjettQ9hOI4o=
 github.com/octelium/octelium/client/common v0.0.0-20261213042739-04764f9b571d h1:VbhJqEU0ebm5k7aj0Dpkmv+Mb2py26ggK9NK7nZpVSo=
 github.com/octelium/octelium/client/common v0.0.0-20261213042739-04764f9b571d/go.mod h1:2fQoLP+zfiYUkraV5oop77z50GcdQQPRjioE0oqqZb4=
+github.com/octelium/octelium/client/common v0.0.0-20261226154900-65277b097a91/go.mod h1:qvy8v0VdcyAW+N2pR4WCjZ4oh35jsbYc32fJE+WFsmo=
 github.com/octelium/octelium/client/octops v0.0.0-20260905185330-f4019b7c7426 h1:wpY79hcez6oDsqZjKIlRDG2I24J8uvptkEmdDVg7WVM=
 github.com/octelium/octelium/client/octops v0.0.0-20260905185330-f4019b7c7426/go.mod h1:ZbYnKaXbS5cFlaD3j2f5UZPjeR6WOFwtdwD7q8By/Os=
 github.com/octelium/octelium/client/octops v0.0.0-20260929075713-5348c4c2c2da h1:rEyeOVO2TIYh6v31N+rNeRvKFGA7amTgF605uHDIKKg=
@@ -2080,6 +2081,7 @@ github.com/octelium/octelium/client/octops v0.0.0-20261202053902-ca93d2af65e9 h1
 github.com/octelium/octelium/client/octops v0.0.0-20261202053902-ca93d2af65e9/go.mod h1:uZ3jfdAqFo9IRa5y2RwTeBgDZKSp4dvFbL+MWUW9m4I=
 github.com/octelium/octelium/client/octops v0.0.0-20261213042739-04764f9b571d h1:GWZFQRHMILFYFx8yF7M8fHukBsFlEfleZH0VqRFO3FE=
 github.com/octelium/octelium/client/octops v0.0.0-20261213042739-04764f9b571d/go.mod h1:YMIcz2KIjJ94jTnKcdEuZX0LV+TE0Fk51+iLhyJZGSk=
+github.com/octelium/octelium/client/octops v0.0.0-20261226154900-65277b097a91/go.mod h1:jhKxJRJDK5a+ViM2ZAFwLP8YPbjRqv9JZyCBvQVuZbs=
 github.com/octelium/octelium/cluster/apiserver v0.0.0-20260905185330-f4019b7c7426 h1:o86Vm+9w4+D6rLjVwrCn7H4RrQyhenEJgqX04togS+g=
 github.com/octelium/octelium/cluster/apiserver v0.0.0-20260905185330-f4019b7c7426/go.mod h1:dHmwCd0/IcGsxS/Lqzk1q1KCC8q6c4rDupRm7VAQI/8=
 github.com/octelium/octelium/cluster/apiserver v0.0.0-20261213042739-04764f9b571d h1:wY13hfLlcGaRaZbEy7K4+tI4mA7DQHNDCzKfyXY/p8g=
@@ -2102,6 +2104,7 @@ github.com/octelium/octelium/cluster/e2e v0.0.0-20261202053902-ca93d2af65e9 h1:f
 github.com/octelium/octelium/cluster/e2e v0.0.0-20261202053902-ca93d2af65e9/go.mod h1:dM6n8hWSvampUrryVsbVlavE3dhDf0G7axOI3po47rs=
 github.com/octelium/octelium/cluster/e2e v0.0.0-20261213042739-04764f9b571d h1:8K4YUld8UMOfRh0GvPe5OPs4A/NU/yMrvu2Bgwfkv6E=
 github.com/octelium/octelium/cluster/e2e v0.0.0-20261213042739-04764f9b571d/go.mod h1:d6WzoQFtmcOITTmZu+RgRkrXw1TCeTgaZzE1EHobroo=
+github.com/octelium/octelium/cluster/e2e v0.0.0-20261226154900-65277b097a91/go.mod h1:f9VYIV/hEnpWborck7gETK4dFaVmSHVrWRWGi8j77+E=
 github.com/octelium/octelium/cluster/genesis v0.0.0-20260905185330-f4019b7c7426 h1:C7V4ZMYnhTAmgZQ2gILgoEGMYD4hWvse2k3FF4+zNIo=
 github.com/octelium/octelium/cluster/genesis v0.0.0-20260905185330-f4019b7c7426/go.mod h1:7v5DHIrIKqjcOOSuQi0jW1h4ft/R6/MOHRwIFXsaTNo=
 github.com/octelium/octelium/cluster/genesis v0.0.0-20260929075713-5348c4c2c2da h1:6gnH0tBkhtyCGdAef59lzqJos9r9of2jugfKFeDH50k=
@@ -2116,6 +2119,7 @@ github.com/octelium/octelium/cluster/octovigil v0.0.0-20261202053902-ca93d2af65e
 github.com/octelium/octelium/cluster/octovigil v0.0.0-20261202053902-ca93d2af65e9/go.mod h1:bd3GizsuprAU16cM/FB7gG6ZsVLl1TENMYKLW628drM=
 github.com/octelium/octelium/cluster/octovigil v0.0.0-20261213042739-04764f9b571d h1:S4/4pu02ehPvTD7Ok5LEahCT/3gH3LsrN07oBu/elcU=
 github.com/octelium/octelium/cluster/octovigil v0.0.0-20261213042739-04764f9b571d/go.mod h1:MCgxFPBnH1fq4cagMTyrYX8/QBdCH585gWJIAk6ZCy8=
+github.com/octelium/octelium/cluster/octovigil v0.0.0-20261226154900-65277b097a91/go.mod h1:8wTbmo4PrmSHLIzZNbofZHsL61FmOaSQow+7uvG+Ke0=
 github.com/octelium/octelium/cluster/rscserver v0.0.0-20260905185330-f4019b7c7426 h1:DMp/S/Wi3luf0KnTLMUSc8y1C/owECdXhNS1Wqyv230=
 github.com/octelium/octelium/cluster/rscserver v0.0.0-20261213042739-04764f9b571d h1:e9FkmS0X2N/e/a4uz8CZy+OPcCUHHJNaSvb7DHHPyIw=
 github.com/octelium/octelium/cluster/rscserver v0.0.0-20261213042739-04764f9b571d/go.mod h1:nLJNWXMLlc71zIDHekzj0SHRCYEDbm1+qo8Sutn4yNU=
@@ -2128,6 +2132,7 @@ github.com/octelium/octelium/octelium-go v0.53.1-0.20261202053902-ca93d2af65e9 h
 github.com/octelium/octelium/octelium-go v0.53.1-0.20261202053902-ca93d2af65e9/go.mod h1:ocRK08h8/qNFQeWbL6v01EBpdblrM/UnaBiuzqbrQ4A=
 github.com/octelium/octelium/octelium-go v0.54.1-0.20261213042739-04764f9b571d h1:9PjKpj+Dyao832yRYKqW+MpbfWzcNCqwabQr4yna5AY=
 github.com/octelium/octelium/octelium-go v0.54.1-0.20261213042739-04764f9b571d/go.mod h1:iTHeQhrO8cU79+oF+3LxS5KLzuQ5voJXy4P8j6ARgWE=
+github.com/octelium/octelium/octelium-go v0.55.1-0.20261226154900-65277b097a91/go.mod h1:UOGbA673xEeQDRl3bGQV80wZgh/TG0NhbN7gr1NlyYE=
 github.com/octelium/octelium/pkg v0.0.0-20260905185330-f4019b7c7426 h1:1BfD5iCdsjQME3pSI6n5W3UwC+HUUSSLw4zf/TPn2HE=
 github.com/oklog/run v1.1.0/go.mod h1:sVPdnTZT1zYwAJeCMu2Th4T21pA3FPOQRfWjQlk7DVU=
 github.com/oklog/run v1.2.0/go.mod h1:mgDbKRSwPhJfesJ4PntqFUbKQRZ50NgmZTSPlFA0YFk=
@@ -3661,7 +3666,6 @@ gopkg.in/yaml.v3 v3.0.0/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 gotest.tools/v3 v3.0.2/go.mod h1:3SzNCllyD9/Y+b5r9JIKQ474KzkZyqLqEfYqMsX94Bk=
 gotest.tools/v3 v3.0.3/go.mod h1:Z7Lb0S5l+klDB31fvDQX8ss/FlKDxtlFlw3Oa8Ymbl8=
 gotest.tools/v3 v3.5.0/go.mod h1:isy3WKz7GK6uNw/sbHzfKBLvlvXwUyV06n6brMxxopU=
-gotest.tools/v3 v3.5.2/go.mod h1:LtdLGcnqToBH83WByAAi/wiwSFCArdFIUV/xxN4pcjA=
 gvisor.dev/gvisor v0.0.0-20230927004350-cbd86285d259/go.mod h1:AVgIgHMwK63XvmAzWG9vLQ41YnVHN0du0tEC46fI7yY=
 honnef.co/go/tools v0.1.3/go.mod h1:NgwopIslSNH47DimFoV78dnkksY2EFtX0ajyb3K/las=
 honnef.co/go/tools v0.4.5/go.mod h1:GUV+uIBCLpdf0/v6UhHHG/yzI/z6qPskBeQCjcNB96k=

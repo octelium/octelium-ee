@@ -8,8 +8,8 @@ require (
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/pkg v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/cluster/common v0.0.0-20261226045232-cc68fd1f1c85
-	github.com/octelium/octelium/pkg v0.0.0-20261226045232-cc68fd1f1c85
+	github.com/octelium/octelium/cluster/common v0.0.0-20261226154900-65277b097a91
+	github.com/octelium/octelium/pkg v0.0.0-20261226154900-65277b097a91
 	github.com/pkg/errors v0.9.1
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/pdata v1.71.0
@@ -74,7 +74,7 @@ require (
 	github.com/modern-go/concurrent v0.0.0-20180306012644-bacd9c7ef1dd // indirect
 	github.com/modern-go/reflect2 v1.0.3-0.20250322232337-35a7c28c31ee // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
-	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261226045232-cc68fd1f1c85 // indirect
+	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261226154900-65277b097a91 // indirect
 	github.com/open-policy-agent/opa v1.22.2 // indirect
 	github.com/pierrec/lz4/v4 v4.1.25 // indirect
 	github.com/redis/go-redis/v9 v9.22.0 // indirect
