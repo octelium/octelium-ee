@@ -329,7 +329,7 @@
                 "mergePeriod": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are added to the Detection instead of creating another one. A match is only added to the most recent Detection of its group, and only if, at the time of the match, the Detection has the current Mode of the DetectionRule, has not expired, has never been CLOSED and is not RETRACTED or RETIRED. It defaults to 1 hour, or to the window of a Threshold or a Sequence if it is longer. It cannot be shorter than 1 minute or than that window, and it cannot be longer than 24 hours."
+                    "description": "MergePeriod is how long, starting from the first match of a Detection, the next matches of the same group are added to the Detection instead of creating another one, so that an ongoing problem is a single Detection. A match is only added to the most recent Detection of its group, and only if, at the time of the match, the Detection has not expired, has never been CLOSED, is not RETRACTED or RETIRED and has the current Mode, Severity, Confidence and Risk of the DetectionRule. It defaults to 24 hours. It cannot be shorter than 1 minute or than the window of a Threshold or a Sequence, and it cannot be longer than 24 hours."
                 },
                 "risk": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Risk",
@@ -1181,7 +1181,7 @@
             "properties": {
                 "revision": {
                     "type": "string",
-                    "description": "Revision identifies the current logic of the DetectionRule. The Cluster sets a new one whenever the DetectionRule is created, whenever it is enabled and whenever its Condition or its type changes. The Detections of a previous revision that have not expired yet are RETIRED. The changes of the other fields of the specification do not change the revision and only apply to the Detections that are created afterwards."
+                    "description": "Revision identifies the current logic of the DetectionRule. The Cluster sets a new one whenever the DetectionRule is created, whenever it is enabled and whenever its Condition or its type changes. The Detections of a previous revision that have not expired yet are RETIRED. The changes of the other fields of the specification do not change the revision and only apply to the Detections that are created afterwards. If the Mode, the Severity, the Confidence or the Risk changes, the next match of every group creates another Detection."
                 },
                 "revisedAt": {
                     "type": "string",

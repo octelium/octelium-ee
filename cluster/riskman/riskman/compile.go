@@ -172,6 +172,28 @@ func newRuleQuery(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Tim
 	return ret, nil
 }
 
+func (q *ruleQuery) setGroups(fields []riskv1.Event_Field, groups []string) {
+	if len(fields) == 0 || len(groups) == 0 {
+		return
+	}
+
+	vals := make([][]string, len(fields))
+	for _, group := range groups {
+		for i, val := range getGroupValues(group) {
+			vals[i] = append(vals[i], val)
+		}
+	}
+
+	var cols, lists []string
+	for i, field := range fields {
+		cols = append(cols, fmt.Sprintf("CAST(e.%s AS VARCHAR)", fieldCols[field].col))
+		lists = append(lists, fmt.Sprintf("unnest(%s) AS g%d", q.p(vals[i]), i))
+	}
+
+	q.where += fmt.Sprintf(" AND (%s) IN (SELECT (%s) FROM (SELECT %s))", strings.Join(cols, ", "),
+		strings.Join(fieldKeys("g", len(fields)), ", "), strings.Join(lists, ", "))
+}
+
 func getLookback(spec *riskv1.DetectionRule_Spec) time.Duration {
 	switch spec.Type.(type) {
 	case *riskv1.DetectionRule_Spec_NewValue_:
@@ -337,22 +359,23 @@ func scanRefs(refs *matchRefs) ([]any, func()) {
 	}
 }
 
-func compile(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
+func compile(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time, groups ...string) (*compiled, error) {
 	switch spec.Type.(type) {
 	case *riskv1.DetectionRule_Spec_Threshold_:
-		return compileThreshold(spec, mc, lo, hi)
+		return compileThreshold(spec, mc, lo, hi, groups)
 	case *riskv1.DetectionRule_Spec_NewValue_:
-		return compileNewValue(spec, mc, lo, hi)
+		return compileNewValue(spec, mc, lo, hi, groups)
 	case *riskv1.DetectionRule_Spec_Sequence_:
-		return compileSequence(spec, mc, lo, hi)
+		return compileSequence(spec, mc, lo, hi, groups)
 	case *riskv1.DetectionRule_Spec_ImpossibleTravel_:
-		return compileImpossibleTravel(spec, mc, lo, hi)
+		return compileImpossibleTravel(spec, mc, lo, hi, groups)
 	default:
 		return nil, errors.Errorf("Unsupported DetectionRule type")
 	}
 }
 
-func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
+func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time,
+	groups []string) (*compiled, error) {
 	threshold := spec.GetThreshold()
 	window := riskutils.GetWindow(spec)
 	groupBy := getGroupFields(spec)
@@ -361,6 +384,7 @@ func compileThreshold(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time
 	if err != nil {
 		return nil, err
 	}
+	q.setGroups(groupBy, groups)
 
 	var fields, counts, countNames []string
 	conds := []string{fmt.Sprintf("ts >= %s", q.lo), fmt.Sprintf("c >= %d", threshold.MinCount)}
@@ -439,7 +463,8 @@ SELECT %s FROM w WHERE %s ORDER BY ts, id`,
 	}, nil
 }
 
-func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
+func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time,
+	groups []string) (*compiled, error) {
 	nv := spec.GetNewValue()
 	learningPeriod := riskutils.GetLearningPeriod(nv)
 	groupBy := getGroupFields(spec)
@@ -450,6 +475,7 @@ func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 	if err != nil {
 		return nil, err
 	}
+	q.setGroups(groupBy, groups)
 
 	from := q.from()
 	keys := append(fieldKeys("g", nGroup), fieldKeys("v", nValue)...)
@@ -535,7 +561,8 @@ func intervalLiteral(d time.Duration) string {
 	return fmt.Sprintf("INTERVAL '%d microseconds'", d.Microseconds())
 }
 
-func compileSequence(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
+func compileSequence(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time,
+	groups []string) (*compiled, error) {
 	seq := spec.GetSequence()
 	window := riskutils.GetWindow(spec)
 	groupBy := getGroupFields(spec)
@@ -544,6 +571,7 @@ func compileSequence(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 	if err != nil {
 		return nil, err
 	}
+	q.setGroups(groupBy, groups)
 
 	first, err := q.filter(seq.First)
 	if err != nil {
@@ -629,7 +657,8 @@ func getTravelConds() []string {
 	}
 }
 
-func compileImpossibleTravel(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time) (*compiled, error) {
+func compileImpossibleTravel(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.Time,
+	groups []string) (*compiled, error) {
 	travel := spec.GetImpossibleTravel()
 	lookback := riskutils.GetTravelLookback(travel)
 	fields := getGroupFields(spec)
@@ -638,6 +667,7 @@ func compileImpossibleTravel(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, 
 	if err != nil {
 		return nil, err
 	}
+	q.setGroups(fields, groups)
 
 	var notNull string
 	for i := range fields {

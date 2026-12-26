@@ -446,15 +446,15 @@ export const RETIREMENT_META: Record<number, string> = {
     "Its Detection Rule was deleted",
 };
 
+export const SkipReason = RiskP.Detection_Status_Response_SkipReason;
+
 export const SKIP_REASON_META: Record<number, string> = {
-  [RiskP.Detection_Status_Response_SkipReason.PROTECTED]:
-    "The User is protected by the ClusterConfig",
-  [RiskP.Detection_Status_Response_SkipReason.NO_TARGET]:
-    "No User or Session to act on",
-  [RiskP.Detection_Status_Response_SkipReason.DISABLED]:
-    "The Response Policies were disabled",
-  [RiskP.Detection_Status_Response_SkipReason.RATE_LIMITED]:
-    "Over the hourly limit of Response Actions",
+  [SkipReason.PROTECTED]: "The User is protected by the ClusterConfig",
+  [SkipReason.NO_TARGET]: "No User or Session to act on",
+  [SkipReason.DISABLED]: "The Response Policies were disabled",
+  [SkipReason.RATE_LIMITED]: "Over the hourly limit of Response Actions",
+  [SkipReason.ALREADY_RESPONDED]:
+    "Another Response Action is already pending or in effect",
 };
 
 export const MODE_META: Record<

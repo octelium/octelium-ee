@@ -213,10 +213,6 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 
 			if triage.Status == riskv1.Detection_Status_Triage_CLOSED && det.item.Status.ClosedAt == nil {
 				det.item.Status.ClosedAt = pbutils.Timestamp(now)
-				if det.respondedAt.IsZero() {
-					det.respondedAt = now
-					det.dispatchedAt = now
-				}
 			}
 
 			changed = append(changed, &savedDetection{
@@ -343,11 +339,9 @@ func (s *Server) createDetection(ctx context.Context,
 			Spec:   &riskv1.Detection_Spec{},
 			Status: status,
 		},
-		anchorAt:     now,
-		duration:     duration,
-		respondedAt:  now,
-		dispatchedAt: now,
-		isNew:        true,
+		anchorAt: now,
+		duration: duration,
+		isNew:    true,
 	}
 
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {

@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
@@ -172,13 +171,9 @@ func TestRespond(t *testing.T) {
 		assert.Equal(t, det.item.Status.Severity, action.Status.Severity)
 		assert.True(t, strings.HasPrefix(action.Metadata.Name, policy.Metadata.Name+"-"))
 	}
-	restrictName := getActionName(policy.Metadata.Name, uid, policy.Metadata.Uid, riskutils.EffectKindRestrictAccess)
-	require.Contains(t, byName, restrictName)
-	assert.NotNil(t, byName[restrictName].Spec.Effect.GetRestrictAccess())
 
 	row := ts.getRow(t, uid)
-	assert.Equal(t, now, row.respondedAt)
-	assert.Equal(t, now, row.dispatchedAt)
+	assert.Equal(t, det.item.Status.LastMatchAt.AsTime(), row.respondedMatchAt)
 	require.Len(t, row.item.Status.Responses, 1)
 	response := row.item.Status.Responses[0]
 	assert.Equal(t, policy.Metadata.Uid, response.ResponsePolicyRef.Uid)
@@ -187,10 +182,9 @@ func TestRespond(t *testing.T) {
 	for _, ref := range response.ResponseActionRefs {
 		assert.Equal(t, byName[ref.Name].Metadata.Uid, ref.Uid)
 	}
-	require.Len(t, row.actions, 2)
-	for _, action := range row.actions {
-		assert.Equal(t, byName[action.Metadata.Name].Metadata.Uid, action.Metadata.Uid)
-	}
+	assert.NotNil(t, byName[response.ResponseActionRefs[0].Name].Spec.Effect.GetRestrictAccess())
+	assert.NotNil(t, byName[response.ResponseActionRefs[1].Name].Spec.Effect.GetRevokeSessions())
+	assert.Len(t, row.actions, 0)
 
 	state, err = ts.srv.getResponseState(ts.ctx, ts.srv.db)
 	require.Nil(t, err)
@@ -232,7 +226,7 @@ func TestRespondSkips(t *testing.T) {
 	ts.respond(t, now)
 
 	assert.Len(t, ts.getRow(t, early.item.Metadata.Uid).item.Status.Responses, 0)
-	assert.False(t, ts.getRow(t, early.item.Metadata.Uid).respondedAt.IsZero())
+	assert.False(t, ts.getRow(t, early.item.Metadata.Uid).respondedMatchAt.IsZero())
 	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{riskv1.Detection_Status_Response_NO_TARGET},
 		getSkipReasons(ts.getRow(t, noSession.item.Metadata.Uid)))
 	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{riskv1.Detection_Status_Response_SKIP_REASON_UNSET},
@@ -284,7 +278,6 @@ func TestRespondModes(t *testing.T) {
 	ts := newRiskTestServer(t)
 
 	rule := ts.createRule(t, newResponseRuleSpec())
-	usr := ts.createUser(t)
 
 	automatic := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
 		Mode:              riskv1.ResponsePolicy_Spec_AUTOMATIC,
@@ -296,7 +289,7 @@ func TestRespondModes(t *testing.T) {
 
 	now := time.Now().UTC().Add(time.Second)
 	for range 3 {
-		ts.insertActive(t, rule, usr, nil, now)
+		ts.insertActive(t, rule, ts.createUser(t), nil, now)
 	}
 	ts.respond(t, now)
 
@@ -363,7 +356,7 @@ func TestRespondMatchError(t *testing.T) {
 
 	assert.NotEmpty(t, ts.srv.getPolicyError(policy.Metadata.Uid))
 	assert.Len(t, ts.getRow(t, det.item.Metadata.Uid).item.Status.Responses, 0)
-	assert.False(t, ts.getRow(t, det.item.Metadata.Uid).respondedAt.IsZero())
+	assert.False(t, ts.getRow(t, det.item.Metadata.Uid).respondedMatchAt.IsZero())
 
 	resp, err := ts.srv.getStatus(ts.ctx)
 	require.Nil(t, err)
@@ -405,7 +398,6 @@ func TestDispatch(t *testing.T) {
 	require.Len(t, dec.actions, 2)
 
 	row := ts.getRow(t, det.item.Metadata.Uid)
-	assert.True(t, row.dispatchedAt.IsZero())
 	assert.Len(t, row.actions, 2)
 
 	existing, err := ts.srv.octeliumC.RiskC().CreateResponseAction(ts.ctx, pbutils.Clone(dec.actions[0]).(*riskv1.ResponseAction))
@@ -419,7 +411,7 @@ func TestDispatch(t *testing.T) {
 	ts.respond(t, now)
 
 	row = ts.getRow(t, det.item.Metadata.Uid)
-	assert.False(t, row.dispatchedAt.IsZero())
+	assert.Len(t, row.actions, 0)
 	assert.Len(t, ts.listActions(t, policy), 2)
 	require.Len(t, row.item.Status.Responses, 1)
 	refs := row.item.Status.Responses[0].ResponseActionRefs
@@ -428,13 +420,12 @@ func TestDispatch(t *testing.T) {
 	assert.Empty(t, refs[1].Uid)
 	assert.Contains(t, ts.srv.getPolicyError(policy.Metadata.Uid), dec.actions[1].Metadata.Name)
 
-	det = ts.insertActive(t, rule, usr, nil, now)
+	det = ts.insertActive(t, rule, ts.createUser(t), nil, now)
 	decide(det)
 	ts.updateClusterConfig(t, &riskv1.ClusterConfig_Spec_Response{IsDisabled: true})
 	ts.respond(t, now)
 
 	row = ts.getRow(t, det.item.Metadata.Uid)
-	assert.False(t, row.dispatchedAt.IsZero())
 	assert.Len(t, row.actions, 0)
 	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{riskv1.Detection_Status_Response_DISABLED},
 		getSkipReasons(row))

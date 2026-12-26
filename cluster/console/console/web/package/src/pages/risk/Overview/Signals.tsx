@@ -157,7 +157,7 @@ const Signals = (props: { periodMinutes: number }) => {
         footer={
           judged > 0
             ? `${compact(truePositive)} true · ${compact(benign)} benign · ${compact(falsePositive)} false`
-            : "No Detection raised in this window has a verdict yet"
+            : "No Detection of this window has a verdict yet"
         }
         bar={{ value: truePositive, total: judged, label: "of the verdicts" }}
         color={STATUS_COLORS.good}
@@ -189,7 +189,7 @@ const Signals = (props: { periodMinutes: number }) => {
         footer={
           triage
             ? `p90 ${formatSeconds(triage.p90Seconds)} · ${compact(n(triage.count))} triaged`
-            : "No Detection raised in this window was triaged yet"
+            : "No Detection of this window was triaged yet"
         }
         bar={{
           value: n(fresh?.totalTriageInvestigating) + n(fresh?.totalTriageClosed),

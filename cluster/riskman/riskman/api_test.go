@@ -333,6 +333,7 @@ func TestPreviewDetectionRule(t *testing.T) {
 func TestPreviewDetectionRuleMatchesRuns(t *testing.T) {
 	ts := newTestServer(t)
 	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	rule.Spec.MergePeriod = minutes(60)
 	from := testBase.Add(-60 * time.Hour)
 	ts.activate(t, rule, from)
 

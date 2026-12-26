@@ -261,9 +261,10 @@ const Edit = (props: {
 
       <InfoCallout>
         {describeCondition(spec)}, this Response Policy creates a Response
-        Action for each of its effects. It responds once to every Detection.
-        The Users and Groups protected in the risk ClusterConfig are never acted
-        upon.
+        Action for each of its effects. It responds again to a Detection that
+        is still being matched once its previous actions are over, at most every
+        hour. The Users and Groups protected in the risk ClusterConfig are never
+        acted upon.
       </InfoCallout>
 
       <EditSection
@@ -305,9 +306,9 @@ const Edit = (props: {
 
       <EditSection icon={Zap} title="Which Detections" hint={describeCondition(spec)}>
         <p className="text-xs leading-5 text-slate-600">
-          It is evaluated once, when a Detection becomes active. The manual
-          Detections and the ones of the Detection Rules in the signal or test
-          mode never match.
+          It is evaluated when a Detection becomes active and whenever it is
+          matched again. The manual Detections and the ones of the Detection
+          Rules in the signal or test mode never match.
         </p>
         {isUnbound && (
           <InfoCallout>

@@ -359,6 +359,14 @@
                     "type": "integer",
                     "description": "MatchCount is the number of the valid matches of the Detection. A Threshold and a Sequence match once for every Event that completes them, a NewValue once for every new value and an ImpossibleTravel once for every implausible authentication."
                 },
+                "matchBuckets": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.MatchBucket"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "MatchBuckets is the MatchCount for every hour that has at least one match, earliest first. It is unset for the manual Detections."
+                },
                 "activeAt": {
                     "type": "string",
                     "description": "ActiveAt is the time at which the Detection first became ACTIVE.",
@@ -371,7 +379,7 @@
                 },
                 "mergeExpiresAt": {
                     "type": "string",
-                    "description": "MergeExpiresAt is the time from which the matches of the group are no longer added to the Detection. It is the MergePeriod of the DetectionRule after the first match, and it never changes.",
+                    "description": "MergeExpiresAt is the time from which the matches of the group are no longer added to the Detection and create another one. It is the MergePeriod of the DetectionRule after the first match, and it never changes.",
                     "format": "date-time"
                 },
                 "isPartial": {
@@ -602,6 +610,23 @@
             "title": "Manual",
             "description": "Manual is a Detection that a User created with the CreateDetection method"
         },
+        "octelium.api.main.risk.v1.Detection.Status.MatchBucket": {
+            "properties": {
+                "startAt": {
+                    "type": "string",
+                    "description": "StartAt is the start of the UTC hour.",
+                    "format": "date-time"
+                },
+                "count": {
+                    "type": "integer",
+                    "description": "Count is the number of the matches."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Match Bucket",
+            "description": "MatchBucket is the number of the matches within an hour"
+        },
         "octelium.api.main.risk.v1.Detection.Status.NewValue": {
             "properties": {
                 "values": {
@@ -652,7 +677,7 @@
                     },
                     "additionalProperties": false,
                     "type": "array",
-                    "description": "ResponseActionRefs is the list of the references of the ResponseActions, one for each effect of the ResponsePolicy. They are recorded before the ResponseActions are created and their uid is only set once they are created."
+                    "description": "ResponseActionRefs is the list of the references of the ResponseActions, one for each effect of the ResponsePolicy. They are recorded before the ResponseActions are created and their uid is only set once they are created. If the SkipReason is ALREADY_RESPONDED, they are the ResponseActions that were already pending or in effect."
                 },
                 "skipReason": {
                     "enum": [
@@ -660,11 +685,12 @@
                         "PROTECTED",
                         "NO_TARGET",
                         "DISABLED",
-                        "RATE_LIMITED"
+                        "RATE_LIMITED",
+                        "ALREADY_RESPONDED"
                     ],
                     "type": "string",
                     "title": "Skip Reason",
-                    "description": "SkipReason is why a ResponsePolicy did not create any ResponseAction"
+                    "description": "SkipReason is why a ResponsePolicy did not create any ResponseAction. The ResponsePolicy can still respond at the next match."
                 },
                 "createdAt": {
                     "type": "string",
@@ -675,7 +701,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Response",
-            "description": "Response is how a ResponsePolicy responded to the Detection. Every ResponsePolicy responds at most once to a Detection."
+            "description": "Response is how a ResponsePolicy responded to the Detection. A ResponsePolicy can respond again to a Detection that is matched again once its previous response is over."
         },
         "octelium.api.main.risk.v1.Detection.Status.Retirement": {
             "properties": {

@@ -195,15 +195,16 @@ func (s *Server) listDetectionEvent(ctx context.Context, req *riskv1.ListDetecti
 		return nil, err
 	}
 
-	s.setEventLogs(ctx, det.events)
+	events := det.getEvents()
+	s.setEventLogs(ctx, events)
 
 	return &riskv1.EventList{
 		ApiVersion: uriskv1.APIVersion,
 		Kind:       "EventList",
-		Items:      det.events,
+		Items:      events,
 		ListResponseMeta: &metav1.ListResponseMeta{
-			TotalCount:   uint32(len(det.events)),
-			ItemsPerPage: uint32(len(det.events)),
+			TotalCount:   uint32(len(events)),
+			ItemsPerPage: uint32(len(events)),
 		},
 	}, nil
 }
@@ -411,7 +412,7 @@ func getDetectionConds(b *builder, req *vriskv1.ListDetectionOptions, now time.T
 		conds = append(conds, cond)
 	}
 
-	timeConds, err := getTimeConds(b, "first_match_at", req.Common.GetFrom(), req.Common.GetTo())
+	timeConds, err := getTimeConds(b, req.Common.GetFrom(), req.Common.GetTo())
 	if err != nil {
 		return nil, err
 	}
@@ -419,7 +420,7 @@ func getDetectionConds(b *builder, req *vriskv1.ListDetectionOptions, now time.T
 	return append(conds, timeConds...), nil
 }
 
-func getTimeConds(b *builder, col string, fromArg, toArg *timestamppb.Timestamp) ([]string, error) {
+func getTimeConds(b *builder, fromArg, toArg *timestamppb.Timestamp) ([]string, error) {
 	from, err := getTime(fromArg, time.Time{})
 	if err != nil {
 		return nil, err
@@ -434,10 +435,10 @@ func getTimeConds(b *builder, col string, fromArg, toArg *timestamppb.Timestamp)
 
 	var ret []string
 	if fromArg != nil {
-		ret = append(ret, fmt.Sprintf("%s >= %s", col, b.p(from)))
+		ret = append(ret, fmt.Sprintf("last_match_at >= %s", b.p(from)))
 	}
 	if toArg != nil {
-		ret = append(ret, fmt.Sprintf("%s < %s", col, b.p(to)))
+		ret = append(ret, fmt.Sprintf("first_match_at < %s", b.p(to)))
 	}
 
 	return ret, nil

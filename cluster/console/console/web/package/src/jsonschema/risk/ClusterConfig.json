@@ -197,7 +197,7 @@
             "properties": {
                 "isDisabled": {
                     "type": "boolean",
-                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. Once it is unset, the ResponsePolicies still never respond to the Detections that became ACTIVE before. The ResponseActions that they have already created cannot be approved and they are CANCELLED instead of being applied, even after it is unset. The ResponseActions whose effect has already made a change and the ones that are created by the Users are not affected."
+                    "description": "IsDisabled stops all the ResponsePolicies from creating ResponseActions. Once it is unset, the ResponsePolicies only respond to the Detections that become ACTIVE or are matched afterwards. The ResponseActions that they have already created cannot be approved and they are CANCELLED instead of being applied, even after it is unset. The ResponseActions whose effect has already made a change and the ones that are created by the Users are not affected."
                 },
                 "protectedUserRefs": {
                     "items": {
@@ -225,7 +225,7 @@
             "properties": {
                 "responseEnabledAt": {
                     "type": "string",
-                    "description": "ResponseEnabledAt is the time at which the ResponsePolicies were last enabled, if they were ever disabled. The ResponsePolicies never respond to the Detections that became ACTIVE before it, and the ResponseActions of the ResponsePolicies that were created before it are CANCELLED instead of being applied.",
+                    "description": "ResponseEnabledAt is the time at which the ResponsePolicies were last enabled, if they were ever disabled. The ResponsePolicies only respond to the Detections that become ACTIVE or are matched after it, and the ResponseActions of the ResponsePolicies that were created before it are CANCELLED instead of being applied.",
                     "format": "date-time"
                 }
             },

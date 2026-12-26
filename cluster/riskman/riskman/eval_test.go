@@ -26,6 +26,7 @@ import (
 func TestRunRule(t *testing.T) {
 	ts := newTestServer(t)
 	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	rule.Spec.MergePeriod = minutes(60)
 	uid := rule.Metadata.Uid
 
 	ts.run(t, rule, testBase.Add(ts.srv.lateness))
@@ -79,7 +80,7 @@ func TestRunRule(t *testing.T) {
 	assert.Equal(t, testBase.Add(2*time.Minute), detections[0].anchorAt)
 	assert.Equal(t, det.Metadata.ResourceVersion, detections[0].item.Metadata.LastResourceVersion)
 	assert.NotNil(t, detections[0].item.Metadata.UpdatedAt)
-	assert.Len(t, ts.listEvents(t, det.Metadata.Uid), 3)
+	assert.Len(t, ts.listEvents(t, det.Metadata.Uid), 6)
 
 	for i := range 3 {
 		ts.insert(t, newTestAuth(testBase.Add(3*time.Hour+time.Duration(i)*time.Minute), "alice", riskv1.Event_FAILURE, ""))
@@ -97,6 +98,7 @@ func TestRunRule(t *testing.T) {
 func TestRunRuleOngoing(t *testing.T) {
 	ts := newTestServer(t)
 	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	rule.Spec.MergePeriod = minutes(60)
 	uid := rule.Metadata.Uid
 	ts.activate(t, rule, testBase)
 
@@ -621,6 +623,7 @@ func TestRunRuleReviewed(t *testing.T) {
 func TestRunRuleReactivation(t *testing.T) {
 	ts := newTestServer(t)
 	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	rule.Spec.MergePeriod = minutes(60)
 	uid := rule.Metadata.Uid
 	ts.activate(t, rule, testBase)
 
@@ -674,9 +677,11 @@ func TestRunRuleRiskEdited(t *testing.T) {
 	ts.run(t, rule, testBase.Add(6*time.Minute))
 
 	detections = ts.getDetections(t, rule.Metadata.Uid)
-	require.Len(t, detections, 1)
-	assert.Equal(t, testBase.Add(5*time.Minute), detections[0].item.Status.LastMatchAt.AsTime())
-	assert.Equal(t, testBase.Add(20*time.Minute), detections[0].item.Status.ExpiresAt.AsTime())
+	require.Len(t, detections, 2)
+	assert.Equal(t, testBase.Add(18*time.Minute), detections[0].item.Status.ExpiresAt.AsTime())
+	assert.Equal(t, uint32(1), detections[0].item.Status.MatchCount)
+	assert.Equal(t, testBase.Add(5*time.Minute), detections[1].item.Status.FirstMatchAt.AsTime())
+	assert.Equal(t, testBase.Add(5*time.Minute+24*time.Hour), detections[1].item.Status.ExpiresAt.AsTime())
 }
 
 func TestRunRuleLimitWarning(t *testing.T) {

@@ -499,7 +499,8 @@ type GetDetectionDataPointRequest_TimeBasis int32
 const (
 	// TIME_BASIS_UNSET is equivalent to FIRST_MATCH_AT.
 	GetDetectionDataPointRequest_TIME_BASIS_UNSET GetDetectionDataPointRequest_TimeBasis = 0
-	// FIRST_MATCH_AT counts the Detections at their first match.
+	// FIRST_MATCH_AT counts the Detections at their first match. A Detection is
+	// only counted once, even if it is ongoing for many datapoints.
 	GetDetectionDataPointRequest_FIRST_MATCH_AT GetDetectionDataPointRequest_TimeBasis = 1
 	// TRIAGED_AT counts the Detections at the time their triage started. The
 	// ones whose triage has never started are not counted.
@@ -857,8 +858,9 @@ func (x *GetDetectionRuleSummaryRequest) GetCommon() *vmetav1.CommonSummaryOptio
 
 type GetDetectionSummaryRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
-	// Common restricts the summary to the Detections that were first matched,
-	// rather than created, within the window.
+	// Common restricts the summary to the Detections that were ongoing within the
+	// window (i.e. first matched before its end and last matched at or after its
+	// start). A Detection can be included in both compared windows.
 	Common           *vmetav1.CommonSummaryOptions `protobuf:"bytes,1,opt,name=common,proto3" json:"common,omitempty"`
 	DetectionRuleRef *metav1.ObjectReference       `protobuf:"bytes,2,opt,name=detectionRuleRef,proto3" json:"detectionRuleRef,omitempty"`
 	UserRef          *metav1.ObjectReference       `protobuf:"bytes,3,opt,name=userRef,proto3" json:"userRef,omitempty"`
@@ -2434,7 +2436,8 @@ type ListDetectionOptions struct {
 	// Common is the common list options. Its `query` searches the UID and the
 	// name of the Detection, the names of its DetectionRule, its User, its
 	// Session and its Service and its source IP. Its `from` and `to` only list
-	// the Detections that were first matched within the window. Its `tag` is not
+	// the Detections that were ongoing within the window (i.e. first matched
+	// before its end and last matched at or after its start). Its `tag` is not
 	// used.
 	Common           *vmetav1.CommonListOptions `protobuf:"bytes,1,opt,name=common,proto3" json:"common,omitempty"`
 	DetectionRuleRef *metav1.ObjectReference    `protobuf:"bytes,2,opt,name=detectionRuleRef,proto3" json:"detectionRuleRef,omitempty"`
@@ -3378,8 +3381,9 @@ type ListDetectionTopRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	// Dimension is what the Detections are counted by. Required.
 	Dimension ListDetectionTopRequest_Dimension `protobuf:"varint,1,opt,name=dimension,proto3,enum=octelium.api.main.visibility.risk.v1.ListDetectionTopRequest_Dimension" json:"dimension,omitempty"`
-	// From and To restrict the Detections to the ones that were first matched
-	// within the window.
+	// From and To restrict the Detections to the ones that were ongoing within
+	// the window (i.e. first matched before its end and last matched at or after
+	// its start).
 	From             *timestamppb.Timestamp  `protobuf:"bytes,2,opt,name=from,proto3" json:"from,omitempty"`
 	To               *timestamppb.Timestamp  `protobuf:"bytes,3,opt,name=to,proto3" json:"to,omitempty"`
 	DetectionRuleRef *metav1.ObjectReference `protobuf:"bytes,4,opt,name=detectionRuleRef,proto3" json:"detectionRuleRef,omitempty"`

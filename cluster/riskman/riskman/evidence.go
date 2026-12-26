@@ -18,17 +18,47 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 )
 
+type matchEvents struct {
+	m      *match
+	events []*riskv1.Event
+}
+
 func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
 	mc *matchCtx, detections []*detection) error {
-	var items []*detection
+	var items []*matchEvents
+	byMatch := make(map[*match]*matchEvents)
+	add := func(m *match) {
+		if _, ok := byMatch[m]; m == nil || ok {
+			return
+		}
+		byMatch[m] = &matchEvents{m: m}
+		items = append(items, byMatch[m])
+	}
+
+	var ids []string
 	for _, det := range detections {
+		add(det.firstMatch)
+		add(det.lastMatch)
 		if det.lastMatch != nil {
-			items = append(items, det)
+			ids = append(ids, det.eventIDs...)
 		}
 	}
 
+	if spec.GetNewValue() != nil {
+		events, err := listEventsByID(ctx, q, ids)
+		if err != nil {
+			return err
+		}
+		for _, det := range detections {
+			if det.lastMatch != nil {
+				det.events = getEventsByID(events, det.eventIDs)
+			}
+		}
+		return nil
+	}
+
 	fn := s.setEventsByRange
-	if spec.GetNewValue() != nil || spec.GetImpossibleTravel() != nil {
+	if spec.GetImpossibleTravel() != nil {
 		fn = s.setEventsByID
 	}
 
@@ -38,18 +68,28 @@ func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.Detectio
 		}
 	}
 
+	for _, det := range detections {
+		if det.firstMatch != nil {
+			events := byMatch[det.firstMatch].events
+			det.firstEvents = events[max(0, len(events)-maxFirstEvents):]
+		}
+		if det.lastMatch != nil {
+			det.events = byMatch[det.lastMatch].events
+		}
+	}
+
 	return nil
 }
 
 func (s *Server) setEventsByRange(ctx context.Context, q queryer,
-	spec *riskv1.DetectionRule_Spec, mc *matchCtx, detections []*detection) error {
-	from := detections[0].lastMatch.firstAt
-	to := detections[0].lastMatch.at
-	for _, det := range detections[1:] {
-		if t := det.lastMatch.firstAt; t.Before(from) {
+	spec *riskv1.DetectionRule_Spec, mc *matchCtx, items []*matchEvents) error {
+	from := items[0].m.firstAt
+	to := items[0].m.at
+	for _, item := range items[1:] {
+		if t := item.m.firstAt; t.Before(from) {
 			from = t
 		}
-		if t := det.lastMatch.at; t.After(to) {
+		if t := item.m.at; t.After(to) {
 			to = t
 		}
 	}
@@ -77,19 +117,19 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 	}
 
 	var rows []string
-	for i, det := range detections {
+	for i, item := range items {
 		lastID := ""
-		if len(det.lastMatch.eventIDs) > 0 {
-			lastID = det.lastMatch.eventIDs[0]
+		if len(item.m.eventIDs) > 0 {
+			lastID = item.m.eventIDs[0]
 		}
 
 		vals := []string{
 			fmt.Sprintf("%d", i),
-			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(det.lastMatch.firstAt.UTC())),
-			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(det.lastMatch.at.UTC())),
+			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(item.m.firstAt.UTC())),
+			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(item.m.at.UTC())),
 			fmt.Sprintf("CAST(%s AS VARCHAR)", rq.p(lastID)),
 		}
-		for _, val := range getGroupValues(det.groupKey) {
+		for _, val := range getGroupValues(item.m.groupKey) {
 			vals = append(vals, fmt.Sprintf("CAST(%s AS VARCHAR)", rq.p(val)))
 		}
 		rows = append(rows, "("+strings.Join(vals, ", ")+")")
@@ -107,60 +147,84 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 		joinCols([]string{"idx", "first_at", "last_at", "last_id"}, fieldKeys("g", len(groupBy))),
 		strings.Join(conds, " AND "), rq.where, maxDetectionEvents)
 
-	for _, det := range detections {
-		det.events = nil
-	}
-
 	return queryRows(ctx, q, query, rq.args, func(row rowScanner) error {
 		var idx int
 		ev, err := scanEvent(row, &idx)
 		if err != nil {
 			return err
 		}
-		detections[idx].events = append(detections[idx].events, ev)
+		items[idx].events = append(items[idx].events, ev)
 		return nil
 	})
 }
 
 func (s *Server) setEventsByID(ctx context.Context, q queryer,
-	_ *riskv1.DetectionRule_Spec, _ *matchCtx, detections []*detection) error {
+	_ *riskv1.DetectionRule_Spec, _ *matchCtx, items []*matchEvents) error {
 	var ids []string
-	for _, det := range detections {
-		ids = append(ids, det.eventIDs...)
+	for _, item := range items {
+		ids = append(ids, item.m.eventIDs...)
 	}
 
-	events := make(map[string]*riskv1.Event)
-	if len(ids) > 0 {
+	events, err := listEventsByID(ctx, q, ids)
+	if err != nil {
+		return err
+	}
+
+	for _, item := range items {
+		item.events = getEventsByID(events, item.m.eventIDs)
+	}
+
+	return nil
+}
+
+func listEventsByID(ctx context.Context, q queryer, ids []string) (map[string]*riskv1.Event, error) {
+	ret := make(map[string]*riskv1.Event)
+	for batch := range slices.Chunk(ids, maxEventIDs) {
 		if err := queryRows(ctx, q, fmt.Sprintf(`SELECT %s FROM event WHERE id IN (SELECT unnest(?))`, eventCols),
-			[]any{ids}, func(row rowScanner) error {
+			[]any{batch}, func(row rowScanner) error {
 				ev, err := scanEvent(row)
 				if err != nil {
 					return err
 				}
-				events[ev.Id] = ev
+				ret[ev.Id] = ev
 				return nil
 			}); err != nil {
-			return err
+			return nil, err
 		}
 	}
 
-	for _, det := range detections {
-		det.events = nil
-		for _, id := range det.eventIDs {
-			if ev, ok := events[id]; ok && !slices.ContainsFunc(det.events, func(o *riskv1.Event) bool {
-				return o.Id == id
-			}) {
-				det.events = append(det.events, ev)
-			}
-		}
+	return ret, nil
+}
 
-		slices.SortStableFunc(det.events, func(a, b *riskv1.Event) int {
-			return a.CreatedAt.AsTime().Compare(b.CreatedAt.AsTime())
-		})
-		if len(det.events) > maxDetectionEvents {
-			det.events = det.events[:maxDetectionEvents]
+func getEventsByID(events map[string]*riskv1.Event, ids []string) []*riskv1.Event {
+	var ret []*riskv1.Event
+	for _, id := range ids {
+		if ev, ok := events[id]; ok {
+			ret = append(ret, ev)
+		}
+	}
+	ret = mergeEvents(ret)
+
+	return ret[:min(len(ret), maxDetectionEvents)]
+}
+
+func mergeEvents(events []*riskv1.Event) []*riskv1.Event {
+	var ret []*riskv1.Event
+	ids := make(map[string]bool)
+	for _, ev := range events {
+		if !ids[ev.Id] {
+			ids[ev.Id] = true
+			ret = append(ret, ev)
 		}
 	}
 
-	return nil
+	slices.SortStableFunc(ret, func(a, b *riskv1.Event) int {
+		return a.CreatedAt.AsTime().Compare(b.CreatedAt.AsTime())
+	})
+
+	return ret
+}
+
+func (d *detection) getEvents() []*riskv1.Event {
+	return mergeEvents(slices.Concat(d.firstEvents, d.events))
 }

@@ -53,7 +53,7 @@ const Rules = (props: { periodMinutes: number }) => {
     <Panel
       icon={Radar}
       title="Detection Rules"
-      description={`What each Detection Rule raised in the last ${rangeLabel}, and how it was judged`}
+      description={`What each Detection Rule detected in the last ${rangeLabel}, and how it was judged`}
       to="/risk/rules"
       toLabel="All Detection Rules"
       actions={
@@ -123,7 +123,7 @@ const Rules = (props: { periodMinutes: number }) => {
           <EmptyHint>
             {top.isError
               ? "The Detection Rules could not be loaded."
-              : `No Detection Rule raised a Detection in the last ${rangeLabel}.`}
+              : `No Detection Rule matched in the last ${rangeLabel}.`}
           </EmptyHint>
         ) : (
           <div className="min-w-0 overflow-x-auto rounded-lg border border-slate-200">

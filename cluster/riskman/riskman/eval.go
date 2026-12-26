@@ -592,19 +592,27 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 	}
 	sw.addRows(rows)
 
-	lo := sw.getRunFrom(frontier)
-
-	gaps, err := s.getGaps(ctx, tx, riskutils.GetKinds(rule.Spec), now)
+	sw.gaps, err = s.getGaps(ctx, tx, riskutils.GetKinds(rule.Spec), now)
 	if err != nil {
 		return "", err
 	}
 	if gap := mc.getGap(); gap != nil {
-		gaps = append(gaps, gap)
+		sw.gaps = append(sw.gaps, gap)
 	}
 
-	matches, err := s.evaluate(ctx, tx, rule.Spec, mc, gaps, lo, hi)
-	if err != nil {
-		return "", err
+	var matches []*match
+	if lo := sw.getRunFrom(frontier); lo.Before(frontier) {
+		matches, err = s.evaluate(ctx, tx, rule.Spec, mc, sw.gaps, lo, frontier, lateKeys...)
+		if err != nil {
+			return "", err
+		}
+	}
+	if frontier.Before(hi) {
+		items, err := s.evaluate(ctx, tx, rule.Spec, mc, sw.gaps, frontier, hi)
+		if err != nil {
+			return "", err
+		}
+		matches = append(matches, items...)
 	}
 
 	var keys []string
@@ -645,8 +653,8 @@ func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Dete
 }
 
 func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
-	mc *matchCtx, gaps []*gapRange, lo, hi time.Time) ([]*match, error) {
-	c, err := compile(spec, mc, lo, hi)
+	mc *matchCtx, gaps []*gapRange, lo, hi time.Time, groups ...string) ([]*match, error) {
+	c, err := compile(spec, mc, lo, hi, groups...)
 	if err != nil {
 		return nil, err
 	}

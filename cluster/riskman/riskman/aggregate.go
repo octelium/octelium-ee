@@ -31,6 +31,7 @@ type sweeper struct {
 	revision string
 	frontier time.Time
 	now      time.Time
+	gaps     []*gapRange
 	limit    int
 	dropped  uint64
 	groups   map[string]*sweepGroup
@@ -125,7 +126,7 @@ func (s *sweeper) getRunFrom(lo time.Time) time.Time {
 			if !s.isAffected(g, row) {
 				continue
 			}
-			if t := getRowStart(row); t.Before(ret) {
+			if t, _ := s.getRebuild(g, row); t.Before(ret) {
 				ret = t
 			}
 		}
@@ -140,6 +141,27 @@ func getRowStart(det *detection) time.Time {
 	}
 
 	return det.anchorAt
+}
+
+func (s *sweeper) getRebuild(g *sweepGroup, row *detection) (time.Time, int) {
+	spec := s.rule.Spec
+	if spec.GetNewValue() != nil {
+		return getRowStart(row), 0
+	}
+
+	buckets := row.item.Status.MatchBuckets
+	for i := len(buckets) - 1; i > 0; i-- {
+		startAt := buckets[i].StartAt.AsTime()
+		endAt := startAt.Add(matchBucketInterval)
+		if endAt.After(s.getThreshold(g)) ||
+			(needsFullHistory(spec) && hasGap(s.gaps, startAt.Add(-getLookback(spec)), endAt)) {
+			continue
+		}
+
+		return startAt, i
+	}
+
+	return getRowStart(row), 0
 }
 
 func (s *sweeper) getNext(g *sweepGroup, idx int, m *match) *detection {
@@ -204,7 +226,7 @@ func (s *sweeper) sweepGroup(g *sweepGroup, matches []*match) {
 		cur = g.rows[idx]
 		idx++
 		if s.isAffected(g, cur) {
-			s.reset(cur)
+			s.reset(g, cur)
 			rebuildUntil = cur.rangeEnd
 		}
 	}
@@ -218,13 +240,16 @@ func (s *sweeper) sweepGroup(g *sweepGroup, matches []*match) {
 	for _, m := range matches {
 		advance(m.at, false)
 
-		if m.at.Before(threshold) && !m.at.Before(rebuildUntil) &&
-			(idx >= len(g.rows) || !s.isAffected(g, g.rows[idx]) || m.at.Before(getRowStart(g.rows[idx]))) {
+		if cur != nil && cur.keptBuckets > 0 && m.at.Before(cur.rebuildFrom) {
+			continue
+		}
+
+		if m.at.Before(threshold) && !m.at.Before(rebuildUntil) && !s.isRebuildable(g, idx, m) {
 			continue
 		}
 
 		switch {
-		case cur != nil && cur.isRebuilt && cur.lastMatch == nil && s.isSameMode(cur, m) &&
+		case cur != nil && cur.isRebuilt && cur.lastMatch == nil && s.isSameSettings(cur, m) &&
 			m.at.Before(cur.item.Status.MergeExpiresAt.AsTime()):
 			s.start(cur, m)
 		case cur != nil && s.canAbsorb(cur, m):
@@ -247,14 +272,33 @@ func (s *sweeper) sweepGroup(g *sweepGroup, matches []*match) {
 	s.finish(cur)
 }
 
-func (s *sweeper) isSameMode(det *detection, m *match) bool {
-	return m.at.Before(s.frontier) || det.item.Status.Mode == riskutils.GetMode(s.rule.Spec)
+func (s *sweeper) isRebuildable(g *sweepGroup, idx int, m *match) bool {
+	if idx >= len(g.rows) || !s.isAffected(g, g.rows[idx]) {
+		return false
+	}
+	from, _ := s.getRebuild(g, g.rows[idx])
+
+	return !m.at.Before(from)
+}
+
+func (s *sweeper) isSameSettings(det *detection, m *match) bool {
+	if m.at.Before(s.frontier) {
+		return true
+	}
+
+	spec := s.rule.Spec
+	status := det.item.Status
+	return status.Mode == riskutils.GetMode(spec) && status.Severity == spec.Severity &&
+		status.Confidence == spec.Confidence &&
+		status.BaseScore == riskutils.GetBaseScore(spec.Severity, spec.GetRisk().GetBaseScore()) &&
+		isSameRef(status.EntityRef, getTargetRef(status, spec)) &&
+		det.duration == riskutils.GetRiskDuration(spec) && det.decayInterval == riskutils.GetDecayInterval(spec)
 }
 
 func (s *sweeper) canAbsorb(det *detection, m *match) bool {
 	status := det.item.Status
-	return s.isSameMode(det, m) && !det.isRetracted && !det.isSealed() && !det.isRetired() && (!det.isRebuilt || det.lastMatch != nil) &&
-		m.at.Before(det.getExpiresAt()) && m.at.Before(status.MergeExpiresAt.AsTime())
+	return s.isSameSettings(det, m) && !det.isRetracted && !det.isSealed() && !det.isRetired() &&
+		(!det.isRebuilt || det.lastMatch != nil) && m.at.Before(det.getExpiresAt()) && m.at.Before(status.MergeExpiresAt.AsTime())
 }
 
 func (s *sweeper) isCovered(det *detection, m *match) bool {
@@ -262,25 +306,39 @@ func (s *sweeper) isCovered(det *detection, m *match) bool {
 		m.at.Before(det.item.Status.MergeExpiresAt.AsTime()) && m.at.Before(det.getExpiresAt())
 }
 
-func (s *sweeper) reset(det *detection) {
+func (s *sweeper) reset(g *sweepGroup, det *detection) {
 	det.snapshot(s.now)
 	det.isRebuilt = true
+	det.rebuildFrom, det.keptBuckets = s.getRebuild(g, det)
+	det.firstMatch = nil
 	det.lastMatch = nil
 	det.eventIDs = nil
 	s.touch(det)
 }
 
 func (s *sweeper) finish(det *detection) {
-	if det != nil && det.isRebuilt && det.lastMatch == nil && !det.isConfirmed() {
+	if det != nil && det.isRebuilt && det.lastMatch == nil && det.keptBuckets == 0 && !det.isConfirmed() {
 		det.isRetracted = true
 	}
 }
 
 func (s *sweeper) start(det *detection, m *match) {
 	status := det.item.Status
+	status.MatchCount = 0
+	status.MatchBuckets = status.MatchBuckets[:det.keptBuckets]
+	if det.keptBuckets > 0 {
+		for _, bucket := range status.MatchBuckets {
+			status.MatchCount += bucket.Count
+		}
+		det.isRebuilt = false
+		s.absorb(det, m)
+		return
+	}
+
+	addMatch(status, m)
 	status.FirstMatchAt = pbutils.Timestamp(m.at)
-	status.MatchCount = 1
 	status.IsPartial = m.isPartial
+	det.firstMatch = m
 	s.setLastMatch(det, m, true)
 }
 
@@ -289,7 +347,7 @@ func (s *sweeper) absorb(det *detection, m *match) {
 	s.touch(det)
 
 	status := det.item.Status
-	status.MatchCount = addMatchCount(status.MatchCount)
+	addMatch(status, m)
 
 	if m.isPartial && !status.IsPartial {
 		return
@@ -355,7 +413,6 @@ func (s *sweeper) create(m *match) *detection {
 		SessionRef:        getRef(ucorev1.KindSession, m.refs.sessionUID, m.refs.sessionName),
 		FirstMatchAt:      pbutils.Timestamp(m.at),
 		LastMatchAt:       pbutils.Timestamp(m.at),
-		MatchCount:        1,
 		ExpiresAt:         pbutils.Timestamp(m.at.Add(riskutils.GetRiskDuration(spec))),
 		MergeExpiresAt:    pbutils.Timestamp(m.at.Add(riskutils.GetMergePeriod(spec))),
 		IsPartial:         m.isPartial,
@@ -363,9 +420,8 @@ func (s *sweeper) create(m *match) *detection {
 			Status: riskv1.Detection_Status_Triage_OPEN,
 		},
 	}
-	if status.Mode != riskv1.DetectionRule_Spec_TEST {
-		status.EntityRef = getEntityRef(status, spec.GetRisk().GetTarget())
-	}
+	status.EntityRef = getTargetRef(status, spec)
+	addMatch(status, m)
 
 	det := &detection{
 		item: &riskv1.Detection{
@@ -387,6 +443,7 @@ func (s *sweeper) create(m *match) *detection {
 	}
 
 	status.Type = pbutils.Clone(m.status).(*riskv1.Detection_Status).Type
+	det.firstMatch = m
 	det.lastMatch = m
 	det.eventIDs = slices.Clone(m.eventIDs)
 

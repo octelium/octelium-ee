@@ -41,7 +41,7 @@ import { Preview } from "./edit/Preview";
 import { RuleEdit, RuleKindPicker } from "./edit/Rule";
 import {
   describeRule,
-  getDefaultMergePeriod,
+  DEFAULT_MERGE_PERIOD,
   getDefaultRiskDuration,
   getKinds,
   getRuleKind,
@@ -272,7 +272,8 @@ const Edit = (props: {
         Session and trigger Response Policies.
         {item.metadata?.uid && (
           <> Changing the Events or the rule retires its unexpired Detections.
-            Mode and scoring changes apply only to new Detections.</>
+            After a change of the mode, the severity or the scoring, the next
+            matches raise new Detections.</>
         )}
       </InfoCallout>
 
@@ -442,7 +443,7 @@ const Edit = (props: {
           <DurationPicker
             title="Merge period"
             description="Matches of the same group within this time since the first match update the same Detection instead of raising another one. Up to 24 hours."
-            placeholder={`Default: ${formatSeconds(getDefaultMergePeriod(spec))}`}
+            placeholder={`Default: ${formatSeconds(DEFAULT_MERGE_PERIOD)}`}
             value={spec.mergePeriod}
             onChange={(value) => {
               spec.mergePeriod = value;

@@ -28,7 +28,7 @@ export const DEFAULT_THRESHOLD_WINDOW = 5 * 60;
 export const DEFAULT_SEQUENCE_WINDOW = 3600;
 export const MIN_WINDOW = 60;
 export const MAX_WINDOW = 24 * 3600;
-export const DEFAULT_MERGE_PERIOD = 3600;
+export const DEFAULT_MERGE_PERIOD = 24 * 3600;
 export const MAX_MERGE_PERIOD = 24 * 3600;
 export const DEFAULT_LEARNING_PERIOD = 14 * 24 * 3600;
 export const MIN_LEARNING_PERIOD = 24 * 3600;
@@ -149,9 +149,6 @@ export const getWindow = (spec?: RiskP.DetectionRule_Spec) => {
       return 0;
   }
 };
-
-export const getDefaultMergePeriod = (spec?: RiskP.DetectionRule_Spec) =>
-  Math.max(DEFAULT_MERGE_PERIOD, getWindow(spec));
 
 export const getDefaultRiskDuration = (severity?: RiskP.Severity) =>
   RISK_DURATIONS[severity ?? 0] ?? 24 * 3600;

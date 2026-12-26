@@ -26,7 +26,7 @@ const (
 	DefaultSequenceWindow  = time.Hour
 	MinWindow              = time.Minute
 	MaxWindow              = 24 * time.Hour
-	DefaultMergePeriod     = time.Hour
+	DefaultMergePeriod     = 24 * time.Hour
 	MaxMergePeriod         = 24 * time.Hour
 	DefaultLearningPeriod  = 14 * 24 * time.Hour
 	MinLearningPeriod      = 24 * time.Hour
@@ -83,7 +83,7 @@ func GetWindow(spec *riskv1.DetectionRule_Spec) time.Duration {
 }
 
 func GetMergePeriod(spec *riskv1.DetectionRule_Spec) time.Duration {
-	return toDuration(spec.MergePeriod, max(DefaultMergePeriod, GetWindow(spec)))
+	return toDuration(spec.MergePeriod, DefaultMergePeriod)
 }
 
 func GetRiskDuration(spec *riskv1.DetectionRule_Spec) time.Duration {

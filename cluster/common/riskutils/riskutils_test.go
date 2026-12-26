@@ -54,7 +54,7 @@ func TestDefaults(t *testing.T) {
 
 	spec.GetThreshold().Window = minutes(180)
 	assert.Equal(t, 3*time.Hour, GetWindow(spec))
-	assert.Equal(t, 3*time.Hour, GetMergePeriod(spec))
+	assert.Equal(t, DefaultMergePeriod, GetMergePeriod(spec))
 
 	spec.MergePeriod = minutes(240)
 	assert.Equal(t, 4*time.Hour, GetMergePeriod(spec))

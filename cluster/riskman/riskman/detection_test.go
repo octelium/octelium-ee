@@ -68,6 +68,7 @@ func (ts *testServer) loadRows(t *testing.T, ruleUID string, keys []string, afte
 
 func TestSweeper(t *testing.T) {
 	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	rule.Spec.MergePeriod = minutes(60)
 	now := testBase.Add(2 * time.Hour)
 
 	t.Run("merge", func(t *testing.T) {
@@ -202,6 +203,7 @@ func TestSweeper(t *testing.T) {
 func TestSweeperRows(t *testing.T) {
 	ts := newTestServer(t)
 	rule := newTestRule("failures", newFailureThresholdSpec(3))
+	rule.Spec.MergePeriod = minutes(60)
 	uid := rule.Metadata.Uid
 	now := testBase.Add(2 * time.Hour)
 

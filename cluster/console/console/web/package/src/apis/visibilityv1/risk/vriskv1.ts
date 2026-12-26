@@ -54,8 +54,9 @@ export interface GetDetectionRuleSummaryRequest {
  */
 export interface GetDetectionSummaryRequest {
     /**
-     * Common restricts the summary to the Detections that were first matched,
-     * rather than created, within the window.
+     * Common restricts the summary to the Detections that were ongoing within the
+     * window (i.e. first matched before its end and last matched at or after its
+     * start). A Detection can be included in both compared windows.
      *
      * @generated from protobuf field: octelium.api.main.visibility.meta.v1.CommonSummaryOptions common = 1
      */
@@ -821,7 +822,8 @@ export interface ListDetectionOptions {
      * Common is the common list options. Its `query` searches the UID and the
      * name of the Detection, the names of its DetectionRule, its User, its
      * Session and its Service and its source IP. Its `from` and `to` only list
-     * the Detections that were first matched within the window. Its `tag` is not
+     * the Detections that were ongoing within the window (i.e. first matched
+     * before its end and last matched at or after its start). Its `tag` is not
      * used.
      *
      * @generated from protobuf field: octelium.api.main.visibility.meta.v1.CommonListOptions common = 1
@@ -1457,7 +1459,8 @@ export enum GetDetectionDataPointRequest_TimeBasis {
      */
     TIME_BASIS_UNSET = 0,
     /**
-     * FIRST_MATCH_AT counts the Detections at their first match.
+     * FIRST_MATCH_AT counts the Detections at their first match. A Detection is
+     * only counted once, even if it is ongoing for many datapoints.
      *
      * @generated from protobuf enum value: FIRST_MATCH_AT = 1;
      */
@@ -1675,8 +1678,9 @@ export interface ListDetectionTopRequest {
      */
     dimension: ListDetectionTopRequest_Dimension;
     /**
-     * From and To restrict the Detections to the ones that were first matched
-     * within the window.
+     * From and To restrict the Detections to the ones that were ongoing within
+     * the window (i.e. first matched before its end and last matched at or after
+     * its start).
      *
      * @generated from protobuf field: google.protobuf.Timestamp from = 2
      */

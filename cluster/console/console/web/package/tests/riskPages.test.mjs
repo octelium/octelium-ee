@@ -457,10 +457,7 @@ describe("Risk Detection Rules", () => {
   });
 
   it("derives the defaults from the window and the severity", () => {
-    const threshold = (window) =>
-      spec(valid({ threshold: { groupBy: ["USER"], minCount: 3, window } }));
-    assert.equal(rules.getDefaultMergePeriod(threshold({ minutes: 5 })), 3600);
-    assert.equal(rules.getDefaultMergePeriod(threshold({ hours: 6 })), 6 * 3600);
+    assert.equal(rules.DEFAULT_MERGE_PERIOD, 24 * 3600);
     assert.deepEqual(
       ["LOW", "MEDIUM", "HIGH", "CRITICAL"].map(
         (severity) => rules.getDefaultRiskDuration(risk.Severity[severity]) / 3600,
@@ -566,15 +563,16 @@ describe("Risk Detection Rules", () => {
 });
 
 describe("Risk Detections", () => {
-  let risk, visibility, results, filters;
+  let risk, visibility, results, filters, matches;
   const status = (json) => risk.Detection_Status.fromJson(json);
 
   before(async () => {
-    [risk, visibility, results, filters] = await Promise.all([
+    [risk, visibility, results, filters, matches] = await Promise.all([
       modules.load("apis/riskv1/riskv1.ts"),
       modules.load("apis/visibilityv1/risk/vriskv1.ts"),
       modules.load("pages/risk/Detection/result.ts"),
       modules.load("pages/risk/Detection/filters.ts"),
+      modules.load("pages/risk/Detection/matches.ts"),
     ]);
   });
 
@@ -613,6 +611,33 @@ describe("Risk Detections", () => {
     ]) {
       assert.equal(results.describeResult(status(json)), text);
     }
+  });
+
+  it("fills the hours without matches", () => {
+    const bucket = (startAt, count) => ({ startAt, count });
+    const hours = (matchBuckets) =>
+      matches.getMatchHours(status({ matchBuckets }))
+        .map((hour) => [hour.startAt.toISOString().slice(8, 16), hour.count]);
+    assert.deepEqual(hours([]), []);
+    assert.deepEqual(hours([bucket("2026-12-16T10:00:00Z", 3)]), [["16T10:00", 3]]);
+    assert.deepEqual(
+      hours([bucket("2026-12-16T22:00:00Z", 3), bucket("2026-12-17T01:00:00Z", 1)]),
+      [["16T22:00", 3], ["16T23:00", 0], ["17T00:00", 0], ["17T01:00", 1]],
+    );
+  });
+
+  it("splits the Events between the first and the last match", () => {
+    const groups = (json, times) =>
+      matches.getEventGroups(
+        status({ firstMatchAt: "2026-12-16T10:00:00Z", ...json }),
+        times.map((createdAt) => risk.Event.fromJson({ id: createdAt, createdAt })),
+      ).map((group) => [group.title, group.events.length]);
+    const before = ["2026-12-16T09:58:00Z", "2026-12-16T10:00:00Z"];
+    const later = ["2026-12-16T15:00:00Z"];
+    assert.deepEqual(groups({ threshold: {} }, [...before, ...later]), [["First match", 2], ["Last match", 1]]);
+    assert.deepEqual(groups({ threshold: {} }, before), [[undefined, 2]]);
+    assert.deepEqual(groups({ newValue: {} }, [...before, ...later]), [[undefined, 3]]);
+    assert.deepEqual(groups({ threshold: {} }, []), [[undefined, 0]]);
   });
 
   it("knows which Detections raise the risk", () => {
@@ -2117,6 +2142,23 @@ describe("Risk pages", () => {
     assert.ok(request.detectionRefs[0].resourceVersion);
     await dialog.waitFor({ state: "detached" });
     await page.getByRole("row", { name: /carol-cli/ }).waitFor({ state: "detached" });
+  });
+
+  it("shows how an ongoing problem continued in one Detection", async () => {
+    await open("/risk/detections/failed-authentications-c8n4s", { ongoing: "true" });
+    await overview();
+    await page.getByText("At most 41 in an hour").waitFor();
+    assert.equal(await page.getByRole("listitem").filter({ hasText: /: \d+ match/ }).count(), 9);
+    await page.setViewportSize({ width: 390, height: 1000 });
+    assert.deepEqual(await overflow(), []);
+    await events();
+    const headers = page.getByRole("rowheader");
+    await headers.first().waitFor();
+    assert.deepEqual(await headers.allTextContents(), ["First match", "Last match"]);
+    await page.getByRole("radiogroup", { name: "Overview content" }).locator('label:has-text("Responses")').click();
+    await page.getByText("Another Response Action is already pending or in effect").waitFor();
+    await page.getByRole("link", { name: /restrict-high-risk-alice-1/ }).first().waitFor();
+    await page.getByRole("link", { name: /revoke-on-travel-alice-1/ }).first().waitFor();
   });
 
   it("shows Response Actions and reasons for skipped policies on the Detection", async () => {

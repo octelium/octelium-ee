@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "6"
+const schemaVersion = "7"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -139,11 +139,11 @@ var schemaQueries = []string{
 	triage_updated_at TIMESTAMP,
 	triaged_at TIMESTAMP,
 	closed_at TIMESTAMP,
-	responded_at TIMESTAMP,
-	dispatched_at TIMESTAMP,
+	responded_match_at TIMESTAMP,
 	responses BLOB,
 	actions BLOB,
 	body BLOB NOT NULL,
+	first_events BLOB,
 	events BLOB,
 	CHECK ((retired_reason IS NULL) = (retired_at IS NULL)),
 	CHECK (origin = 2 OR (rule_uid IS NOT NULL AND revision IS NOT NULL AND group_key IS NOT NULL)),
@@ -236,7 +236,7 @@ func (s *Server) initDB(ctx context.Context) error {
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}
-	case "1", "2", "3", "4", "5":
+	case "1", "2", "3", "4", "5", "6":
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}

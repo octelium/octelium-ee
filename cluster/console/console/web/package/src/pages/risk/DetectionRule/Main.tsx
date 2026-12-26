@@ -44,7 +44,7 @@ import { useDetections, useRiskStatus } from "../queries";
 import { FilterView } from "./FilterView";
 import {
   describeRule,
-  getDefaultMergePeriod,
+  DEFAULT_MERGE_PERIOD,
   getDefaultRiskDuration,
   getGroupBy,
   getRuleKind,
@@ -308,7 +308,7 @@ export const MainInfo = (props: {
         group: "Detections",
         value: formatDuration(
           spec?.mergePeriod,
-          `${formatSeconds(getDefaultMergePeriod(spec))} (default)`,
+          `${formatSeconds(DEFAULT_MERGE_PERIOD)} (default)`,
         ),
       },
       {

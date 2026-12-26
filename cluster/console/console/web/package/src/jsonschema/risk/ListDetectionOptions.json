@@ -122,12 +122,12 @@
                 },
                 "from": {
                     "type": "string",
-                    "description": "From filters the Detections that were first matched at or after this time.",
+                    "description": "From filters the Detections that were last matched at or after this time.",
                     "format": "date-time"
                 },
                 "to": {
                     "type": "string",
-                    "description": "To filters the Detections that were first matched before this time.",
+                    "description": "To filters the Detections that were first matched before this time. Together with From, the Detections that were ongoing at any time within the time range are listed.",
                     "format": "date-time"
                 }
             },

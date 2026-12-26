@@ -252,11 +252,11 @@
                 },
                 "pendingCount": {
                     "type": "integer",
-                    "description": "PendingCount is the number of the ACTIVE Detections for which the ResponsePolicies have not been evaluated yet."
+                    "description": "PendingCount is the number of the ACTIVE Detections for which the ResponsePolicies have not been evaluated since their last match."
                 },
                 "oldestPendingAt": {
                     "type": "string",
-                    "description": "OldestPendingAt is the time at which the oldest of these Detections became ACTIVE.",
+                    "description": "OldestPendingAt is the earliest time at which one of these Detections became ACTIVE or, if later, was last matched.",
                     "format": "date-time"
                 },
                 "lastError": {
@@ -267,7 +267,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Response State",
-            "description": "ResponseState is the state of the evaluation of the ResponsePolicies for the Detections that become ACTIVE"
+            "description": "ResponseState is the state of the evaluation of the ResponsePolicies for the Detections that become ACTIVE or that are matched again"
         },
         "octelium.api.main.risk.v1.GetStatusResponse.Source": {
             "properties": {

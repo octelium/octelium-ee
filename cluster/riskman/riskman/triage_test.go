@@ -138,7 +138,6 @@ func TestTriageDetection(t *testing.T) {
 	require.Nil(t, err)
 	assert.Equal(t, riskv1.Detection_Status_CLOSED, row.getState(now))
 	assert.Equal(t, now, row.item.Status.ClosedAt.AsTime())
-	assert.Equal(t, now, row.respondedAt)
 	assert.Equal(t, "uid-alice", row.item.Status.Triage.AssigneeRef.Uid)
 
 	_, err = triage(&riskv1.TriageDetectionRequest{
@@ -280,7 +279,7 @@ func TestCreateDetection(t *testing.T) {
 
 	row := ts.getRow(t, det.Metadata.Uid)
 	assert.True(t, row.isManual())
-	assert.Equal(t, now, row.respondedAt)
+	assert.True(t, row.respondedMatchAt.IsZero())
 
 	state, err := ts.srv.getResponseState(ts.ctx, ts.srv.db)
 	require.Nil(t, err)

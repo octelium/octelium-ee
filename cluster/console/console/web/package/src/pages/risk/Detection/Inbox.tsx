@@ -79,7 +79,7 @@ const Facet = (props: {
     >
       <span
         className="shrink-0 text-micro font-semibold text-slate-500"
-        title="Raised in the last 7 days, whatever the other filters"
+        title="Matched in the last 7 days, whatever the other filters"
       >
         {props.title} <span className="font-normal">(7 days)</span>
       </span>

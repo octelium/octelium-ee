@@ -210,10 +210,10 @@ func TestModeRespond(t *testing.T) {
 	}
 
 	policy := ts.createPolicy(t, &riskv1.ResponsePolicy_Spec{
-		Mode:      riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL,
+		Mode:      riskv1.ResponsePolicy_Spec_REPORT_ONLY,
 		Condition: policySeverity(riskv1.Severity_HIGH),
 		Target:    riskv1.EntityRisk_USER,
-		Effects:   []*riskv1.ResponseAction_Spec_Effect{newRestrictEffect()},
+		Effects:   []*riskv1.ResponseAction_Spec_Effect{newRevokeEffect()},
 	})
 
 	now := time.Now().UTC().Add(time.Second).Truncate(time.Microsecond)
@@ -238,7 +238,7 @@ func TestModeRespond(t *testing.T) {
 		isAlert := mode == modeUnset || mode == modeAlert
 		row = ts.getRow(t, row.item.Metadata.Uid)
 		assert.Equal(t, isAlert, len(row.item.Status.Responses) > 0, "%s", mode)
-		assert.Equal(t, isAlert, !row.respondedAt.IsZero(), "%s", mode)
+		assert.Equal(t, isAlert, !row.respondedMatchAt.IsZero(), "%s", mode)
 	}
 
 	state, err = ts.srv.getResponseState(ts.ctx, ts.srv.db)

@@ -598,6 +598,44 @@ const actions: Record<string, RiskP.ResponseAction> = {
   ),
 };
 
+if (params.get("ongoing") === "true") {
+  const hourMs = HOUR * 1000;
+  const lastHour = Math.floor(Date.now() / hourMs) * hourMs;
+  const hour = (offset: number, seconds = 0) =>
+    new Date(lastHour + (offset * HOUR + seconds) * 1000).toISOString();
+  const failure = { kind: "AUTHENTICATION", outcome: "FAILURE" };
+  const success = { kind: "AUTHENTICATION", outcome: "SUCCESS" };
+  detections["failed-authentications-c8n4s"] = detection("failed-authentications-c8n4s", "brute-force-then-success", {
+    firstMatchAt: hour(-11, 5 * MINUTE),
+    lastMatchAt: hour(0, 1),
+    mergeExpiresAt: hour(13, 5 * MINUTE),
+    matchCount: 153,
+    matchBuckets: [12, 41, 0, 8, 7, 0, 0, 24, 30, 16, 9, 6]
+      .map((count, index) => ({ startAt: hour(index - 11), count }))
+      .filter((bucket) => bucket.count > 0),
+    sequence: { firstCount: 6, firstAt: hour(0, -5 * MINUTE) },
+    responses: [
+      {
+        responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk"),
+        skipReason: "ALREADY_RESPONDED",
+        responseActionRefs: [ref("risk/v1", "ResponseAction", "revoke-on-travel-alice-1")],
+        createdAt: at(-11 * HOUR),
+      },
+      {
+        responsePolicyRef: ref("risk/v1", "ResponsePolicy", "restrict-high-risk"),
+        responseActionRefs: [ref("risk/v1", "ResponseAction", "restrict-high-risk-alice-1")],
+        createdAt: at(-2 * HOUR),
+      },
+    ],
+    events: [
+      event("01JF8Z0FIRST1", 0, { ...failure, createdAt: hour(-11, 3 * MINUTE) }),
+      event("01JF8Z0FIRST2", 0, { ...success, createdAt: hour(-11, 5 * MINUTE) }),
+      event("01JF8Z0LAST01", 0, { ...failure, createdAt: hour(0, -4 * MINUTE) }),
+      event("01JF8Z0LAST02", 0, { ...success, createdAt: hour(0, 1) }),
+    ],
+  });
+}
+
 if (params.get("modes") === "true") {
   for (const [name, mode, template, user] of [
     ["denied-request-burst", "SIGNAL", 5, "erin"],

@@ -22,7 +22,7 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
-	"github.com/octelium/octelium/cluster/common/vutils"
+	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
@@ -34,9 +34,10 @@ const (
 	responseBudget   = 10 * time.Second
 	responseBatch    = 500
 	responseHorizon  = time.Hour
+	responseRepeat   = time.Hour
 	approvalTimeout  = 24 * time.Hour
 	maxActionPrefix  = 23
-	actionHashLength = 16
+	maxRecentActions = 100
 )
 
 type responseCtx struct {
@@ -85,8 +86,8 @@ func (s *Server) getResponseState(ctx context.Context, q queryer) (*riskv1.GetSt
 
 	b := &builder{}
 	var oldest sql.NullTime
-	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT COUNT(*), MIN(active_at) FROM detection WHERE %s`,
-		getCandidateCond(b, now)), b.args, func(row rowScanner) error {
+	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT COUNT(*), MIN(%s) FROM detection WHERE %s`,
+		triggerExpr, getCandidateCond(b, now)), b.args, func(row rowScanner) error {
 		return row.Scan(&ret.PendingCount, &oldest)
 	}); err != nil {
 		return nil, err
@@ -110,9 +111,22 @@ func (s *Server) setPolicyErrors(errs map[string]string) {
 	s.policyErrors = errs
 }
 
+const triggerExpr = `greatest(active_at, last_match_at)`
+
 func getCandidateCond(b *builder, now time.Time) string {
-	return fmt.Sprintf(`origin = %d AND mode = %d AND responded_at IS NULL AND closed_at IS NULL AND active_at >= %s AND %s = %d`,
-		originRule, riskv1.DetectionRule_Spec_ALERT, b.p(now.Add(-responseHorizon)), stateExpr(b, now), riskv1.Detection_Status_ACTIVE)
+	return fmt.Sprintf(`origin = %d AND mode = %d AND closed_at IS NULL AND %s >= %s
+AND (responded_match_at IS NULL OR last_match_at > responded_match_at) AND %s = %d`,
+		originRule, riskv1.DetectionRule_Spec_ALERT, triggerExpr, b.p(now.Add(-responseHorizon)),
+		stateExpr(b, now), riskv1.Detection_Status_ACTIVE)
+}
+
+func getTriggerAt(det *detection) time.Time {
+	activeAt, lastMatchAt := det.item.Status.ActiveAt.AsTime(), det.item.Status.LastMatchAt.AsTime()
+	if lastMatchAt.After(activeAt) {
+		return lastMatchAt
+	}
+
+	return activeAt
 }
 
 func getPolicyTime(md *metav1.Metadata) time.Time {
@@ -122,16 +136,6 @@ func getPolicyTime(md *metav1.Metadata) time.Time {
 	}
 
 	return ret
-}
-
-func getActionName(policyName, detectionUID, policyUID, effectKind string) string {
-	prefix := policyName
-	if len(prefix) > maxActionPrefix {
-		prefix = strings.TrimRight(prefix[:maxActionPrefix], "-")
-	}
-
-	return fmt.Sprintf("%s-%s", prefix,
-		vutils.Sha256SumHex([]byte(detectionUID + "/" + policyUID + "/" + effectKind))[:actionHashLength])
 }
 
 func getActionState(policy *riskv1.ResponsePolicy, rule *riskv1.DetectionRule) riskv1.ResponseAction_Status_State {
@@ -245,7 +249,7 @@ func (s *Server) doRespond(ctx context.Context, now time.Time) error {
 
 func (s *Server) getPolicyCounts(ctx context.Context, since time.Time) (map[string]int, error) {
 	ret := make(map[string]int)
-	err := queryRows(ctx, s.db, `SELECT responses FROM detection WHERE responded_at >= ? AND responses IS NOT NULL`,
+	err := queryRows(ctx, s.db, `SELECT responses FROM detection WHERE updated_at >= ? AND responses IS NOT NULL`,
 		[]any{since}, func(row rowScanner) error {
 			var responses []byte
 			if err := row.Scan(&responses); err != nil {
@@ -256,7 +260,8 @@ func (s *Server) getPolicyCounts(ctx context.Context, since time.Time) (map[stri
 				return err
 			}
 			for _, response := range status.Responses {
-				if !response.CreatedAt.AsTime().Before(since) {
+				if response.SkipReason == riskv1.Detection_Status_Response_SKIP_REASON_UNSET &&
+					!response.CreatedAt.AsTime().Before(since) {
 					ret[response.ResponsePolicyRef.GetUid()] += len(response.ResponseActionRefs)
 				}
 			}
@@ -268,8 +273,8 @@ func (s *Server) getPolicyCounts(ctx context.Context, since time.Time) (map[stri
 
 func (s *Server) respondBatch(ctx context.Context, rc *responseCtx) (bool, error) {
 	b := &builder{}
-	candidates, err := listDetections(ctx, s.db, fmt.Sprintf(`%s ORDER BY active_at, uid LIMIT %d`,
-		getCandidateCond(b, rc.now), responseBatch), b.args)
+	candidates, err := listDetections(ctx, s.db, fmt.Sprintf(`%s ORDER BY %s, uid LIMIT %d`,
+		getCandidateCond(b, rc.now), triggerExpr, responseBatch), b.args)
 	if err != nil {
 		return false, err
 	}
@@ -310,7 +315,7 @@ func (s *Server) respondBatch(ctx context.Context, rc *responseCtx) (bool, error
 
 		if len(dec.actions) > 0 {
 			if err := s.dispatchDetection(ctx, rc, det.item.Metadata.Uid); err != nil {
-				retErr = err
+				return false, err
 			}
 		}
 	}
@@ -354,11 +359,11 @@ func (s *Server) getCondInput(ctx context.Context, det *detection, now time.Time
 
 func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*decision, error) {
 	ret := &decision{}
-	activeAt := det.item.Status.ActiveAt.AsTime()
+	triggerAt := getTriggerAt(det)
 
 	var in *condInput
 	for _, policy := range rc.policies {
-		if getPolicyTime(policy.Metadata).After(activeAt) {
+		if getPolicyTime(policy.Metadata).After(triggerAt) {
 			continue
 		}
 
@@ -378,6 +383,13 @@ func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*
 			continue
 		}
 
+		last := getLastResponse(det, policy)
+		if isOver, err := s.isResponseOver(ctx, last, rc.now); err != nil {
+			return nil, err
+		} else if !isOver {
+			continue
+		}
+
 		response := &riskv1.Detection_Status_Response{
 			ResponsePolicyRef: &metav1.ObjectReference{
 				ApiVersion:      uriskv1.APIVersion,
@@ -388,16 +400,26 @@ func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*
 			},
 			CreatedAt: pbutils.Timestamp(rc.now),
 		}
-		ret.responses = append(ret.responses, response)
 
 		targetRef, isTargetFound := getTarget(policy, in)
+		var curRefs []*metav1.ObjectReference
+		if isTargetFound {
+			curRefs, err = s.getCurrentActionRefs(ctx, policy, targetRef, in.usr, rc.now)
+			if err != nil {
+				return nil, err
+			}
+		}
+
 		switch {
-		case isResponseDisabled(rc.cfg, activeAt):
+		case isResponseDisabled(rc.cfg, triggerAt):
 			response.SkipReason = riskv1.Detection_Status_Response_DISABLED
 		case !isTargetFound:
 			response.SkipReason = riskv1.Detection_Status_Response_NO_TARGET
 		case isProtected(rc.cfg, in.usr):
 			response.SkipReason = riskv1.Detection_Status_Response_PROTECTED
+		case len(curRefs) > 0:
+			response.SkipReason = riskv1.Detection_Status_Response_ALREADY_RESPONDED
+			response.ResponseActionRefs = curRefs
 		case rc.counts[policy.Metadata.Uid]+len(policy.Spec.Effects) > riskutils.GetMaxActionsPerHour(policy.Spec):
 			response.SkipReason = riskv1.Detection_Status_Response_RATE_LIMITED
 		default:
@@ -412,9 +434,121 @@ func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*
 				ret.actions = append(ret.actions, action)
 			}
 		}
+
+		if !isSameSkip(last, response) {
+			ret.responses = append(ret.responses, response)
+		}
 	}
 
 	return ret, nil
+}
+
+func getLastResponse(det *detection, policy *riskv1.ResponsePolicy) *riskv1.Detection_Status_Response {
+	for _, response := range slices.Backward(det.item.Status.Responses) {
+		if isSameVersion(response.ResponsePolicyRef, policy.Metadata) {
+			return response
+		}
+	}
+
+	return nil
+}
+
+func isSameVersion(ref *metav1.ObjectReference, md *metav1.Metadata) bool {
+	return ref.GetUid() == md.Uid && ref.GetResourceVersion() == md.ResourceVersion
+}
+
+func isSameSkip(last, response *riskv1.Detection_Status_Response) bool {
+	return last != nil && response.SkipReason != riskv1.Detection_Status_Response_SKIP_REASON_UNSET &&
+		last.SkipReason == response.SkipReason &&
+		slices.EqualFunc(last.ResponseActionRefs, response.ResponseActionRefs, isSameRef)
+}
+
+func (s *Server) isResponseOver(ctx context.Context,
+	response *riskv1.Detection_Status_Response, now time.Time) (bool, error) {
+	for _, ref := range response.GetResponseActionRefs() {
+		action, err := s.octeliumC.RiskC().GetResponseAction(ctx, &rmetav1.GetOptions{Uid: ref.Uid, Name: ref.Name})
+		if err != nil {
+			if grpcerr.IsNotFound(err) {
+				continue
+			}
+			return false, err
+		}
+
+		switch action.Status.State {
+		case riskv1.ResponseAction_Status_CANCELLED:
+		case riskv1.ResponseAction_Status_COMPLETED, riskv1.ResponseAction_Status_SIMULATED:
+			startedAt := action.Metadata.CreatedAt.AsTime()
+			if action.Status.StartedAt != nil {
+				startedAt = action.Status.StartedAt.AsTime()
+			}
+			if isActionCurrent(action, now) || now.Before(startedAt.Add(responseRepeat)) {
+				return false, nil
+			}
+		default:
+			return false, nil
+		}
+	}
+
+	return true, nil
+}
+
+func isActionCurrent(action *riskv1.ResponseAction, now time.Time) bool {
+	switch action.Status.State {
+	case riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED,
+		riskv1.ResponseAction_Status_APPLYING, riskv1.ResponseAction_Status_APPLIED,
+		riskv1.ResponseAction_Status_REVERTING:
+		return true
+	case riskv1.ResponseAction_Status_SIMULATED:
+		restrict := action.Spec.Effect.GetRestrictAccess()
+		return restrict != nil &&
+			now.Before(action.Metadata.CreatedAt.AsTime().Add(riskutils.GetRestrictDuration(restrict)))
+	default:
+		return false
+	}
+}
+
+func (s *Server) getCurrentActionRefs(ctx context.Context, policy *riskv1.ResponsePolicy,
+	targetRef *metav1.ObjectReference, usr *corev1.User, now time.Time) ([]*metav1.ObjectReference, error) {
+	itemList, err := s.octeliumC.RiskC().ListResponseAction(ctx, &rmetav1.ListOptions{
+		Paginate:     true,
+		ItemsPerPage: maxRecentActions,
+		Filters: []*rmetav1.ListOptions_Filter{
+			urscsrv.FilterFieldEQValStr("status.responsePolicyRef.uid", policy.Metadata.Uid),
+			urscsrv.FilterFieldEQValStr("status.userRef.uid", usr.Metadata.Uid),
+		},
+		OrderBy: []*rmetav1.ListOptions_OrderBy{
+			{
+				Type: rmetav1.ListOptions_OrderBy_TYPE_CREATED_AT,
+				Mode: rmetav1.ListOptions_OrderBy_MODE_DESC,
+			},
+		},
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var ret []*metav1.ObjectReference
+	for _, effect := range policy.Spec.Effects {
+		idx := slices.IndexFunc(itemList.Items, func(action *riskv1.ResponseAction) bool {
+			return isActionCurrent(action, now) && isSameRef(action.Spec.EntityRef, targetRef) &&
+				pbutils.IsEqual(action.Spec.Effect, effect) && !isActionOutdated(action, policy)
+		})
+		if idx >= 0 {
+			md := itemList.Items[idx].Metadata
+			ret = append(ret, getRiskRef(uriskv1.KindResponseAction, md.Uid, md.Name))
+		}
+	}
+
+	return ret, nil
+}
+
+func isActionOutdated(action *riskv1.ResponseAction, policy *riskv1.ResponsePolicy) bool {
+	switch action.Status.State {
+	case riskv1.ResponseAction_Status_PENDING_APPROVAL, riskv1.ResponseAction_Status_APPROVED:
+		return !isSameVersion(action.Status.ResponsePolicyRef, policy.Metadata)
+	default:
+		return false
+	}
 }
 
 func getTarget(policy *riskv1.ResponsePolicy, in *condInput) (*metav1.ObjectReference, bool) {
@@ -442,7 +576,7 @@ func newAction(policy *riskv1.ResponsePolicy, det *detection, effect *riskv1.Res
 		ApiVersion: uriskv1.APIVersion,
 		Kind:       uriskv1.KindResponseAction,
 		Metadata: &metav1.Metadata{
-			Name: getActionName(policy.Metadata.Name, md.Uid, policy.Metadata.Uid, riskutils.GetEffectKind(effect)),
+			Name: getRandomName(policy.Metadata.Name, maxActionPrefix),
 		},
 		Spec: &riskv1.ResponseAction_Spec{
 			EntityRef: targetRef,
@@ -488,24 +622,21 @@ func (s *Server) saveDecision(ctx context.Context, det *detection, dec *decision
 		}
 
 		cur := items[0]
-		if cur.item.Metadata.ResourceVersion != det.item.Metadata.ResourceVersion || !cur.respondedAt.IsZero() {
+		if cur.item.Metadata.ResourceVersion != det.item.Metadata.ResourceVersion {
 			return nil
 		}
 		isWritten = true
 
 		if len(dec.responses) == 0 {
-			_, err := tx.ExecContext(ctx, `UPDATE detection SET responded_at = ?, dispatched_at = ? WHERE uid = ?`,
-				now, now, cur.item.Metadata.Uid)
+			_, err := tx.ExecContext(ctx, `UPDATE detection SET responded_match_at = last_match_at WHERE uid = ?`,
+				cur.item.Metadata.Uid)
 			return err
 		}
 
 		cur.snapshot(now)
 		cur.item.Status.Responses = append(cur.item.Status.Responses, dec.responses...)
 		cur.actions = append(cur.actions, dec.actions...)
-		cur.respondedAt = now
-		if len(dec.actions) == 0 {
-			cur.dispatchedAt = now
-		}
+		cur.respondedMatchAt = cur.item.Status.LastMatchAt.AsTime()
 
 		return s.saveDetection(ctx, tx, cur, nil, "", now)
 	})
@@ -516,7 +647,7 @@ func (s *Server) saveDecision(ctx context.Context, det *detection, dec *decision
 func (s *Server) dispatchPending(ctx context.Context, rc *responseCtx) error {
 	var uids []string
 	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT uid FROM detection
-WHERE responded_at IS NOT NULL AND dispatched_at IS NULL ORDER BY responded_at, uid LIMIT %d`, responseBatch), nil,
+WHERE actions IS NOT NULL ORDER BY updated_at, uid LIMIT %d`, responseBatch), nil,
 		func(row rowScanner) error {
 			var uid string
 			if err := row.Scan(&uid); err != nil {
@@ -585,12 +716,10 @@ func (s *Server) dispatchDetection(ctx context.Context, rc *responseCtx, uid str
 	det := items[0]
 
 	var retErr error
-	isDone := true
-	actions := make([]*riskv1.ResponseAction, 0, len(det.actions))
+	var pending []*riskv1.ResponseAction
 	for _, action := range det.actions {
 		response := getActionResponse(det, action)
-		if action.Metadata.Uid != "" || response == nil {
-			actions = append(actions, action)
+		if response == nil {
 			continue
 		}
 
@@ -605,12 +734,9 @@ func (s *Server) dispatchDetection(ctx context.Context, rc *responseCtx, uid str
 			continue
 		}
 
-		actions = append(actions, action)
-
 		actionUID, err := s.createAction(ctx, action)
 		switch {
 		case err == nil:
-			action.Metadata.Uid = actionUID
 			for _, ref := range response.ResponseActionRefs {
 				if ref.Name == action.Metadata.Name {
 					ref.Uid = actionUID
@@ -619,12 +745,10 @@ func (s *Server) dispatchDetection(ctx context.Context, rc *responseCtx, uid str
 		case errors.Is(err, errActionConflict):
 			rc.errs[action.Status.ResponsePolicyRef.Uid] = fmt.Sprintf("%s: %s", err.Error(), action.Metadata.Name)
 		default:
-			isDone = false
+			pending = append(pending, action)
 			retErr = err
 		}
 	}
-
-	det.actions = actions
 
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		items, err := listDetections(ctx, tx, `uid = ?`, []any{uid})
@@ -633,16 +757,13 @@ func (s *Server) dispatchDetection(ctx context.Context, rc *responseCtx, uid str
 		}
 
 		cur := items[0]
-		if !cur.dispatchedAt.IsZero() {
+		if len(cur.actions) == 0 {
 			return nil
 		}
 
 		cur.snapshot(rc.now)
 		cur.item.Status.Responses = det.item.Status.Responses
-		cur.actions = det.actions
-		if isDone {
-			cur.dispatchedAt = rc.now
-		}
+		cur.actions = pending
 
 		return s.saveDetection(ctx, tx, cur, nil, "", rc.now)
 	}); err != nil {

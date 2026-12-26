@@ -48,12 +48,15 @@ import {
   SEVERITY_META,
   SeverityBadge,
   SKIP_REASON_META,
+  SkipReason,
   VERDICT_META,
   withKind,
 } from "../common";
 import { MitreTechniques } from "../MitreTechniques";
 import { useDetectionEvents, useEntityRisk } from "../queries";
 import { describeEventLog, getEventLog } from "./eventLog";
+import { getEventGroups, getMatchHours, getPeak } from "./matches";
+import { MatchHours } from "./MatchHours";
 import {
   describeResult,
   getScoreSteps,
@@ -73,7 +76,7 @@ import {
   triageMeta,
 } from "./shared";
 
-const EventsTable = (props: { events: RiskP.Event[] }) => {
+const EventsTable = (props: { item: RiskP.Detection; events: RiskP.Event[] }) => {
   if (props.events.length === 0) {
     return (
       <p className="m-4 rounded-lg border border-dashed border-slate-300 px-3 py-3 text-center text-xs text-slate-500">
@@ -93,105 +96,118 @@ const EventsTable = (props: { events: RiskP.Event[] }) => {
             <th className="px-3 py-2 font-semibold">Source</th>
           </tr>
         </thead>
-        <tbody className="divide-y divide-slate-100">
-          {props.events.map((event, index) => {
-            const known = !!event.createdAt;
-            const outcome = OUTCOME_META[event.outcome];
-            const log = getEventLog(event);
-            return (
-              <tr key={`${event.id}-${index}`} className="align-top">
-                <td className="px-3 py-2">
-                  <span className="flex flex-col gap-0.5">
-                    <span className="font-semibold text-slate-800">
-                      {EVENT_KIND_META[event.kind]?.label ?? "Event"}
-                    </span>
-                    {known ? (
-                      <span className="text-slate-500">
-                        <TimeAgo rfc3339={event.createdAt} />
-                      </span>
-                    ) : (
-                      <span className="text-micro text-slate-400">No longer stored</span>
-                    )}
-                    <span className="flex items-center gap-1 font-mono text-micro text-slate-400">
-                      <span className="max-w-32 truncate">{event.id}</span>
-                      <CopyText value={event.id} hide />
-                    </span>
-                  </span>
-                </td>
-                <td className="px-3 py-2">
-                  {known && (
-                    <span className="flex flex-col items-start gap-1">
-                      {outcome && <Chip tone={outcome.tone}>{outcome.label}</Chip>}
-                      {event.reason && (
-                        <span className="font-mono text-micro text-slate-500">{event.reason}</span>
-                      )}
-                      {event.code !== undefined && (
-                        <span className="text-micro text-slate-500">Code {event.code}</span>
-                      )}
-                    </span>
-                  )}
-                </td>
-                <td className="max-w-72 px-3 py-2">
-                  {known && (
+        {getEventGroups(props.item.status, props.events).map((group, groupIndex) => (
+          <tbody key={groupIndex} className="divide-y divide-slate-100">
+            {group.title && (
+              <tr className="bg-slate-50/70">
+                <th
+                  scope="rowgroup"
+                  colSpan={5}
+                  className="px-3 py-1.5 text-left text-micro font-semibold text-slate-600"
+                >
+                  {group.title}
+                </th>
+              </tr>
+            )}
+            {group.events.map((event, index) => {
+              const known = !!event.createdAt;
+              const outcome = OUTCOME_META[event.outcome];
+              const log = getEventLog(event);
+              return (
+                <tr key={`${event.id}-${index}`} className="align-top">
+                  <td className="px-3 py-2">
                     <span className="flex flex-col gap-0.5">
-                      {event.mode !== 0 && (
-                        <span className="text-micro font-semibold text-slate-500">
-                          {printServiceMode(event.mode)}
-                        </span>
-                      )}
-                      {event.kind === RiskP.Event_Kind.ACCESS && (
-                        <span className="text-micro text-slate-500">
-                          {printServiceCriticality(event.serviceCriticality)} criticality
-                        </span>
-                      )}
-                      {log ? (
-                        <span className="flex flex-col items-start gap-1">
-                          <span className="font-mono text-slate-800 [overflow-wrap:anywhere]">
-                            {describeEventLog(event) || "—"}
-                          </span>
-                          <LogEditor item={log} />
+                      <span className="font-semibold text-slate-800">
+                        {EVENT_KIND_META[event.kind]?.label ?? "Event"}
+                      </span>
+                      {known ? (
+                        <span className="text-slate-500">
+                          <TimeAgo rfc3339={event.createdAt} />
                         </span>
                       ) : (
-                        <span className="text-micro text-slate-400">The log is not available</span>
+                        <span className="text-micro text-slate-400">No longer stored</span>
                       )}
-                      {event.flags.length > 0 && (
-                        <Chips>
-                          {event.flags.map((flag) => (
-                            <Chip key={flag} tone="warning">
-                              {FLAG_META[flag] ?? flag}
-                            </Chip>
-                          ))}
-                        </Chips>
-                      )}
+                      <span className="flex items-center gap-1 font-mono text-micro text-slate-400">
+                        <span className="max-w-32 truncate">{event.id}</span>
+                        <CopyText value={event.id} hide />
+                      </span>
                     </span>
-                  )}
-                </td>
-                <td className="max-w-56 px-3 py-2">
-                  {known && (
-                    <span className="flex flex-col gap-0.5">
-                      <RefLabel itemRef={withKind(event.userRef, "core/v1", "User")} />
-                      <RefLabel itemRef={withKind(event.serviceRef, "core/v1", "Service")} />
-                    </span>
-                  )}
-                </td>
-                <td className="px-3 py-2">
-                  {known && (
-                    <span className="flex flex-col gap-0.5">
-                      <span className="font-mono text-slate-700">{event.sourceIP || "—"}</span>
-                      {event.country && (
-                        <span className="inline-flex items-center gap-1 text-slate-500">
-                          <CountryFlag code={event.country} />
-                          {event.country}
-                          {Number(event.asn) > 0 && ` · AS${event.asn}`}
-                        </span>
-                      )}
-                    </span>
-                  )}
-                </td>
-              </tr>
-            );
-          })}
-        </tbody>
+                  </td>
+                  <td className="px-3 py-2">
+                    {known && (
+                      <span className="flex flex-col items-start gap-1">
+                        {outcome && <Chip tone={outcome.tone}>{outcome.label}</Chip>}
+                        {event.reason && (
+                          <span className="font-mono text-micro text-slate-500">{event.reason}</span>
+                        )}
+                        {event.code !== undefined && (
+                          <span className="text-micro text-slate-500">Code {event.code}</span>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                  <td className="max-w-72 px-3 py-2">
+                    {known && (
+                      <span className="flex flex-col gap-0.5">
+                        {event.mode !== 0 && (
+                          <span className="text-micro font-semibold text-slate-500">
+                            {printServiceMode(event.mode)}
+                          </span>
+                        )}
+                        {event.kind === RiskP.Event_Kind.ACCESS && (
+                          <span className="text-micro text-slate-500">
+                            {printServiceCriticality(event.serviceCriticality)} criticality
+                          </span>
+                        )}
+                        {log ? (
+                          <span className="flex flex-col items-start gap-1">
+                            <span className="font-mono text-slate-800 [overflow-wrap:anywhere]">
+                              {describeEventLog(event) || "—"}
+                            </span>
+                            <LogEditor item={log} />
+                          </span>
+                        ) : (
+                          <span className="text-micro text-slate-400">The log is not available</span>
+                        )}
+                        {event.flags.length > 0 && (
+                          <Chips>
+                            {event.flags.map((flag) => (
+                              <Chip key={flag} tone="warning">
+                                {FLAG_META[flag] ?? flag}
+                              </Chip>
+                            ))}
+                          </Chips>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                  <td className="max-w-56 px-3 py-2">
+                    {known && (
+                      <span className="flex flex-col gap-0.5">
+                        <RefLabel itemRef={withKind(event.userRef, "core/v1", "User")} />
+                        <RefLabel itemRef={withKind(event.serviceRef, "core/v1", "Service")} />
+                      </span>
+                    )}
+                  </td>
+                  <td className="px-3 py-2">
+                    {known && (
+                      <span className="flex flex-col gap-0.5">
+                        <span className="font-mono text-slate-700">{event.sourceIP || "—"}</span>
+                        {event.country && (
+                          <span className="inline-flex items-center gap-1 text-slate-500">
+                            <CountryFlag code={event.country} />
+                            {event.country}
+                            {Number(event.asn) > 0 && ` · AS${event.asn}`}
+                          </span>
+                        )}
+                      </span>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        ))}
       </table>
     </div>
   );
@@ -209,7 +225,7 @@ const DetectionEvents = (props: { item: RiskP.Detection }) => {
   if (!query.data) {
     return <div className="m-4 h-24 animate-pulse rounded-lg bg-slate-100" />;
   }
-  return <EventsTable events={query.data.items} />;
+  return <EventsTable item={props.item} events={query.data.items} />;
 };
 
 const ResponsesTable = (props: { item: RiskP.Detection }) => {
@@ -244,19 +260,24 @@ const ResponsesTable = (props: { item: RiskP.Detection }) => {
                 />
               </td>
               <td className="px-3 py-2">
-                {response.skipReason ? (
-                  <Chip tone="warning">
-                    Skipped: {SKIP_REASON_META[response.skipReason] ?? "Unknown"}
-                  </Chip>
-                ) : (
-                  <Chips>
-                    {response.responseActionRefs.map((ref) => (
-                      <span key={ref.name}>
-                        {refValue(withKind(ref, "risk/v1", "ResponseAction"))}
-                      </span>
-                    ))}
-                  </Chips>
-                )}
+                <Chips>
+                  {!!response.skipReason && (
+                    <Chip
+                      tone={
+                        response.skipReason === SkipReason.ALREADY_RESPONDED
+                          ? "info"
+                          : "warning"
+                      }
+                    >
+                      Skipped: {SKIP_REASON_META[response.skipReason] ?? "Unknown"}
+                    </Chip>
+                  )}
+                  {response.responseActionRefs.map((ref) => (
+                    <span key={ref.name}>
+                      {refValue(withKind(ref, "risk/v1", "ResponseAction"))}
+                    </span>
+                  ))}
+                </Chips>
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-slate-600">
                 <TimeAgo rfc3339={response.createdAt} />
@@ -565,6 +586,7 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
   const entityRisk = useEntityRisk(riskOf);
   const responses = status?.responses ?? [];
   const isActive = status?.state === DetectionState.ACTIVE;
+  const matchHours = getMatchHours(status);
 
   return {
     header: <DetectionHero item={item} />,
@@ -614,7 +636,18 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
       {
         label: "Matches",
         group: "What happened",
+        hint:
+          matchHours.length > 1
+            ? `At most ${getPeak(matchHours).toLocaleString()} in an hour`
+            : undefined,
         value: status?.matchCount ? status.matchCount.toLocaleString() : undefined,
+      },
+      {
+        label: "Matches per hour",
+        group: "What happened",
+        span: "full",
+        value:
+          matchHours.length > 1 ? <MatchHours hours={matchHours} /> : undefined,
       },
       {
         label: "MITRE ATT&CK",

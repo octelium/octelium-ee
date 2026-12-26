@@ -30,15 +30,18 @@ import (
 
 const (
 	maxDetectionEvents     = 20
+	maxFirstEvents         = 10
 	maxDetectionValues     = 20
 	maxDetectionNamePrefix = 27
 	detectionNameRandom    = 12
 	maxRuleDetections      = 500
 	ruleDetectionsPeriod   = time.Hour
 	detectionEventsBatch   = 100
+	maxEventIDs            = 2000
 	detectionSaveBatch     = 50
 	maxPreviewDetections   = 100000
 	manualDetectionPrefix  = "manual"
+	matchBucketInterval    = time.Hour
 )
 
 const (
@@ -53,24 +56,27 @@ const (
 )
 
 type detection struct {
-	item          *riskv1.Detection
-	revision      string
-	groupKey      string
-	anchorAt      time.Time
-	duration      time.Duration
-	decayInterval time.Duration
-	isRetracted   bool
-	respondedAt   time.Time
-	dispatchedAt  time.Time
-	actions       []*riskv1.ResponseAction
-	events        []*riskv1.Event
+	item             *riskv1.Detection
+	revision         string
+	groupKey         string
+	anchorAt         time.Time
+	duration         time.Duration
+	decayInterval    time.Duration
+	isRetracted      bool
+	respondedMatchAt time.Time
+	actions          []*riskv1.ResponseAction
+	firstEvents      []*riskv1.Event
+	events           []*riskv1.Event
 
-	oldItem   *riskv1.Detection
-	rangeEnd  time.Time
-	lastMatch *match
-	eventIDs  []string
-	isNew     bool
-	isRebuilt bool
+	oldItem     *riskv1.Detection
+	rangeEnd    time.Time
+	firstMatch  *match
+	lastMatch   *match
+	eventIDs    []string
+	isNew       bool
+	isRebuilt   bool
+	rebuildFrom time.Time
+	keptBuckets int
 }
 
 func (d *detection) isManual() bool {
@@ -198,6 +204,14 @@ func getEntityRef(status *riskv1.Detection_Status, kind riskv1.EntityRisk_Kind) 
 	}
 }
 
+func getTargetRef(status *riskv1.Detection_Status, spec *riskv1.DetectionRule_Spec) *metav1.ObjectReference {
+	if riskutils.GetMode(spec) == riskv1.DetectionRule_Spec_TEST {
+		return nil
+	}
+
+	return getEntityRef(status, spec.GetRisk().GetTarget())
+}
+
 func getGroupColumn(status *riskv1.Detection_Status, field riskv1.Event_Field) (string, string) {
 	for _, item := range status.GroupBy {
 		if item.Field != field {
@@ -219,15 +233,15 @@ const detectionCols = `uid, name, resource_version, last_resource_version, actor
 	anchor_at, first_match_at, last_match_at, match_count, active_at, expires_at, decay_interval_us,
 	merge_expires_at, evidence, retired_reason, retired_at,
 	triage_status, triage_verdict, triage_assignee_uid, triage_assignee_name, triage_reason,
-	triage_user_uid, triage_user_name, triage_updated_at, triaged_at, closed_at, responded_at, dispatched_at,
-	responses, actions, body, events`
+	triage_user_uid, triage_user_name, triage_updated_at, triaged_at, closed_at, responded_match_at,
+	responses, actions, body, first_events, events`
 
 var detectionUpdateCols = []string{
 	"resource_version", "last_resource_version", "actor_ref", "actor_operation", "updated_at",
 	"first_match_at", "last_match_at", "match_count", "active_at", "expires_at", "evidence",
 	"retired_reason", "retired_at", "triage_status", "triage_verdict", "triage_assignee_uid",
 	"triage_assignee_name", "triage_reason", "triage_user_uid", "triage_user_name", "triage_updated_at",
-	"triaged_at", "closed_at", "responded_at", "dispatched_at", "responses", "actions", "body", "events",
+	"triaged_at", "closed_at", "responded_match_at", "responses", "actions", "body", "first_events", "events",
 }
 
 var detectionUpsert = func() string {
@@ -257,7 +271,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	triage := &riskv1.Detection_Status_Triage{}
 
 	var createdAt, anchorAt, firstMatchAt, lastMatchAt, expiresAt, mergeExpiresAt time.Time
-	var updatedAt, activeAt, retiredAt, triageUpdatedAt, triagedAt, closedAt, respondedAt, dispatchedAt sql.NullTime
+	var updatedAt, activeAt, retiredAt, triageUpdatedAt, triagedAt, closedAt, respondedMatchAt sql.NullTime
 	var lastVersion, actorRef, actorOperation sql.NullString
 	var ruleUID, ruleName, ruleVersion, revision, groupKey sql.NullString
 	var userUID, userName, sessionUID, sessionName, serviceUID, serviceName, sourceIP sql.NullString
@@ -267,7 +281,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	var decayIntervalUs sql.NullInt64
 	var matchCount uint32
 	var mitreTechniques any
-	var responses, actions, body, events []byte
+	var responses, actions, body, firstEvents, events []byte
 
 	all := []any{
 		&md.Uid, &md.Name, &md.ResourceVersion, &lastVersion, &actorRef, &actorOperation,
@@ -277,8 +291,8 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		&anchorAt, &firstMatchAt, &lastMatchAt, &matchCount, &activeAt, &expiresAt, &decayIntervalUs,
 		&mergeExpiresAt, &evidence, &retiredReason, &retiredAt,
 		&triageStatus, &triageVerdict, &assigneeUID, &assigneeName, &triageReason,
-		&triageUserUID, &triageUserName, &triageUpdatedAt, &triagedAt, &closedAt, &respondedAt, &dispatchedAt,
-		&responses, &actions, &body, &events,
+		&triageUserUID, &triageUserName, &triageUpdatedAt, &triagedAt, &closedAt, &respondedMatchAt,
+		&responses, &actions, &body, &firstEvents, &events,
 	}
 	all = append(all, dests...)
 
@@ -306,15 +320,15 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		ret.actions = res.Items
 	}
 
-	if len(events) > 0 {
-		res := &riskv1.EventList{}
-		if err := pbutils.Unmarshal(events, res); err != nil {
-			return nil, err
-		}
-		ret.events = res.Items
-		for _, ev := range ret.events {
-			ret.eventIDs = append(ret.eventIDs, ev.Id)
-		}
+	var err error
+	if ret.firstEvents, err = unmarshalEvents(firstEvents); err != nil {
+		return nil, err
+	}
+	if ret.events, err = unmarshalEvents(events); err != nil {
+		return nil, err
+	}
+	for _, ev := range ret.events {
+		ret.eventIDs = append(ret.eventIDs, ev.Id)
 	}
 
 	md.CreatedAt = pbutils.Timestamp(createdAt)
@@ -372,8 +386,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	ret.duration = expiresAt.Sub(lastMatchAt)
 	ret.decayInterval = time.Duration(decayIntervalUs.Int64) * time.Microsecond
 	ret.isRetracted = evidence == evidenceRetracted
-	ret.respondedAt = respondedAt.Time
-	ret.dispatchedAt = dispatchedAt.Time
+	ret.respondedMatchAt = respondedMatchAt.Time
 
 	ret.item = &riskv1.Detection{
 		ApiVersion: uriskv1.APIVersion,
@@ -384,6 +397,27 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	}
 
 	return ret, nil
+}
+
+func unmarshalEvents(arg []byte) ([]*riskv1.Event, error) {
+	if len(arg) == 0 {
+		return nil, nil
+	}
+
+	ret := &riskv1.EventList{}
+	if err := pbutils.Unmarshal(arg, ret); err != nil {
+		return nil, err
+	}
+
+	return ret.Items, nil
+}
+
+func marshalEvents(events []*riskv1.Event) (any, error) {
+	if len(events) == 0 {
+		return nil, nil
+	}
+
+	return pbutils.Marshal(&riskv1.EventList{Items: events})
 }
 
 func listDetections(ctx context.Context, q queryer, cond string, args []any) ([]*detection, error) {
@@ -454,14 +488,15 @@ func (d *detection) values() ([]any, error) {
 	md, status := d.item.Metadata, d.item.Status
 
 	body, err := pbutils.Marshal(&riskv1.Detection_Status{
-		GroupBy: status.GroupBy,
-		Type:    status.Type,
+		GroupBy:      status.GroupBy,
+		MatchBuckets: status.MatchBuckets,
+		Type:         status.Type,
 	})
 	if err != nil {
 		return nil, err
 	}
 
-	var responses, actions, events any
+	var responses, actions any
 	if len(status.Responses) > 0 {
 		if responses, err = pbutils.Marshal(&riskv1.Detection_Status{Responses: status.Responses}); err != nil {
 			return nil, err
@@ -472,10 +507,13 @@ func (d *detection) values() ([]any, error) {
 			return nil, err
 		}
 	}
-	if len(d.events) > 0 {
-		if events, err = pbutils.Marshal(&riskv1.EventList{Items: d.events}); err != nil {
-			return nil, err
-		}
+	firstEvents, err := marshalEvents(d.firstEvents)
+	if err != nil {
+		return nil, err
+	}
+	events, err := marshalEvents(d.events)
+	if err != nil {
+		return nil, err
 	}
 
 	var actorRef any
@@ -535,8 +573,8 @@ func (d *detection) values() ([]any, error) {
 		int32(triage.Status), triageVerdict,
 		nullStr(triage.AssigneeRef.GetUid()), nullStr(triage.AssigneeRef.GetName()), nullStr(triage.Reason),
 		nullStr(triage.UserRef.GetUid()), nullStr(triage.UserRef.GetName()), getTimeValue(triage.UpdatedAt),
-		getTimeValue(status.TriagedAt), getTimeValue(status.ClosedAt), nullZeroTime(d.respondedAt), nullZeroTime(d.dispatchedAt),
-		responses, actions, body, events,
+		getTimeValue(status.TriagedAt), getTimeValue(status.ClosedAt), nullZeroTime(d.respondedMatchAt),
+		responses, actions, body, firstEvents, events,
 	}, nil
 }
 
@@ -546,6 +584,21 @@ func addMatchCount(count uint32) uint32 {
 	}
 
 	return count + 1
+}
+
+func addMatch(status *riskv1.Detection_Status, m *match) {
+	status.MatchCount = addMatchCount(status.MatchCount)
+
+	startAt := m.at.UTC().Truncate(matchBucketInterval)
+	if n := len(status.MatchBuckets); n > 0 && status.MatchBuckets[n-1].StartAt.AsTime().Equal(startAt) {
+		status.MatchBuckets[n-1].Count = addMatchCount(status.MatchBuckets[n-1].Count)
+		return
+	}
+
+	status.MatchBuckets = append(status.MatchBuckets, &riskv1.Detection_Status_MatchBucket{
+		StartAt: pbutils.Timestamp(startAt),
+		Count:   1,
+	})
 }
 
 type savedDetection struct {

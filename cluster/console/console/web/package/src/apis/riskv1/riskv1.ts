@@ -518,13 +518,14 @@ export interface DetectionRule_Spec {
     /**
      * MergePeriod is how long, starting from the first match of a Detection,
      * the next matches of the same group are added to the Detection instead
-     * of creating another one. A match is only added to the most recent
-     * Detection of its group, and only if, at the time of the match, the
-     * Detection has the current Mode of the DetectionRule, has not expired, has
-     * never been CLOSED and is not RETRACTED or RETIRED. It defaults to 1 hour,
-     * or to the window of a Threshold or a Sequence if it is longer. It cannot
-     * be shorter than 1 minute or than that window, and it cannot be longer
-     * than 24 hours.
+     * of creating another one, so that an ongoing problem is a single
+     * Detection. A match is only added to the most recent Detection of its
+     * group, and only if, at the time of the match, the Detection has not
+     * expired, has never been CLOSED, is not RETRACTED or RETIRED and has the
+     * current Mode, Severity, Confidence and Risk of the DetectionRule. It
+     * defaults to 24 hours. It cannot be shorter than 1 minute or than the
+     * window of a Threshold or a Sequence, and it cannot be longer than 24
+     * hours.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.Duration mergePeriod = 7
      */
@@ -1162,7 +1163,9 @@ export interface DetectionRule_Status {
      * enabled and whenever its Condition or its type changes. The Detections
      * of a previous revision that have not expired yet are RETIRED. The
      * changes of the other fields of the specification do not change the
-     * revision and only apply to the Detections that are created afterwards.
+     * revision and only apply to the Detections that are created afterwards. If
+     * the Mode, the Severity, the Confidence or the Risk changes, the next
+     * match of every group creates another Detection.
      *
      * @generated from protobuf field: string revision = 1
      */
@@ -1606,9 +1609,16 @@ export interface Detection_Status {
      */
     matchCount: number;
     /**
+     * MatchBuckets is the MatchCount for every hour that has at least one
+     * match, earliest first. It is unset for the manual Detections.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.MatchBucket matchBuckets = 18
+     */
+    matchBuckets: Detection_Status_MatchBucket[];
+    /**
      * ActiveAt is the time at which the Detection first became ACTIVE.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp activeAt = 18
+     * @generated from protobuf field: google.protobuf.Timestamp activeAt = 19
      */
     activeAt?: Timestamp;
     /**
@@ -1616,41 +1626,42 @@ export interface Detection_Status {
      * matched again. It is the Duration of the DetectionRule after
      * LastMatchAt. It is unset while the Detection is confirmed.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 19
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 20
      */
     expiresAt?: Timestamp;
     /**
      * MergeExpiresAt is the time from which the matches of the group are no
-     * longer added to the Detection. It is the MergePeriod of the
-     * DetectionRule after the first match, and it never changes.
+     * longer added to the Detection and create another one. It is the
+     * MergePeriod of the DetectionRule after the first match, and it never
+     * changes.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp mergeExpiresAt = 20
+     * @generated from protobuf field: google.protobuf.Timestamp mergeExpiresAt = 21
      */
     mergeExpiresAt?: Timestamp;
     /**
      * IsPartial is true if all the matches of the Detection are less certain
      * because of some missing logs.
      *
-     * @generated from protobuf field: bool isPartial = 21
+     * @generated from protobuf field: bool isPartial = 22
      */
     isPartial: boolean;
     /**
      * Triage is the investigation of the Detection by the Users.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Triage triage = 22
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Triage triage = 23
      */
     triage?: Detection_Status_Triage;
     /**
      * Retirement is why the Detection was retired, if it was.
      *
-     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Retirement retirement = 23
+     * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Retirement retirement = 24
      */
     retirement?: Detection_Status_Retirement;
     /**
      * Responses is the list of the responses of the ResponsePolicies to the
      * Detection, in the order in which they were made.
      *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Response responses = 24
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Response responses = 25
      */
     responses: Detection_Status_Response[];
     /**
@@ -1659,7 +1670,7 @@ export interface Detection_Status {
      * group still create another Detection and the ResponsePolicies still
      * never respond to it.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp closedAt = 25
+     * @generated from protobuf field: google.protobuf.Timestamp closedAt = 26
      */
     closedAt?: Timestamp;
     /**
@@ -1667,7 +1678,7 @@ export interface Detection_Status {
      * OPEN. It is kept if the triage is set back to OPEN. It is the creation
      * time of the manual Detections.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp triagedAt = 26
+     * @generated from protobuf field: google.protobuf.Timestamp triagedAt = 27
      */
     triagedAt?: Timestamp;
     /**
@@ -1678,7 +1689,7 @@ export interface Detection_Status {
         /**
          * Threshold is the result of a Threshold DetectionRule.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Threshold threshold = 27
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Threshold threshold = 28
          */
         threshold: Detection_Status_Threshold;
     } | {
@@ -1686,7 +1697,7 @@ export interface Detection_Status {
         /**
          * NewValue is the result of a NewValue DetectionRule.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.NewValue newValue = 28
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.NewValue newValue = 29
          */
         newValue: Detection_Status_NewValue;
     } | {
@@ -1694,7 +1705,7 @@ export interface Detection_Status {
         /**
          * Sequence is the result of a Sequence DetectionRule.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Sequence sequence = 29
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Sequence sequence = 30
          */
         sequence: Detection_Status_Sequence;
     } | {
@@ -1702,7 +1713,7 @@ export interface Detection_Status {
         /**
          * ImpossibleTravel is the result of an ImpossibleTravel DetectionRule.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 30
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 31
          */
         impossibleTravel: Detection_Status_ImpossibleTravel;
     } | {
@@ -1710,7 +1721,7 @@ export interface Detection_Status {
         /**
          * Manual is a Detection that a User created.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Manual manual = 31
+         * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Manual manual = 32
          */
         manual: Detection_Status_Manual;
     } | {
@@ -2108,8 +2119,28 @@ export enum Detection_Status_Retirement_Reason {
     DELETED = 3
 }
 /**
- * Response is how a ResponsePolicy responded to the Detection. Every
- * ResponsePolicy responds at most once to a Detection.
+ * MatchBucket is the number of the matches within an hour
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.MatchBucket
+ */
+export interface Detection_Status_MatchBucket {
+    /**
+     * StartAt is the start of the UTC hour.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp startAt = 1
+     */
+    startAt?: Timestamp;
+    /**
+     * Count is the number of the matches.
+     *
+     * @generated from protobuf field: uint32 count = 2
+     */
+    count: number;
+}
+/**
+ * Response is how a ResponsePolicy responded to the Detection. A
+ * ResponsePolicy can respond again to a Detection that is matched again
+ * once its previous response is over.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.Detection.Status.Response
  */
@@ -2125,7 +2156,8 @@ export interface Detection_Status_Response {
      * ResponseActionRefs is the list of the references of the
      * ResponseActions, one for each effect of the ResponsePolicy. They are
      * recorded before the ResponseActions are created and their uid is only
-     * set once they are created.
+     * set once they are created. If the SkipReason is ALREADY_RESPONDED, they
+     * are the ResponseActions that were already pending or in effect.
      *
      * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference responseActionRefs = 2
      */
@@ -2144,7 +2176,8 @@ export interface Detection_Status_Response {
     createdAt?: Timestamp;
 }
 /**
- * SkipReason is why a ResponsePolicy did not create any ResponseAction
+ * SkipReason is why a ResponsePolicy did not create any ResponseAction.
+ * The ResponsePolicy can still respond at the next match.
  *
  * @generated from protobuf enum octelium.api.main.risk.v1.Detection.Status.Response.SkipReason
  */
@@ -2171,8 +2204,8 @@ export enum Detection_Status_Response_SkipReason {
     NO_TARGET = 2,
     /**
      * DISABLED means that the ResponsePolicies were disabled in the
-     * ClusterConfig when the Detection became ACTIVE or before its
-     * ResponseActions were created.
+     * ClusterConfig when the Detection became ACTIVE or was matched, or
+     * before its ResponseActions were created.
      *
      * @generated from protobuf enum value: DISABLED = 3;
      */
@@ -2183,7 +2216,16 @@ export enum Detection_Status_Response_SkipReason {
      *
      * @generated from protobuf enum value: RATE_LIMITED = 4;
      */
-    RATE_LIMITED = 4
+    RATE_LIMITED = 4,
+    /**
+     * ALREADY_RESPONDED means that a ResponseAction that the
+     * ResponsePolicy had already created, usually for another Detection,
+     * was still pending or in effect for the same User or Session. That
+     * ResponseAction is considered to respond to this Detection too.
+     *
+     * @generated from protobuf enum value: ALREADY_RESPONDED = 5;
+     */
+    ALREADY_RESPONDED = 5
 }
 /**
  * State is the current state of a Detection. A confirmed Detection (i.e. a
@@ -2376,14 +2418,15 @@ export interface ListDetectionOptions {
      */
     assigneeRef?: ObjectReference;
     /**
-     * From filters the Detections that were first matched at or after this
-     * time.
+     * From filters the Detections that were last matched at or after this time.
      *
      * @generated from protobuf field: google.protobuf.Timestamp from = 15
      */
     from?: Timestamp;
     /**
      * To filters the Detections that were first matched before this time.
+     * Together with From, the Detections that were ongoing at any time within
+     * the time range are listed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp to = 16
      */
@@ -2391,8 +2434,10 @@ export interface ListDetectionOptions {
 }
 /**
  * ListDetectionEventOptions is the list options of the ListDetectionEvent
- * method. The Events are those of the last match of the Detection, or of all
- * its matches for a NewValue DetectionRule. At most 20 Events are listed.
+ * method. The Events are those of the first match of the Detection, at most 10,
+ * and those of its last match, at most 20, or those of its first 20 matches for
+ * a NewValue DetectionRule. The Events that are not created after the
+ * FirstMatchAt of the Detection belong to its first match.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ListDetectionEventOptions
  */
@@ -2737,12 +2782,20 @@ export interface ListEntityRiskOptions {
 }
 /**
  * ResponsePolicy creates ResponseActions whenever an ALERT Detection that
- * matches its Condition becomes ACTIVE. It responds at most once to every
- * Detection, and only to the Detections that become ACTIVE after the
- * ResponsePolicy was created or last updated and after the ResponsePolicies were
- * last enabled in the ClusterConfig. A Detection that could not be responded to
- * within 1 hour of becoming ACTIVE (e.g. while the Cluster was unavailable) is
- * never responded to.
+ * matches its Condition becomes ACTIVE, and again while the Detection continues
+ * to be matched. At every match of an ACTIVE Detection, the ResponsePolicy
+ * looks at its last response to the Detection. It responds again if all the
+ * ResponseActions are COMPLETED or SIMULATED and at least 1 hour has passed
+ * since they were created or, if later, started to be applied. It also responds
+ * again if they were CANCELLED or if the ResponsePolicy was updated since then.
+ * Unless it is updated, it never responds again to the Detection if one of them
+ * is REJECTED, EXPIRED, REVERTED or FAILED. No ResponseAction is created while
+ * another one of the same ResponsePolicy with the same effect is pending or in
+ * effect for the same User or Session, including for another Detection.
+ * A ResponsePolicy only responds to what happens after it was created or last
+ * updated and after the ResponsePolicies were last enabled in the
+ * ClusterConfig. A match that could not be responded to within 1 hour (e.g.
+ * while the Cluster was unavailable) is never responded to.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy
  */
@@ -2835,9 +2888,9 @@ export interface ResponsePolicy_Spec {
 }
 /**
  * Condition matches the Detections that the ResponsePolicy responds to.
- * It is evaluated only once for a Detection, when the Detection becomes
- * ACTIVE. The manual Detections and the Detections whose Mode is not ALERT
- * never match.
+ * It is evaluated when a Detection becomes ACTIVE and whenever it is
+ * matched again (e.g. a Match can require a minimum MatchCount). The manual
+ * Detections and the Detections whose Mode is not ALERT never match.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.ResponsePolicy.Spec.Condition
  */
@@ -3789,7 +3842,7 @@ export interface GetStatusResponse_ResponsePolicyState {
 }
 /**
  * ResponseState is the state of the evaluation of the ResponsePolicies for
- * the Detections that become ACTIVE
+ * the Detections that become ACTIVE or that are matched again
  *
  * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.ResponseState
  */
@@ -3802,14 +3855,14 @@ export interface GetStatusResponse_ResponseState {
     lastRunAt?: Timestamp;
     /**
      * PendingCount is the number of the ACTIVE Detections for which the
-     * ResponsePolicies have not been evaluated yet.
+     * ResponsePolicies have not been evaluated since their last match.
      *
      * @generated from protobuf field: uint32 pendingCount = 2
      */
     pendingCount: number;
     /**
-     * OldestPendingAt is the time at which the oldest of these Detections
-     * became ACTIVE.
+     * OldestPendingAt is the earliest time at which one of these Detections
+     * became ACTIVE or, if later, was last matched.
      *
      * @generated from protobuf field: google.protobuf.Timestamp oldestPendingAt = 3
      */
@@ -3907,8 +3960,8 @@ export interface ClusterConfig_Spec_Publication {
 export interface ClusterConfig_Spec_Response {
     /**
      * IsDisabled stops all the ResponsePolicies from creating
-     * ResponseActions. Once it is unset, the ResponsePolicies still never
-     * respond to the Detections that became ACTIVE before. The
+     * ResponseActions. Once it is unset, the ResponsePolicies only respond to
+     * the Detections that become ACTIVE or are matched afterwards. The
      * ResponseActions that they have already created cannot be approved and
      * they are CANCELLED instead of being applied, even after it is unset.
      * The ResponseActions whose effect has already made a change and the
@@ -3941,10 +3994,10 @@ export interface ClusterConfig_Spec_Response {
 export interface ClusterConfig_Status {
     /**
      * ResponseEnabledAt is the time at which the ResponsePolicies were last
-     * enabled, if they were ever disabled. The ResponsePolicies never respond
-     * to the Detections that became ACTIVE before it, and the ResponseActions
-     * of the ResponsePolicies that were created before it are CANCELLED
-     * instead of being applied.
+     * enabled, if they were ever disabled. The ResponsePolicies only respond to
+     * the Detections that become ACTIVE or are matched after it, and the
+     * ResponseActions of the ResponsePolicies that were created before it are
+     * CANCELLED instead of being applied.
      *
      * @generated from protobuf field: google.protobuf.Timestamp responseEnabledAt = 1
      */
@@ -6086,20 +6139,21 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
             { no: 15, name: "firstMatchAt", kind: "message", T: () => Timestamp },
             { no: 16, name: "lastMatchAt", kind: "message", T: () => Timestamp },
             { no: 17, name: "matchCount", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
-            { no: 18, name: "activeAt", kind: "message", T: () => Timestamp },
-            { no: 19, name: "expiresAt", kind: "message", T: () => Timestamp },
-            { no: 20, name: "mergeExpiresAt", kind: "message", T: () => Timestamp },
-            { no: 21, name: "isPartial", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 22, name: "triage", kind: "message", T: () => Detection_Status_Triage },
-            { no: 23, name: "retirement", kind: "message", T: () => Detection_Status_Retirement },
-            { no: 24, name: "responses", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_Response },
-            { no: 25, name: "closedAt", kind: "message", T: () => Timestamp },
-            { no: 26, name: "triagedAt", kind: "message", T: () => Timestamp },
-            { no: 27, name: "threshold", kind: "message", oneof: "type", T: () => Detection_Status_Threshold },
-            { no: 28, name: "newValue", kind: "message", oneof: "type", T: () => Detection_Status_NewValue },
-            { no: 29, name: "sequence", kind: "message", oneof: "type", T: () => Detection_Status_Sequence },
-            { no: 30, name: "impossibleTravel", kind: "message", oneof: "type", T: () => Detection_Status_ImpossibleTravel },
-            { no: 31, name: "manual", kind: "message", oneof: "type", T: () => Detection_Status_Manual }
+            { no: 18, name: "matchBuckets", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_MatchBucket },
+            { no: 19, name: "activeAt", kind: "message", T: () => Timestamp },
+            { no: 20, name: "expiresAt", kind: "message", T: () => Timestamp },
+            { no: 21, name: "mergeExpiresAt", kind: "message", T: () => Timestamp },
+            { no: 22, name: "isPartial", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 23, name: "triage", kind: "message", T: () => Detection_Status_Triage },
+            { no: 24, name: "retirement", kind: "message", T: () => Detection_Status_Retirement },
+            { no: 25, name: "responses", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => Detection_Status_Response },
+            { no: 26, name: "closedAt", kind: "message", T: () => Timestamp },
+            { no: 27, name: "triagedAt", kind: "message", T: () => Timestamp },
+            { no: 28, name: "threshold", kind: "message", oneof: "type", T: () => Detection_Status_Threshold },
+            { no: 29, name: "newValue", kind: "message", oneof: "type", T: () => Detection_Status_NewValue },
+            { no: 30, name: "sequence", kind: "message", oneof: "type", T: () => Detection_Status_Sequence },
+            { no: 31, name: "impossibleTravel", kind: "message", oneof: "type", T: () => Detection_Status_ImpossibleTravel },
+            { no: 32, name: "manual", kind: "message", oneof: "type", T: () => Detection_Status_Manual }
         ]);
     }
     create(value?: PartialMessage<Detection_Status>): Detection_Status {
@@ -6114,6 +6168,7 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
         message.level = 0;
         message.groupBy = [];
         message.matchCount = 0;
+        message.matchBuckets = [];
         message.isPartial = false;
         message.responses = [];
         message.type = { oneofKind: undefined };
@@ -6177,58 +6232,61 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
                 case /* uint32 matchCount */ 17:
                     message.matchCount = reader.uint32();
                     break;
-                case /* google.protobuf.Timestamp activeAt */ 18:
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.MatchBucket matchBuckets */ 18:
+                    message.matchBuckets.push(Detection_Status_MatchBucket.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* google.protobuf.Timestamp activeAt */ 19:
                     message.activeAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.activeAt);
                     break;
-                case /* google.protobuf.Timestamp expiresAt */ 19:
+                case /* google.protobuf.Timestamp expiresAt */ 20:
                     message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
                     break;
-                case /* google.protobuf.Timestamp mergeExpiresAt */ 20:
+                case /* google.protobuf.Timestamp mergeExpiresAt */ 21:
                     message.mergeExpiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.mergeExpiresAt);
                     break;
-                case /* bool isPartial */ 21:
+                case /* bool isPartial */ 22:
                     message.isPartial = reader.bool();
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.Triage triage */ 22:
+                case /* octelium.api.main.risk.v1.Detection.Status.Triage triage */ 23:
                     message.triage = Detection_Status_Triage.internalBinaryRead(reader, reader.uint32(), options, message.triage);
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.Retirement retirement */ 23:
+                case /* octelium.api.main.risk.v1.Detection.Status.Retirement retirement */ 24:
                     message.retirement = Detection_Status_Retirement.internalBinaryRead(reader, reader.uint32(), options, message.retirement);
                     break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Status.Response responses */ 24:
+                case /* repeated octelium.api.main.risk.v1.Detection.Status.Response responses */ 25:
                     message.responses.push(Detection_Status_Response.internalBinaryRead(reader, reader.uint32(), options));
                     break;
-                case /* google.protobuf.Timestamp closedAt */ 25:
+                case /* google.protobuf.Timestamp closedAt */ 26:
                     message.closedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.closedAt);
                     break;
-                case /* google.protobuf.Timestamp triagedAt */ 26:
+                case /* google.protobuf.Timestamp triagedAt */ 27:
                     message.triagedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.triagedAt);
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.Threshold threshold */ 27:
+                case /* octelium.api.main.risk.v1.Detection.Status.Threshold threshold */ 28:
                     message.type = {
                         oneofKind: "threshold",
                         threshold: Detection_Status_Threshold.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).threshold)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.NewValue newValue */ 28:
+                case /* octelium.api.main.risk.v1.Detection.Status.NewValue newValue */ 29:
                     message.type = {
                         oneofKind: "newValue",
                         newValue: Detection_Status_NewValue.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).newValue)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.Sequence sequence */ 29:
+                case /* octelium.api.main.risk.v1.Detection.Status.Sequence sequence */ 30:
                     message.type = {
                         oneofKind: "sequence",
                         sequence: Detection_Status_Sequence.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).sequence)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel */ 30:
+                case /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel */ 31:
                     message.type = {
                         oneofKind: "impossibleTravel",
                         impossibleTravel: Detection_Status_ImpossibleTravel.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).impossibleTravel)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.Detection.Status.Manual manual */ 31:
+                case /* octelium.api.main.risk.v1.Detection.Status.Manual manual */ 32:
                     message.type = {
                         oneofKind: "manual",
                         manual: Detection_Status_Manual.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).manual)
@@ -6297,48 +6355,51 @@ class Detection_Status$Type extends MessageType<Detection_Status> {
         /* uint32 matchCount = 17; */
         if (message.matchCount !== 0)
             writer.tag(17, WireType.Varint).uint32(message.matchCount);
-        /* google.protobuf.Timestamp activeAt = 18; */
+        /* repeated octelium.api.main.risk.v1.Detection.Status.MatchBucket matchBuckets = 18; */
+        for (let i = 0; i < message.matchBuckets.length; i++)
+            Detection_Status_MatchBucket.internalBinaryWrite(message.matchBuckets[i], writer.tag(18, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp activeAt = 19; */
         if (message.activeAt)
-            Timestamp.internalBinaryWrite(message.activeAt, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp expiresAt = 19; */
+            Timestamp.internalBinaryWrite(message.activeAt, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp expiresAt = 20; */
         if (message.expiresAt)
-            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp mergeExpiresAt = 20; */
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(20, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp mergeExpiresAt = 21; */
         if (message.mergeExpiresAt)
-            Timestamp.internalBinaryWrite(message.mergeExpiresAt, writer.tag(20, WireType.LengthDelimited).fork(), options).join();
-        /* bool isPartial = 21; */
+            Timestamp.internalBinaryWrite(message.mergeExpiresAt, writer.tag(21, WireType.LengthDelimited).fork(), options).join();
+        /* bool isPartial = 22; */
         if (message.isPartial !== false)
-            writer.tag(21, WireType.Varint).bool(message.isPartial);
-        /* octelium.api.main.risk.v1.Detection.Status.Triage triage = 22; */
+            writer.tag(22, WireType.Varint).bool(message.isPartial);
+        /* octelium.api.main.risk.v1.Detection.Status.Triage triage = 23; */
         if (message.triage)
-            Detection_Status_Triage.internalBinaryWrite(message.triage, writer.tag(22, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Status.Retirement retirement = 23; */
+            Detection_Status_Triage.internalBinaryWrite(message.triage, writer.tag(23, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Retirement retirement = 24; */
         if (message.retirement)
-            Detection_Status_Retirement.internalBinaryWrite(message.retirement, writer.tag(23, WireType.LengthDelimited).fork(), options).join();
-        /* repeated octelium.api.main.risk.v1.Detection.Status.Response responses = 24; */
+            Detection_Status_Retirement.internalBinaryWrite(message.retirement, writer.tag(24, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.Detection.Status.Response responses = 25; */
         for (let i = 0; i < message.responses.length; i++)
-            Detection_Status_Response.internalBinaryWrite(message.responses[i], writer.tag(24, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp closedAt = 25; */
+            Detection_Status_Response.internalBinaryWrite(message.responses[i], writer.tag(25, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp closedAt = 26; */
         if (message.closedAt)
-            Timestamp.internalBinaryWrite(message.closedAt, writer.tag(25, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp triagedAt = 26; */
+            Timestamp.internalBinaryWrite(message.closedAt, writer.tag(26, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp triagedAt = 27; */
         if (message.triagedAt)
-            Timestamp.internalBinaryWrite(message.triagedAt, writer.tag(26, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Status.Threshold threshold = 27; */
+            Timestamp.internalBinaryWrite(message.triagedAt, writer.tag(27, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Threshold threshold = 28; */
         if (message.type.oneofKind === "threshold")
-            Detection_Status_Threshold.internalBinaryWrite(message.type.threshold, writer.tag(27, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Status.NewValue newValue = 28; */
+            Detection_Status_Threshold.internalBinaryWrite(message.type.threshold, writer.tag(28, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.NewValue newValue = 29; */
         if (message.type.oneofKind === "newValue")
-            Detection_Status_NewValue.internalBinaryWrite(message.type.newValue, writer.tag(28, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Status.Sequence sequence = 29; */
+            Detection_Status_NewValue.internalBinaryWrite(message.type.newValue, writer.tag(29, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Sequence sequence = 30; */
         if (message.type.oneofKind === "sequence")
-            Detection_Status_Sequence.internalBinaryWrite(message.type.sequence, writer.tag(29, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 30; */
+            Detection_Status_Sequence.internalBinaryWrite(message.type.sequence, writer.tag(30, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.ImpossibleTravel impossibleTravel = 31; */
         if (message.type.oneofKind === "impossibleTravel")
-            Detection_Status_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(30, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.Detection.Status.Manual manual = 31; */
+            Detection_Status_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(31, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.Detection.Status.Manual manual = 32; */
         if (message.type.oneofKind === "manual")
-            Detection_Status_Manual.internalBinaryWrite(message.type.manual, writer.tag(31, WireType.LengthDelimited).fork(), options).join();
+            Detection_Status_Manual.internalBinaryWrite(message.type.manual, writer.tag(32, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7012,6 +7073,60 @@ class Detection_Status_Retirement$Type extends MessageType<Detection_Status_Reti
  * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.Retirement
  */
 export const Detection_Status_Retirement = new Detection_Status_Retirement$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class Detection_Status_MatchBucket$Type extends MessageType<Detection_Status_MatchBucket> {
+    constructor() {
+        super("octelium.api.main.risk.v1.Detection.Status.MatchBucket", [
+            { no: 1, name: "startAt", kind: "message", T: () => Timestamp },
+            { no: 2, name: "count", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+        ]);
+    }
+    create(value?: PartialMessage<Detection_Status_MatchBucket>): Detection_Status_MatchBucket {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.count = 0;
+        if (value !== undefined)
+            reflectionMergePartial<Detection_Status_MatchBucket>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: Detection_Status_MatchBucket): Detection_Status_MatchBucket {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* google.protobuf.Timestamp startAt */ 1:
+                    message.startAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.startAt);
+                    break;
+                case /* uint32 count */ 2:
+                    message.count = reader.uint32();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: Detection_Status_MatchBucket, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* google.protobuf.Timestamp startAt = 1; */
+        if (message.startAt)
+            Timestamp.internalBinaryWrite(message.startAt, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* uint32 count = 2; */
+        if (message.count !== 0)
+            writer.tag(2, WireType.Varint).uint32(message.count);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.Detection.Status.MatchBucket
+ */
+export const Detection_Status_MatchBucket = new Detection_Status_MatchBucket$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class Detection_Status_Response$Type extends MessageType<Detection_Status_Response> {
     constructor() {

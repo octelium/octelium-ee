@@ -13,7 +13,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "List Detection Event Options",
-            "description": "ListDetectionEventOptions is the list options of the ListDetectionEvent method. The Events are those of the last match of the Detection, or of all its matches for a NewValue DetectionRule. At most 20 Events are listed."
+            "description": "ListDetectionEventOptions is the list options of the ListDetectionEvent method. The Events are those of the first match of the Detection, at most 10, and those of its last match, at most 20, or those of its first 20 matches for a NewValue DetectionRule. The Events that are not created after the FirstMatchAt of the Detection belong to its first match."
         },
         "octelium.api.main.meta.v1.ObjectReference": {
             "properties": {
