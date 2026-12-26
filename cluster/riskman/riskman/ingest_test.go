@@ -444,6 +444,57 @@ func TestIngestRetention(t *testing.T) {
 	assert.Len(t, ts.getGaps(t), 2)
 }
 
+func TestIngestRetentionFrom(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		deletedAt time.Duration
+		from, to  time.Duration
+	}{
+		{name: "after", deletedAt: 50, from: 10, to: 50},
+		{name: "before", deletedAt: 5, from: 5, to: 5},
+		{name: "unknown", from: 10, to: 60},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ts := newTestServer(t)
+			src := sources[0]
+			now := testBase.Add(time.Hour)
+
+			resp := &criskv1.ReadLogsResponse{
+				Epoch:   "epoch",
+				HeadSeq: 101,
+				NextSeq: 1,
+				Items: []*criskv1.ReadLogsResponse_Item{
+					newTailAuthItem(1, "auth-1", testBase.Add(10*time.Minute), "sess-1", "fr"),
+				},
+			}
+			ts.tailC.fn = func(req *criskv1.ReadLogsRequest) (*criskv1.ReadLogsResponse, error) {
+				return resp, nil
+			}
+			_, err := ts.srv.ingestSource(ts.ctx, src, now)
+			require.Nil(t, err)
+
+			resp = &criskv1.ReadLogsResponse{
+				Epoch:   "epoch",
+				HeadSeq: 101,
+				NextSeq: 101,
+				Items: []*criskv1.ReadLogsResponse_Item{
+					newTailAuthItem(101, "auth-101", testBase.Add(55*time.Minute), "sess-1", "fr"),
+				},
+				MaxDeletedSeq: 100,
+			}
+			if tc.deletedAt > 0 {
+				resp.MaxDeletedAt = pbutils.Timestamp(testBase.Add(tc.deletedAt * time.Minute))
+			}
+			_, err = ts.srv.ingestSource(ts.ctx, src, now)
+			require.Nil(t, err)
+
+			assert.Equal(t, []*gapRange{
+				{from: testBase.Add(tc.from * time.Minute), to: testBase.Add(tc.to * time.Minute)},
+			}, ts.getGapRanges(t))
+		})
+	}
+}
+
 func TestIngestSessionLocation(t *testing.T) {
 	ts := newTestServer(t)
 

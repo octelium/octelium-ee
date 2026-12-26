@@ -31,7 +31,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Detection",
-            "description": "Detection is a threat that a DetectionRule detects for a group (e.g. a User, a Session or an IP address) or that a User manually reports. It is created by the first match of a group and the next matches of the group within the merge period are added to it. It is the single source of truth of the lifecycle of the threat: its evidence, its risk score over time, its triage and how the ResponsePolicies responded to it."
+            "description": "Detection is a threat that a DetectionRule detects for a group (e.g. a User, a Session or an IP address) or that a User manually reports. It is created by the first match of a group and the next matches of the group within the merge period are added to it. It is the single source of truth of the lifecycle of the threat: its evidence, its risk score over time, its triage and how the ResponsePolicies responded to it. Its creation can be notified, and so can the changes of its triage, its retirement, its retraction and its responses and the new values of a NewValue. The other matches that are added to it and its expiration are not notified."
         },
         "octelium.api.main.core.v1.GeoIP.Coordinates": {
             "properties": {
@@ -195,7 +195,6 @@
                     "enum": [
                         "STATE_UNSET",
                         "ACTIVE",
-                        "PARTIAL",
                         "EXPIRED",
                         "CLOSED",
                         "RETRACTED",
@@ -203,7 +202,7 @@
                     ],
                     "type": "string",
                     "title": "State",
-                    "description": "State is the current state of a Detection. A confirmed Detection (i.e. a TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The state of the other ones is computed from their evidence, their triage, their retirement and their expiration, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE."
+                    "description": "State is the current state of a Detection. A confirmed Detection (i.e. a TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The state of the other ones is computed from their evidence, their triage, their retirement and their expiration, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED and ACTIVE."
                 },
                 "detectionRuleRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
@@ -299,7 +298,7 @@
                 },
                 "lastMatchAt": {
                     "type": "string",
-                    "description": "LastMatchAt is the time of the Event that completed the last valid match. Once the Detection has a complete match, it is the time of the last complete match. The score and the expiration of the Detection start from it.",
+                    "description": "LastMatchAt is the time of the Event that completed the last valid match. The score and the expiration of the Detection start from it.",
                     "format": "date-time"
                 },
                 "matchCount": {
@@ -328,10 +327,6 @@
                     "type": "string",
                     "description": "MergeExpiresAt is the time from which the matches of the group are no longer added to the Detection and create another one. It is the MergePeriod of the DetectionRule after the first match, and it never changes.",
                     "format": "date-time"
-                },
-                "isPartial": {
-                    "type": "boolean",
-                    "description": "IsPartial is true if all the matches of the Detection are less certain because of some missing logs."
                 },
                 "triage": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Triage",

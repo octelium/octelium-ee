@@ -273,8 +273,13 @@ const (
 	decayIntervalExpr = "detection_decay_interval(triage_status, triage_verdict, decay_interval_us)"
 )
 
+var defaultStates = []riskv1.Detection_Status_State{
+	riskv1.Detection_Status_ACTIVE, riskv1.Detection_Status_EXPIRED,
+	riskv1.Detection_Status_CLOSED, riskv1.Detection_Status_RETIRED,
+}
+
 func stateExpr(b *builder, now time.Time) string {
-	return fmt.Sprintf("detection_state(evidence, triage_status, triage_verdict, retired_reason, expires_at, %s)", b.p(now))
+	return fmt.Sprintf("detection_state(is_retracted, triage_status, triage_verdict, retired_reason, expires_at, %s)", b.p(now))
 }
 
 func verdictCond(b *builder, vals []riskv1.Detection_Status_Triage_Verdict) (string, error) {
@@ -315,7 +320,16 @@ func getDetectionConds(b *builder, req *vriskv1.ListDetectionOptions, now time.T
 	if err != nil {
 		return nil, err
 	}
-	conds := []string{modeCond}
+
+	states := req.States
+	if len(states) == 0 {
+		states = defaultStates
+	}
+	stateCond, err := enumCond(b, stateExpr(b, now), states, riskv1.Detection_Status_State_name)
+	if err != nil {
+		return nil, err
+	}
+	conds := []string{modeCond, stateCond}
 
 	for _, item := range []struct {
 		ref     *metav1.ObjectReference
@@ -349,13 +363,6 @@ func getDetectionConds(b *builder, req *vriskv1.ListDetectionOptions, now time.T
 
 	if req.SourceIP != "" {
 		conds = append(conds, fmt.Sprintf("source_ip = %s", b.p(req.SourceIP)))
-	}
-	if len(req.States) > 0 {
-		cond, err := enumCond(b, stateExpr(b, now), req.States, riskv1.Detection_Status_State_name)
-		if err != nil {
-			return nil, err
-		}
-		conds = append(conds, cond)
 	}
 	if len(req.Severities) > 0 {
 		cond, err := enumCond(b, "severity", req.Severities, riskv1.Severity_name)
@@ -587,6 +594,10 @@ func (s *Server) doListDetection(ctx context.Context,
 }
 
 func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, error) {
+	return s.doGetStatus(ctx, time.Now().UTC())
+}
+
+func (s *Server) doGetStatus(ctx context.Context, now time.Time) (*riskv1.GetStatusResponse, error) {
 	ret := &riskv1.GetStatusResponse{}
 
 	ruleList, err := s.octeliumC.RiskC().ListDetectionRule(ctx, &rmetav1.ListOptions{})
@@ -605,6 +616,11 @@ func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, erro
 	}
 	defer tx.Rollback()
 
+	exprs, err := listExprs(ctx, tx)
+	if err != nil {
+		return nil, grpcutils.InternalWithErr(err)
+	}
+
 	for _, src := range sources {
 		item, err := s.getSourceStatus(ctx, tx, src.kind)
 		if err != nil {
@@ -614,8 +630,10 @@ func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, erro
 	}
 
 	for _, rule := range ruleList.Items {
+		matches := riskutils.GetMatches(rule.Spec)
 		item := &riskv1.GetStatusResponse_DetectionRuleState{
 			DetectionRuleRef: getRiskRef(uriskv1.KindDetectionRule, rule.Metadata.Uid, rule.Metadata.Name),
+			MatchErrors:      s.getMatchErrors(matches),
 		}
 
 		state, err := getRuleState(ctx, tx, rule.Metadata.Uid)
@@ -639,6 +657,14 @@ func (s *Server) getStatus(ctx context.Context) (*riskv1.GetStatusResponse, erro
 			}
 			item.LastError = state.lastError
 			item.DroppedCount = state.droppedCount
+
+			learningEndsAt, err := s.getRuleLearningEnd(ctx, tx, rule, newMatchCtx(matches, exprs), state, now)
+			if err != nil {
+				return nil, grpcutils.InternalWithErr(err)
+			}
+			if !learningEndsAt.IsZero() {
+				item.LearningEndsAt = pbutils.Timestamp(learningEndsAt)
+			}
 		}
 
 		ret.DetectionRules = append(ret.DetectionRules, item)
@@ -735,27 +761,36 @@ func (s *Server) doPreviewDetectionRule(ctx context.Context,
 		return nil, status.Error(codes.FailedPrecondition, "The Users are not synchronized yet")
 	}
 
-	kinds := riskutils.GetKinds(req.Spec)
-
-	watermark, err := s.getWatermark(ctx, s.db, kinds)
+	watermark, err := s.getWatermark(ctx, s.db, riskutils.GetKinds(req.Spec))
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
-	defaultTo := now
-	if !watermark.IsZero() && watermark.Before(now) {
-		defaultTo = watermark
+	if watermark.IsZero() {
+		return nil, status.Error(codes.FailedPrecondition, "The logs have not been read yet")
 	}
 
-	to, err := getTime(req.To, defaultTo)
+	maxTo := now
+	if watermark.Before(now) {
+		maxTo = watermark
+	}
+	to, err := getTime(req.To, maxTo)
 	if err != nil {
 		return nil, err
+	}
+	isLimited := to.After(maxTo)
+	if isLimited {
+		to = maxTo
 	}
 	from, err := getTime(req.From, to.Add(-24*time.Hour))
 	if err != nil {
 		return nil, err
 	}
 	if !from.Before(to) {
+		if isLimited {
+			return nil, grpcutils.InvalidArg("The logs have only been read through %s. from must be before it",
+				to.Format(time.RFC3339))
+		}
 		return nil, grpcutils.InvalidArg("from must be before to")
 	}
 	if to.Sub(from) > maxPreviewRange {
@@ -763,19 +798,17 @@ func (s *Server) doPreviewDetectionRule(ctx context.Context,
 	}
 
 	var mc *matchCtx
-	isMatchPartial := false
-	if exprs := riskutils.GetMatches(req.Spec); len(exprs) > 0 {
+	exprs := riskutils.GetMatches(req.Spec)
+	if len(exprs) > 0 {
 		mc, err = s.registerExprs(ctx, exprs, now, true)
 		if err != nil {
 			return nil, grpcutils.InvalidArgWithErr(err)
 		}
 
-		lo := from.Add(-getLookback(req.Spec))
-		mc.from, err = s.backfillMatches(ctx, req.Spec, mc, lo, to, maxPreviewBackfill)
+		mc.from, err = s.backfillMatches(ctx, req.Spec, mc, from.Add(-getLookback(req.Spec)), to, maxPreviewBackfill)
 		if err != nil {
 			return nil, grpcutils.InternalWithErr(err)
 		}
-		isMatchPartial = mc.from.After(lo)
 	}
 
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -784,12 +817,9 @@ func (s *Server) doPreviewDetectionRule(ctx context.Context,
 	}
 	defer tx.Rollback()
 
-	gaps, err := s.getGaps(ctx, tx, kinds, now)
+	gaps, err := s.getRuleGaps(ctx, tx, req.Spec, mc, now)
 	if err != nil {
 		return nil, grpcutils.InternalWithErr(err)
-	}
-	if gap := mc.getGap(); gap != nil {
-		gaps = append(gaps, gap)
 	}
 
 	sw := newSweeper(&riskv1.DetectionRule{
@@ -832,10 +862,19 @@ func (s *Server) doPreviewDetectionRule(ctx context.Context,
 	})
 
 	ret := &riskv1.PreviewDetectionRuleResponse{
-		TotalCount: uint32(len(items)),
-		From:       pbutils.Timestamp(from),
-		To:         pbutils.Timestamp(to),
-		IsPartial:  hasGap(gaps, from.Add(-getLookback(req.Spec)), to) || watermark.Before(to) || isMatchPartial,
+		TotalCount:  uint32(len(items)),
+		From:        pbutils.Timestamp(from),
+		To:          pbutils.Timestamp(to),
+		MatchErrors: s.getMatchErrors(exprs),
+	}
+
+	if nv := req.Spec.GetNewValue(); nv != nil {
+		ret.IsPartial = hasGap(gaps, from, to)
+		if end := getLearningEnd(gaps, riskutils.GetLearningPeriod(nv)); end.After(from) {
+			ret.LearningEndsAt = pbutils.Timestamp(end)
+		}
+	} else {
+		ret.IsPartial = hasGap(gaps, from.Add(-getLookback(req.Spec)), to)
 	}
 
 	if len(items) > maxPreviewItems {

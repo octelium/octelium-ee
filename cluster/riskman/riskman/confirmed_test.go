@@ -130,11 +130,6 @@ func TestConfirmedStates(t *testing.T) {
 
 	for state, set := range map[riskv1.Detection_Status_State]func(det *detection){
 		riskv1.Detection_Status_EXPIRED: func(det *detection) {},
-		riskv1.Detection_Status_PARTIAL: func(det *detection) {
-			det.item.Status.LastMatchAt = pbutils.Timestamp(now.Add(-time.Hour))
-			det.item.Status.IsPartial = true
-			det.item.Status.ActiveAt = nil
-		},
 		riskv1.Detection_Status_RETIRED: func(det *detection) {
 			det.item.Status.Retirement = &riskv1.Detection_Status_Retirement{
 				Reason:    riskv1.Detection_Status_Retirement_REVISED,
@@ -180,7 +175,7 @@ func TestConfirmedSQL(t *testing.T) {
 	rule := newEntityRule("high", riskv1.Severity_HIGH, riskv1.EntityRisk_USER, minutes(30))
 
 	var rows []*detection
-	for _, evidence := range []int32{evidenceComplete, evidencePartial, evidenceRetracted} {
+	for _, isRetracted := range []bool{false, true} {
 		for _, triageStatus := range []riskv1.Detection_Status_Triage_Status{1, 2, 3} {
 			for _, verdict := range []riskv1.Detection_Status_Triage_Verdict{0, 1, 2, 3, 4} {
 				for _, isRetired := range []bool{false, true} {
@@ -189,8 +184,7 @@ func TestConfirmedSQL(t *testing.T) {
 							rule: rule, userUID: fmt.Sprintf("uid-%d", len(rows)), userName: "alice", at: at,
 						})
 						status := det.item.Status
-						status.IsPartial = evidence == evidencePartial
-						det.isRetracted = evidence == evidenceRetracted
+						det.isRetracted = isRetracted
 						status.Triage.Status = triageStatus
 						status.Triage.Verdict = verdict
 						if isRetired {
@@ -221,7 +215,7 @@ func TestConfirmedSQL(t *testing.T) {
 			assert.Equal(t, riskv1.Detection_Status_ACTIVE, status.State)
 		}
 	}
-	assert.Equal(t, uint64(24), confirmedCount)
+	assert.Equal(t, uint64(16), confirmedCount)
 
 	b := &builder{}
 	count := 0
@@ -493,9 +487,9 @@ func TestConfirmedRespond(t *testing.T) {
 	})
 	now := time.Now().UTC().Truncate(time.Microsecond).Add(time.Minute)
 
-	insert := func(at time.Time, isPartial bool) string {
+	insert := func(at, createdAt time.Time) string {
 		return ts.insertDetection(t, &testDetection{
-			rule: rule, userUID: usr.Metadata.Uid, userName: usr.Metadata.Name, at: at, isPartial: isPartial,
+			rule: rule, userUID: usr.Metadata.Uid, userName: usr.Metadata.Name, at: at, now: createdAt,
 		}).item.Metadata.Uid
 	}
 	confirm := func(uid string) {
@@ -505,16 +499,17 @@ func TestConfirmedRespond(t *testing.T) {
 		ts.saveRows(t, []*detection{det}, now)
 	}
 
-	partial, expired := insert(now.Add(-3*time.Hour), true), insert(now.Add(-48*time.Hour), false)
+	late := insert(now.Add(-48*time.Hour), now)
+	expired := insert(now.Add(-48*time.Hour), now.Add(-48*time.Hour))
 	ts.respond(t, now)
 	assert.Len(t, ts.listActions(t, policy), 0)
 
-	confirm(partial)
+	confirm(late)
 	confirm(expired)
 	ts.respond(t, now)
 
 	actions := ts.listActions(t, policy)
 	require.Len(t, actions, 1)
-	assert.Equal(t, partial, actions[0].Spec.DetectionRef.Uid)
+	assert.Equal(t, late, actions[0].Spec.DetectionRef.Uid)
 	assert.Len(t, ts.getRow(t, expired).item.Status.Responses, 0)
 }

@@ -146,12 +146,10 @@ func (s *Server) doDetectionSummary(ctx context.Context, q queryer, req *vriskv1
 	add(&ret.TotalNumber, "COUNT(*)")
 
 	for state, val := range map[riskv1.Detection_Status_State]*uint64{
-		riskv1.Detection_Status_ACTIVE:    &ret.TotalActive,
-		riskv1.Detection_Status_PARTIAL:   &ret.TotalPartial,
-		riskv1.Detection_Status_EXPIRED:   &ret.TotalExpired,
-		riskv1.Detection_Status_CLOSED:    &ret.TotalClosed,
-		riskv1.Detection_Status_RETRACTED: &ret.TotalRetracted,
-		riskv1.Detection_Status_RETIRED:   &ret.TotalRetired,
+		riskv1.Detection_Status_ACTIVE:  &ret.TotalActive,
+		riskv1.Detection_Status_EXPIRED: &ret.TotalExpired,
+		riskv1.Detection_Status_CLOSED:  &ret.TotalClosed,
+		riskv1.Detection_Status_RETIRED: &ret.TotalRetired,
 	} {
 		addCount(val, fmt.Sprintf("state = %d", state))
 	}

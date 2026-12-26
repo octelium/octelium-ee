@@ -3,7 +3,6 @@ import { RefLabel, hasRef } from "@/components/ResourceLayout/overviewItems";
 import { CountryFlag } from "@/components/SelectCountry/CountryFlag";
 import TimeAgo from "@/components/TimeAgo";
 import { Checkbox } from "@mantine/core";
-import { TriangleAlert } from "lucide-react";
 import { Link } from "react-router";
 import {
   Chip,
@@ -212,11 +211,6 @@ export const DetectionTable = (props: {
                             {id}
                           </span>
                         ))}
-                      {status?.isPartial && (
-                        <Chip tone="warning">
-                          <TriangleAlert size={10} /> Some logs are missing
-                        </Chip>
-                      )}
                     </span>
                   </span>
                 </td>

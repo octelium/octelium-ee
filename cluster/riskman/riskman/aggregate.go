@@ -31,7 +31,6 @@ type sweeper struct {
 	revision string
 	frontier time.Time
 	now      time.Time
-	gaps     []*gapRange
 	limit    int
 	dropped  uint64
 	groups   map[string]*sweepGroup
@@ -144,8 +143,7 @@ func getRowStart(det *detection) time.Time {
 }
 
 func (s *sweeper) getRebuild(g *sweepGroup, row *detection) (time.Time, int) {
-	spec := s.rule.Spec
-	if spec.GetNewValue() != nil {
+	if s.rule.Spec.GetNewValue() != nil {
 		return getRowStart(row), 0
 	}
 
@@ -153,12 +151,9 @@ func (s *sweeper) getRebuild(g *sweepGroup, row *detection) (time.Time, int) {
 	for i := len(buckets) - 1; i > 0; i-- {
 		startAt := buckets[i].StartAt.AsTime()
 		endAt := startAt.Add(matchBucketInterval)
-		if endAt.After(s.getThreshold(g)) ||
-			(needsFullHistory(spec) && hasGap(s.gaps, startAt.Add(-getLookback(spec)), endAt)) {
-			continue
+		if !endAt.After(s.getThreshold(g)) {
+			return startAt, i
 		}
-
-		return startAt, i
 	}
 
 	return getRowStart(row), 0
@@ -337,7 +332,6 @@ func (s *sweeper) start(det *detection, m *match) {
 
 	addMatch(status, m)
 	status.FirstMatchAt = pbutils.Timestamp(m.at)
-	status.IsPartial = m.isPartial
 	det.firstMatch = m
 	s.setLastMatch(det, m, true)
 }
@@ -346,15 +340,16 @@ func (s *sweeper) absorb(det *detection, m *match) {
 	det.snapshot(s.now)
 	s.touch(det)
 
-	status := det.item.Status
-	addMatch(status, m)
-
-	if m.isPartial && !status.IsPartial {
-		return
-	}
-
-	status.IsPartial = m.isPartial
+	addMatch(det.item.Status, m)
 	s.setLastMatch(det, m, false)
+}
+
+func hasValue(items []*riskv1.Detection_Status_NewValue_Value, item *riskv1.Detection_Status_NewValue_Value) bool {
+	return slices.ContainsFunc(items, func(o *riskv1.Detection_Status_NewValue_Value) bool {
+		return slices.EqualFunc(o.Fields, item.Fields, func(a, b *riskv1.Detection_Status_FieldValue) bool {
+			return pbutils.IsEqual(a, b)
+		})
+	})
 }
 
 func (s *sweeper) setLastMatch(det *detection, m *match, isFirst bool) {
@@ -366,11 +361,7 @@ func (s *sweeper) setLastMatch(det *detection, m *match, isFirst bool) {
 	if newValue := m.status.GetNewValue(); newValue != nil && status.GetNewValue() != nil && !isFirst {
 		cur := status.GetNewValue()
 		for _, item := range newValue.Values {
-			if len(cur.Values) >= maxDetectionValues || slices.ContainsFunc(cur.Values,
-				func(o *riskv1.Detection_Status_NewValue_Value) bool {
-					return pbutils.IsEqual(&riskv1.Detection_Status_NewValue_Value{Fields: o.Fields},
-						&riskv1.Detection_Status_NewValue_Value{Fields: item.Fields})
-				}) {
+			if len(cur.Values) >= maxDetectionValues || hasValue(cur.Values, item) {
 				continue
 			}
 			cur.Values = append(cur.Values, pbutils.Clone(item).(*riskv1.Detection_Status_NewValue_Value))
@@ -415,7 +406,6 @@ func (s *sweeper) create(m *match) *detection {
 		LastMatchAt:       pbutils.Timestamp(m.at),
 		ExpiresAt:         pbutils.Timestamp(m.at.Add(riskutils.GetRiskDuration(spec))),
 		MergeExpiresAt:    pbutils.Timestamp(m.at.Add(riskutils.GetMergePeriod(spec))),
-		IsPartial:         m.isPartial,
 		Triage: &riskv1.Detection_Status_Triage{
 			Status: riskv1.Detection_Status_Triage_OPEN,
 		},

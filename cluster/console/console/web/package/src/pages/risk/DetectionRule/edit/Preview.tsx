@@ -9,6 +9,7 @@ import { AlertTriangle, FlaskConical, RefreshCw } from "lucide-react";
 import * as React from "react";
 import { plural } from "../../common";
 import { DetectionTable } from "../../Detection/shared";
+import { LearningNotice, MatchErrors } from "../Evaluation";
 
 const RANGES = [
   { value: "1h", label: "1 hour", seconds: 3600 },
@@ -118,10 +119,14 @@ export const Preview = (props: {
               icon={AlertTriangle}
               title="Partial result."
             >
-              Some logs in this range or its required history are missing,
-              unread or could not be evaluated.
+              Some logs of this time range are missing or could not be
+              evaluated.
             </OverviewNotice>
           )}
+          {result.learningEndsAt && (
+            <LearningNotice endsAt={result.learningEndsAt} />
+          )}
+          <MatchErrors items={result.matchErrors} />
           <p className="text-xs text-slate-600">
             <span className="font-semibold text-slate-900">
               {plural(result.totalCount, "Detection")}

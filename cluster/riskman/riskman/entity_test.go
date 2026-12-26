@@ -130,7 +130,7 @@ type testDetection struct {
 	sessName  string
 	at        time.Time
 	now       time.Time
-	isPartial bool
+	isRetired bool
 }
 
 func (ts *testServer) insertDetection(t *testing.T, arg *testDetection) *detection {
@@ -153,7 +153,6 @@ func (ts *testServer) insertDetection(t *testing.T, arg *testDetection) *detecti
 				sessionUID:  arg.sessUID,
 				sessionName: arg.sessName,
 			},
-			isPartial: arg.isPartial,
 			status: &riskv1.Detection_Status{
 				Type: &riskv1.Detection_Status_Threshold_{
 					Threshold: &riskv1.Detection_Status_Threshold{Count: 1},
@@ -162,6 +161,12 @@ func (ts *testServer) insertDetection(t *testing.T, arg *testDetection) *detecti
 		},
 	})
 	require.Len(t, sw.touched, 1)
+	if arg.isRetired {
+		sw.touched[0].item.Status.Retirement = &riskv1.Detection_Status_Retirement{
+			Reason:    riskv1.Detection_Status_Retirement_REVISED,
+			CreatedAt: pbutils.Timestamp(now),
+		}
+	}
 	ts.saveRows(t, sw.touched, now)
 
 	return sw.touched[0]
@@ -217,7 +222,7 @@ func TestEntityRisk(t *testing.T) {
 		rule: untargeted, userUID: "uid-bob", userName: "bob", at: testBase,
 	})
 	ts.insertDetection(t, &testDetection{
-		rule: low, userUID: "uid-bob", userName: "bob", at: testBase, isPartial: true,
+		rule: low, userUID: "uid-bob", userName: "bob", at: testBase, isRetired: true,
 	})
 
 	closed := ts.insertDetection(t, &testDetection{rule: low, userUID: "uid-bob", userName: "bob", at: testBase})

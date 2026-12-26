@@ -149,13 +149,17 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 
 	if resp.MaxDeletedSeq > state.cursor &&
 		(resp.MaxDeletedSeq > state.deletedSeen || deletedAt.After(state.deletedAtSeen)) {
-		to := deletedAt
+		from, to := state.maxTs, deletedAt
 		if to.IsZero() {
 			to = now
+		}
+		if from.After(to) {
+			from = to
 		}
 		gaps = append(gaps, &coverageGap{
 			kind:   src.kind,
 			reason: riskv1.GetStatusResponse_Source_Gap_RETENTION,
+			from:   from,
 			to:     to,
 		})
 		state.deletedSeen = max(state.deletedSeen, resp.MaxDeletedSeq)

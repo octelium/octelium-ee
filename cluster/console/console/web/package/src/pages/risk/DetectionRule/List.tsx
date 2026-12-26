@@ -21,18 +21,21 @@ import {
   RuleMode,
   SEVERITY_META,
 } from "../common";
-import { getRuleKind } from "./rules";
+import { useRiskStatus } from "../queries";
+import { findRuleState, getRuleHealth, getRuleKind } from "./rules";
 
 export const LabelComponent = (props: { item: RiskP.DetectionRule }) => {
   const spec = props.item.spec;
   const kind = getRuleKind(spec);
   const severity = spec?.severity ? SEVERITY_META[spec.severity] : undefined;
   const mode = getHiddenMode(spec?.mode);
+  const status = useRiskStatus();
+  const health = getRuleHealth(spec, findRuleState(status.data, props.item));
 
   return (
     <ResourceListLabelWrap>
-      {spec?.isDisabled && (
-        <StatusBadge label="Disabled" tone="neutral" compact />
+      {health && (
+        <StatusBadge label={health.label} tone={health.tone} compact />
       )}
       {mode && <StatusBadge label={mode.label} tone={mode.tone} compact />}
       {severity && (

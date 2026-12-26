@@ -130,9 +130,10 @@ export interface IMainServiceClient {
      */
     getDetection(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Detection>;
     /**
-     * ListDetection lists the Detections whose Mode is ALERT. The ListDetection
-     * method of the visibility API can also filter and search the Detections and
-     * list the ones of the other Modes.
+     * ListDetection lists the Detections whose Mode is ALERT and whose State is
+     * not RETRACTED. The ListDetection method of the visibility API can also
+     * filter and search the Detections and list the ones of the other Modes and
+     * the RETRACTED ones.
      *
      * @generated from protobuf rpc: ListDetection
      */
@@ -380,9 +381,10 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, Detection>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListDetection lists the Detections whose Mode is ALERT. The ListDetection
-     * method of the visibility API can also filter and search the Detections and
-     * list the ones of the other Modes.
+     * ListDetection lists the Detections whose Mode is ALERT and whose State is
+     * not RETRACTED. The ListDetection method of the visibility API can also
+     * filter and search the Detections and list the ones of the other Modes and
+     * the RETRACTED ones.
      *
      * @generated from protobuf rpc: ListDetection
      */

@@ -28,7 +28,20 @@
                 },
                 "isPartial": {
                     "type": "boolean",
-                    "description": "IsPartial is true if some of the logs of the evaluated time range or of the history that it needs (e.g. the learning period of a NewValue) are missing or have not been read yet, or if some of them could not be evaluated by a Match of the specification."
+                    "description": "IsPartial is true if some of the logs of the evaluated time range, or of the window that precedes it, are missing or could not be evaluated by a Match of the specification."
+                },
+                "learningEndsAt": {
+                    "type": "string",
+                    "description": "LearningEndsAt is the time from which a NewValue specification has learned enough to match, if it is later than From. The Events that precede it do not create any Detection.",
+                    "format": "date-time"
+                },
+                "matchErrors": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.MatchError"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "MatchErrors is the list of the errors of the Match expressions of the specification, if any."
                 }
             },
             "additionalProperties": false,
@@ -215,7 +228,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Detection",
-            "description": "Detection is a threat that a DetectionRule detects for a group (e.g. a User, a Session or an IP address) or that a User manually reports. It is created by the first match of a group and the next matches of the group within the merge period are added to it. It is the single source of truth of the lifecycle of the threat: its evidence, its risk score over time, its triage and how the ResponsePolicies responded to it."
+            "description": "Detection is a threat that a DetectionRule detects for a group (e.g. a User, a Session or an IP address) or that a User manually reports. It is created by the first match of a group and the next matches of the group within the merge period are added to it. It is the single source of truth of the lifecycle of the threat: its evidence, its risk score over time, its triage and how the ResponsePolicies responded to it. Its creation can be notified, and so can the changes of its triage, its retirement, its retraction and its responses and the new values of a NewValue. The other matches that are added to it and its expiration are not notified."
         },
         "octelium.api.main.risk.v1.Detection.Spec": {
             "additionalProperties": false,
@@ -229,7 +242,6 @@
                     "enum": [
                         "STATE_UNSET",
                         "ACTIVE",
-                        "PARTIAL",
                         "EXPIRED",
                         "CLOSED",
                         "RETRACTED",
@@ -237,7 +249,7 @@
                     ],
                     "type": "string",
                     "title": "State",
-                    "description": "State is the current state of a Detection. A confirmed Detection (i.e. a TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The state of the other ones is computed from their evidence, their triage, their retirement and their expiration, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE."
+                    "description": "State is the current state of a Detection. A confirmed Detection (i.e. a TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The state of the other ones is computed from their evidence, their triage, their retirement and their expiration, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED and ACTIVE."
                 },
                 "detectionRuleRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
@@ -333,7 +345,7 @@
                 },
                 "lastMatchAt": {
                     "type": "string",
-                    "description": "LastMatchAt is the time of the Event that completed the last valid match. Once the Detection has a complete match, it is the time of the last complete match. The score and the expiration of the Detection start from it.",
+                    "description": "LastMatchAt is the time of the Event that completed the last valid match. The score and the expiration of the Detection start from it.",
                     "format": "date-time"
                 },
                 "matchCount": {
@@ -362,10 +374,6 @@
                     "type": "string",
                     "description": "MergeExpiresAt is the time from which the matches of the group are no longer added to the Detection and create another one. It is the MergePeriod of the DetectionRule after the first match, and it never changes.",
                     "format": "date-time"
-                },
-                "isPartial": {
-                    "type": "boolean",
-                    "description": "IsPartial is true if all the matches of the Detection are less certain because of some missing logs."
                 },
                 "triage": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.Detection.Status.Triage",
@@ -828,6 +836,27 @@
             "type": "object",
             "title": "Triage",
             "description": "Triage is the investigation of the Detection by the Users"
+        },
+        "octelium.api.main.risk.v1.MatchError": {
+            "properties": {
+                "match": {
+                    "type": "string",
+                    "description": "Match is the CEL expression."
+                },
+                "error": {
+                    "type": "string",
+                    "description": "Error is the error."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the time at which the error occurred.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Match Error",
+            "description": "MatchError is the last error of the evaluation of a Match expression of a DetectionRule within the last 24 hours. A field that a log does not have is not an error."
         }
     }
 }

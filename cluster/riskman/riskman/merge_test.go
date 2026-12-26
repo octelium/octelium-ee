@@ -329,14 +329,9 @@ func TestGetRebuild(t *testing.T) {
 		}
 		return ret
 	}
-	gap := func(from, to time.Duration) []*gapRange {
-		return []*gapRange{{from: testBase.Add(from * time.Minute), to: testBase.Add(to * time.Minute)}}
-	}
-
 	for i, itm := range []struct {
 		rule *riskv1.DetectionRule
 		late time.Duration
-		gaps []*gapRange
 		from time.Duration
 		kept int
 	}{
@@ -346,10 +341,7 @@ func TestGetRebuild(t *testing.T) {
 		{rule: rule, late: 120, from: 60, kept: 1},
 		{rule: rule, late: 210, from: 60, kept: 1},
 		{rule: rule, late: 240, from: 180, kept: 2},
-		{rule: rule, late: 240, gaps: gap(200, 210), from: 180, kept: 2},
 		{rule: sequence, late: 240, from: 180, kept: 2},
-		{rule: sequence, late: 240, gaps: gap(160, 165), from: 60, kept: 1},
-		{rule: sequence, late: 240, gaps: gap(50, 160), from: 10},
 		{rule: newValue, late: 240, from: 10},
 	} {
 		sw := newSweeper(itm.rule, "rev", testBase, 100, testBase.Add(6*time.Hour))
@@ -359,7 +351,6 @@ func TestGetRebuild(t *testing.T) {
 		row := sw.touched[0]
 		row.rangeEnd = row.item.Status.MergeExpiresAt.AsTime()
 		sw = newSweeper(itm.rule, "rev", testBase.Add(6*time.Hour), 100, testBase.Add(6*time.Hour))
-		sw.gaps = itm.gaps
 		sw.setLate("alice", testBase.Add(itm.late*time.Minute))
 		sw.addRows([]*detection{row})
 		from, kept := sw.getRebuild(sw.groups["alice"], row)

@@ -39,12 +39,6 @@ func newTestMatch(groupKey string, offset time.Duration) *match {
 	}
 }
 
-func newPartialMatch(groupKey string, offset time.Duration) *match {
-	ret := newTestMatch(groupKey, offset)
-	ret.isPartial = true
-	return ret
-}
-
 func (ts *testServer) saveRows(t *testing.T, rows []*detection, now time.Time) {
 	t.Helper()
 
@@ -112,28 +106,6 @@ func TestSweeper(t *testing.T) {
 		assert.Equal(t, riskv1.Detection_Status_EXPIRED, sw.touched[0].getState(now))
 		assert.Nil(t, sw.touched[0].item.Status.ActiveAt)
 		assert.Nil(t, sw.touched[1].item.Status.ActiveAt)
-	})
-
-	t.Run("partial", func(t *testing.T) {
-		sw := newSweeper(rule, "rev", testBase, 100, now)
-		sw.run([]*match{
-			newPartialMatch("alice", 0),
-			newTestMatch("alice", time.Minute),
-			newPartialMatch("alice", 2*time.Minute),
-		})
-
-		require.Len(t, sw.touched, 1)
-		det := sw.touched[0]
-		assert.False(t, det.item.Status.IsPartial)
-		assert.Equal(t, uint32(3), det.item.Status.MatchCount)
-		assert.Equal(t, testBase.Add(time.Minute), det.item.Status.LastMatchAt.AsTime())
-		assert.Equal(t, riskv1.Detection_Status_ACTIVE, det.getState(now))
-
-		sw = newSweeper(rule, "rev", testBase, 100, now)
-		sw.run([]*match{newPartialMatch("bob", 0)})
-		require.Len(t, sw.touched, 1)
-		assert.Equal(t, riskv1.Detection_Status_PARTIAL, sw.touched[0].getState(now))
-		assert.Nil(t, sw.touched[0].item.Status.ActiveAt)
 	})
 
 	t.Run("limit", func(t *testing.T) {
@@ -366,8 +338,6 @@ func TestDetectionState(t *testing.T) {
 
 	det := newDet()
 	assert.Equal(t, riskv1.Detection_Status_ACTIVE, det.getState(now))
-	det.item.Status.IsPartial = true
-	assert.Equal(t, riskv1.Detection_Status_PARTIAL, det.getState(now))
 	assert.Equal(t, riskv1.Detection_Status_EXPIRED, det.getState(testBase.Add(2*time.Hour)))
 	det.item.Status.Retirement = &riskv1.Detection_Status_Retirement{
 		Reason: riskv1.Detection_Status_Retirement_REVISED,
@@ -392,7 +362,7 @@ func TestDetectionState(t *testing.T) {
 	assert.Equal(t, corev1.RiskState_MEDIUM, status.Level)
 	assert.Equal(t, testBase.Add(40*time.Minute), status.ScoreExpiresAt.AsTime())
 
-	det.item.Status.IsPartial = true
+	det.isRetracted = true
 	status = det.getProto(testBase.Add(30 * time.Minute)).Status
 	assert.Equal(t, uint32(0), status.Score)
 	assert.Nil(t, status.ScoreExpiresAt)
@@ -489,13 +459,13 @@ func TestSaveDetections(t *testing.T) {
 				refs: matchRefs{
 					userUID: "uid-alice", userName: "alice", sessionUID: "uid-sess", sessionName: "sess",
 				},
-				status:    status,
-				isPartial: i%2 == 1,
+				status: status,
 			},
 		})
 		require.Len(t, sw.touched, 1)
 
 		det := sw.touched[0]
+		det.isRetracted = i%2 == 1
 		det.events = []*riskv1.Event{
 			{
 				Id:        "ev-1",
@@ -535,7 +505,8 @@ func TestSaveDetections(t *testing.T) {
 		saved = get(uid)
 		assert.True(t, pbutils.IsEqual(det.getProto(now), saved), "%+v", saved)
 		assert.Equal(t, version, saved.Metadata.LastResourceVersion)
-		assert.Equal(t, riskv1.Detection_Status_CLOSED, saved.Status.State)
+		assert.Equal(t, det.isRetracted, saved.Status.State == riskv1.Detection_Status_RETRACTED)
+		assert.Equal(t, !det.isRetracted, saved.Status.State == riskv1.Detection_Status_CLOSED)
 		assert.Equal(t, uint32(0), saved.Status.Score)
 	}
 }

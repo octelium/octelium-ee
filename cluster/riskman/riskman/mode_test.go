@@ -302,7 +302,7 @@ func TestModeChange(t *testing.T) {
 	raise(modeUnset)
 	assert.Equal(t, []uint32{2, 2, 2}, getCounts())
 	assert.Equal(t, []riskv1.DetectionRule_Spec_Mode{modeTest, modeSignal, modeAlert}, getModes())
-	assert.Equal(t, 2, ts.countFeed(t))
+	assert.Equal(t, 1, ts.countFeed(t))
 
 	list, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{}, now)
 	require.Nil(t, err, "%+v", err)
@@ -310,7 +310,7 @@ func TestModeChange(t *testing.T) {
 
 	raise(modeSignal)
 	assert.Equal(t, []uint32{2, 2, 2, 1}, getCounts())
-	assert.Equal(t, 2, ts.countFeed(t))
+	assert.Equal(t, 1, ts.countFeed(t))
 
 	rule.Status = &riskv1.DetectionRule_Status{Revision: "rev-2"}
 	require.Nil(t, ts.srv.reconcileRules(ts.ctx, ts.riskC.items, now))
@@ -318,7 +318,7 @@ func TestModeChange(t *testing.T) {
 		require.NotNil(t, row.item.Status.Retirement)
 		assert.Equal(t, riskv1.Detection_Status_Retirement_REVISED, row.item.Status.Retirement.Reason)
 	}
-	assert.Equal(t, 3, ts.countFeed(t))
+	assert.Equal(t, 2, ts.countFeed(t))
 	assert.Equal(t, uint32(0), getScore())
 }
 

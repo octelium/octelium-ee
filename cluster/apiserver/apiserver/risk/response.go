@@ -59,7 +59,7 @@ func (s *Server) CreateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	if err := validateMatches(ctx, listConditionMatches(req.Spec.Condition)); err != nil {
+	if err := validateMatches(ctx, listConditionMatches(req.Spec.Condition), policyMatchInput); err != nil {
 		return nil, err
 	}
 
@@ -151,7 +151,7 @@ func (s *Server) UpdateResponsePolicy(ctx context.Context, req *riskv1.ResponseP
 		return nil, err
 	}
 
-	if err := validateMatches(ctx, listConditionMatches(req.Spec.Condition)); err != nil {
+	if err := validateMatches(ctx, listConditionMatches(req.Spec.Condition), policyMatchInput); err != nil {
 		return nil, err
 	}
 

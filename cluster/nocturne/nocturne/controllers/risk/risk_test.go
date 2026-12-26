@@ -1324,7 +1324,6 @@ func TestActionCheckDetection(t *testing.T) {
 	}{
 		{name: "active", state: riskv1.Detection_Status_ACTIVE},
 		{name: "deleted", state: riskv1.Detection_Status_ACTIVE, uid: "det-2", message: "The Detection no longer exists"},
-		{name: "partial", state: riskv1.Detection_Status_PARTIAL, message: "The Detection is PARTIAL"},
 		{name: "expired", state: riskv1.Detection_Status_EXPIRED, message: "The Detection is EXPIRED"},
 		{name: "retracted", state: riskv1.Detection_Status_RETRACTED, message: "The Detection is RETRACTED"},
 		{name: "closed", state: riskv1.Detection_Status_CLOSED, isClosed: true, message: "The Detection has been closed"},

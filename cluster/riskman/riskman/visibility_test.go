@@ -75,8 +75,8 @@ func newTestVisibility(t *testing.T) *testVisibility {
 	add("stale", &testDetection{rule: ret.high, userUID: "uid-alice", userName: "alice", at: testBase})
 	add("fresh", &testDetection{rule: ret.critical, userUID: "uid-alice", userName: "alice", at: ret.now.Add(-time.Hour)})
 	add("low", &testDetection{rule: ret.low, userUID: "uid-bob", userName: "bob", at: ret.now.Add(-2 * time.Hour)})
-	add("partial", &testDetection{
-		rule: ret.high, userUID: "uid-bob", userName: "bob", at: ret.now.Add(-3 * time.Hour), isPartial: true,
+	add("retired", &testDetection{
+		rule: ret.high, userUID: "uid-bob", userName: "bob", at: ret.now.Add(-3 * time.Hour), isRetired: true,
 	})
 	add("closed", &testDetection{rule: ret.high, userUID: "uid-bob", userName: "bob", at: ret.now.Add(-4 * time.Hour)})
 
@@ -138,9 +138,9 @@ func TestGetDetectionSummary(t *testing.T) {
 	assert.True(t, pbutils.IsEqual(&vriskv1.GetDetectionSummaryResponse{
 		TotalNumber:              6,
 		TotalActive:              3,
-		TotalPartial:             1,
 		TotalExpired:             1,
 		TotalClosed:              1,
+		TotalRetired:             1,
 		TotalSeverityLow:         1,
 		TotalSeverityMedium:      1,
 		TotalSeverityHigh:        3,
@@ -241,13 +241,13 @@ func TestVisibilityListDetection(t *testing.T) {
 		names []string
 	}{
 		{name: "all", req: &vriskv1.ListDetectionOptions{},
-			names: []string{"manual", "fresh", "low", "partial", "closed", "stale"}},
+			names: []string{"manual", "fresh", "low", "retired", "closed", "stale"}},
 		{name: "query user", req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{Query: " BOB "}},
-			names: []string{"low", "partial", "closed"}},
+			names: []string{"low", "retired", "closed"}},
 		{name: "query rule", req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{Query: "critical"}},
 			names: []string{"fresh"}},
 		{name: "query IP", req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{Query: "203.0.113"}},
-			names: []string{"partial", "closed", "stale"}},
+			names: []string{"retired", "closed", "stale"}},
 		{name: "query wildcard", req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{Query: "%"}},
 			names: []string{}},
 		{name: "query uid", req: &vriskv1.ListDetectionOptions{
@@ -256,18 +256,18 @@ func TestVisibilityListDetection(t *testing.T) {
 		{name: "window", req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{
 			From: pbutils.Timestamp(ts.now.Add(-3 * time.Hour)),
 			To:   pbutils.Timestamp(ts.now.Add(-time.Hour)),
-		}}, names: []string{"low", "partial"}},
+		}}, names: []string{"low", "retired"}},
 		{name: "assignee", req: &vriskv1.ListDetectionOptions{AssigneeRef: testRef("alice")}, names: []string{"closed"}},
 		{name: "unassigned", req: &vriskv1.ListDetectionOptions{IsUnassigned: true},
-			names: []string{"fresh", "low", "partial", "stale"}},
+			names: []string{"fresh", "low", "retired", "stale"}},
 		{name: "manual", req: &vriskv1.ListDetectionOptions{Origin: vriskv1.ListDetectionOptions_MANUAL},
 			names: []string{"manual"}},
 		{name: "from rule", req: &vriskv1.ListDetectionOptions{Origin: vriskv1.ListDetectionOptions_DETECTION_RULE},
-			names: []string{"fresh", "low", "partial", "closed", "stale"}},
+			names: []string{"fresh", "low", "retired", "closed", "stale"}},
 		{name: "level", req: &vriskv1.ListDetectionOptions{MinLevel: corev1.RiskState_HIGH}, names: []string{"fresh"}},
 		{name: "stale", req: &vriskv1.ListDetectionOptions{IsStale: true}, names: []string{"stale"}},
 		{name: "stale after", req: &vriskv1.ListDetectionOptions{IsStale: true, StaleAfter: minutes(90)},
-			names: []string{"partial", "stale"}},
+			names: []string{"retired", "stale"}},
 		{name: "responded", req: &vriskv1.ListDetectionOptions{
 			IsResponded: true, States: []riskv1.Detection_Status_State{riskv1.Detection_Status_ACTIVE},
 		}, names: []string{}},
@@ -441,7 +441,7 @@ func TestGetDetectionDataPoint(t *testing.T) {
 		{name: "severity", req: &vriskv1.GetDetectionDataPointRequest{GroupBy: vriskv1.GetDetectionDataPointRequest_SEVERITY},
 			total: 6, series: map[string]int64{"HIGH": 3, "CRITICAL": 1, "MEDIUM": 1, "LOW": 1}},
 		{name: "state", req: &vriskv1.GetDetectionDataPointRequest{GroupBy: vriskv1.GetDetectionDataPointRequest_STATE},
-			total: 6, series: map[string]int64{"ACTIVE": 3, "PARTIAL": 1, "EXPIRED": 1, "CLOSED": 1}},
+			total: 6, series: map[string]int64{"ACTIVE": 3, "RETIRED": 1, "EXPIRED": 1, "CLOSED": 1}},
 		{name: "triage", req: &vriskv1.GetDetectionDataPointRequest{GroupBy: vriskv1.GetDetectionDataPointRequest_TRIAGE_STATUS},
 			total: 6, series: map[string]int64{"OPEN": 3, "INVESTIGATING": 2, "CLOSED": 1}},
 		{name: "verdict", req: &vriskv1.GetDetectionDataPointRequest{GroupBy: vriskv1.GetDetectionDataPointRequest_VERDICT},
@@ -645,4 +645,59 @@ func TestTriagedAt(t *testing.T) {
 	}, testBase)
 	require.Nil(t, err, "%+v", err)
 	assert.Equal(t, testBase, det.Status.TriagedAt.AsTime())
+}
+
+func TestRetractedHidden(t *testing.T) {
+	ts := newTestVisibility(t)
+	retracted := []riskv1.Detection_Status_State{riskv1.Detection_Status_RETRACTED}
+	from, to := pbutils.Timestamp(testBase.Add(-time.Hour)), pbutils.Timestamp(ts.now)
+
+	det := ts.getRow(t, ts.items["fresh"].item.Metadata.Uid)
+	uid := det.item.Metadata.Uid
+	det.snapshot(ts.now)
+	det.isRetracted = true
+	ts.saveRows(t, []*detection{det}, ts.now)
+
+	getCounts := func(states []riskv1.Detection_Status_State) []int64 {
+		list, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{States: states}, ts.now)
+		require.Nil(t, err, "%+v", err)
+		top, err := ts.srv.listDetectionTop(ts.ctx, &vriskv1.ListDetectionTopRequest{
+			Dimension: vriskv1.ListDetectionTopRequest_DETECTION_RULE,
+			States:    states,
+		}, ts.now)
+		require.Nil(t, err, "%+v", err)
+
+		ret := []int64{int64(len(list.Items)), 0}
+		for _, item := range top.Items {
+			ret[1] += int64(item.Count)
+		}
+
+		return ret
+	}
+	assert.Equal(t, []int64{5, 4}, getCounts(nil))
+	assert.Equal(t, []int64{1, 1}, getCounts(retracted))
+
+	list, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{}, ts.now)
+	require.Nil(t, err, "%+v", err)
+	assert.Len(t, list.Items, 5)
+
+	summary, err := ts.srv.getDetectionSummary(ts.ctx, &vriskv1.GetDetectionSummaryRequest{}, ts.now)
+	require.Nil(t, err, "%+v", err)
+	assert.Equal(t, uint64(5), summary.TotalNumber)
+	assert.Equal(t, uint64(0), summary.TotalSeverityCritical)
+	assert.Equal(t, uint64(0), summary.TotalOpenCritical)
+	assert.Equal(t, uint64(2), summary.TotalDetectionRule)
+
+	points, err := ts.srv.getDetectionDataPoint(ts.ctx, &vriskv1.GetDetectionDataPointRequest{
+		From: from, To: to, GroupBy: vriskv1.GetDetectionDataPointRequest_STATE,
+	}, ts.now)
+	require.Nil(t, err, "%+v", err)
+	assert.Equal(t, int64(5), getDataPointSum(points.Datapoints))
+	for _, item := range points.Series {
+		assert.NotEqual(t, "RETRACTED", item.Key)
+	}
+
+	item, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: uid}, ts.now)
+	require.Nil(t, err, "%+v", err)
+	assert.Equal(t, riskv1.Detection_Status_RETRACTED, item.Status.State)
 }

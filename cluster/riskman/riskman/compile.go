@@ -84,13 +84,12 @@ func (r *matchRefs) values() []any {
 }
 
 type match struct {
-	groupKey  string
-	at        time.Time
-	firstAt   time.Time
-	refs      matchRefs
-	eventIDs  []string
-	isPartial bool
-	status    *riskv1.Detection_Status
+	groupKey string
+	at       time.Time
+	firstAt  time.Time
+	refs     matchRefs
+	eventIDs []string
+	status   *riskv1.Detection_Status
 }
 
 var fieldKinds = map[riskv1.Event_Field]string{
@@ -203,10 +202,6 @@ func getLookback(spec *riskv1.DetectionRule_Spec) time.Duration {
 	default:
 		return riskutils.GetWindow(spec)
 	}
-}
-
-func needsFullHistory(spec *riskv1.DetectionRule_Spec) bool {
-	return spec.GetNewValue() != nil || spec.GetSequence() != nil
 }
 
 type fieldValue struct {

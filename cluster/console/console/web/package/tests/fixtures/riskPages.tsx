@@ -219,7 +219,7 @@ const rules: Record<string, RiskP.DetectionRule> = {
     mergePeriod: { hours: 2 },
   }),
   "new-country": rule("new-country", "Authentication from a new country", 3, {
-    isDisabled: true,
+    isDisabled: !params.has("evaluation"),
     risk: null,
   }),
   "llm-guardrail-violations": rule(
@@ -346,8 +346,7 @@ const detections: Record<string, RiskP.Detection> = {
   ),
   "impossible-travel-p9x3m": detection("impossible-travel-p9x3m", "impossible-travel", {
     mitreTechniqueIDs: ["T1078"],
-    state: "PARTIAL",
-    isPartial: true,
+    state: "EXPIRED",
     triage: {
       status: "INVESTIGATING",
       assigneeRef: userRef("root"),
@@ -785,7 +784,7 @@ const detectionSummary = () => {
   return {
     totalNumber: `${items.length}`,
     totalActive: countBy(items, (item) => item.status!.state === DetectionState.ACTIVE),
-    totalPartial: countBy(items, (item) => item.status!.state === DetectionState.PARTIAL),
+    totalExpired: countBy(items, (item) => item.status!.state === DetectionState.EXPIRED),
     totalSeverityLow: severity(RiskP.Severity.LOW),
     totalSeverityMedium: severity(RiskP.Severity.MEDIUM),
     totalSeverityHigh: severity(RiskP.Severity.HIGH),
@@ -824,7 +823,7 @@ const detectionSummary = () => {
 const detectionRangeSummary = () => ({
   totalNumber: "41",
   totalActive: "14",
-  totalPartial: "2",
+  totalExpired: "2",
   totalSeverityLow: "22",
   totalSeverityMedium: "13",
   totalSeverityHigh: "5",
@@ -992,6 +991,12 @@ const topActions: Record<number, any> = {
   ],
 };
 
+const matchError = {
+  match: "ctx.accessLog.entry.common.isPublic > 1",
+  error: "no such overload",
+  createdAt: at(-10 * MINUTE),
+};
+
 const status = RiskP.GetStatusResponse.fromJson({
   sources: [
     { kind: "ACCESS", readThrough: at(-40), isCaughtUp: true, eventCount: "1284312" },
@@ -1032,6 +1037,25 @@ const status = RiskP.GetStatusResponse.fromJson({
       lastRunAt: at(-30),
       lastRunDuration: { milliseconds: 31 },
     },
+    ...(params.get("evaluation") === "learning"
+      ? [
+          {
+            detectionRuleRef: ref("risk/v1", "DetectionRule", "new-country"),
+            evaluatedThrough: at(-5 * MINUTE),
+            learningEndsAt: at(3 * DAY),
+          },
+        ]
+      : []),
+    ...(params.get("evaluation") === "errors"
+      ? [
+          {
+            detectionRuleRef: ref("risk/v1", "DetectionRule", "new-country"),
+            evaluatedThrough: at(-5 * MINUTE),
+            learningEndsAt: at(3 * DAY),
+            matchErrors: [matchError],
+          },
+        ]
+      : []),
   ],
   responseState: {
     pendingCount: 2,
@@ -1217,6 +1241,10 @@ const handlers: Record<string, (request: any) => unknown> = {
       from: Timestamp.fromDate(new Date(Date.now() - DAY * 1000)),
       to: Timestamp.fromDate(new Date()),
       isPartial: params.get("partial") === "true",
+      ...(params.get("partial") === "true" && {
+        learningEndsAt: Timestamp.fromDate(new Date(Date.now() + 2 * DAY * 1000)),
+        matchErrors: [RiskP.MatchError.fromJson(matchError)],
+      }),
     }),
   listDetection: (request) => list("Detection", filterDetections(request), request),
   getDetection: (request) => byRef(detections, request),

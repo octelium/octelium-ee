@@ -333,11 +333,6 @@ export const DETECTION_STATE_META: Record<
     tone: "danger",
     description: "It has a risk score and it can trigger the Response Policies.",
   },
-  [DetectionState.PARTIAL]: {
-    label: "Partial",
-    tone: "warning",
-    description: "Some logs are missing, so it has no risk score until a complete match.",
-  },
   [DetectionState.EXPIRED]: {
     label: "Expired",
     tone: "neutral",
@@ -362,7 +357,6 @@ export const DETECTION_STATE_META: Record<
 
 export const DETECTION_STATES = [
   DetectionState.ACTIVE,
-  DetectionState.PARTIAL,
   DetectionState.EXPIRED,
   DetectionState.CLOSED,
   DetectionState.RETRACTED,

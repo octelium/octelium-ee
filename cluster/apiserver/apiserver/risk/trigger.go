@@ -37,7 +37,7 @@ func listConditionMatches(c *riskv1.ResponsePolicy_Spec_Condition) []string {
 	return ret
 }
 
-func validateMatches(ctx context.Context, matches []string) error {
+func validateMatches(ctx context.Context, matches []string, input *matchInput) error {
 	if len(matches) == 0 {
 		return nil
 	}
@@ -49,6 +49,9 @@ func validateMatches(ctx context.Context, matches []string) error {
 
 	for _, match := range matches {
 		if err := celEngine.AddPolicy(ctx, match); err != nil {
+			return grpcutils.InvalidArgWithErr(err)
+		}
+		if err := input.check(match); err != nil {
 			return grpcutils.InvalidArgWithErr(err)
 		}
 	}

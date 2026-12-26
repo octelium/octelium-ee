@@ -49,12 +49,6 @@ const (
 	originManual = 2
 )
 
-const (
-	evidenceComplete  = 1
-	evidencePartial   = 2
-	evidenceRetracted = 3
-)
-
 type detection struct {
 	item             *riskv1.Detection
 	revision         string
@@ -119,8 +113,6 @@ func (d *detection) getState(now time.Time) riskv1.Detection_Status_State {
 		return riskv1.Detection_Status_RETIRED
 	case !now.Before(d.getExpiresAt()):
 		return riskv1.Detection_Status_EXPIRED
-	case status.IsPartial:
-		return riskv1.Detection_Status_PARTIAL
 	default:
 		return riskv1.Detection_Status_ACTIVE
 	}
@@ -231,14 +223,14 @@ const detectionCols = `uid, name, resource_version, last_resource_version, actor
 	user_uid, user_name, session_uid, session_name, service_uid, service_name, source_ip,
 	severity, base_score, confidence, entity_kind, mitre_techniques,
 	anchor_at, first_match_at, last_match_at, match_count, active_at, expires_at, decay_interval_us,
-	merge_expires_at, evidence, retired_reason, retired_at,
+	merge_expires_at, is_retracted, retired_reason, retired_at,
 	triage_status, triage_verdict, triage_assignee_uid, triage_assignee_name, triage_reason,
 	triage_user_uid, triage_user_name, triage_updated_at, triaged_at, closed_at, responded_match_at,
 	responses, actions, body, first_events, events`
 
 var detectionUpdateCols = []string{
 	"resource_version", "last_resource_version", "actor_ref", "actor_operation", "updated_at",
-	"first_match_at", "last_match_at", "match_count", "active_at", "expires_at", "evidence",
+	"first_match_at", "last_match_at", "match_count", "active_at", "expires_at", "is_retracted",
 	"retired_reason", "retired_at", "triage_status", "triage_verdict", "triage_assignee_uid",
 	"triage_assignee_name", "triage_reason", "triage_user_uid", "triage_user_name", "triage_updated_at",
 	"triaged_at", "closed_at", "responded_match_at", "responses", "actions", "body", "first_events", "events",
@@ -276,7 +268,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	var ruleUID, ruleName, ruleVersion, revision, groupKey sql.NullString
 	var userUID, userName, sessionUID, sessionName, serviceUID, serviceName, sourceIP sql.NullString
 	var assigneeUID, assigneeName, triageReason, triageUserUID, triageUserName sql.NullString
-	var origin, mode, severity, baseScore, evidence, triageStatus int32
+	var origin, mode, severity, baseScore, triageStatus int32
 	var confidence, entityKind, retiredReason, triageVerdict sql.NullInt32
 	var decayIntervalUs sql.NullInt64
 	var matchCount uint32
@@ -289,7 +281,7 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 		&userUID, &userName, &sessionUID, &sessionName, &serviceUID, &serviceName, &sourceIP,
 		&severity, &baseScore, &confidence, &entityKind, &mitreTechniques,
 		&anchorAt, &firstMatchAt, &lastMatchAt, &matchCount, &activeAt, &expiresAt, &decayIntervalUs,
-		&mergeExpiresAt, &evidence, &retiredReason, &retiredAt,
+		&mergeExpiresAt, &ret.isRetracted, &retiredReason, &retiredAt,
 		&triageStatus, &triageVerdict, &assigneeUID, &assigneeName, &triageReason,
 		&triageUserUID, &triageUserName, &triageUpdatedAt, &triagedAt, &closedAt, &respondedMatchAt,
 		&responses, &actions, &body, &firstEvents, &events,
@@ -361,7 +353,6 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	status.ActiveAt = toTimestamp(activeAt)
 	status.ExpiresAt = pbutils.Timestamp(expiresAt)
 	status.MergeExpiresAt = pbutils.Timestamp(mergeExpiresAt)
-	status.IsPartial = evidence == evidencePartial
 	status.TriagedAt = toTimestamp(triagedAt)
 	status.ClosedAt = toTimestamp(closedAt)
 
@@ -385,7 +376,6 @@ func scanDetection(row rowScanner, dests ...any) (*detection, error) {
 	ret.anchorAt = anchorAt
 	ret.duration = expiresAt.Sub(lastMatchAt)
 	ret.decayInterval = time.Duration(decayIntervalUs.Int64) * time.Microsecond
-	ret.isRetracted = evidence == evidenceRetracted
 	ret.respondedMatchAt = respondedMatchAt.Time
 
 	ret.item = &riskv1.Detection{
@@ -473,17 +463,6 @@ func nullUint(arg uint32) any {
 	return arg
 }
 
-func (d *detection) getEvidence() int32 {
-	switch {
-	case d.isRetracted:
-		return evidenceRetracted
-	case d.item.Status.IsPartial:
-		return evidencePartial
-	default:
-		return evidenceComplete
-	}
-}
-
 func (d *detection) values() ([]any, error) {
 	md, status := d.item.Metadata, d.item.Status
 
@@ -569,7 +548,7 @@ func (d *detection) values() ([]any, error) {
 		int32(status.Severity), status.BaseScore, nullUint(status.Confidence), entityKind, status.MitreTechniqueIDs,
 		d.anchorAt.UTC(), status.FirstMatchAt.AsTime(), status.LastMatchAt.AsTime(),
 		max(status.MatchCount, 1), getTimeValue(status.ActiveAt), d.getExpiresAt(), decayInterval,
-		status.MergeExpiresAt.AsTime(), d.getEvidence(), retiredReason, retiredAt,
+		status.MergeExpiresAt.AsTime(), d.isRetracted, retiredReason, retiredAt,
 		int32(triage.Status), triageVerdict,
 		nullStr(triage.AssigneeRef.GetUid()), nullStr(triage.AssigneeRef.GetName()), nullStr(triage.Reason),
 		nullStr(triage.UserRef.GetUid()), nullStr(triage.UserRef.GetName()), getTimeValue(triage.UpdatedAt),
@@ -627,10 +606,13 @@ func (s *Server) saveDetections(ctx context.Context, tx *sql.Tx, items []*savedD
 
 		var event []byte
 		var err error
-		if oldItem == nil {
+		switch {
+		case oldItem == nil:
 			event, err = getFeedCreate(det.getProto(now))
-		} else {
+		case isFeedUpdate(det.getProto(now), oldItem):
 			event, err = getFeedUpdate(det.getProto(now), oldItem)
+		default:
+			continue
 		}
 		if err != nil {
 			return err

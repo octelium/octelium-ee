@@ -11,9 +11,10 @@ import {
   AlertTriangle,
   ArrowUpRight,
   CheckCircle2,
+  Code2,
   Database,
-  FileWarning,
   Flame,
+  GraduationCap,
   Hourglass,
   LucideIcon,
   Megaphone,
@@ -132,6 +133,10 @@ const Attention = (props: { periodMinutes: number }) => {
 
   const ruleStates = status.data?.detectionRules ?? [];
   const failingRules = ruleStates.filter((item) => item.lastError);
+  const matchErrorRules = ruleStates.filter(
+    (item) => item.matchErrors.length > 0,
+  );
+  const learningRules = ruleStates.filter((item) => item.learningEndsAt);
   const droppingRules = ruleStates.filter((item) => item.droppedCount > 0);
   const failingPolicies = (status.data?.responsePolicies ?? []).filter(
     (item) => item.lastError,
@@ -243,13 +248,22 @@ const Attention = (props: { periodMinutes: number }) => {
       icon: TriangleAlert,
     },
     {
-      id: "partial",
-      count: n(detections?.totalPartial),
-      label: "Detections with missing logs",
-      hint: "They have no risk score until a complete match.",
+      id: "matchErrors",
+      count: matchErrorRules.length,
+      label: "Detection Rules with expression errors",
+      hint: `Some logs are not matched: ${nameList(matchErrorRules.map((item) => item.detectionRuleRef?.name))}`,
+      severity: "warning",
+      to: singleRule(matchErrorRules),
+      icon: Code2,
+    },
+    {
+      id: "learning",
+      count: learningRules.length,
+      label: "Detection Rules still learning",
+      hint: `They raise no Detection yet: ${nameList(learningRules.map((item) => item.detectionRuleRef?.name))}`,
       severity: "info",
-      to: "/risk/detections?triage=all&states[]=PARTIAL",
-      icon: FileWarning,
+      to: singleRule(learningRules),
+      icon: GraduationCap,
     },
     {
       id: "rulesDisabled",

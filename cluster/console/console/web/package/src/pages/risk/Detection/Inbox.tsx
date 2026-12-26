@@ -255,7 +255,7 @@ const Inbox = () => {
               size="xs"
               className="w-44"
               aria-label="States"
-              placeholder={options.states.length ? "" : "Any state"}
+              placeholder={options.states.length ? "" : "Any state but Retracted"}
               clearable
               data={DETECTION_STATES.map((item) => ({
                 value: DetectionState[item],

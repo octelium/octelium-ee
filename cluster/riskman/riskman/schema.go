@@ -17,7 +17,7 @@ import (
 	"github.com/pkg/errors"
 )
 
-const schemaVersion = "7"
+const schemaVersion = "8"
 
 var schemaQueries = []string{
 	`CREATE TABLE IF NOT EXISTS event (
@@ -128,7 +128,7 @@ var schemaQueries = []string{
 	expires_at TIMESTAMP NOT NULL,
 	decay_interval_us UBIGINT CHECK (decay_interval_us > 0),
 	merge_expires_at TIMESTAMP NOT NULL,
-	evidence UTINYINT NOT NULL CHECK (evidence IN (1, 2, 3)),
+	is_retracted BOOLEAN NOT NULL,
 	retired_reason UTINYINT CHECK (retired_reason IN (1, 2, 3)),
 	retired_at TIMESTAMP,
 	triage_status UTINYINT NOT NULL CHECK (triage_status IN (1, 2, 3)),
@@ -191,14 +191,13 @@ var schemaQueries = []string{
 )`,
 	`CREATE OR REPLACE MACRO detection_confirmed(triage_status, triage_verdict) AS
 	triage_status <> 3 AND COALESCE(triage_verdict = 1, false)`,
-	`CREATE OR REPLACE MACRO detection_state(evidence, triage_status, triage_verdict, retired_reason, expires_at, now) AS
+	`CREATE OR REPLACE MACRO detection_state(is_retracted, triage_status, triage_verdict, retired_reason, expires_at, now) AS
 	CASE
 		WHEN detection_confirmed(triage_status, triage_verdict) THEN 1
-		WHEN evidence = 3 THEN 5
-		WHEN triage_status = 3 THEN 4
-		WHEN retired_reason IS NOT NULL THEN 6
-		WHEN now >= expires_at THEN 3
-		WHEN evidence = 2 THEN 2
+		WHEN is_retracted THEN 4
+		WHEN triage_status = 3 THEN 3
+		WHEN retired_reason IS NOT NULL THEN 5
+		WHEN now >= expires_at THEN 2
 		ELSE 1
 	END`,
 	`CREATE OR REPLACE MACRO detection_expires_at(triage_status, triage_verdict, expires_at) AS
@@ -256,7 +255,7 @@ func (s *Server) initDB(ctx context.Context) error {
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}
-	case "1", "2", "3", "4", "5", "6":
+	case "1", "2", "3", "4", "5", "6", "7":
 		if err := resetDB(ctx, tx); err != nil {
 			return err
 		}

@@ -422,9 +422,9 @@ func loadGroupRows(ctx context.Context, q queryer, ruleUID, revision string,
 	SELECT *, lead(anchor_at) OVER (PARTITION BY group_key ORDER BY anchor_at, created_at, uid) AS next_anchor,
 		row_number() OVER (PARTITION BY group_key ORDER BY anchor_at DESC, created_at DESC, uid DESC) AS rn
 	FROM detection
-	WHERE origin = %d AND rule_uid = ? AND revision = ? AND evidence <> %d AND group_key IN (SELECT unnest(?))
+	WHERE origin = %d AND rule_uid = ? AND revision = ? AND NOT is_retracted AND group_key IN (SELECT unnest(?))
 ) WHERE rn = 1 OR least(merge_expires_at, COALESCE(next_anchor, merge_expires_at)) > ?`,
-		detectionCols, originRule, evidenceRetracted),
+		detectionCols, originRule),
 		[]any{ruleUID, revision, keys, after.UTC()}, func(row rowScanner) error {
 			var nextAnchor sql.NullTime
 			det, err := scanDetection(row, &nextAnchor)
@@ -569,12 +569,9 @@ func (s *Server) doEvaluateRule(ctx context.Context, run *ruleRun) (bool, error)
 		}
 	}
 
-	run.gaps, err = s.getGaps(ctx, tx, riskutils.GetKinds(spec), run.now)
+	run.gaps, err = s.getRuleGaps(ctx, tx, spec, run.mc, run.now)
 	if err != nil {
 		return false, err
-	}
-	if gap := run.mc.getGap(); gap != nil {
-		run.gaps = append(run.gaps, gap)
 	}
 
 	run.frontier, run.scannedThrough = frontier, scannedThrough
@@ -619,7 +616,6 @@ func (s *Server) getRunSweeper(ctx context.Context, tx *sql.Tx, run *ruleRun) (*
 	}
 
 	ret := newSweeper(run.rule, run.state.revision, run.frontier, maxRuleDetections-recentCount, run.now)
-	ret.gaps = run.gaps
 
 	lateFrom := run.frontier
 	for key, at := range run.late {
@@ -754,14 +750,16 @@ func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.Detection
 	defer rows.Close()
 
 	var ret []*match
-	lookback := getLookback(spec)
 	for rows.Next() {
 		item, err := c.scan(rows)
 		if err != nil {
 			return nil, err
 		}
 
-		item.isPartial = needsFullHistory(spec) && hasGap(gaps, item.at.Add(-lookback), item.at)
+		if spec.GetNewValue() != nil && !isLearned(gaps, getLookback(spec), item.at) {
+			continue
+		}
+
 		ret = append(ret, item)
 	}
 
@@ -876,7 +874,7 @@ func (s *Server) reconcileRules(ctx context.Context, rules []*riskv1.DetectionRu
 
 	var items []*openRevision
 	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT DISTINCT rule_uid, revision FROM detection
-WHERE origin = %d AND retired_reason IS NULL AND evidence <> %d AND expires_at > ?`, originRule, evidenceRetracted),
+WHERE origin = %d AND retired_reason IS NULL AND NOT is_retracted AND expires_at > ?`, originRule),
 		[]any{now}, func(row rowScanner) error {
 			item := &openRevision{}
 			if err := row.Scan(&item.ruleUID, &item.revision); err != nil {
@@ -907,8 +905,8 @@ WHERE origin = %d AND retired_reason IS NULL AND evidence <> %d AND expires_at >
 func (s *Server) retireDetections(ctx context.Context, tx *sql.Tx, item *openRevision,
 	reason riskv1.Detection_Status_Retirement_Reason, now time.Time) error {
 	detections, err := listDetections(ctx, tx, fmt.Sprintf(
-		`origin = %d AND rule_uid = ? AND revision = ? AND retired_reason IS NULL AND evidence <> %d AND expires_at > ?`,
-		originRule, evidenceRetracted), []any{item.ruleUID, item.revision, now})
+		`origin = %d AND rule_uid = ? AND revision = ? AND retired_reason IS NULL AND NOT is_retracted AND expires_at > ?`,
+		originRule), []any{item.ruleUID, item.revision, now})
 	if err != nil || len(detections) == 0 {
 		return err
 	}

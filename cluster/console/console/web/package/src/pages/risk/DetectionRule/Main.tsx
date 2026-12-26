@@ -41,27 +41,20 @@ import {
 import { DetectionTable } from "../Detection/shared";
 import { MitreTechniques } from "../MitreTechniques";
 import { useDetections, useRiskStatus } from "../queries";
+import { formatLearningEnd, LearningNotice, MatchErrors } from "./Evaluation";
 import { FilterView } from "./FilterView";
 import {
   describeRule,
   DEFAULT_MERGE_PERIOD,
+  findRuleState,
   getDefaultRiskDuration,
   getGroupBy,
+  getRuleHealth,
   getRuleKind,
   ruleDetails,
 } from "./rules";
 
 const Quality = React.lazy(() => import("./Quality"));
-
-export const findRuleState = (
-  status: RiskP.GetStatusResponse | undefined,
-  item: RiskP.DetectionRule,
-) =>
-  status?.detectionRules.find((state) =>
-    state.detectionRuleRef?.uid
-      ? state.detectionRuleRef.uid === item.metadata?.uid
-      : state.detectionRuleRef?.name === item.metadata?.name,
-  );
 
 const detectionsPath = (item: RiskP.DetectionRule) =>
   `/risk/detections?triage=all&mode=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
@@ -81,12 +74,13 @@ const RuleHero = (props: {
   const spec = item.spec;
   const kind = getRuleKind(spec);
   const mode = getHiddenMode(spec?.mode);
+  const health = getRuleHealth(spec, state);
   const failing = !!state?.lastError;
   const RuleIcon = kind ? RULE_META[kind].icon : Crosshair;
 
   return (
     <OverviewHero
-      tone={spec?.isDisabled ? "neutral" : failing ? "danger" : "success"}
+      tone={health?.tone ?? "success"}
       icon={
         spec?.isDisabled ? <CirclePause size={18} /> : <RuleIcon size={18} />
       }
@@ -95,9 +89,11 @@ const RuleHero = (props: {
           ? "Disabled"
           : failing
             ? "The evaluation is failing"
-            : kind
-              ? RULE_META[kind].label
-              : "No rule"
+            : health?.label === "Learning"
+              ? "Still learning"
+              : kind
+                ? RULE_META[kind].label
+                : "No rule"
       }
       detail={describeRule(spec)}
       meta={
@@ -140,6 +136,10 @@ const RuleHero = (props: {
         >
           {state!.lastError}
         </OverviewNotice>
+      )}
+      <MatchErrors items={state?.matchErrors} />
+      {!spec?.isDisabled && state?.learningEndsAt && (
+        <LearningNotice endsAt={state.learningEndsAt} />
       )}
       {!!state?.droppedCount && (
         <OverviewNotice
@@ -200,11 +200,7 @@ export const MainInfo = (props: {
 
   return {
     header: <RuleHero item={item} state={state} />,
-    status: spec?.isDisabled
-      ? { label: "Disabled", tone: "neutral" }
-      : state?.lastError
-        ? { label: "Failing", tone: "danger" }
-        : { label: "Enabled", tone: "success" },
+    status: getRuleHealth(spec, state) ?? { label: "Enabled", tone: "success" },
     groupOrder: [
       { title: "Rule", icon: Crosshair },
       { title: "Events", icon: Filter },
@@ -336,6 +332,14 @@ export const MainInfo = (props: {
         ) : (
           <MutedValue>Not evaluated yet</MutedValue>
         ),
+      },
+      {
+        label: "Learning until",
+        group: "Evaluation",
+        value:
+          !spec?.isDisabled && state?.learningEndsAt
+            ? formatLearningEnd(state.learningEndsAt)
+            : undefined,
       },
       {
         label: "Revised",

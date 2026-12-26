@@ -69,6 +69,7 @@ type Server struct {
 	mu            sync.Mutex
 	sourceErrors  map[riskv1.Event_Kind]string
 	policyErrors  map[string]string
+	matchErrors   map[string]*riskv1.MatchError
 	attempts      map[string]*ruleAttempt
 	usersSynced   bool
 	responseRunAt time.Time
@@ -99,6 +100,7 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		maxPreviewDuration: time.Minute,
 		sourceErrors:       make(map[riskv1.Event_Kind]string),
 		policyErrors:       make(map[string]string),
+		matchErrors:        make(map[string]*riskv1.MatchError),
 		attempts:           make(map[string]*ruleAttempt),
 		sweeps:             make(map[riskv1.Event_Kind]*sweep),
 		exprs:              make(map[string]*matchExpr),

@@ -554,7 +554,7 @@
                 },
                 "match": {
                     "type": "string",
-                    "description": "Match is a CEL expression. It is evaluated with `ctx.detection` (the Detection without its Triage and its Responses), `ctx.user` (the User of the Detection, if any) and `ctx.session` (the Session of the Detection, if any). An expression that cannot be evaluated (e.g. it uses a field that is not set) never matches, even within a Not."
+                    "description": "Match is a CEL expression. It is evaluated with `ctx.detection` (the Detection without its Triage and its Responses), `ctx.user` (the User of the Detection, if any) and `ctx.session` (the Session of the Detection, if any). It is rejected if it uses a field that does not exist or if it compares a field with a value that the field can never have. An expression that cannot be evaluated (e.g. it uses a field that is not set) never matches, even within a Not."
                 }
             },
             "additionalProperties": false,

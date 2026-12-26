@@ -668,7 +668,7 @@ describe("Risk Detections", () => {
     const entityRef = { kind: "User", name: "alice" };
     assert.equal(results.raisesRisk(status({ state: "ACTIVE", entityRef })), true);
     assert.equal(results.raisesRisk(status({ state: "ACTIVE" })), false);
-    for (const state of ["CLOSED", "RETIRED", "PARTIAL", "EXPIRED", "RETRACTED"]) {
+    for (const state of ["CLOSED", "RETIRED", "EXPIRED", "RETRACTED"]) {
       assert.equal(results.raisesRisk(status({ state, entityRef })), false, state);
     }
     assert.equal(results.describeResult(status({ manual: { reason: "Incident" } })), "Incident");
@@ -1813,14 +1813,14 @@ describe("Risk pages", () => {
     });
   }
 
-  it("explains that a partial or closed Detection does not raise the risk", async () => {
+  it("explains that an expired or closed Detection does not raise the risk", async () => {
     await open("/risk/detections/impossible-travel-p9x3m");
     await overview();
     await page
       .getByText("Netherlands to Singapore, 10,512 km apart within 45m")
       .first()
       .waitFor();
-    await page.getByText("Partial: some logs are missing, so it has no score until a complete match.").waitFor();
+    await page.getByText("Expired: it no longer raises any risk.").waitFor();
     await page.getByText("Asking alice about the trip.", { exact: false }).waitFor();
     await page.getByText("14,016 km/h").waitFor();
     await open("/risk/detections/bulk-deletions-q1w8e");
@@ -2218,6 +2218,9 @@ describe("Risk pages", () => {
     assert.equal(request.spec.sequence.minFirstCount, 5);
     await page.getByText("3 Detections", { exact: true }).waitFor();
     await page.getByText("Partial result.").waitFor();
+    await page.getByText(/^Learning until /).waitFor();
+    await page.getByText("1 expression could not be evaluated for some logs.").waitFor();
+    await page.getByText("no such overload", { exact: false }).waitFor();
     await radio("Severity", "Critical").click();
     await page.getByText("The Detection Rule has changed.").waitFor();
   });
@@ -2232,6 +2235,37 @@ describe("Risk pages", () => {
     assert.equal(
       await page.getByRole("link", { name: /View Detections/ }).getAttribute("href"),
       "/risk/detections?triage=all&mode=all&detectionRuleRef.name=bulk-deletions",
+    );
+  });
+
+  it("shows that a Detection Rule is still learning", async () => {
+    await open("/risk/rules/new-country", { evaluation: "learning" });
+    await overview();
+    await page.getByText("Still learning", { exact: true }).waitFor();
+    await page.getByText(/^Learning until /).first().waitFor();
+    await page.getByText("Learning", { exact: true }).first().waitFor();
+    assert.equal(await page.getByText("could not be evaluated", { exact: false }).count(), 0);
+    await open("/risk/rules", { evaluation: "learning" });
+    await page.getByText("Learning", { exact: true }).waitFor();
+    await page.getByText("Failing", { exact: true }).waitFor();
+    await open("/risk", { evaluation: "learning" });
+    assert.equal(
+      await page.getByRole("link", { name: /Detection Rules still learning/ }).getAttribute("href"),
+      "/risk/rules/new-country",
+    );
+  });
+
+  it("shows the expressions of a Detection Rule that cannot be evaluated", async () => {
+    await open("/risk/rules/new-country", { evaluation: "errors" });
+    await overview();
+    await page.getByText("1 expression could not be evaluated for some logs.").waitFor();
+    await page.getByText("ctx.accessLog.entry.common.isPublic > 1", { exact: true }).waitFor();
+    await page.getByText("no such overload", { exact: false }).waitFor();
+    await page.getByText("Expression errors", { exact: true }).first().waitFor();
+    await open("/risk", { evaluation: "errors" });
+    assert.equal(
+      await page.getByRole("link", { name: /Detection Rules with expression errors/ }).getAttribute("href"),
+      "/risk/rules/new-country",
     );
   });
 

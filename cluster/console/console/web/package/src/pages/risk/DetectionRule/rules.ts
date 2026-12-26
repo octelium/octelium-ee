@@ -10,6 +10,7 @@ import {
   getScoreBand,
   RuleKind,
   SEVERITY_META,
+  Tone,
 } from "../common";
 import { mitreTechniqueIssues } from "../mitre";
 import {
@@ -53,6 +54,29 @@ export const MAX_FIRST_COUNT = 10000;
 const RISK_DURATIONS: Record<number, number> = {
   [RiskP.Severity.LOW]: 4 * 3600,
   [RiskP.Severity.CRITICAL]: 72 * 3600,
+};
+
+export const findRuleState = (
+  status: RiskP.GetStatusResponse | undefined,
+  item: RiskP.DetectionRule,
+) =>
+  status?.detectionRules.find((state) =>
+    state.detectionRuleRef?.uid
+      ? state.detectionRuleRef.uid === item.metadata?.uid
+      : state.detectionRuleRef?.name === item.metadata?.name,
+  );
+
+export const getRuleHealth = (
+  spec?: RiskP.DetectionRule_Spec,
+  state?: RiskP.GetStatusResponse_DetectionRuleState,
+): { label: string; tone: Tone } | undefined => {
+  if (spec?.isDisabled) return { label: "Disabled", tone: "neutral" };
+  if (state?.lastError) return { label: "Failing", tone: "danger" };
+  if (state?.matchErrors.length) {
+    return { label: "Expression errors", tone: "warning" };
+  }
+  if (state?.learningEndsAt) return { label: "Learning", tone: "info" };
+  return undefined;
 };
 
 export const getRuleKind = (

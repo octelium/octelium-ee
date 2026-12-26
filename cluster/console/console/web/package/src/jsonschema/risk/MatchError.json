@@ -1,0 +1,27 @@
+{
+    "$schema": "http://json-schema.org/draft-04/schema#",
+    "$ref": "#/definitions/MatchError",
+    "definitions": {
+        "MatchError": {
+            "properties": {
+                "match": {
+                    "type": "string",
+                    "description": "Match is the CEL expression."
+                },
+                "error": {
+                    "type": "string",
+                    "description": "Error is the error."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the time at which the error occurred.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Match Error",
+            "description": "MatchError is the last error of the evaluation of a Match expression of a DetectionRule within the last 24 hours. A field that a log does not have is not an error."
+        }
+    }
+}

@@ -17,7 +17,6 @@ import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
 import { getResourceRef, printServiceCriticality, printServiceMode } from "@/utils/pb";
 import {
-  AlertTriangle,
   Archive,
   ClipboardCheck,
   Clock3,
@@ -302,8 +301,6 @@ const getRiskText = (status?: RiskP.Detection_Status) => {
       return "Closed: it no longer raises any risk.";
     case DetectionState.EXPIRED:
       return "Expired: it no longer raises any risk.";
-    case DetectionState.PARTIAL:
-      return "Partial: some logs are missing, so it has no score until a complete match.";
     case DetectionState.ACTIVE:
       if (raisesRisk(status))
         return isConfirmed(status)
@@ -454,13 +451,6 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
           {RETIREMENT_META[status.retirement?.reason ?? 0] ??
             "Its Detection Rule changed"}
           , so it no longer raises any risk.
-        </OverviewNotice>
-      )}
-      {status?.isPartial && !isConfirmed(status) && (
-        <OverviewNotice tone="warning" icon={AlertTriangle} title="Some logs are missing.">
-          This Detection is less certain because some of the logs it depends on
-          could not be read. It has no score and triggers no Response Policy
-          until a complete match.
         </OverviewNotice>
       )}
     </OverviewHero>

@@ -314,7 +314,8 @@ func TestPreviewDetectionRule(t *testing.T) {
 		To:   pbutils.Timestamp(testBase.Add(time.Hour)),
 	}, testBase.Add(time.Hour))
 	require.Nil(t, err)
-	assert.True(t, resp.IsPartial)
+	assert.False(t, resp.IsPartial)
+	assert.Equal(t, testBase.Add(6*time.Minute), resp.To.AsTime())
 	assert.Equal(t, uint32(2), resp.TotalCount)
 
 	resp, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
@@ -407,6 +408,10 @@ func TestPreviewDetectionRuleUsers(t *testing.T) {
 
 	require.Nil(t, ts.srv.syncUsers(ts.ctx))
 	_, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{Spec: spec}, testBase)
+	assert.True(t, grpcerr.IsFailedPrecondition(err), "%+v", err)
+
+	ts.setWatermarks(t, testBase)
+	_, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{Spec: spec}, testBase)
 	assert.Nil(t, err)
 }
 
@@ -426,6 +431,7 @@ func TestInitDB(t *testing.T) {
 		`UPDATE schema_meta SET value = '3' WHERE key = 'version'`,
 		`UPDATE schema_meta SET value = '4' WHERE key = 'version'`,
 		`ALTER TABLE detection DROP COLUMN closed_at; UPDATE schema_meta SET value = '5' WHERE key = 'version'`,
+		`ALTER TABLE detection DROP COLUMN is_retracted; UPDATE schema_meta SET value = '7' WHERE key = 'version'`,
 	} {
 		_, err := ts.srv.db.Exec(query)
 		require.Nil(t, err)

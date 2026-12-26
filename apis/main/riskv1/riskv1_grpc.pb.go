@@ -95,9 +95,10 @@ type MainServiceClient interface {
 	PreviewDetectionRule(ctx context.Context, in *PreviewDetectionRuleRequest, opts ...grpc.CallOption) (*PreviewDetectionRuleResponse, error)
 	// GetDetection retrieves a specific Detection
 	GetDetection(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Detection, error)
-	// ListDetection lists the Detections whose Mode is ALERT. The ListDetection
-	// method of the visibility API can also filter and search the Detections and
-	// list the ones of the other Modes.
+	// ListDetection lists the Detections whose Mode is ALERT and whose State is
+	// not RETRACTED. The ListDetection method of the visibility API can also
+	// filter and search the Detections and list the ones of the other Modes and
+	// the RETRACTED ones.
 	ListDetection(ctx context.Context, in *ListDetectionOptions, opts ...grpc.CallOption) (*DetectionList, error)
 	// ListDetectionEvent lists the Events of a Detection together with their
 	// logs
@@ -505,9 +506,10 @@ type MainServiceServer interface {
 	PreviewDetectionRule(context.Context, *PreviewDetectionRuleRequest) (*PreviewDetectionRuleResponse, error)
 	// GetDetection retrieves a specific Detection
 	GetDetection(context.Context, *metav1.GetOptions) (*Detection, error)
-	// ListDetection lists the Detections whose Mode is ALERT. The ListDetection
-	// method of the visibility API can also filter and search the Detections and
-	// list the ones of the other Modes.
+	// ListDetection lists the Detections whose Mode is ALERT and whose State is
+	// not RETRACTED. The ListDetection method of the visibility API can also
+	// filter and search the Detections and list the ones of the other Modes and
+	// the RETRACTED ones.
 	ListDetection(context.Context, *ListDetectionOptions) (*DetectionList, error)
 	// ListDetectionEvent lists the Events of a Detection together with their
 	// logs

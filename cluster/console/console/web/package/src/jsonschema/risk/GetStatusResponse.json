@@ -219,6 +219,19 @@
                     "type": "string",
                     "description": "LastDroppedAt is the time of the last such match, if any.",
                     "format": "date-time"
+                },
+                "learningEndsAt": {
+                    "type": "string",
+                    "description": "LearningEndsAt is the time from which a NewValue DetectionRule has learned enough to match. It only creates Detections for the Events that are not earlier. It is unset once the DetectionRule has been evaluated through it.",
+                    "format": "date-time"
+                },
+                "matchErrors": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.MatchError"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "MatchErrors is the list of the errors of the Match expressions of the DetectionRule, if any."
                 }
             },
             "additionalProperties": false,
@@ -349,6 +362,27 @@
             "type": "object",
             "title": "Gap",
             "description": "Gap is a time range whose logs are known to be missing"
+        },
+        "octelium.api.main.risk.v1.MatchError": {
+            "properties": {
+                "match": {
+                    "type": "string",
+                    "description": "Match is the CEL expression."
+                },
+                "error": {
+                    "type": "string",
+                    "description": "Error is the error."
+                },
+                "createdAt": {
+                    "type": "string",
+                    "description": "CreatedAt is the time at which the error occurred.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Match Error",
+            "description": "MatchError is the last error of the evaluation of a Match expression of a DetectionRule within the last 24 hours. A field that a log does not have is not an error."
         }
     }
 }

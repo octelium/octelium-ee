@@ -206,7 +206,7 @@ func TestRunRuleRevision(t *testing.T) {
 	assert.Equal(t, riskv1.Severity_CRITICAL, detections[1].item.Status.Severity)
 }
 
-func TestRunRulePartial(t *testing.T) {
+func TestRunRuleGaps(t *testing.T) {
 	ts := newTestServer(t)
 
 	threshold := newTestRule("threshold", newFailureThresholdSpec(1))
@@ -250,11 +250,11 @@ func TestRunRulePartial(t *testing.T) {
 
 	detections := ts.getDetections(t, threshold.Metadata.Uid)
 	require.Len(t, detections, 1)
-	assert.False(t, detections[0].item.Status.IsPartial)
+	assert.Equal(t, riskv1.Detection_Status_ACTIVE, detections[0].getState(testBase.Add(16*time.Minute)))
 
 	detections = ts.getDetections(t, newCountry.Metadata.Uid)
 	require.Len(t, detections, 1)
-	assert.True(t, detections[0].item.Status.IsPartial)
+	assert.Equal(t, riskv1.Detection_Status_ACTIVE, detections[0].getState(testBase.Add(16*time.Minute)))
 }
 
 func TestRunRuleWatermark(t *testing.T) {

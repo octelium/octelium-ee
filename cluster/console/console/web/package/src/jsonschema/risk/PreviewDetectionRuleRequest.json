@@ -16,7 +16,7 @@
                 },
                 "to": {
                     "type": "string",
-                    "description": "To is the end of the time range. It defaults to the time before which all the logs that the DetectionRule depends on have been read. The time range cannot be longer than 7 days.",
+                    "description": "To is the end of the time range. It defaults to the time before which all the logs that the DetectionRule depends on have been read, and any later time is replaced with it. The time range cannot be longer than 7 days.",
                     "format": "date-time"
                 }
             },
@@ -452,7 +452,7 @@
                 },
                 "match": {
                     "type": "string",
-                    "description": "Match is a CEL expression that matches the content of the log that the Event comes from (e.g. `ctx.accessLog.entry.info.kubernetes.namespace == \"kube-system\"`). It is evaluated with `ctx.accessLog` (the AccessLog of an ACCESS Event), `ctx.authenticationLog` (the AuthenticationLog of an AUTHENTICATION Event) or `ctx.auditLog` (the AuditLog of an AUDIT Event). The bodies and the headers of the HTTP requests and responses, the SSH exec commands, the SQL queries and the attributes of the external authentications are not available. The expression cannot depend on the current time (e.g. `now()`). An expression that cannot be evaluated (e.g. it uses a field that the log does not have) does not match, which means that a Not of it matches. The logs that are no longer stored cannot be evaluated, and the DetectionRules that use the expression ignore their Events, even within a Not."
+                    "description": "Match is a CEL expression that matches the content of the log that the Event comes from (e.g. `ctx.accessLog.entry.info.kubernetes.namespace == \"kube-system\"`). It is evaluated with `ctx.accessLog` (the AccessLog of an ACCESS Event), `ctx.authenticationLog` (the AuthenticationLog of an AUTHENTICATION Event) or `ctx.auditLog` (the AuditLog of an AUDIT Event). The bodies and the headers of the HTTP requests and responses, the SSH exec commands, the SQL queries and the attributes of the external authentications are not available. The expression cannot depend on the current time (e.g. `now()`). It is rejected if it uses a field that does not exist or that is not available, or if it compares a field with a value that the field can never have. An expression that cannot be evaluated (e.g. it uses a field that the log does not have) does not match, which means that a Not of it matches. The errors other than the missing fields are listed by the GetStatus method. The logs that are no longer stored cannot be evaluated, and the DetectionRules that use the expression ignore their Events, even within a Not."
                 },
                 "serviceCriticality": {
                     "enum": [
@@ -914,7 +914,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "New Value",
-            "description": "NewValue matches a group whenever an Event has a value that has not been seen for the group within the learning period. The groups that were active on too few days within the learning period are still learning and never match. The Condition selects both the learned Events and the matched ones."
+            "description": "NewValue matches a group whenever an Event has a value that has not been seen for the group within the learning period. The groups that were active on too few days within the learning period are still learning and never match. The DetectionRule itself is still learning, and never matches, while the logs of more than 10% of the learning period are missing or cannot be evaluated by a Match of the Condition. The Condition selects both the learned Events and the matched ones."
         },
         "octelium.api.main.risk.v1.DetectionRule.Spec.Risk": {
             "properties": {

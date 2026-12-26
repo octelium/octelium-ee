@@ -31,6 +31,7 @@ import (
 const (
 	metaLastExprID     = "last_expr_id"
 	matchPreviewTTL    = time.Hour
+	matchErrorTTL      = 24 * time.Hour
 	maxMatchBackfill   = 50000
 	maxPreviewBackfill = 20000
 	getLogsBatch       = 500
@@ -78,23 +79,30 @@ type matchHit struct {
 	expr uint32
 }
 
-func (s *Server) loadExprs(ctx context.Context) error {
-	lastID, err := getSchemaMeta(ctx, s.db, metaLastExprID)
-	if err != nil {
-		return err
-	}
-
-	exprs := make(map[string]*matchExpr)
-	if err := queryRows(ctx, s.db, `SELECT id, expression, used_at FROM match_expr`, nil,
+func listExprs(ctx context.Context, q queryer) (map[string]*matchExpr, error) {
+	ret := make(map[string]*matchExpr)
+	err := queryRows(ctx, q, `SELECT id, expression, used_at FROM match_expr`, nil,
 		func(row rowScanner) error {
 			var exp string
 			item := &matchExpr{}
 			if err := row.Scan(&item.id, &exp, &item.usedAt); err != nil {
 				return err
 			}
-			exprs[exp] = item
+			ret[exp] = item
 			return nil
-		}); err != nil {
+		})
+
+	return ret, err
+}
+
+func (s *Server) loadExprs(ctx context.Context) error {
+	lastID, err := getSchemaMeta(ctx, s.db, metaLastExprID)
+	if err != nil {
+		return err
+	}
+
+	exprs, err := listExprs(ctx, s.db)
+	if err != nil {
 		return err
 	}
 
@@ -115,6 +123,10 @@ func (s *Server) loadExprs(ctx context.Context) error {
 }
 
 func (s *Server) getMatchCtxLocked(exprs []string) *matchCtx {
+	return newMatchCtx(exprs, s.exprs)
+}
+
+func newMatchCtx(exprs []string, items map[string]*matchExpr) *matchCtx {
 	if len(exprs) == 0 {
 		return nil
 	}
@@ -123,7 +135,7 @@ func (s *Server) getMatchCtxLocked(exprs []string) *matchCtx {
 		ids: make(map[string]uint32),
 	}
 	for _, exp := range exprs {
-		if item, ok := s.exprs[exp]; ok {
+		if item, ok := items[exp]; ok {
 			ret.ids[exp] = item.id
 			ret.maxID = max(ret.maxID, item.id)
 		}
@@ -273,6 +285,7 @@ func (s *Server) syncExprs(ctx context.Context, rules []*riskv1.DetectionRule, n
 	for _, exp := range stale {
 		delete(s.exprs, exp)
 	}
+	s.deleteMatchErrors(stale)
 
 	return nil
 }
@@ -332,10 +345,47 @@ func (s *Server) isMatched(ctx context.Context, exp string, input map[string]any
 	ret, err := s.celEngine.EvalPolicy(ctx, exp, input)
 	if err != nil {
 		zap.L().Debug("Could not evaluate a match expression", zap.String("expression", exp), zap.Error(err))
+		if ctx.Err() == nil {
+			s.setMatchError(exp, err)
+		}
 		return false
 	}
 
 	return ret
+}
+
+func (s *Server) setMatchError(exp string, err error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.matchErrors[exp] = &riskv1.MatchError{
+		Match:     exp,
+		Error:     err.Error(),
+		CreatedAt: pbutils.Now(),
+	}
+}
+
+func (s *Server) getMatchErrors(exprs []string) []*riskv1.MatchError {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var ret []*riskv1.MatchError
+	for _, exp := range exprs {
+		if item, ok := s.matchErrors[exp]; ok && time.Since(item.CreatedAt.AsTime()) < matchErrorTTL {
+			ret = append(ret, item)
+		}
+	}
+
+	return ret
+}
+
+func (s *Server) deleteMatchErrors(exprs []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for _, exp := range exprs {
+		delete(s.matchErrors, exp)
+	}
 }
 
 func (s *Server) evalMatches(ctx context.Context, records []*eventRecord, exprs map[uint32]string) []*matchHit {

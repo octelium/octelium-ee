@@ -60,6 +60,23 @@ func getFeedCreate(item *riskv1.Detection) ([]byte, error) {
 	})
 }
 
+func isSameResponse(a, b *riskv1.Detection_Status_Response) bool {
+	return isSameRef(a.ResponsePolicyRef, b.ResponsePolicyRef) && a.SkipReason == b.SkipReason &&
+		len(a.ResponseActionRefs) == len(b.ResponseActionRefs)
+}
+
+func isFeedUpdate(newItem, oldItem *riskv1.Detection) bool {
+	a, b := newItem.Status, oldItem.Status
+	isRetracted := a.State == riskv1.Detection_Status_RETRACTED
+
+	return !pbutils.IsEqual(a.Triage, b.Triage) || (a.Retirement == nil) != (b.Retirement == nil) ||
+		isRetracted != (b.State == riskv1.Detection_Status_RETRACTED) ||
+		!slices.EqualFunc(a.Responses, b.Responses, isSameResponse) ||
+		slices.ContainsFunc(a.GetNewValue().GetValues(), func(item *riskv1.Detection_Status_NewValue_Value) bool {
+			return !hasValue(b.GetNewValue().GetValues(), item)
+		})
+}
+
 func getFeedUpdate(newItem, oldItem *riskv1.Detection) ([]byte, error) {
 	return pbutils.Marshal(&rmetav1.WatchEvent_Event{
 		ApiVersion: uriskv1.APIVersion,
