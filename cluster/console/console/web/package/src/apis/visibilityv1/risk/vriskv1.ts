@@ -331,43 +331,50 @@ export interface GetDetectionSummaryResponse {
      */
     totalUndetermined: number;
     /**
+     * TotalConfirmed is the number of the TRUE_POSITIVE Detections whose triage is
+     * not CLOSED. They stay ACTIVE until it is.
+     *
+     * @generated from protobuf field: uint64 totalConfirmed = 19
+     */
+    totalConfirmed: number;
+    /**
      * TotalOpenHigh is the number of the HIGH Detections whose triage is OPEN.
      *
-     * @generated from protobuf field: uint64 totalOpenHigh = 19
+     * @generated from protobuf field: uint64 totalOpenHigh = 20
      */
     totalOpenHigh: number;
     /**
      * TotalOpenCritical is the number of the CRITICAL Detections whose triage is
      * OPEN.
      *
-     * @generated from protobuf field: uint64 totalOpenCritical = 20
+     * @generated from protobuf field: uint64 totalOpenCritical = 21
      */
     totalOpenCritical: number;
     /**
      * TotalUnassigned is the number of the Detections whose triage is not CLOSED
      * and that have no assignee.
      *
-     * @generated from protobuf field: uint64 totalUnassigned = 21
+     * @generated from protobuf field: uint64 totalUnassigned = 22
      */
     totalUnassigned: number;
     /**
      * TotalStale is the number of the Detections whose triage is OPEN and that
      * were created longer ago than the request's `staleAfter`.
      *
-     * @generated from protobuf field: uint64 totalStale = 22
+     * @generated from protobuf field: uint64 totalStale = 23
      */
     totalStale: number;
     /**
      * OldestOpenAt is the creation time of the oldest Detection whose triage is
      * OPEN.
      *
-     * @generated from protobuf field: google.protobuf.Timestamp oldestOpenAt = 23
+     * @generated from protobuf field: google.protobuf.Timestamp oldestOpenAt = 24
      */
     oldestOpenAt?: Timestamp;
     /**
      * TotalManual is the number of the Detections that were created by a User.
      *
-     * @generated from protobuf field: uint64 totalManual = 24
+     * @generated from protobuf field: uint64 totalManual = 25
      */
     totalManual: number;
     /**
@@ -375,37 +382,37 @@ export interface GetDetectionSummaryResponse {
      * ResponsePolicy responded to, including the ones whose ResponseActions were
      * skipped.
      *
-     * @generated from protobuf field: uint64 totalResponded = 25
+     * @generated from protobuf field: uint64 totalResponded = 26
      */
     totalResponded: number;
     /**
      * TotalMatch is the number of the matches of all the Detections.
      *
-     * @generated from protobuf field: uint64 totalMatch = 26
+     * @generated from protobuf field: uint64 totalMatch = 27
      */
     totalMatch: number;
     /**
-     * @generated from protobuf field: uint64 totalDetectionRule = 27
+     * @generated from protobuf field: uint64 totalDetectionRule = 28
      */
     totalDetectionRule: number;
     /**
-     * @generated from protobuf field: uint64 totalUser = 28
+     * @generated from protobuf field: uint64 totalUser = 29
      */
     totalUser: number;
     /**
-     * @generated from protobuf field: uint64 totalSession = 29
+     * @generated from protobuf field: uint64 totalSession = 30
      */
     totalSession: number;
     /**
-     * @generated from protobuf field: uint64 totalService = 30
+     * @generated from protobuf field: uint64 totalService = 31
      */
     totalService: number;
     /**
-     * @generated from protobuf field: uint64 totalSourceIP = 31
+     * @generated from protobuf field: uint64 totalSourceIP = 32
      */
     totalSourceIP: number;
     /**
-     * @generated from protobuf field: uint64 totalMitreTechnique = 32
+     * @generated from protobuf field: uint64 totalMitreTechnique = 33
      */
     totalMitreTechnique: number;
     /**
@@ -413,21 +420,21 @@ export interface GetDetectionSummaryResponse {
      * Detections and the start of their triage. The Detections that were created
      * by a User are not included.
      *
-     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.TimeDistribution triageTime = 33
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.TimeDistribution triageTime = 34
      */
     triageTime?: TimeDistribution;
     /**
      * CloseTime is the distribution of the time between the creation of the
      * Detections and the first time their triage was CLOSED.
      *
-     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.TimeDistribution closeTime = 34
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.TimeDistribution closeTime = 35
      */
     closeTime?: TimeDistribution;
     /**
      * Previous is the summary of the comparison window set by the
      * request's `compareFrom` and `compareTo` options.
      *
-     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse previous = 35
+     * @generated from protobuf field: octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse previous = 36
      */
     previous?: GetDetectionSummaryResponse;
 }
@@ -1081,7 +1088,8 @@ export enum ListEntityRiskOptions_OrderBy_Type {
     SCORE = 1,
     /**
      * SCORE_EXPIRES_AT orders the list by the time at which the current
-     * scores end.
+     * scores end. The scores that a confirmed Detection keeps are the last
+     * ones to end.
      *
      * @generated from protobuf enum value: SCORE_EXPIRES_AT = 2;
      */
@@ -2583,23 +2591,24 @@ class GetDetectionSummaryResponse$Type extends MessageType<GetDetectionSummaryRe
             { no: 16, name: "totalBenignPositive", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 17, name: "totalFalsePositive", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 18, name: "totalUndetermined", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 19, name: "totalOpenHigh", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 20, name: "totalOpenCritical", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 21, name: "totalUnassigned", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 22, name: "totalStale", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 23, name: "oldestOpenAt", kind: "message", T: () => Timestamp },
-            { no: 24, name: "totalManual", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 25, name: "totalResponded", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 26, name: "totalMatch", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 27, name: "totalDetectionRule", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 28, name: "totalUser", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 29, name: "totalSession", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 30, name: "totalService", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 31, name: "totalSourceIP", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 32, name: "totalMitreTechnique", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 33, name: "triageTime", kind: "message", T: () => TimeDistribution },
-            { no: 34, name: "closeTime", kind: "message", T: () => TimeDistribution },
-            { no: 35, name: "previous", kind: "message", T: () => GetDetectionSummaryResponse }
+            { no: 19, name: "totalConfirmed", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 20, name: "totalOpenHigh", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 21, name: "totalOpenCritical", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 22, name: "totalUnassigned", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 23, name: "totalStale", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 24, name: "oldestOpenAt", kind: "message", T: () => Timestamp },
+            { no: 25, name: "totalManual", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 26, name: "totalResponded", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 27, name: "totalMatch", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 28, name: "totalDetectionRule", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 29, name: "totalUser", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 30, name: "totalSession", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 31, name: "totalService", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 32, name: "totalSourceIP", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 33, name: "totalMitreTechnique", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 34, name: "triageTime", kind: "message", T: () => TimeDistribution },
+            { no: 35, name: "closeTime", kind: "message", T: () => TimeDistribution },
+            { no: 36, name: "previous", kind: "message", T: () => GetDetectionSummaryResponse }
         ]);
     }
     create(value?: PartialMessage<GetDetectionSummaryResponse>): GetDetectionSummaryResponse {
@@ -2622,6 +2631,7 @@ class GetDetectionSummaryResponse$Type extends MessageType<GetDetectionSummaryRe
         message.totalBenignPositive = 0;
         message.totalFalsePositive = 0;
         message.totalUndetermined = 0;
+        message.totalConfirmed = 0;
         message.totalOpenHigh = 0;
         message.totalOpenCritical = 0;
         message.totalUnassigned = 0;
@@ -2698,55 +2708,58 @@ class GetDetectionSummaryResponse$Type extends MessageType<GetDetectionSummaryRe
                 case /* uint64 totalUndetermined */ 18:
                     message.totalUndetermined = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalOpenHigh */ 19:
+                case /* uint64 totalConfirmed */ 19:
+                    message.totalConfirmed = reader.uint64().toNumber();
+                    break;
+                case /* uint64 totalOpenHigh */ 20:
                     message.totalOpenHigh = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalOpenCritical */ 20:
+                case /* uint64 totalOpenCritical */ 21:
                     message.totalOpenCritical = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalUnassigned */ 21:
+                case /* uint64 totalUnassigned */ 22:
                     message.totalUnassigned = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalStale */ 22:
+                case /* uint64 totalStale */ 23:
                     message.totalStale = reader.uint64().toNumber();
                     break;
-                case /* google.protobuf.Timestamp oldestOpenAt */ 23:
+                case /* google.protobuf.Timestamp oldestOpenAt */ 24:
                     message.oldestOpenAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.oldestOpenAt);
                     break;
-                case /* uint64 totalManual */ 24:
+                case /* uint64 totalManual */ 25:
                     message.totalManual = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalResponded */ 25:
+                case /* uint64 totalResponded */ 26:
                     message.totalResponded = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalMatch */ 26:
+                case /* uint64 totalMatch */ 27:
                     message.totalMatch = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalDetectionRule */ 27:
+                case /* uint64 totalDetectionRule */ 28:
                     message.totalDetectionRule = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalUser */ 28:
+                case /* uint64 totalUser */ 29:
                     message.totalUser = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalSession */ 29:
+                case /* uint64 totalSession */ 30:
                     message.totalSession = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalService */ 30:
+                case /* uint64 totalService */ 31:
                     message.totalService = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalSourceIP */ 31:
+                case /* uint64 totalSourceIP */ 32:
                     message.totalSourceIP = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalMitreTechnique */ 32:
+                case /* uint64 totalMitreTechnique */ 33:
                     message.totalMitreTechnique = reader.uint64().toNumber();
                     break;
-                case /* octelium.api.main.visibility.risk.v1.TimeDistribution triageTime */ 33:
+                case /* octelium.api.main.visibility.risk.v1.TimeDistribution triageTime */ 34:
                     message.triageTime = TimeDistribution.internalBinaryRead(reader, reader.uint32(), options, message.triageTime);
                     break;
-                case /* octelium.api.main.visibility.risk.v1.TimeDistribution closeTime */ 34:
+                case /* octelium.api.main.visibility.risk.v1.TimeDistribution closeTime */ 35:
                     message.closeTime = TimeDistribution.internalBinaryRead(reader, reader.uint32(), options, message.closeTime);
                     break;
-                case /* octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse previous */ 35:
+                case /* octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse previous */ 36:
                     message.previous = GetDetectionSummaryResponse.internalBinaryRead(reader, reader.uint32(), options, message.previous);
                     break;
                 default:
@@ -2815,57 +2828,60 @@ class GetDetectionSummaryResponse$Type extends MessageType<GetDetectionSummaryRe
         /* uint64 totalUndetermined = 18; */
         if (message.totalUndetermined !== 0)
             writer.tag(18, WireType.Varint).uint64(message.totalUndetermined);
-        /* uint64 totalOpenHigh = 19; */
+        /* uint64 totalConfirmed = 19; */
+        if (message.totalConfirmed !== 0)
+            writer.tag(19, WireType.Varint).uint64(message.totalConfirmed);
+        /* uint64 totalOpenHigh = 20; */
         if (message.totalOpenHigh !== 0)
-            writer.tag(19, WireType.Varint).uint64(message.totalOpenHigh);
-        /* uint64 totalOpenCritical = 20; */
+            writer.tag(20, WireType.Varint).uint64(message.totalOpenHigh);
+        /* uint64 totalOpenCritical = 21; */
         if (message.totalOpenCritical !== 0)
-            writer.tag(20, WireType.Varint).uint64(message.totalOpenCritical);
-        /* uint64 totalUnassigned = 21; */
+            writer.tag(21, WireType.Varint).uint64(message.totalOpenCritical);
+        /* uint64 totalUnassigned = 22; */
         if (message.totalUnassigned !== 0)
-            writer.tag(21, WireType.Varint).uint64(message.totalUnassigned);
-        /* uint64 totalStale = 22; */
+            writer.tag(22, WireType.Varint).uint64(message.totalUnassigned);
+        /* uint64 totalStale = 23; */
         if (message.totalStale !== 0)
-            writer.tag(22, WireType.Varint).uint64(message.totalStale);
-        /* google.protobuf.Timestamp oldestOpenAt = 23; */
+            writer.tag(23, WireType.Varint).uint64(message.totalStale);
+        /* google.protobuf.Timestamp oldestOpenAt = 24; */
         if (message.oldestOpenAt)
-            Timestamp.internalBinaryWrite(message.oldestOpenAt, writer.tag(23, WireType.LengthDelimited).fork(), options).join();
-        /* uint64 totalManual = 24; */
+            Timestamp.internalBinaryWrite(message.oldestOpenAt, writer.tag(24, WireType.LengthDelimited).fork(), options).join();
+        /* uint64 totalManual = 25; */
         if (message.totalManual !== 0)
-            writer.tag(24, WireType.Varint).uint64(message.totalManual);
-        /* uint64 totalResponded = 25; */
+            writer.tag(25, WireType.Varint).uint64(message.totalManual);
+        /* uint64 totalResponded = 26; */
         if (message.totalResponded !== 0)
-            writer.tag(25, WireType.Varint).uint64(message.totalResponded);
-        /* uint64 totalMatch = 26; */
+            writer.tag(26, WireType.Varint).uint64(message.totalResponded);
+        /* uint64 totalMatch = 27; */
         if (message.totalMatch !== 0)
-            writer.tag(26, WireType.Varint).uint64(message.totalMatch);
-        /* uint64 totalDetectionRule = 27; */
+            writer.tag(27, WireType.Varint).uint64(message.totalMatch);
+        /* uint64 totalDetectionRule = 28; */
         if (message.totalDetectionRule !== 0)
-            writer.tag(27, WireType.Varint).uint64(message.totalDetectionRule);
-        /* uint64 totalUser = 28; */
+            writer.tag(28, WireType.Varint).uint64(message.totalDetectionRule);
+        /* uint64 totalUser = 29; */
         if (message.totalUser !== 0)
-            writer.tag(28, WireType.Varint).uint64(message.totalUser);
-        /* uint64 totalSession = 29; */
+            writer.tag(29, WireType.Varint).uint64(message.totalUser);
+        /* uint64 totalSession = 30; */
         if (message.totalSession !== 0)
-            writer.tag(29, WireType.Varint).uint64(message.totalSession);
-        /* uint64 totalService = 30; */
+            writer.tag(30, WireType.Varint).uint64(message.totalSession);
+        /* uint64 totalService = 31; */
         if (message.totalService !== 0)
-            writer.tag(30, WireType.Varint).uint64(message.totalService);
-        /* uint64 totalSourceIP = 31; */
+            writer.tag(31, WireType.Varint).uint64(message.totalService);
+        /* uint64 totalSourceIP = 32; */
         if (message.totalSourceIP !== 0)
-            writer.tag(31, WireType.Varint).uint64(message.totalSourceIP);
-        /* uint64 totalMitreTechnique = 32; */
+            writer.tag(32, WireType.Varint).uint64(message.totalSourceIP);
+        /* uint64 totalMitreTechnique = 33; */
         if (message.totalMitreTechnique !== 0)
-            writer.tag(32, WireType.Varint).uint64(message.totalMitreTechnique);
-        /* octelium.api.main.visibility.risk.v1.TimeDistribution triageTime = 33; */
+            writer.tag(33, WireType.Varint).uint64(message.totalMitreTechnique);
+        /* octelium.api.main.visibility.risk.v1.TimeDistribution triageTime = 34; */
         if (message.triageTime)
-            TimeDistribution.internalBinaryWrite(message.triageTime, writer.tag(33, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.visibility.risk.v1.TimeDistribution closeTime = 34; */
+            TimeDistribution.internalBinaryWrite(message.triageTime, writer.tag(34, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.visibility.risk.v1.TimeDistribution closeTime = 35; */
         if (message.closeTime)
-            TimeDistribution.internalBinaryWrite(message.closeTime, writer.tag(34, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse previous = 35; */
+            TimeDistribution.internalBinaryWrite(message.closeTime, writer.tag(35, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.visibility.risk.v1.GetDetectionSummaryResponse previous = 36; */
         if (message.previous)
-            GetDetectionSummaryResponse.internalBinaryWrite(message.previous, writer.tag(35, WireType.LengthDelimited).fork(), options).join();
+            GetDetectionSummaryResponse.internalBinaryWrite(message.previous, writer.tag(36, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

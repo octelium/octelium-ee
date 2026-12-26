@@ -20,7 +20,6 @@ import { durationRangeIssue } from "../ResponsePolicy/rules";
 
 export const MIN_MANUAL_DURATION = 15 * 60;
 export const MAX_MANUAL_DURATION = 7 * 24 * 3600;
-export const DEFAULT_MANUAL_DURATION = 24 * 3600;
 
 export const CreateDetectionModal = (props: {
   target?: ObjectReference;
@@ -92,10 +91,10 @@ export const CreateDetectionModal = (props: {
       onConfirm={() => mutation.mutate()}
     >
       <p className="text-xs leading-5 text-slate-600">
-        A manual Detection raises the risk score of the User or the Session
-        for its duration. Its score does not decay and it triggers no Response
-        Policy. You start as the assignee with an investigating status and
-        a true positive verdict.
+        A manual Detection raises the risk score of the User or the Session.
+        It starts as a true positive and lasts until you close it. If you set
+        a duration, it has no verdict and it expires by itself. Its score does
+        not decay and it triggers no Response Policy. You are the assignee.
       </p>
       {!props.target && (
         <div className="flex flex-col gap-2">
@@ -155,7 +154,7 @@ export const CreateDetectionModal = (props: {
         <DurationPicker
           title="For"
           description="Between 15 minutes and 7 days."
-          placeholder={`Default: ${DEFAULT_MANUAL_DURATION / 3600} hours`}
+          placeholder="Until it is closed"
           value={duration}
           onChange={setDuration}
         />

@@ -32,12 +32,12 @@
                 },
                 "scoreExpiresAt": {
                     "type": "string",
-                    "description": "ScoreExpiresAt is the time at which the Score ends unless the Detections are matched again or other Detections are created. It is the latest ScoreExpiresAt of the Contributions that have the Score.",
+                    "description": "ScoreExpiresAt is the time at which the Score ends unless the Detections are matched again or other Detections are created. It is the latest ScoreExpiresAt of the Contributions that have the Score. It is unset if one of them is confirmed.",
                     "format": "date-time"
                 },
                 "expiresAt": {
                     "type": "string",
-                    "description": "ExpiresAt is the time at which all the Contributions expire unless they are matched again.",
+                    "description": "ExpiresAt is the time at which all the Contributions expire unless they are matched again. It is unset if one of them is confirmed.",
                     "format": "date-time"
                 },
                 "contributions": {
@@ -127,12 +127,12 @@
                 },
                 "scoreExpiresAt": {
                     "type": "string",
-                    "description": "ScoreExpiresAt is the time at which the current score of the Detection ends unless it is matched again.",
+                    "description": "ScoreExpiresAt is the time at which the current score of the Detection ends unless it is matched again. It is unset while the Detection is confirmed.",
                     "format": "date-time"
                 },
                 "expiresAt": {
                     "type": "string",
-                    "description": "ExpiresAt is the time at which the Detection expires unless it is matched again.",
+                    "description": "ExpiresAt is the time at which the Detection expires unless it is matched again. It is unset while the Detection is confirmed.",
                     "format": "date-time"
                 }
             },

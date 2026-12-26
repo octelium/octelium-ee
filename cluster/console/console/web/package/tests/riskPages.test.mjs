@@ -1165,6 +1165,11 @@ describe("Risk pages", () => {
     const card = (label) => attention.getByRole("link", { name: new RegExp(label) });
     await card("Critical Detections to triage").waitFor();
     await card("Matches that raised no Detection").waitFor();
+    assert.match(await card("Confirmed threats to resolve").textContent(), /^1/);
+    assert.equal(
+      await card("Confirmed threats to resolve").getAttribute("href"),
+      "/risk/detections?verdicts[]=TRUE_POSITIVE",
+    );
     assert.match(await card("Matches that raised no Detection").textContent(), /^12/);
     assert.equal(
       await card("Detection Rules failing").getAttribute("href"),
@@ -1526,6 +1531,40 @@ describe("Risk pages", () => {
     assert.deepEqual(
       (await calls("triageDetection")).map(({ request }) => [request.status, request.verdict]),
       [["INVESTIGATING", undefined], ["CLOSED", "TRUE_POSITIVE"], ["OPEN", undefined]],
+    );
+  });
+
+  it("keeps the risk of a confirmed Detection until it is resolved", async () => {
+    await open("/risk/detections/brute-force-then-success-7k2qd");
+    await overview();
+    const drawer = page.locator("#resource-item-drawer");
+    await drawer.getByText("Score timeline").waitFor();
+    assert.equal(await drawer.getByRole("button", { name: "Resolve" }).count(), 0);
+    await drawer.getByRole("button", { name: "Triage", exact: true }).click();
+    let dialog = modal("Triage the Detection");
+    await dialog
+      .getByRole("radio", { name: /^True positive.*It keeps its full score until it is closed\./ })
+      .click();
+    await dialog.getByRole("button", { name: "Save triage" }).click();
+
+    await drawer.getByRole("button", { name: "Resolve" }).waitFor();
+    await drawer.getByText("Raises the risk until it is closed").waitFor();
+    await drawer.getByText("Confirmed: it raises the risk with its full score until it is closed.").waitFor();
+    await drawer.getByText("When it is closed", { exact: true }).waitFor();
+    assert.equal(await drawer.getByText("Score timeline").count(), 0);
+
+    await drawer.getByRole("button", { name: "Resolve" }).click();
+    dialog = modal("Triage the Detection");
+    await dialog.getByText("Close a real threat only once it is handled.", { exact: false }).waitFor();
+    const save = dialog.getByRole("button", { name: "Save triage" });
+    assert.equal(await save.isDisabled(), true);
+    await dialog.getByRole("textbox", { name: /Reason/ }).fill("Password reset");
+    await save.click();
+    await drawer.getByText("Closed: it no longer raises any risk.").waitFor();
+    assert.equal(await drawer.getByRole("button", { name: "Resolve" }).count(), 0);
+    assert.deepEqual(
+      (await calls("triageDetection")).map(({ request }) => [request.status, request.verdict, request.reason]),
+      [[undefined, "TRUE_POSITIVE", undefined], ["CLOSED", undefined, "Password reset"]],
     );
   });
 
@@ -2052,6 +2091,8 @@ describe("Risk pages", () => {
     await dialog.waitFor({ state: "detached" });
     const row = page.getByRole("row", { name: /alice/ });
     await row.getByRole("link", { name: /95 manual/ }).waitFor();
+    await row.getByText("When closed", { exact: true }).waitFor();
+    assert.equal(request.duration, undefined);
     assert.equal(await row.count(), 1);
   });
 

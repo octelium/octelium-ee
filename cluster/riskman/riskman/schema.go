@@ -169,8 +169,11 @@ var schemaQueries = []string{
 	ts TIMESTAMP NOT NULL,
 	expr UINTEGER NOT NULL
 )`,
-	`CREATE OR REPLACE MACRO detection_state(evidence, triage_status, retired_reason, expires_at, now) AS
+	`CREATE OR REPLACE MACRO detection_confirmed(triage_status, triage_verdict) AS
+	triage_status <> 3 AND COALESCE(triage_verdict = 1, false)`,
+	`CREATE OR REPLACE MACRO detection_state(evidence, triage_status, triage_verdict, retired_reason, expires_at, now) AS
 	CASE
+		WHEN detection_confirmed(triage_status, triage_verdict) THEN 1
 		WHEN evidence = 3 THEN 5
 		WHEN triage_status = 3 THEN 4
 		WHEN retired_reason IS NOT NULL THEN 6
@@ -178,6 +181,10 @@ var schemaQueries = []string{
 		WHEN evidence = 2 THEN 2
 		ELSE 1
 	END`,
+	`CREATE OR REPLACE MACRO detection_expires_at(triage_status, triage_verdict, expires_at) AS
+	CASE WHEN detection_confirmed(triage_status, triage_verdict) THEN TIMESTAMP 'infinity' ELSE expires_at END`,
+	`CREATE OR REPLACE MACRO detection_decay_interval(triage_status, triage_verdict, decay_interval_us) AS
+	CASE WHEN detection_confirmed(triage_status, triage_verdict) THEN NULL ELSE decay_interval_us END`,
 	`CREATE OR REPLACE MACRO decay_steps(last_match_at, decay_interval_us, now) AS
 	CASE WHEN decay_interval_us IS NULL THEN 0
 	ELSE greatest(0, epoch_us(now) - epoch_us(last_match_at)) // CAST(decay_interval_us AS BIGINT) END`,

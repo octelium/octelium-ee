@@ -34,6 +34,7 @@ const (
 	publishSyncInterval    = time.Hour
 	publishExpiryTolerance = time.Minute
 	publishScoreGrace      = 10 * time.Minute
+	publishConfirmedPeriod = 30 * 24 * time.Hour
 	maxPublishesPerTick    = 200
 	publishPageSize        = 200
 )
@@ -132,7 +133,7 @@ func (p *Publisher) getDesired(ctx context.Context) ([]*riskv1.EntityRisk, bool,
 		}
 
 		for _, itm := range itemList.Items {
-			if itm.Level != corev1.RiskState_LEVEL_UNSET && itm.Score > 0 && itm.ExpiresAt != nil {
+			if itm.Level != corev1.RiskState_LEVEL_UNSET && itm.Score > 0 {
 				ret = append(ret, itm)
 			}
 		}
@@ -148,7 +149,10 @@ func getKey(ref *metav1.ObjectReference) string {
 }
 
 func getRiskState(itm *riskv1.EntityRisk, now time.Time) *corev1.RiskState {
-	expiresAt := itm.ExpiresAt.AsTime()
+	expiresAt := now.Add(publishConfirmedPeriod)
+	if itm.ExpiresAt != nil {
+		expiresAt = itm.ExpiresAt.AsTime()
+	}
 	if itm.ScoreExpiresAt != nil {
 		if scoreAt := itm.ScoreExpiresAt.AsTime().Add(publishScoreGrace); scoreAt.Before(expiresAt) {
 			expiresAt = scoreAt

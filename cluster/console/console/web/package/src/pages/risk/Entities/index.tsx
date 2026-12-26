@@ -209,10 +209,10 @@ const EntityTable = (props: {
                 </span>
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                {entity.scoreExpiresAt ? <TimeAgo rfc3339={entity.scoreExpiresAt} /> : "—"}
+                {entity.scoreExpiresAt ? <TimeAgo rfc3339={entity.scoreExpiresAt} /> : "Closed"}
               </td>
               <td className="whitespace-nowrap px-3 py-2 text-slate-600">
-                {entity.expiresAt ? <TimeAgo rfc3339={entity.expiresAt} /> : "—"}
+                {entity.expiresAt ? <TimeAgo rfc3339={entity.expiresAt} /> : "When closed"}
               </td>
               <td className="px-3 py-2">
                 <span className="flex justify-end gap-1">
@@ -335,7 +335,8 @@ export default () => {
             <p className="mt-1 max-w-2xl text-xs font-normal leading-relaxed text-slate-500">
               The risk score is the highest score of the active Detections
               that raise it. It decreases on its own as their scores decay and
-              they expire, and at once when they are closed.
+              they expire, and at once when they are closed. A confirmed threat
+              keeps its full score until it is closed.
             </p>
           </div>
           <Button

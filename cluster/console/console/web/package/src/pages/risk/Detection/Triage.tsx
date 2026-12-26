@@ -2,13 +2,20 @@ import * as RiskP from "@/apis/riskv1/riskv1";
 import { ResourceActionButton } from "@/components/ResourceLayout/overview";
 import { hasRef } from "@/components/ResourceLayout/overviewItems";
 import { getResourceRef } from "@/utils/pb";
-import { Ban, ClipboardCheck, Eye, RotateCcw, ShieldBan } from "lucide-react";
+import {
+  Ban,
+  ClipboardCheck,
+  Eye,
+  RotateCcw,
+  ShieldBan,
+  ShieldCheck,
+} from "lucide-react";
 import * as React from "react";
 import { useNavigate } from "react-router";
 import { TriageStatus, Verdict } from "../common";
 import { getExceptionFilter } from "../DetectionRule/filter";
 import { responseActionYAML } from "../ResponseAction/seed";
-import { isTriageOpen } from "./result";
+import { isConfirmed, isTriageOpen } from "./result";
 import {
   detectionRuleRef,
   detectionSessionRef,
@@ -20,10 +27,12 @@ const Triage = (props: { item: RiskP.Detection }) => {
   const { item } = props;
   const navigate = useNavigate();
   const [triaging, setTriaging] = React.useState(false);
+  const [resolving, setResolving] = React.useState(false);
   const mutation = useTriageDetections();
   const triage = item.status?.triage;
   const status = triage?.status || TriageStatus.OPEN;
   const isOpen = isTriageOpen(item.status);
+  const confirmed = isConfirmed(item.status);
   const ruleRef = detectionRuleRef(item);
   const userRef = detectionUserRef(item);
   const entityRef = hasRef(item.status?.entityRef)
@@ -52,8 +61,18 @@ const Triage = (props: { item: RiskP.Detection }) => {
           Investigate
         </ResourceActionButton>
       )}
+      {confirmed && (
+        <ResourceActionButton
+          tone="primary"
+          icon={ShieldCheck}
+          title="Close it once the threat is handled"
+          onClick={() => setResolving(true)}
+        >
+          Resolve
+        </ResourceActionButton>
+      )}
       <ResourceActionButton
-        tone={isOpen ? "primary" : undefined}
+        tone={isOpen && !confirmed ? "primary" : undefined}
         icon={ClipboardCheck}
         onClick={() => setTriaging(true)}
       >
@@ -62,6 +81,11 @@ const Triage = (props: { item: RiskP.Detection }) => {
       {!isOpen && (
         <ResourceActionButton
           icon={RotateCcw}
+          title={
+            triage?.verdict === Verdict.TRUE_POSITIVE
+              ? "It raises the risk until it is closed again"
+              : undefined
+          }
           loading={mutation.isPending}
           onClick={() =>
             mutation.mutate({
@@ -112,6 +136,13 @@ const Triage = (props: { item: RiskP.Detection }) => {
       )}
       {triaging && (
         <TriageModal items={[item]} onClose={() => setTriaging(false)} />
+      )}
+      {resolving && (
+        <TriageModal
+          items={[item]}
+          status={TriageStatus.CLOSED}
+          onClose={() => setResolving(false)}
+        />
       )}
     </>
   );

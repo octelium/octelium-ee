@@ -74,7 +74,8 @@ type MainServiceClient interface {
 	// GetDetectionRule retrieves a specific DetectionRule
 	GetDetectionRule(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*DetectionRule, error)
 	// UpdateDetectionRule updates a DetectionRule. Its Detections that have not
-	// expired yet are RETIRED if the update changes its revision.
+	// expired yet are RETIRED if the update changes its revision, except the
+	// confirmed ones.
 	UpdateDetectionRule(ctx context.Context, in *DetectionRule, opts ...grpc.CallOption) (*DetectionRule, error)
 	// DeleteDetectionRule deletes a DetectionRule. Its Detections that have not
 	// expired yet are RETIRED and all its Detections are kept until they are
@@ -452,7 +453,8 @@ type MainServiceServer interface {
 	// GetDetectionRule retrieves a specific DetectionRule
 	GetDetectionRule(context.Context, *metav1.GetOptions) (*DetectionRule, error)
 	// UpdateDetectionRule updates a DetectionRule. Its Detections that have not
-	// expired yet are RETIRED if the update changes its revision.
+	// expired yet are RETIRED if the update changes its revision, except the
+	// confirmed ones.
 	UpdateDetectionRule(context.Context, *DetectionRule) (*DetectionRule, error)
 	// DeleteDetectionRule deletes a DetectionRule. Its Detections that have not
 	// expired yet are RETIRED and all its Detections are kept until they are

@@ -512,10 +512,11 @@ func (DetectionRuleTemplate_Category) EnumDescriptor() ([]byte, []int) {
 	return file_riskv1_proto_rawDescGZIP(), []int{5, 0}
 }
 
-// State is the current state of a Detection. It is computed from the
-// evidence, the triage, the retirement and the expiration of the
-// Detection, in this order of precedence: RETRACTED, CLOSED, RETIRED,
-// EXPIRED, PARTIAL and ACTIVE.
+// State is the current state of a Detection. A confirmed Detection (i.e. a
+// TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The
+// state of the other ones is computed from their evidence, their triage,
+// their retirement and their expiration, in this order of precedence:
+// RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE.
 type Detection_Status_State int32
 
 const (
@@ -607,8 +608,9 @@ const (
 	// next matches of its group create another Detection, the
 	// ResponsePolicies never respond to it and its ResponseActions that
 	// have not started to be applied are CANCELLED. Reopening the
-	// Detection makes it raise the risk again if it is still ACTIVE, but
-	// the ResponsePolicies still never respond to it.
+	// Detection makes it raise the risk again if it has not expired or if
+	// it is TRUE_POSITIVE, but the ResponsePolicies still never respond to
+	// it.
 	Detection_Status_Triage_CLOSED Detection_Status_Triage_Status = 3
 )
 
@@ -661,7 +663,12 @@ type Detection_Status_Triage_Verdict int32
 const (
 	// VERDICT_UNSET is the default unset value.
 	Detection_Status_Triage_VERDICT_UNSET Detection_Status_Triage_Verdict = 0
-	// TRUE_POSITIVE means that the Detection is a real threat.
+	// TRUE_POSITIVE means that the Detection is a real threat. The
+	// Detection is confirmed until its triage is CLOSED, which means that
+	// the threat was handled. A confirmed Detection never loses its risk
+	// by itself: it is ACTIVE and its Score is its BaseScore, even if it
+	// has expired, if its DetectionRule was revised, disabled or deleted
+	// or if some of its logs are missing or were read late.
 	Detection_Status_Triage_TRUE_POSITIVE Detection_Status_Triage_Verdict = 1
 	// BENIGN_POSITIVE means that the Detection is correct but expected
 	// (e.g. a penetration test).
@@ -2561,8 +2568,10 @@ type CreateDetectionRequest struct {
 	// the Severity and it defaults like the BaseScore of a DetectionRule. It
 	// does not decay.
 	BaseScore uint32 `protobuf:"varint,3,opt,name=baseScore,proto3" json:"baseScore,omitempty"`
-	// Duration is how long the Detection stays ACTIVE. It defaults to 24 hours,
-	// it cannot be shorter than 15 minutes and it cannot be longer than 7 days.
+	// Duration is how long the Detection stays ACTIVE. It cannot be shorter than
+	// 15 minutes and it cannot be longer than 7 days. The Detection has no
+	// verdict if it is set. Otherwise, the Detection is confirmed: it starts as
+	// TRUE_POSITIVE and it stays ACTIVE until its triage is CLOSED.
 	Duration *metav1.Duration `protobuf:"bytes,4,opt,name=duration,proto3" json:"duration,omitempty"`
 	// Reason is why the Detection is created. Required.
 	Reason        string `protobuf:"bytes,5,opt,name=reason,proto3" json:"reason,omitempty"`
@@ -2652,10 +2661,11 @@ type EntityRisk struct {
 	Level corev1.RiskState_Level `protobuf:"varint,4,opt,name=level,proto3,enum=octelium.api.main.core.v1.RiskState_Level" json:"level,omitempty"`
 	// ScoreExpiresAt is the time at which the Score ends unless the Detections
 	// are matched again or other Detections are created. It is the latest
-	// ScoreExpiresAt of the Contributions that have the Score.
+	// ScoreExpiresAt of the Contributions that have the Score. It is unset if one
+	// of them is confirmed.
 	ScoreExpiresAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=scoreExpiresAt,proto3" json:"scoreExpiresAt,omitempty"`
 	// ExpiresAt is the time at which all the Contributions expire unless they
-	// are matched again.
+	// are matched again. It is unset if one of them is confirmed.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=expiresAt,proto3" json:"expiresAt,omitempty"`
 	// Contributions is the list of the Detections that currently raise the
 	// risk, highest score first and then most recently matched first. The first
@@ -5362,7 +5372,8 @@ type Detection_Status struct {
 	BaseScore uint32 `protobuf:"varint,7,opt,name=baseScore,proto3" json:"baseScore,omitempty"`
 	// Score is the current risk score, from 1 to 100. It starts at the
 	// BaseScore and it decays with the DecayInterval of the DetectionRule. It
-	// is 0 unless the Detection is ACTIVE.
+	// does not decay while the Detection is confirmed. It is 0 unless the
+	// Detection is ACTIVE.
 	Score uint32 `protobuf:"varint,8,opt,name=score,proto3" json:"score,omitempty"`
 	// Level is the level of the Score: LOW from 1 to 25, MEDIUM from 26 to
 	// 50, HIGH from 51 to 75 and CRITICAL from 76 to 100. It is unset unless
@@ -5370,7 +5381,8 @@ type Detection_Status struct {
 	Level corev1.RiskState_Level `protobuf:"varint,9,opt,name=level,proto3,enum=octelium.api.main.core.v1.RiskState_Level" json:"level,omitempty"`
 	// ScoreExpiresAt is the time at which the current Score ends unless the
 	// Detection is matched again, either because it decays or because the
-	// Detection expires. It is unset unless the Detection is ACTIVE.
+	// Detection expires. It is unset unless the Detection is ACTIVE and while
+	// the Detection is confirmed.
 	ScoreExpiresAt *timestamppb.Timestamp `protobuf:"bytes,10,opt,name=scoreExpiresAt,proto3" json:"scoreExpiresAt,omitempty"`
 	// GroupBy is the list of the values that identify the group of the
 	// Detection.
@@ -5404,7 +5416,7 @@ type Detection_Status struct {
 	ActiveAt *timestamppb.Timestamp `protobuf:"bytes,18,opt,name=activeAt,proto3" json:"activeAt,omitempty"`
 	// ExpiresAt is the time at which the Detection expires unless it is
 	// matched again. It is the Duration of the DetectionRule after
-	// LastMatchAt.
+	// LastMatchAt. It is unset while the Detection is confirmed.
 	ExpiresAt *timestamppb.Timestamp `protobuf:"bytes,19,opt,name=expiresAt,proto3" json:"expiresAt,omitempty"`
 	// MergeExpiresAt is the time from which the matches of the group are no
 	// longer added to the Detection. It is the MergePeriod of the
@@ -6119,7 +6131,8 @@ type Detection_Status_Triage struct {
 	// INVESTIGATING.
 	Status Detection_Status_Triage_Status `protobuf:"varint,1,opt,name=status,proto3,enum=octelium.api.main.risk.v1.Detection_Status_Triage_Status" json:"status,omitempty"`
 	// Verdict is the last conclusion of the investigation, if any. The
-	// manual Detections start as TRUE_POSITIVE.
+	// manual Detections start as TRUE_POSITIVE unless they were created with
+	// a duration.
 	Verdict Detection_Status_Triage_Verdict `protobuf:"varint,2,opt,name=verdict,proto3,enum=octelium.api.main.risk.v1.Detection_Status_Triage_Verdict" json:"verdict,omitempty"`
 	// AssigneeRef is the reference of the User that investigates the
 	// Detection, if any. The manual Detections start with their creator.
@@ -6537,10 +6550,11 @@ type EntityRisk_Contribution struct {
 	// Level is the current level of the Detection.
 	Level corev1.RiskState_Level `protobuf:"varint,5,opt,name=level,proto3,enum=octelium.api.main.core.v1.RiskState_Level" json:"level,omitempty"`
 	// ScoreExpiresAt is the time at which the current score of the Detection
-	// ends unless it is matched again.
+	// ends unless it is matched again. It is unset while the Detection is
+	// confirmed.
 	ScoreExpiresAt *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=scoreExpiresAt,proto3" json:"scoreExpiresAt,omitempty"`
 	// ExpiresAt is the time at which the Detection expires unless it is
-	// matched again.
+	// matched again. It is unset while the Detection is confirmed.
 	ExpiresAt     *timestamppb.Timestamp `protobuf:"bytes,7,opt,name=expiresAt,proto3" json:"expiresAt,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache

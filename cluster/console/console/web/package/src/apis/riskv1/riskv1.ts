@@ -1526,7 +1526,8 @@ export interface Detection_Status {
     /**
      * Score is the current risk score, from 1 to 100. It starts at the
      * BaseScore and it decays with the DecayInterval of the DetectionRule. It
-     * is 0 unless the Detection is ACTIVE.
+     * does not decay while the Detection is confirmed. It is 0 unless the
+     * Detection is ACTIVE.
      *
      * @generated from protobuf field: uint32 score = 8
      */
@@ -1542,7 +1543,8 @@ export interface Detection_Status {
     /**
      * ScoreExpiresAt is the time at which the current Score ends unless the
      * Detection is matched again, either because it decays or because the
-     * Detection expires. It is unset unless the Detection is ACTIVE.
+     * Detection expires. It is unset unless the Detection is ACTIVE and while
+     * the Detection is confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp scoreExpiresAt = 10
      */
@@ -1612,7 +1614,7 @@ export interface Detection_Status {
     /**
      * ExpiresAt is the time at which the Detection expires unless it is
      * matched again. It is the Duration of the DetectionRule after
-     * LastMatchAt.
+     * LastMatchAt. It is unset while the Detection is confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 19
      */
@@ -1942,7 +1944,8 @@ export interface Detection_Status_Triage {
     status: Detection_Status_Triage_Status;
     /**
      * Verdict is the last conclusion of the investigation, if any. The
-     * manual Detections start as TRUE_POSITIVE.
+     * manual Detections start as TRUE_POSITIVE unless they were created with
+     * a duration.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdict = 2
      */
@@ -2003,8 +2006,9 @@ export enum Detection_Status_Triage_Status {
      * next matches of its group create another Detection, the
      * ResponsePolicies never respond to it and its ResponseActions that
      * have not started to be applied are CANCELLED. Reopening the
-     * Detection makes it raise the risk again if it is still ACTIVE, but
-     * the ResponsePolicies still never respond to it.
+     * Detection makes it raise the risk again if it has not expired or if
+     * it is TRUE_POSITIVE, but the ResponsePolicies still never respond to
+     * it.
      *
      * @generated from protobuf enum value: CLOSED = 3;
      */
@@ -2023,7 +2027,12 @@ export enum Detection_Status_Triage_Verdict {
      */
     VERDICT_UNSET = 0,
     /**
-     * TRUE_POSITIVE means that the Detection is a real threat.
+     * TRUE_POSITIVE means that the Detection is a real threat. The
+     * Detection is confirmed until its triage is CLOSED, which means that
+     * the threat was handled. A confirmed Detection never loses its risk
+     * by itself: it is ACTIVE and its Score is its BaseScore, even if it
+     * has expired, if its DetectionRule was revised, disabled or deleted
+     * or if some of its logs are missing or were read late.
      *
      * @generated from protobuf enum value: TRUE_POSITIVE = 1;
      */
@@ -2177,10 +2186,11 @@ export enum Detection_Status_Response_SkipReason {
     RATE_LIMITED = 4
 }
 /**
- * State is the current state of a Detection. It is computed from the
- * evidence, the triage, the retirement and the expiration of the
- * Detection, in this order of precedence: RETRACTED, CLOSED, RETIRED,
- * EXPIRED, PARTIAL and ACTIVE.
+ * State is the current state of a Detection. A confirmed Detection (i.e. a
+ * TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The
+ * state of the other ones is computed from their evidence, their triage,
+ * their retirement and their expiration, in this order of precedence:
+ * RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE.
  *
  * @generated from protobuf enum octelium.api.main.risk.v1.Detection.Status.State
  */
@@ -2489,8 +2499,10 @@ export interface CreateDetectionRequest {
      */
     baseScore: number;
     /**
-     * Duration is how long the Detection stays ACTIVE. It defaults to 24 hours,
-     * it cannot be shorter than 15 minutes and it cannot be longer than 7 days.
+     * Duration is how long the Detection stays ACTIVE. It cannot be shorter than
+     * 15 minutes and it cannot be longer than 7 days. The Detection has no
+     * verdict if it is set. Otherwise, the Detection is confirmed: it starts as
+     * TRUE_POSITIVE and it stays ACTIVE until its triage is CLOSED.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.Duration duration = 4
      */
@@ -2539,14 +2551,15 @@ export interface EntityRisk {
     /**
      * ScoreExpiresAt is the time at which the Score ends unless the Detections
      * are matched again or other Detections are created. It is the latest
-     * ScoreExpiresAt of the Contributions that have the Score.
+     * ScoreExpiresAt of the Contributions that have the Score. It is unset if one
+     * of them is confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp scoreExpiresAt = 5
      */
     scoreExpiresAt?: Timestamp;
     /**
      * ExpiresAt is the time at which all the Contributions expire unless they
-     * are matched again.
+     * are matched again. It is unset if one of them is confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 6
      */
@@ -2605,14 +2618,15 @@ export interface EntityRisk_Contribution {
     level: RiskState_Level;
     /**
      * ScoreExpiresAt is the time at which the current score of the Detection
-     * ends unless it is matched again.
+     * ends unless it is matched again. It is unset while the Detection is
+     * confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp scoreExpiresAt = 6
      */
     scoreExpiresAt?: Timestamp;
     /**
      * ExpiresAt is the time at which the Detection expires unless it is
-     * matched again.
+     * matched again. It is unset while the Detection is confirmed.
      *
      * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 7
      */

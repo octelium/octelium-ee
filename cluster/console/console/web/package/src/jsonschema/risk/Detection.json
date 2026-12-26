@@ -203,7 +203,7 @@
                     ],
                     "type": "string",
                     "title": "State",
-                    "description": "State is the current state of a Detection. It is computed from the evidence, the triage, the retirement and the expiration of the Detection, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE."
+                    "description": "State is the current state of a Detection. A confirmed Detection (i.e. a TRUE_POSITIVE one whose triage is not CLOSED) is always ACTIVE. The state of the other ones is computed from their evidence, their triage, their retirement and their expiration, in this order of precedence: RETRACTED, CLOSED, RETIRED, EXPIRED, PARTIAL and ACTIVE."
                 },
                 "detectionRuleRef": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
@@ -250,7 +250,7 @@
                 },
                 "score": {
                     "type": "integer",
-                    "description": "Score is the current risk score, from 1 to 100. It starts at the BaseScore and it decays with the DecayInterval of the DetectionRule. It is 0 unless the Detection is ACTIVE."
+                    "description": "Score is the current risk score, from 1 to 100. It starts at the BaseScore and it decays with the DecayInterval of the DetectionRule. It does not decay while the Detection is confirmed. It is 0 unless the Detection is ACTIVE."
                 },
                 "level": {
                     "enum": [
@@ -266,7 +266,7 @@
                 },
                 "scoreExpiresAt": {
                     "type": "string",
-                    "description": "ScoreExpiresAt is the time at which the current Score ends unless the Detection is matched again, either because it decays or because the Detection expires. It is unset unless the Detection is ACTIVE.",
+                    "description": "ScoreExpiresAt is the time at which the current Score ends unless the Detection is matched again, either because it decays or because the Detection expires. It is unset unless the Detection is ACTIVE and while the Detection is confirmed.",
                     "format": "date-time"
                 },
                 "groupBy": {
@@ -313,7 +313,7 @@
                 },
                 "expiresAt": {
                     "type": "string",
-                    "description": "ExpiresAt is the time at which the Detection expires unless it is matched again. It is the Duration of the DetectionRule after LastMatchAt.",
+                    "description": "ExpiresAt is the time at which the Detection expires unless it is matched again. It is the Duration of the DetectionRule after LastMatchAt. It is unset while the Detection is confirmed.",
                     "format": "date-time"
                 },
                 "mergeExpiresAt": {

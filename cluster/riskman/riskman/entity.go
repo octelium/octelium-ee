@@ -24,7 +24,6 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
-	"github.com/octelium/octelium/pkg/common/pbutils"
 )
 
 const maxEntityContributions = 20
@@ -36,8 +35,8 @@ type entityRow struct {
 	userUID           string
 	userName          string
 	score             uint32
-	scoreExpiresAt    time.Time
-	expiresAt         time.Time
+	scoreExpiresAt    sql.NullTime
+	expiresAt         sql.NullTime
 	contributionCount uint32
 	contributions     []string
 }
@@ -48,8 +47,8 @@ func (e *entityRow) toProto() *riskv1.EntityRisk {
 		UserRef:           getRef(ucorev1.KindUser, e.userUID, e.userName),
 		Score:             e.score,
 		Level:             riskutils.GetScoreLevel(e.score),
-		ScoreExpiresAt:    pbutils.Timestamp(e.scoreExpiresAt),
-		ExpiresAt:         pbutils.Timestamp(e.expiresAt),
+		ScoreExpiresAt:    toTimestamp(e.scoreExpiresAt),
+		ExpiresAt:         toTimestamp(e.expiresAt),
 		ContributionCount: e.contributionCount,
 	}
 	if e.kind == riskv1.EntityRisk_SESSION {
@@ -73,39 +72,34 @@ func getEntityRiskQuery(b *builder, conds []string, ruleRef *metav1.ObjectRefere
 	SELECT entity_kind AS kind,
 		CASE entity_kind WHEN %d THEN session_uid ELSE user_uid END AS entity_uid,
 		CASE entity_kind WHEN %d THEN session_name ELSE user_name END AS entity_name,
-		user_uid, user_name, rule_uid, rule_name, uid, last_match_at, expires_at,
-		detection_score(base_score, last_match_at, decay_interval_us, %s) AS score,
-		detection_score_expires_at(base_score, last_match_at, decay_interval_us, expires_at, %s) AS score_expires_at
+		user_uid, user_name, rule_uid, rule_name, uid, last_match_at, %s AS expires_at,
+		detection_score(base_score, last_match_at, %s, %s) AS score,
+		detection_score_expires_at(base_score, last_match_at, %s, %s, %s) AS score_expires_at
 	FROM detection
 	WHERE entity_kind IS NOT NULL AND %s = %d AND %s
 )
 SELECT kind, entity_uid, arg_max(entity_name, last_match_at) AS entity_name,
 	arg_max(user_uid, last_match_at), arg_max(user_name, last_match_at) AS entity_user_name,
-	max(struct_pack(s := score, e := score_expires_at)) AS top, max(expires_at), count(*) AS contribution_count,
+	max(score) AS score, arg_max(score_expires_at, struct_pack(s := score, e := score_expires_at)) AS score_expires_at,
+	max(expires_at) AS expires_at, count(*) AS contribution_count,
 	arg_min(uid, struct_pack(s := -score, l := -epoch_us(last_match_at), u := uid), %d)
 FROM c GROUP BY kind, entity_uid HAVING %s`,
-		riskv1.EntityRisk_SESSION, riskv1.EntityRisk_SESSION, b.p(now), b.p(now),
+		riskv1.EntityRisk_SESSION, riskv1.EntityRisk_SESSION, expiresAtExpr,
+		decayIntervalExpr, b.p(now), decayIntervalExpr, expiresAtExpr, b.p(now),
 		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, strings.Join(conds, " AND "), maxEntityContributions, having), nil
 }
 
 func scanEntityRow(row rowScanner) (*entityRow, error) {
 	ret := &entityRow{}
 	var name, userUID, userName sql.NullString
-	var top map[string]any
 	var contributions any
 
-	if err := row.Scan(&ret.kind, &ret.uid, &name, &userUID, &userName, &top,
+	if err := row.Scan(&ret.kind, &ret.uid, &name, &userUID, &userName, &ret.score, &ret.scoreExpiresAt,
 		&ret.expiresAt, &ret.contributionCount, &contributions); err != nil {
 		return nil, err
 	}
 
 	ret.name, ret.userUID, ret.userName = name.String, userUID.String, userName.String
-	if score, ok := top["s"].(int64); ok {
-		ret.score = uint32(score)
-	}
-	if scoreExpiresAt, ok := top["e"].(time.Time); ok {
-		ret.scoreExpiresAt = scoreExpiresAt
-	}
 	ret.contributions = toStrings(contributions)
 
 	return ret, nil
@@ -126,18 +120,18 @@ func getEntityRiskOrderBy(orderBy *vriskv1.ListEntityRiskOptions_OrderBy) (strin
 	var expr string
 	switch orderBy.GetType() {
 	case vriskv1.ListEntityRiskOptions_OrderBy_TYPE_UNSET:
-		return "top.s DESC, kind, entity_uid", nil
+		return "score DESC, kind, entity_uid", nil
 	case vriskv1.ListEntityRiskOptions_OrderBy_SCORE:
-		expr = "top.s"
+		expr = "score"
 	case vriskv1.ListEntityRiskOptions_OrderBy_SCORE_EXPIRES_AT:
-		expr = "top.e"
+		expr = "COALESCE(score_expires_at, 'infinity')"
 	case vriskv1.ListEntityRiskOptions_OrderBy_CONTRIBUTION_COUNT:
 		expr = "contribution_count"
 	default:
 		return "", grpcutils.InvalidArg("Invalid orderBy type: %d", orderBy.GetType())
 	}
 
-	return fmt.Sprintf("%s %s, top.s DESC, kind, entity_uid", expr, getOrderMode(orderBy.GetMode())), nil
+	return fmt.Sprintf("%s %s, score DESC, kind, entity_uid", expr, getOrderMode(orderBy.GetMode())), nil
 }
 
 func (s *Server) queryEntityRisks(ctx context.Context, q queryer, req *entityRiskReq,
@@ -148,7 +142,7 @@ func (s *Server) queryEntityRisks(ctx context.Context, q queryer, req *entityRis
 		return nil, 0, err
 	}
 
-	where := fmt.Sprintf("top.s >= %s", b.p(req.minScore))
+	where := fmt.Sprintf("score >= %s", b.p(req.minScore))
 	if cond, err := queryCond(b, req.query, "entity_uid", "entity_name", "entity_user_name"); err != nil {
 		return nil, 0, err
 	} else if cond != "" {
@@ -169,7 +163,8 @@ func (s *Server) queryEntityRisks(ctx context.Context, q queryer, req *entityRis
 	}
 
 	var rows []*entityRow
-	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT * FROM (%s) WHERE %s
+	if err := queryRows(ctx, q, fmt.Sprintf(`SELECT * REPLACE (NULLIF(score_expires_at, 'infinity') AS score_expires_at,
+	NULLIF(expires_at, 'infinity') AS expires_at) FROM (%s) WHERE %s
 ORDER BY %s LIMIT %d OFFSET %d`, query, where, orderBy, req.limit, req.offset),
 		b.args, func(row rowScanner) error {
 			item, err := scanEntityRow(row)

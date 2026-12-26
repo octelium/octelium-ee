@@ -150,6 +150,7 @@ func TestGetDetectionSummary(t *testing.T) {
 		TotalTriageClosed:        1,
 		TotalTruePositive:        1,
 		TotalFalsePositive:       1,
+		TotalConfirmed:           1,
 		TotalOpenHigh:            2,
 		TotalOpenCritical:        1,
 		TotalUnassigned:          4,

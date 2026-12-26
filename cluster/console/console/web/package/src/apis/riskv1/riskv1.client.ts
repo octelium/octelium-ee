@@ -83,7 +83,8 @@ export interface IMainServiceClient {
     getDetectionRule(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, DetectionRule>;
     /**
      * UpdateDetectionRule updates a DetectionRule. Its Detections that have not
-     * expired yet are RETIRED if the update changes its revision.
+     * expired yet are RETIRED if the update changes its revision, except the
+     * confirmed ones.
      *
      * @generated from protobuf rpc: UpdateDetectionRule
      */
@@ -295,7 +296,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     }
     /**
      * UpdateDetectionRule updates a DetectionRule. Its Detections that have not
-     * expired yet are RETIRED if the update changes its revision.
+     * expired yet are RETIRED if the update changes its revision, except the
+     * confirmed ones.
      *
      * @generated from protobuf rpc: UpdateDetectionRule
      */

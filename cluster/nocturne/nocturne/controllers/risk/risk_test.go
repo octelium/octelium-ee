@@ -503,6 +503,54 @@ func TestPublisherWrites(t *testing.T) {
 	assert.Equal(t, 2, writes)
 }
 
+func TestPublisherConfirmed(t *testing.T) {
+	e := newTstEnv(t)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	item := &riskv1.EntityRisk{
+		EntityRef:      &metav1.ObjectReference{Kind: ucorev1.KindUser, Uid: usr.Metadata.Uid},
+		Level:          corev1.RiskState_HIGH,
+		Score:          65,
+		ScoreExpiresAt: pbutils.Timestamp(now.Add(2 * time.Hour)),
+		ExpiresAt:      pbutils.Timestamp(now.Add(2 * time.Hour)),
+	}
+	fakeC := &fakeMainC{items: []*riskv1.EntityRisk{item}}
+	p := newPublisher(e.octeliumC, fakeC)
+
+	publish := func(at time.Time) *corev1.User {
+		require.Nil(t, p.publish(e.ctx, at))
+		ret, err := e.octeliumC.CoreC().GetUser(e.ctx, &rmetav1.GetOptions{Uid: usr.Metadata.Uid})
+		require.Nil(t, err)
+		return ret
+	}
+
+	assert.Equal(t, now.Add(2*time.Hour).Unix(), publish(now).Status.Risk.ExpiresAt.AsTime().Unix())
+
+	item.ScoreExpiresAt, item.ExpiresAt = nil, nil
+	usrG := publish(now)
+	assert.Equal(t, now.Add(30*24*time.Hour).Unix(), usrG.Status.Risk.ExpiresAt.AsTime().Unix())
+
+	writes := 0
+	resourceVersion := usrG.Metadata.ResourceVersion
+	for at := now; at.Before(now.Add(60 * 24 * time.Hour)); at = at.Add(6 * time.Hour) {
+		usrG = publish(at)
+		require.True(t, usrG.Status.Risk.ExpiresAt.AsTime().After(at.Add(14*24*time.Hour)))
+		if usrG.Metadata.ResourceVersion != resourceVersion {
+			writes++
+			resourceVersion = usrG.Metadata.ResourceVersion
+		}
+	}
+	assert.Equal(t, 3, writes)
+
+	now = now.Add(60 * 24 * time.Hour)
+	item.ScoreExpiresAt = pbutils.Timestamp(now.Add(time.Hour))
+	assert.Equal(t, now.Add(time.Hour+publishScoreGrace).Unix(), publish(now).Status.Risk.ExpiresAt.AsTime().Unix())
+
+	fakeC.items = nil
+	assert.Nil(t, publish(now.Add(publishInterval)).Status.Risk)
+}
+
 func TestNeedsRiskUpdate(t *testing.T) {
 	now := time.Now()
 

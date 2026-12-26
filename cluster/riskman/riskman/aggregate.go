@@ -254,13 +254,12 @@ func (s *sweeper) isSameMode(det *detection, m *match) bool {
 func (s *sweeper) canAbsorb(det *detection, m *match) bool {
 	status := det.item.Status
 	return s.isSameMode(det, m) && !det.isRetracted && !det.isSealed() && !det.isRetired() && (!det.isRebuilt || det.lastMatch != nil) &&
-		m.at.Before(status.ExpiresAt.AsTime()) && m.at.Before(status.MergeExpiresAt.AsTime())
+		m.at.Before(det.getExpiresAt()) && m.at.Before(status.MergeExpiresAt.AsTime())
 }
 
 func (s *sweeper) isCovered(det *detection, m *match) bool {
-	status := det.item.Status
 	return (det.isSealed() || det.isRetired()) && m.at.Before(s.frontier) &&
-		m.at.Before(status.MergeExpiresAt.AsTime()) && m.at.Before(status.ExpiresAt.AsTime())
+		m.at.Before(det.item.Status.MergeExpiresAt.AsTime()) && m.at.Before(det.getExpiresAt())
 }
 
 func (s *sweeper) reset(det *detection) {
@@ -272,7 +271,7 @@ func (s *sweeper) reset(det *detection) {
 }
 
 func (s *sweeper) finish(det *detection) {
-	if det != nil && det.isRebuilt && det.lastMatch == nil {
+	if det != nil && det.isRebuilt && det.lastMatch == nil && !det.isConfirmed() {
 		det.isRetracted = true
 	}
 }

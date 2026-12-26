@@ -354,10 +354,11 @@ func TestDetectionState(t *testing.T) {
 		return &detection{
 			item: &riskv1.Detection{
 				Status: &riskv1.Detection_Status{
-					ExpiresAt: pbutils.Timestamp(testBase.Add(2 * time.Hour)),
-					Triage:    &riskv1.Detection_Status_Triage{Status: riskv1.Detection_Status_Triage_OPEN},
+					LastMatchAt: pbutils.Timestamp(testBase),
+					Triage:      &riskv1.Detection_Status_Triage{Status: riskv1.Detection_Status_Triage_OPEN},
 				},
 			},
+			duration: 2 * time.Hour,
 		}
 	}
 
@@ -377,7 +378,6 @@ func TestDetectionState(t *testing.T) {
 
 	det = newDet()
 	det.item.Status.BaseScore = 65
-	det.item.Status.LastMatchAt = pbutils.Timestamp(testBase)
 	det.decayInterval = 20 * time.Minute
 
 	status := det.getProto(now).Status

@@ -158,6 +158,15 @@ const Attention = (props: { periodMinutes: number }) => {
       icon: Flame,
     },
     {
+      id: "confirmed",
+      count: n(detections?.totalConfirmed),
+      label: "Confirmed threats to resolve",
+      hint: "They raise the risk until they are closed.",
+      severity: "critical",
+      to: "/risk/detections?verdicts[]=TRUE_POSITIVE",
+      icon: ShieldAlert,
+    },
+    {
       id: "failedActions",
       count: n(actions?.totalFailed),
       label: "Response Actions failed",

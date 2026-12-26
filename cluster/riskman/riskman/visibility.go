@@ -182,6 +182,8 @@ func (s *Server) doDetectionSummary(ctx context.Context, q queryer, req *vriskv1
 		addCount(val, fmt.Sprintf("triage_verdict = %d", verdict))
 	}
 
+	addCount(&ret.TotalConfirmed, confirmedExpr)
+
 	isOpen := fmt.Sprintf("triage_status = %d", riskv1.Detection_Status_Triage_OPEN)
 	addCount(&ret.TotalOpenHigh, fmt.Sprintf("%s AND severity = %d", isOpen, riskv1.Severity_HIGH))
 	addCount(&ret.TotalOpenCritical, fmt.Sprintf("%s AND severity = %d", isOpen, riskv1.Severity_CRITICAL))
@@ -247,11 +249,11 @@ func (s *Server) getEntityRiskSummary(ctx context.Context, now time.Time) (*vris
 	}
 
 	levelCond := func(level corev1.RiskState_Level) string {
-		cond := fmt.Sprintf("top.s >= %d", getMinScore(level))
+		cond := fmt.Sprintf("score >= %d", getMinScore(level))
 		if level == corev1.RiskState_CRITICAL {
 			return cond
 		}
-		return fmt.Sprintf("%s AND top.s < %d", cond, getMinScore(level+1))
+		return fmt.Sprintf("%s AND score < %d", cond, getMinScore(level+1))
 	}
 
 	ret := &vriskv1.GetEntityRiskSummaryResponse{}
@@ -259,7 +261,7 @@ func (s *Server) getEntityRiskSummary(ctx context.Context, now time.Time) (*vris
 	if err := queryRows(ctx, s.db, fmt.Sprintf(`SELECT COUNT(*),
 	COUNT(*) FILTER (WHERE kind = %d), COUNT(*) FILTER (WHERE kind = %d),
 	COUNT(*) FILTER (WHERE %s), COUNT(*) FILTER (WHERE %s), COUNT(*) FILTER (WHERE %s), COUNT(*) FILTER (WHERE %s),
-	COALESCE(MAX(top.s), 0), CAST(COALESCE(SUM(contribution_count), 0) AS UBIGINT)
+	COALESCE(MAX(score), 0), CAST(COALESCE(SUM(contribution_count), 0) AS UBIGINT)
 FROM (%s)`, riskv1.EntityRisk_USER, riskv1.EntityRisk_SESSION,
 		levelCond(corev1.RiskState_LOW), levelCond(corev1.RiskState_MEDIUM),
 		levelCond(corev1.RiskState_HIGH), levelCond(corev1.RiskState_CRITICAL), query), b.args,

@@ -7,6 +7,7 @@ import {
   FIELD_META,
   SCORE_STEP,
   TriageStatus,
+  Verdict,
 } from "../common";
 
 type Status = RiskP.Detection_Status;
@@ -87,6 +88,9 @@ export const describeResult = (status?: Status): string => {
 
 export const isTriageOpen = (status?: Status) =>
   (status?.triage?.status ?? TriageStatus.OPEN) !== TriageStatus.CLOSED;
+
+export const isConfirmed = (status?: Status) =>
+  status?.triage?.verdict === Verdict.TRUE_POSITIVE && isTriageOpen(status);
 
 export const raisesRisk = (status?: Status) =>
   status?.state === DetectionState.ACTIVE && hasRef(status.entityRef);

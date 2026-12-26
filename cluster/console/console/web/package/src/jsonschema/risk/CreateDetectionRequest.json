@@ -28,7 +28,7 @@
                 "duration": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "Duration is how long the Detection stays ACTIVE. It defaults to 24 hours, it cannot be shorter than 15 minutes and it cannot be longer than 7 days."
+                    "description": "Duration is how long the Detection stays ACTIVE. It cannot be shorter than 15 minutes and it cannot be longer than 7 days. The Detection has no verdict if it is set. Otherwise, the Detection is confirmed: it starts as TRUE_POSITIVE and it stays ACTIVE until its triage is CLOSED."
                 },
                 "reason": {
                     "type": "string",

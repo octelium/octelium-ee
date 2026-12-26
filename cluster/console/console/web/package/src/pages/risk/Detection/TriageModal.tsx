@@ -16,6 +16,7 @@ import {
   TRIAGE_STATUS_META,
   TRIAGE_STATUSES,
   TriageStatus,
+  Verdict,
   VERDICT_META,
   VERDICTS,
 } from "../common";
@@ -151,6 +152,8 @@ export const TriageModal = (props: {
     setChange((prev) => ({ ...prev, ...patch }));
   const single = items.length === 1 ? items[0].status?.triage : undefined;
   const isClosing = change.status === TriageStatus.CLOSED;
+  const isThreat =
+    (change.verdict || single?.verdict) === Verdict.TRUE_POSITIVE;
   const required = reasonRequired(items, change);
   const issues = triageIssues(items, change);
 
@@ -214,10 +217,13 @@ export const TriageModal = (props: {
               value,
               label: VERDICT_META[value].label,
               tone: VERDICT_META[value].tone,
-              description:
-                VERDICT_META[value].isClosing && !isClosing
-                  ? `${VERDICT_META[value].description} Closes the Detection.`
-                  : VERDICT_META[value].description,
+              description: isClosing
+                ? VERDICT_META[value].description
+                : `${VERDICT_META[value].description} ${
+                    VERDICT_META[value].isClosing
+                      ? "Closes the Detection."
+                      : "It keeps its full score until it is closed."
+                  }`,
             }),
           )}
           onChange={(verdict) =>
@@ -231,6 +237,7 @@ export const TriageModal = (props: {
         />
         {isClosing && (
           <span className="text-micro leading-4 text-amber-700">
+            {isThreat && "Close a real threat only once it is handled. "}
             {items.length === 1 ? "It no longer raises" : "They no longer raise"}{" "}
             any risk. New matches raise separate Detections. Pending actions
             from Response Policies are cancelled.

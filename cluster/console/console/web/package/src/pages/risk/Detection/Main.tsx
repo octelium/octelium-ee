@@ -57,6 +57,7 @@ import { describeEventLog, getEventLog } from "./eventLog";
 import {
   describeResult,
   getScoreSteps,
+  isConfirmed,
   isTriageOpen,
   raisesRisk,
 } from "./result";
@@ -282,7 +283,9 @@ const getRiskText = (status?: RiskP.Detection_Status) => {
       return "Partial: some logs are missing, so it has no score until a complete match.";
     case DetectionState.ACTIVE:
       if (raisesRisk(status))
-        return "It raises the risk until it expires, unless it is closed.";
+        return isConfirmed(status)
+          ? "Confirmed: it raises the risk with its full score until it is closed."
+          : "It raises the risk until it expires, unless it is closed.";
       if (status.mode === RuleMode.TEST)
         return "Its Detection Rule was in the test mode, so it raises no risk.";
       return status.mode === RuleMode.SIGNAL
@@ -373,7 +376,12 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
           )}
           {raisesRisk(status) && (
             <span className="text-xs text-slate-500">
-              Raises the risk until <TimeAgo rfc3339={status!.expiresAt} />
+              Raises the risk until{" "}
+              {status!.expiresAt ? (
+                <TimeAgo rfc3339={status!.expiresAt} />
+              ) : (
+                "it is closed"
+              )}
             </span>
           )}
         </>
@@ -425,7 +433,7 @@ const DetectionHero = (props: { item: RiskP.Detection }) => {
           , so it no longer raises any risk.
         </OverviewNotice>
       )}
-      {status?.isPartial && (
+      {status?.isPartial && !isConfirmed(status) && (
         <OverviewNotice tone="warning" icon={AlertTriangle} title="Some logs are missing.">
           This Detection is less certain because some of the logs it depends on
           could not be read. It has no score and triggers no Response Policy
@@ -642,7 +650,10 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
         label: "Score timeline",
         group: "Risk",
         span: "full",
-        value: isActive ? <ScoreSteps status={status} /> : undefined,
+        value:
+          isActive && !isConfirmed(status) ? (
+            <ScoreSteps status={status} />
+          ) : undefined,
       },
       {
         label: "Current risk",
@@ -697,8 +708,12 @@ export const MainInfo = (props: { item: RiskP.Detection }): ResourceMainInfo => 
       {
         label: "Expires",
         group: "Timeline",
-        hint: "Unless it is matched again",
-        value: status?.expiresAt ? <TimeAgo rfc3339={status.expiresAt} /> : undefined,
+        hint: isConfirmed(status) ? undefined : "Unless it is matched again",
+        value: status?.expiresAt ? (
+          <TimeAgo rfc3339={status.expiresAt} />
+        ) : isConfirmed(status) ? (
+          "When it is closed"
+        ) : undefined,
       },
       {
         label: "Merges matches until",

@@ -258,8 +258,14 @@ func scanEvent(row rowScanner, extra ...any) (*riskv1.Event, error) {
 	return ret, nil
 }
 
+const (
+	confirmedExpr     = "detection_confirmed(triage_status, triage_verdict)"
+	expiresAtExpr     = "detection_expires_at(triage_status, triage_verdict, expires_at)"
+	decayIntervalExpr = "detection_decay_interval(triage_status, triage_verdict, decay_interval_us)"
+)
+
 func stateExpr(b *builder, now time.Time) string {
-	return fmt.Sprintf("detection_state(evidence, triage_status, retired_reason, expires_at, %s)", b.p(now))
+	return fmt.Sprintf("detection_state(evidence, triage_status, triage_verdict, retired_reason, expires_at, %s)", b.p(now))
 }
 
 func verdictCond(b *builder, vals []riskv1.Detection_Status_Triage_Verdict) (string, error) {
@@ -450,8 +456,8 @@ func queryCond(b *builder, arg string, cols ...string) (string, error) {
 }
 
 func scoreExpr(b *builder, now time.Time) string {
-	return fmt.Sprintf(`CASE WHEN %s = %d THEN detection_score(base_score, last_match_at, decay_interval_us, %s) ELSE 0 END`,
-		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, b.p(now))
+	return fmt.Sprintf(`CASE WHEN %s = %d THEN detection_score(base_score, last_match_at, %s, %s) ELSE 0 END`,
+		stateExpr(b, now), riskv1.Detection_Status_ACTIVE, decayIntervalExpr, b.p(now))
 }
 
 func staleCond(b *builder, staleAfter *metav1.Duration, now time.Time) string {

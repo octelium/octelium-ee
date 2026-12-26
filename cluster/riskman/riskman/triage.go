@@ -209,6 +209,7 @@ func (s *Server) doTriageDetection(ctx context.Context, tx *sql.Tx, req *riskv1.
 			triage.UserRef = userRef
 			triage.UpdatedAt = pbutils.Timestamp(now)
 			det.item.Status.Triage = triage
+			det.setActive(now)
 
 			if triage.Status == riskv1.Detection_Status_Triage_CLOSED && det.item.Status.ClosedAt == nil {
 				det.item.Status.ClosedAt = pbutils.Timestamp(now)
@@ -297,6 +298,11 @@ func (s *Server) createDetection(ctx context.Context,
 	}
 
 	duration := riskutils.GetManualDuration(req)
+	verdict := riskv1.Detection_Status_Triage_TRUE_POSITIVE
+	if req.Duration != nil {
+		verdict = riskv1.Detection_Status_Triage_VERDICT_UNSET
+	}
+
 	status := &riskv1.Detection_Status{
 		Mode:           riskv1.DetectionRule_Spec_ALERT,
 		Severity:       req.Severity,
@@ -307,11 +313,10 @@ func (s *Server) createDetection(ctx context.Context,
 		LastMatchAt:    pbutils.Timestamp(now),
 		MatchCount:     1,
 		ActiveAt:       pbutils.Timestamp(now),
-		ExpiresAt:      pbutils.Timestamp(now.Add(duration)),
 		MergeExpiresAt: pbutils.Timestamp(now),
 		Triage: &riskv1.Detection_Status_Triage{
 			Status:      riskv1.Detection_Status_Triage_INVESTIGATING,
-			Verdict:     riskv1.Detection_Status_Triage_TRUE_POSITIVE,
+			Verdict:     verdict,
 			AssigneeRef: actor,
 			Reason:      req.Reason,
 			UserRef:     actor,

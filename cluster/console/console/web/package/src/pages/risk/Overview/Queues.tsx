@@ -144,9 +144,11 @@ const EntityRow = (props: { item: RiskP.EntityRisk; now: number }) => {
         detail={[
           isSession ? item.userRef?.name : undefined,
           plural(item.contributionCount, "active Detection"),
-          end !== undefined && end > now
-            ? `ends in ${formatSeconds((end - now) / 1000)}`
-            : undefined,
+          end === undefined
+            ? "until closed"
+            : end > now
+              ? `ends in ${formatSeconds((end - now) / 1000)}`
+              : undefined,
         ]
           .filter(Boolean)
           .join(" · ")}

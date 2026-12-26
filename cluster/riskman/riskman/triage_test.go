@@ -272,7 +272,7 @@ func TestCreateDetection(t *testing.T) {
 	assert.Equal(t, riskv1.Detection_Status_Triage_TRUE_POSITIVE, det.Status.Triage.Verdict)
 	assert.Equal(t, "uid-actor", det.Status.Triage.AssigneeRef.Uid)
 	assert.Equal(t, now, det.Status.ActiveAt.AsTime())
-	assert.Equal(t, now.Add(24*time.Hour), det.Status.ExpiresAt.AsTime())
+	assert.Nil(t, det.Status.ExpiresAt)
 
 	saved, err := ts.srv.getDetection(ts.ctx, &metav1.GetOptions{Uid: det.Metadata.Uid}, now)
 	require.Nil(t, err)

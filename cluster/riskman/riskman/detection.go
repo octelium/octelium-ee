@@ -89,17 +89,29 @@ func (d *detection) isRetired() bool {
 	return d.item.Status.Retirement != nil
 }
 
+func (d *detection) isConfirmed() bool {
+	triage := d.item.Status.Triage
+	return triage.GetVerdict() == riskv1.Detection_Status_Triage_TRUE_POSITIVE &&
+		triage.GetStatus() != riskv1.Detection_Status_Triage_CLOSED
+}
+
+func (d *detection) getExpiresAt() time.Time {
+	return d.item.Status.LastMatchAt.AsTime().Add(d.duration)
+}
+
 func (d *detection) getState(now time.Time) riskv1.Detection_Status_State {
 	status := d.item.Status
 
 	switch {
+	case d.isConfirmed():
+		return riskv1.Detection_Status_ACTIVE
 	case d.isRetracted:
 		return riskv1.Detection_Status_RETRACTED
 	case status.Triage.GetStatus() == riskv1.Detection_Status_Triage_CLOSED:
 		return riskv1.Detection_Status_CLOSED
 	case status.Retirement != nil:
 		return riskv1.Detection_Status_RETIRED
-	case !now.Before(status.ExpiresAt.AsTime()):
+	case !now.Before(d.getExpiresAt()):
 		return riskv1.Detection_Status_EXPIRED
 	case status.IsPartial:
 		return riskv1.Detection_Status_PARTIAL
@@ -110,20 +122,24 @@ func (d *detection) getState(now time.Time) riskv1.Detection_Status_State {
 
 func (d *detection) setComputed(now time.Time) {
 	status := d.item.Status
+	expiresAt := d.getExpiresAt()
 	status.State = d.getState(now)
 	status.Score = 0
-	status.Level = 0
 	status.ScoreExpiresAt = nil
+	status.ExpiresAt = pbutils.Timestamp(expiresAt)
 
-	if status.State != riskv1.Detection_Status_ACTIVE {
-		return
+	switch {
+	case d.isConfirmed():
+		status.Score = status.BaseScore
+		status.ExpiresAt = nil
+	case status.State == riskv1.Detection_Status_ACTIVE:
+		lastMatchAt := status.LastMatchAt.AsTime()
+		status.Score = riskutils.GetScore(status.BaseScore, lastMatchAt, d.decayInterval, now)
+		status.ScoreExpiresAt = pbutils.Timestamp(riskutils.GetScoreExpiresAt(status.BaseScore, lastMatchAt,
+			d.decayInterval, expiresAt, now))
 	}
 
-	lastMatchAt := status.LastMatchAt.AsTime()
-	status.Score = riskutils.GetScore(status.BaseScore, lastMatchAt, d.decayInterval, now)
 	status.Level = riskutils.GetScoreLevel(status.Score)
-	status.ScoreExpiresAt = pbutils.Timestamp(riskutils.GetScoreExpiresAt(status.BaseScore, lastMatchAt,
-		d.decayInterval, status.ExpiresAt.AsTime(), now))
 }
 
 func (d *detection) getProto(now time.Time) *riskv1.Detection {
@@ -514,7 +530,7 @@ func (d *detection) values() ([]any, error) {
 		nullStr(serviceUID), nullStr(serviceName), nullStr(sourceIP),
 		int32(status.Severity), status.BaseScore, nullUint(status.Confidence), entityKind, status.MitreTechniqueIDs,
 		d.anchorAt.UTC(), status.FirstMatchAt.AsTime(), status.LastMatchAt.AsTime(),
-		max(status.MatchCount, 1), getTimeValue(status.ActiveAt), status.ExpiresAt.AsTime(), decayInterval,
+		max(status.MatchCount, 1), getTimeValue(status.ActiveAt), d.getExpiresAt(), decayInterval,
 		status.MergeExpiresAt.AsTime(), d.getEvidence(), retiredReason, retiredAt,
 		int32(triage.Status), triageVerdict,
 		nullStr(triage.AssigneeRef.GetUid()), nullStr(triage.AssigneeRef.GetName()), nullStr(triage.Reason),

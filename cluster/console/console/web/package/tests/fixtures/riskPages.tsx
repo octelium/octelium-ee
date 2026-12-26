@@ -263,6 +263,10 @@ const detection = (
   { events = [], ...status }: Record<string, unknown>,
 ) => {
   const active = !status.state || status.state === "ACTIVE";
+  const triage = status.triage ?? (status.manual
+    ? { status: "INVESTIGATING", verdict: "TRUE_POSITIVE", assigneeRef: userRef("root") }
+    : { status: "OPEN" });
+  const confirmed = triage.verdict === "TRUE_POSITIVE" && triage.status !== "CLOSED";
   evidence[name] = RiskP.EventList.fromJson({ items: events } as any);
   return RiskP.Detection.fromJson({
     apiVersion: "risk/v1",
@@ -281,15 +285,13 @@ const detection = (
       matchCount: 2,
       state: "ACTIVE",
       activeAt: at(-70 * MINUTE),
-      expiresAt: at(23 * HOUR),
+      expiresAt: confirmed ? null : at(23 * HOUR),
       confidence: 80,
       baseScore: 65,
       score: active ? 65 : 0,
       level: active ? "HIGH" : "LEVEL_UNSET",
-      scoreExpiresAt: active ? at(8 * MINUTE) : null,
-      triage: status.manual
-        ? { status: "INVESTIGATING", verdict: "TRUE_POSITIVE", assigneeRef: userRef("root") }
-        : { status: "OPEN" },
+      scoreExpiresAt: active && !confirmed ? at(8 * MINUTE) : null,
+      triage,
       ...status,
     },
   } as any);
@@ -471,7 +473,6 @@ detections["manual-dave"] = detection("manual-dave", "", {
   baseScore: 90,
   score: 90,
   level: "CRITICAL",
-  scoreExpiresAt: at(23 * HOUR),
   manual: { userRef: userRef("root"), reason: "Confirmed phishing victim" },
 });
 
@@ -716,6 +717,10 @@ const detectionSummary = () => {
     totalBenignPositive: verdict(Verdict.BENIGN_POSITIVE),
     totalFalsePositive: verdict(Verdict.FALSE_POSITIVE),
     totalUndetermined: verdict(Verdict.UNDETERMINED),
+    totalConfirmed: countBy(
+      items,
+      (item) => isOpen(item) && item.status!.triage!.verdict === Verdict.TRUE_POSITIVE,
+    ),
     totalOpenHigh: countBy(
       items,
       (item) => isOpen(item) && item.status!.severity === RiskP.Severity.HIGH,
@@ -1078,8 +1083,13 @@ const handlers: Record<string, (request: any) => unknown> = {
       entityRef: request.entityRef,
       sessionRef: request.entityRef?.kind === "Session" ? request.entityRef : null,
       level: request.severity,
-      scoreExpiresAt: at(24 * HOUR),
-      expiresAt: at(24 * HOUR),
+      ...(request.duration
+        ? {
+            scoreExpiresAt: at(HOUR),
+            expiresAt: at(HOUR),
+            triage: { status: "INVESTIGATING", assigneeRef: userRef("root") },
+          }
+        : {}),
       severity: request.severity,
       baseScore: score,
       score,
@@ -1120,6 +1130,16 @@ const handlers: Record<string, (request: any) => unknown> = {
         if (triage.verdict !== RiskP.Detection_Status_Triage_Verdict.TRUE_POSITIVE) {
           triage.verdict = RiskP.Detection_Status_Triage_Verdict.VERDICT_UNSET;
         }
+      }
+      if (
+        triage.verdict === RiskP.Detection_Status_Triage_Verdict.TRUE_POSITIVE &&
+        triage.status !== RiskP.Detection_Status_Triage_Status.CLOSED
+      ) {
+        status.state = RiskP.Detection_Status_State.ACTIVE;
+        status.score = status.baseScore;
+        status.level = Math.ceil(status.score / 25);
+        status.scoreExpiresAt = undefined;
+        status.expiresAt = undefined;
       }
       found.metadata!.resourceVersion = crypto.randomUUID();
       return { ...item, resourceVersion: found.metadata!.resourceVersion };
