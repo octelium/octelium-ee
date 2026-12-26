@@ -344,7 +344,7 @@ func (ts *testServer) countTemplateDetections(t *testing.T, spec *riskv1.Detecti
 
 	sw := newSweeper(newTestRule("rule", spec), "", testBase, maxPreviewDetections, testBase.Add(24*time.Hour))
 	sw.run(matches)
-	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, mc, sw.touched))
+	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, mc, sw.touched, newEvidence()))
 
 	return len(sw.touched)
 }

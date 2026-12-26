@@ -315,31 +315,15 @@ func TestResponseAction(t *testing.T) {
 	require.Nil(t, err)
 	assert.Len(t, actionList.Items, 2)
 
-	for _, itm := range []struct {
-		req   *riskv1.ListResponseActionOptions
-		count int
-	}{
-		{req: &riskv1.ListResponseActionOptions{DetectionRef: &metav1.ObjectReference{Name: "det"}}, count: 0},
-		{req: &riskv1.ListResponseActionOptions{State: riskv1.ResponseAction_Status_REJECTED}, count: 1},
-		{req: &riskv1.ListResponseActionOptions{State: riskv1.ResponseAction_Status_APPLIED}, count: 0},
-		{req: &riskv1.ListResponseActionOptions{UserRef: &metav1.ObjectReference{Uid: usr.Metadata.Uid}}, count: 2},
-		{req: &riskv1.ListResponseActionOptions{UserRef: &metav1.ObjectReference{Name: usr.Metadata.Name}}, count: 2},
-		{req: &riskv1.ListResponseActionOptions{UserRef: &metav1.ObjectReference{Name: "other"}}, count: 0},
-		{req: &riskv1.ListResponseActionOptions{ResponsePolicyRef: &metav1.ObjectReference{Name: "policy"}}, count: 0},
-	} {
-		actionList, err := srv.ListResponseAction(ctx, itm.req)
-		require.Nil(t, err)
-		assert.Len(t, actionList.Items, itm.count, "%+v", itm.req)
-	}
-
-	for _, req := range []*riskv1.ListResponseActionOptions{
-		{State: 100},
-		{UserRef: &metav1.ObjectReference{}},
-		{UserRef: &metav1.ObjectReference{Kind: ucorev1.KindSession, Name: "x"}},
-	} {
-		_, err := srv.ListResponseAction(ctx, req)
-		assert.True(t, grpcerr.IsInvalidArg(err))
-	}
+	actionList, err = srv.ListResponseAction(ctx, &riskv1.ListResponseActionOptions{
+		Common: &metav1.CommonListOptions{
+			ItemsPerPage: 1,
+			Page:         1,
+		},
+	})
+	require.Nil(t, err)
+	assert.Len(t, actionList.Items, 1)
+	assert.Equal(t, uint32(2), actionList.ListResponseMeta.TotalCount)
 }
 
 func TestRiskClusterConfig(t *testing.T) {

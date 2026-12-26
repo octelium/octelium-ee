@@ -18,63 +18,82 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 )
 
-type matchEvents struct {
-	m      *match
-	events []*riskv1.Event
+type evidence struct {
+	byMatch map[*match][]*riskv1.Event
+	byID    map[string]*riskv1.Event
+}
+
+func newEvidence() *evidence {
+	return &evidence{
+		byMatch: make(map[*match][]*riskv1.Event),
+		byID:    make(map[string]*riskv1.Event),
+	}
+}
+
+func (e *evidence) getMissingMatches(detections []*detection) []*match {
+	var ret []*match
+	for _, det := range detections {
+		for _, m := range []*match{det.firstMatch, det.lastMatch} {
+			if _, ok := e.byMatch[m]; m == nil || ok {
+				continue
+			}
+			e.byMatch[m] = nil
+			ret = append(ret, m)
+		}
+	}
+
+	return ret
 }
 
 func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
-	mc *matchCtx, detections []*detection) error {
-	var items []*matchEvents
-	byMatch := make(map[*match]*matchEvents)
-	add := func(m *match) {
-		if _, ok := byMatch[m]; m == nil || ok {
-			return
-		}
-		byMatch[m] = &matchEvents{m: m}
-		items = append(items, byMatch[m])
-	}
-
-	var ids []string
-	for _, det := range detections {
-		add(det.firstMatch)
-		add(det.lastMatch)
-		if det.lastMatch != nil {
-			ids = append(ids, det.eventIDs...)
-		}
-	}
-
+	mc *matchCtx, detections []*detection, ev *evidence) error {
 	if spec.GetNewValue() != nil {
-		events, err := listEventsByID(ctx, q, ids)
-		if err != nil {
-			return err
-		}
+		var ids []string
 		for _, det := range detections {
 			if det.lastMatch != nil {
-				det.events = getEventsByID(events, det.eventIDs)
+				ids = append(ids, det.eventIDs...)
 			}
 		}
+		if err := setEventsByID(ctx, q, ids, ev); err != nil {
+			return err
+		}
+
+		for _, det := range detections {
+			if det.lastMatch != nil {
+				det.events = ev.getEvents(det.eventIDs)
+			}
+		}
+
 		return nil
 	}
 
-	fn := s.setEventsByRange
-	if spec.GetImpossibleTravel() != nil {
-		fn = s.setEventsByID
-	}
+	for batch := range slices.Chunk(ev.getMissingMatches(detections), detectionEventsBatch) {
+		if spec.GetImpossibleTravel() == nil {
+			if err := s.setEventsByRange(ctx, q, spec, mc, batch, ev); err != nil {
+				return err
+			}
+			continue
+		}
 
-	for batch := range slices.Chunk(items, detectionEventsBatch) {
-		if err := fn(ctx, q, spec, mc, batch); err != nil {
+		var ids []string
+		for _, m := range batch {
+			ids = append(ids, m.eventIDs...)
+		}
+		if err := setEventsByID(ctx, q, ids, ev); err != nil {
 			return err
+		}
+		for _, m := range batch {
+			ev.byMatch[m] = ev.getEvents(m.eventIDs)
 		}
 	}
 
 	for _, det := range detections {
 		if det.firstMatch != nil {
-			events := byMatch[det.firstMatch].events
+			events := ev.byMatch[det.firstMatch]
 			det.firstEvents = events[max(0, len(events)-maxFirstEvents):]
 		}
 		if det.lastMatch != nil {
-			det.events = byMatch[det.lastMatch].events
+			det.events = ev.byMatch[det.lastMatch]
 		}
 	}
 
@@ -82,14 +101,14 @@ func (s *Server) setEvents(ctx context.Context, q queryer, spec *riskv1.Detectio
 }
 
 func (s *Server) setEventsByRange(ctx context.Context, q queryer,
-	spec *riskv1.DetectionRule_Spec, mc *matchCtx, items []*matchEvents) error {
-	from := items[0].m.firstAt
-	to := items[0].m.at
+	spec *riskv1.DetectionRule_Spec, mc *matchCtx, items []*match, ev *evidence) error {
+	from := items[0].firstAt
+	to := items[0].at
 	for _, item := range items[1:] {
-		if t := item.m.firstAt; t.Before(from) {
+		if t := item.firstAt; t.Before(from) {
 			from = t
 		}
-		if t := item.m.at; t.After(to) {
+		if t := item.at; t.After(to) {
 			to = t
 		}
 	}
@@ -119,17 +138,17 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 	var rows []string
 	for i, item := range items {
 		lastID := ""
-		if len(item.m.eventIDs) > 0 {
-			lastID = item.m.eventIDs[0]
+		if len(item.eventIDs) > 0 {
+			lastID = item.eventIDs[0]
 		}
 
 		vals := []string{
 			fmt.Sprintf("%d", i),
-			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(item.m.firstAt.UTC())),
-			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(item.m.at.UTC())),
+			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(item.firstAt.UTC())),
+			fmt.Sprintf("CAST(%s AS TIMESTAMP)", rq.p(item.at.UTC())),
 			fmt.Sprintf("CAST(%s AS VARCHAR)", rq.p(lastID)),
 		}
-		for _, val := range getGroupValues(item.m.groupKey) {
+		for _, val := range getGroupValues(item.groupKey) {
 			vals = append(vals, fmt.Sprintf("CAST(%s AS VARCHAR)", rq.p(val)))
 		}
 		rows = append(rows, "("+strings.Join(vals, ", ")+")")
@@ -149,57 +168,45 @@ func (s *Server) setEventsByRange(ctx context.Context, q queryer,
 
 	return queryRows(ctx, q, query, rq.args, func(row rowScanner) error {
 		var idx int
-		ev, err := scanEvent(row, &idx)
+		item, err := scanEvent(row, &idx)
 		if err != nil {
 			return err
 		}
-		items[idx].events = append(items[idx].events, ev)
+		ev.byMatch[items[idx]] = append(ev.byMatch[items[idx]], item)
 		return nil
 	})
 }
 
-func (s *Server) setEventsByID(ctx context.Context, q queryer,
-	_ *riskv1.DetectionRule_Spec, _ *matchCtx, items []*matchEvents) error {
-	var ids []string
-	for _, item := range items {
-		ids = append(ids, item.m.eventIDs...)
+func setEventsByID(ctx context.Context, q queryer, ids []string, ev *evidence) error {
+	var missing []string
+	for _, id := range ids {
+		if _, ok := ev.byID[id]; !ok {
+			ev.byID[id] = nil
+			missing = append(missing, id)
+		}
 	}
 
-	events, err := listEventsByID(ctx, q, ids)
-	if err != nil {
-		return err
-	}
-
-	for _, item := range items {
-		item.events = getEventsByID(events, item.m.eventIDs)
+	for batch := range slices.Chunk(missing, maxEventIDs) {
+		if err := queryRows(ctx, q, fmt.Sprintf(`SELECT %s FROM event WHERE id IN (SELECT unnest(?))`, eventCols),
+			[]any{batch}, func(row rowScanner) error {
+				item, err := scanEvent(row)
+				if err != nil {
+					return err
+				}
+				ev.byID[item.Id] = item
+				return nil
+			}); err != nil {
+			return err
+		}
 	}
 
 	return nil
 }
 
-func listEventsByID(ctx context.Context, q queryer, ids []string) (map[string]*riskv1.Event, error) {
-	ret := make(map[string]*riskv1.Event)
-	for batch := range slices.Chunk(ids, maxEventIDs) {
-		if err := queryRows(ctx, q, fmt.Sprintf(`SELECT %s FROM event WHERE id IN (SELECT unnest(?))`, eventCols),
-			[]any{batch}, func(row rowScanner) error {
-				ev, err := scanEvent(row)
-				if err != nil {
-					return err
-				}
-				ret[ev.Id] = ev
-				return nil
-			}); err != nil {
-			return nil, err
-		}
-	}
-
-	return ret, nil
-}
-
-func getEventsByID(events map[string]*riskv1.Event, ids []string) []*riskv1.Event {
+func (e *evidence) getEvents(ids []string) []*riskv1.Event {
 	var ret []*riskv1.Event
 	for _, id := range ids {
-		if ev, ok := events[id]; ok {
+		if ev := e.byID[id]; ev != nil {
 			ret = append(ret, ev)
 		}
 	}

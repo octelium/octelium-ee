@@ -114,7 +114,7 @@ export interface IMainServiceClient {
      * PreviewDetectionRule evaluates a DetectionRule specification over a past
      * time range as if the DetectionRule had been created at the start of the
      * time range, without storing anything, and returns the Detections that it
-     * would have created
+     * would have created. The request fails if it takes more than 1 minute.
      *
      * @generated from protobuf rpc: PreviewDetectionRule
      */
@@ -126,7 +126,9 @@ export interface IMainServiceClient {
      */
     getDetection(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, Detection>;
     /**
-     * ListDetection lists Detections, most recently matched first
+     * ListDetection lists the Detections whose Mode is ALERT. The ListDetection
+     * method of the visibility API can also filter and search the Detections and
+     * list the ones of the other Modes.
      *
      * @generated from protobuf rpc: ListDetection
      */
@@ -164,7 +166,8 @@ export interface IMainServiceClient {
     getEntityRisk(input: GetEntityRiskRequest, options?: RpcOptions): UnaryCall<GetEntityRiskRequest, EntityRisk>;
     /**
      * ListEntityRisk lists the Users and the Sessions that currently have a
-     * risk, highest score first
+     * risk, highest score first. The ListEntityRisk method of the visibility API
+     * can also filter, search and order them.
      *
      * @generated from protobuf rpc: ListEntityRisk
      */
@@ -215,7 +218,8 @@ export interface IMainServiceClient {
      */
     getResponseAction(input: GetOptions, options?: RpcOptions): UnaryCall<GetOptions, ResponseAction>;
     /**
-     * ListResponseAction lists ResponseActions
+     * ListResponseAction lists ResponseActions. The ListResponseAction method of
+     * the visibility API can also filter and search them.
      *
      * @generated from protobuf rpc: ListResponseAction
      */
@@ -339,7 +343,7 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
      * PreviewDetectionRule evaluates a DetectionRule specification over a past
      * time range as if the DetectionRule had been created at the start of the
      * time range, without storing anything, and returns the Detections that it
-     * would have created
+     * would have created. The request fails if it takes more than 1 minute.
      *
      * @generated from protobuf rpc: PreviewDetectionRule
      */
@@ -357,7 +361,9 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, Detection>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListDetection lists Detections, most recently matched first
+     * ListDetection lists the Detections whose Mode is ALERT. The ListDetection
+     * method of the visibility API can also filter and search the Detections and
+     * list the ones of the other Modes.
      *
      * @generated from protobuf rpc: ListDetection
      */
@@ -410,7 +416,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
     }
     /**
      * ListEntityRisk lists the Users and the Sessions that currently have a
-     * risk, highest score first
+     * risk, highest score first. The ListEntityRisk method of the visibility API
+     * can also filter, search and order them.
      *
      * @generated from protobuf rpc: ListEntityRisk
      */
@@ -485,7 +492,8 @@ export class MainServiceClient implements IMainServiceClient, ServiceInfo {
         return stackIntercept<GetOptions, ResponseAction>("unary", this._transport, method, opt, input);
     }
     /**
-     * ListResponseAction lists ResponseActions
+     * ListResponseAction lists ResponseActions. The ListResponseAction method of
+     * the visibility API can also filter and search them.
      *
      * @generated from protobuf rpc: ListResponseAction
      */

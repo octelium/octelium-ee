@@ -209,7 +209,7 @@
                 },
                 "lastError": {
                     "type": "string",
-                    "description": "LastError is the error of the last evaluation, if it failed."
+                    "description": "LastError is the error of the last evaluation, if it failed (e.g. it took more than 30 seconds). The next evaluation starts from EvaluatedThrough, so the Events that could not be evaluated are not skipped."
                 },
                 "droppedCount": {
                     "type": "integer",
@@ -224,7 +224,7 @@
             "additionalProperties": false,
             "type": "object",
             "title": "Detection Rule State",
-            "description": "DetectionRuleState is the state of the evaluation of a DetectionRule"
+            "description": "DetectionRuleState is the state of the evaluation of a DetectionRule. A DetectionRule is evaluated every minute, or every 5 minutes if it is a NewValue. It is evaluated less often if its evaluation takes long, so that it does not delay the other DetectionRules."
         },
         "octelium.api.main.risk.v1.GetStatusResponse.ResponsePolicyState": {
             "properties": {

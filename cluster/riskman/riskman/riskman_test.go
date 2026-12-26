@@ -275,7 +275,7 @@ func (ts *testServer) evaluate(t *testing.T, spec *riskv1.DetectionRule_Spec, lo
 
 	sw := newSweeper(newTestRule("rule", spec), "", lo, maxPreviewDetections, hi)
 	sw.run(matches)
-	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, nil, sw.touched))
+	require.Nil(t, ts.srv.setEvents(ts.ctx, ts.srv.db, spec, nil, sw.touched, newEvidence()))
 
 	var ret []*riskv1.Detection
 	for _, det := range sw.touched {

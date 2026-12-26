@@ -110,7 +110,7 @@ func TestModeVisibility(t *testing.T) {
 	} {
 		count := len(tc.want)
 
-		list, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{Modes: tc.modes}, now)
+		list, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{Modes: tc.modes}, now)
 		require.Nil(t, err, "%+v", err)
 		assert.Equal(t, tc.want, getRuleNames(list.Items))
 		assert.Equal(t, uint32(count), list.ListResponseMeta.TotalCount)
@@ -137,7 +137,7 @@ func TestModeVisibility(t *testing.T) {
 	}
 
 	for _, mode := range []riskv1.DetectionRule_Spec_Mode{modeUnset, 100} {
-		_, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{
+		_, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{
 			Modes: []riskv1.DetectionRule_Spec_Mode{mode},
 		}, now)
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)

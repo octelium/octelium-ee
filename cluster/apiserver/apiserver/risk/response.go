@@ -252,55 +252,8 @@ func (s *Server) GetResponseAction(ctx context.Context, req *metav1.GetOptions) 
 	return item, nil
 }
 
-func getRefFilter(name, field string, ref *metav1.ObjectReference, kind string) (*rmetav1.ListOptions_Filter, error) {
-	if err := riskutils.ValidateRef(name, ref, kind); err != nil {
-		return nil, grpcutils.InvalidArgWithErr(err)
-	}
-
-	if ref.Uid != "" {
-		return urscsrv.FilterFieldEQValStr(field+".uid", ref.Uid), nil
-	}
-
-	return urscsrv.FilterFieldEQValStr(field+".name", ref.Name), nil
-}
-
 func (s *Server) ListResponseAction(ctx context.Context, req *riskv1.ListResponseActionOptions) (*riskv1.ResponseActionList, error) {
-	var filters []*rmetav1.ListOptions_Filter
-
-	if req.State != riskv1.ResponseAction_Status_STATE_UNSET {
-		if _, ok := riskv1.ResponseAction_Status_State_name[int32(req.State)]; !ok {
-			return nil, grpcutils.InvalidArg("Invalid state: %d", req.State)
-		}
-		filters = append(filters, urscsrv.FilterFieldEQValStr("status.state", req.State.String()))
-	}
-
-	if req.UserRef != nil {
-		filter, err := getRefFilter("userRef", "status.userRef", req.UserRef, ucorev1.KindUser)
-		if err != nil {
-			return nil, err
-		}
-		filters = append(filters, filter)
-	}
-
-	if req.ResponsePolicyRef != nil {
-		filter, err := getRefFilter("responsePolicyRef", "status.responsePolicyRef",
-			req.ResponsePolicyRef, uriskv1.KindResponsePolicy)
-		if err != nil {
-			return nil, err
-		}
-		filters = append(filters, filter)
-	}
-
-	if req.DetectionRef != nil {
-		filter, err := getRefFilter("detectionRef", "spec.detectionRef",
-			req.DetectionRef, uriskv1.KindDetection)
-		if err != nil {
-			return nil, err
-		}
-		filters = append(filters, filter)
-	}
-
-	itemList, err := s.octeliumC.RiskC().ListResponseAction(ctx, urscsrv.GetPublicListOptions(req, filters...))
+	itemList, err := s.octeliumC.RiskC().ListResponseAction(ctx, urscsrv.GetPublicListOptions(req))
 	if err != nil {
 		return nil, serr.InternalWithErr(err)
 	}

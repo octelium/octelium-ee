@@ -18,6 +18,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -64,7 +65,7 @@ func TestListDetection(t *testing.T) {
 	assert.Equal(t, uint32(3), list.ListResponseMeta.TotalCount)
 	assert.False(t, list.ListResponseMeta.HasMore)
 
-	list, err = ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{
+	list, err = ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{
 		DetectionRuleRef: &metav1.ObjectReference{Name: failures.Metadata.Name},
 	}, testBase.Add(time.Hour))
 	require.Nil(t, err)
@@ -78,7 +79,7 @@ func TestListDetection(t *testing.T) {
 		assert.Equal(t, riskv1.Detection_Status_ACTIVE, det.Status.State)
 	}
 
-	list, err = ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{
+	list, err = ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{
 		UserRef:    &metav1.ObjectReference{Uid: "uid-alice"},
 		Severities: []riskv1.Severity{riskv1.Severity_CRITICAL},
 	}, testBase.Add(time.Hour))
@@ -88,53 +89,53 @@ func TestListDetection(t *testing.T) {
 	assert.Equal(t, "alice", list.Items[0].Status.UserRef.Name)
 
 	for _, itm := range []struct {
-		req   *riskv1.ListDetectionOptions
+		req   *vriskv1.ListDetectionOptions
 		count int
 	}{
-		{req: &riskv1.ListDetectionOptions{Common: &metav1.CommonListOptions{ItemsPerPage: 2}}, count: 2},
-		{req: &riskv1.ListDetectionOptions{Common: &metav1.CommonListOptions{ItemsPerPage: 2, Page: 1}}, count: 1},
-		{req: &riskv1.ListDetectionOptions{From: pbutils.Timestamp(testBase.Add(time.Hour))}, count: 0},
-		{req: &riskv1.ListDetectionOptions{From: pbutils.Timestamp(testBase.Add(3 * time.Minute))}, count: 1},
-		{req: &riskv1.ListDetectionOptions{To: pbutils.Timestamp(testBase.Add(6 * time.Minute))}, count: 3},
-		{req: &riskv1.ListDetectionOptions{To: pbutils.Timestamp(testBase.Add(3 * time.Minute))}, count: 2},
-		{req: &riskv1.ListDetectionOptions{SourceIP: "203.0.113.7"}, count: 0},
-		{req: &riskv1.ListDetectionOptions{SourceIP: "203.0.113.8"}, count: 0},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{ItemsPerPage: 2}}, count: 2},
+		{req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{ItemsPerPage: 2, Page: 1}}, count: 1},
+		{req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{From: pbutils.Timestamp(testBase.Add(time.Hour))}}, count: 0},
+		{req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{From: pbutils.Timestamp(testBase.Add(3 * time.Minute))}}, count: 1},
+		{req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{To: pbutils.Timestamp(testBase.Add(6 * time.Minute))}}, count: 3},
+		{req: &vriskv1.ListDetectionOptions{Common: &vmetav1.CommonListOptions{To: pbutils.Timestamp(testBase.Add(3 * time.Minute))}}, count: 2},
+		{req: &vriskv1.ListDetectionOptions{SourceIP: "203.0.113.7"}, count: 0},
+		{req: &vriskv1.ListDetectionOptions{SourceIP: "203.0.113.8"}, count: 0},
+		{req: &vriskv1.ListDetectionOptions{
 			TriageStatuses: []riskv1.Detection_Status_Triage_Status{riskv1.Detection_Status_Triage_OPEN},
 		}, count: 3},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{
 			TriageStatuses: []riskv1.Detection_Status_Triage_Status{riskv1.Detection_Status_Triage_CLOSED},
 		}, count: 0},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{
 			Verdicts: []riskv1.Detection_Status_Triage_Verdict{riskv1.Detection_Status_Triage_VERDICT_UNSET},
 		}, count: 3},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{
 			Verdicts: []riskv1.Detection_Status_Triage_Verdict{riskv1.Detection_Status_Triage_TRUE_POSITIVE},
 		}, count: 0},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{
 			States: []riskv1.Detection_Status_State{riskv1.Detection_Status_EXPIRED},
 		}, count: 0},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{
 			States: []riskv1.Detection_Status_State{riskv1.Detection_Status_ACTIVE, riskv1.Detection_Status_CLOSED},
 		}, count: 3},
-		{req: &riskv1.ListDetectionOptions{AssigneeRef: testRef("alice")}, count: 0},
-		{req: &riskv1.ListDetectionOptions{
+		{req: &vriskv1.ListDetectionOptions{AssigneeRef: testRef("alice")}, count: 0},
+		{req: &vriskv1.ListDetectionOptions{
 			EntityRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
 		}, count: 0},
-		{req: &riskv1.ListDetectionOptions{SessionRef: testRef("sess")}, count: 0},
-		{req: &riskv1.ListDetectionOptions{ServiceRef: testRef("svc")}, count: 0},
+		{req: &vriskv1.ListDetectionOptions{SessionRef: testRef("sess")}, count: 0},
+		{req: &vriskv1.ListDetectionOptions{ServiceRef: testRef("svc")}, count: 0},
 	} {
-		list, err = ts.srv.listDetection(ts.ctx, itm.req, testBase.Add(time.Hour))
+		list, err = ts.srv.doListDetection(ts.ctx, itm.req, testBase.Add(time.Hour))
 		require.Nil(t, err)
 		assert.Len(t, list.Items, itm.count, "%+v", itm.req)
 	}
 
-	for _, req := range []*riskv1.ListDetectionOptions{
+	for _, req := range []*vriskv1.ListDetectionOptions{
 		{UserRef: &metav1.ObjectReference{}},
-		{From: pbutils.Timestamp(testBase.Add(time.Hour)), To: pbutils.Timestamp(testBase)},
-		{From: &timestamppb.Timestamp{Nanos: -1}},
+		{Common: &vmetav1.CommonListOptions{From: pbutils.Timestamp(testBase.Add(time.Hour)), To: pbutils.Timestamp(testBase)}},
+		{Common: &vmetav1.CommonListOptions{From: &timestamppb.Timestamp{Nanos: -1}}},
 	} {
-		_, err = ts.srv.listDetection(ts.ctx, req, testBase.Add(time.Hour))
+		_, err = ts.srv.doListDetection(ts.ctx, req, testBase.Add(time.Hour))
 		assert.True(t, grpcerr.IsInvalidArg(err))
 	}
 }
@@ -532,7 +533,7 @@ func TestInitDBUnknownVersion(t *testing.T) {
 func TestListFilters(t *testing.T) {
 	ts, failures, _ := newTestDetections(t)
 
-	for _, req := range []*riskv1.ListDetectionOptions{
+	for _, req := range []*vriskv1.ListDetectionOptions{
 		{UserRef: &metav1.ObjectReference{Kind: "Session", Name: "alice"}},
 		{UserRef: &metav1.ObjectReference{}},
 		{SessionRef: &metav1.ObjectReference{Kind: "User", Name: "alice"}},
@@ -547,7 +548,7 @@ func TestListFilters(t *testing.T) {
 		{EntityRef: &metav1.ObjectReference{Kind: "Device", Name: "alice"}},
 		{AssigneeRef: &metav1.ObjectReference{Kind: "Session", Name: "alice"}},
 	} {
-		_, err := ts.srv.listDetection(ts.ctx, req, testBase.Add(time.Hour))
+		_, err := ts.srv.doListDetection(ts.ctx, req, testBase.Add(time.Hour))
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", req)
 	}
 
@@ -556,7 +557,7 @@ func TestListFilters(t *testing.T) {
 		{Kind: "User", Name: "alice"},
 		{ApiVersion: "core/v1", Kind: "User", Uid: "uid-alice"},
 	} {
-		itemList, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{UserRef: ref}, testBase.Add(time.Hour))
+		itemList, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{UserRef: ref}, testBase.Add(time.Hour))
 		require.Nil(t, err)
 		assert.NotEmpty(t, itemList.Items, "%+v", ref)
 	}
@@ -566,7 +567,7 @@ func TestListFilters(t *testing.T) {
 	}, testBase.Add(time.Hour))
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
-	_, err = ts.srv.listEntityRisk(ts.ctx, &riskv1.ListEntityRiskOptions{
+	_, err = ts.srv.doListEntityRisk(ts.ctx, &vriskv1.ListEntityRiskOptions{
 		UserRef: &metav1.ObjectReference{Kind: "Session", Name: "alice"},
 	}, testBase)
 	assert.True(t, grpcerr.IsInvalidArg(err))
@@ -609,7 +610,7 @@ func TestListDetectionMitre(t *testing.T) {
 		{ids: []string{"T1110.001"}},
 		{ids: []string{"T1111", "T1110.003"}, rules: []string{"sub", "same-start"}},
 	} {
-		itemList, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{MitreTechniqueIDs: tc.ids}, testBase.Add(time.Hour))
+		itemList, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{MitreTechniqueIDs: tc.ids}, testBase.Add(time.Hour))
 		require.Nil(t, err)
 
 		rules := make(map[string]bool)

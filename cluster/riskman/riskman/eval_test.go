@@ -413,9 +413,9 @@ func TestRunRuleManyEvents(t *testing.T) {
 		{offset: 50 * time.Minute, isBehind: true},
 		{offset: time.Hour},
 	} {
-		isBehind, err := ts.srv.prepareAndRunRule(ts.ctx, rule, now)
+		res, err := ts.srv.prepareAndRunRule(ts.ctx, rule, now)
 		require.Nil(t, err)
-		assert.Equal(t, tst.isBehind, isBehind)
+		assert.Equal(t, tst.isBehind, res.isBehind)
 		assert.Equal(t, testBase.Add(tst.offset), ts.getRuleState(t, rule.Metadata.Uid).evaluatedThrough)
 	}
 

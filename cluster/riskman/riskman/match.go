@@ -467,7 +467,6 @@ func (s *Server) readLogsBySeq(ctx context.Context, kind riskv1.Event_Kind, epoc
 		readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 		resp, err := s.tailC.GetLogs(readCtx, &criskv1.GetLogsRequest{
 			Table: getSourceTable(kind),
-			Epoch: epoch,
 			Seqs:  chunk,
 		})
 		cancel()

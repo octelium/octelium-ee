@@ -8,41 +8,6 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.CommonListOptions",
                     "additionalProperties": false,
                     "description": "Common is the common list options."
-                },
-                "state": {
-                    "enum": [
-                        "STATE_UNSET",
-                        "SIMULATED",
-                        "PENDING_APPROVAL",
-                        "APPROVED",
-                        "APPLYING",
-                        "APPLIED",
-                        "COMPLETED",
-                        "REJECTED",
-                        "EXPIRED",
-                        "REVERTING",
-                        "REVERTED",
-                        "FAILED",
-                        "CANCELLED"
-                    ],
-                    "type": "string",
-                    "title": "State",
-                    "description": "State is the state of the ResponseAction"
-                },
-                "userRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "UserRef filters by the User. The ResponseActions of the User's Sessions are included."
-                },
-                "responsePolicyRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "ResponsePolicyRef filters by the ResponsePolicy."
-                },
-                "detectionRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "DetectionRef filters by the Detection."
                 }
             },
             "additionalProperties": false,
@@ -98,34 +63,6 @@
             "type": "object",
             "title": "Order By",
             "description": "OrderBy sets the ordering of the returned list"
-        },
-        "octelium.api.main.meta.v1.ObjectReference": {
-            "properties": {
-                "apiVersion": {
-                    "type": "string",
-                    "description": "APIVersion is the API version of the reference resource"
-                },
-                "kind": {
-                    "type": "string",
-                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
-                },
-                "uid": {
-                    "type": "string",
-                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the resource object name. A name is unique per a certain kind."
-                },
-                "resourceVersion": {
-                    "type": "string",
-                    "description": "ResourceVersion is the resourceVersion of the resource."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Object Reference",
-            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         }
     }
 }

@@ -328,10 +328,10 @@ func TestGetLogs(t *testing.T) {
 
 	resp, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
 		Table: criskv1.ReadLogsRequest_ACCESS,
-		Epoch: ts.srv.tailEpoch,
 		Seqs:  []uint64{99, 3, 1, 3},
 	})
 	assert.Nil(t, err, "%+v", err)
+	assert.Equal(t, ts.srv.tailEpoch, resp.Epoch)
 	assert.Equal(t, uint64(99), resp.NextSeq)
 	assert.Len(t, resp.Items, 2)
 	assert.Equal(t, uint64(1), resp.Items[0].Seq)
@@ -345,18 +345,7 @@ func TestGetLogs(t *testing.T) {
 	assert.Nil(t, k8s.Http.Request.Headers)
 
 	resp, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
-		Table: criskv1.ReadLogsRequest_ACCESS,
-		Epoch: "other",
-		Seqs:  []uint64{1, 2},
-	})
-	assert.Nil(t, err, "%+v", err)
-	assert.Len(t, resp.Items, 0)
-	assert.Equal(t, uint64(2), resp.NextSeq)
-	assert.Equal(t, ts.srv.tailEpoch, resp.Epoch)
-
-	resp, err = ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
 		Table: criskv1.ReadLogsRequest_AUDIT,
-		Epoch: ts.srv.tailEpoch,
 		Seqs:  []uint64{1},
 	})
 	assert.Nil(t, err, "%+v", err)
@@ -393,7 +382,6 @@ func TestGetLogsByteBudget(t *testing.T) {
 	for range 10 {
 		resp, err := ts.srv.getLogs(ts.ctx, &criskv1.GetLogsRequest{
 			Table: criskv1.ReadLogsRequest_ACCESS,
-			Epoch: ts.srv.tailEpoch,
 			Seqs:  seqs,
 		})
 		assert.Nil(t, err, "%+v", err)

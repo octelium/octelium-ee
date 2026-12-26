@@ -8,33 +8,6 @@
                     "$ref": "#/definitions/octelium.api.main.meta.v1.CommonListOptions",
                     "additionalProperties": false,
                     "description": "Common is the common list options. Only the pagination is used."
-                },
-                "kind": {
-                    "enum": [
-                        "KIND_UNSET",
-                        "USER",
-                        "SESSION"
-                    ],
-                    "type": "string",
-                    "title": "Kind",
-                    "description": "Kind is the kind of an entity that has a risk"
-                },
-                "minLevel": {
-                    "enum": [
-                        "LEVEL_UNSET",
-                        "LOW",
-                        "MEDIUM",
-                        "HIGH",
-                        "CRITICAL"
-                    ],
-                    "type": "string",
-                    "title": "Level",
-                    "description": "Level is a risk level"
-                },
-                "userRef": {
-                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
-                    "additionalProperties": false,
-                    "description": "UserRef filters by the User. The Sessions of the User are included."
                 }
             },
             "additionalProperties": false,
@@ -90,34 +63,6 @@
             "type": "object",
             "title": "Order By",
             "description": "OrderBy sets the ordering of the returned list"
-        },
-        "octelium.api.main.meta.v1.ObjectReference": {
-            "properties": {
-                "apiVersion": {
-                    "type": "string",
-                    "description": "APIVersion is the API version of the reference resource"
-                },
-                "kind": {
-                    "type": "string",
-                    "description": "Kind is the resource kind. A kind is unique per an APIVersion."
-                },
-                "uid": {
-                    "type": "string",
-                    "description": "UID is the resource object UID. A UID is unique across the entire Cluster."
-                },
-                "name": {
-                    "type": "string",
-                    "description": "Name is the resource object name. A name is unique per a certain kind."
-                },
-                "resourceVersion": {
-                    "type": "string",
-                    "description": "ResourceVersion is the resourceVersion of the resource."
-                }
-            },
-            "additionalProperties": false,
-            "type": "object",
-            "title": "Object Reference",
-            "description": "ObjectReference is a reference to another Cluster resource. It identifies the referenced resource by its kind and either its UID or its name."
         }
     }
 }

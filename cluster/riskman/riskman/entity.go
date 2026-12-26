@@ -281,9 +281,6 @@ func (s *Server) listEntityRisk(ctx context.Context,
 			Page:         req.Common.GetPage(),
 			ItemsPerPage: req.Common.GetItemsPerPage(),
 		},
-		Kind:     req.Kind,
-		MinLevel: req.MinLevel,
-		UserRef:  req.UserRef,
 	}, now)
 }
 

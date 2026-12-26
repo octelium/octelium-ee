@@ -250,9 +250,6 @@ func (s *Server) getLogs(ctx context.Context, req *criskv1.GetLogsRequest) (*cri
 	}
 
 	ret.NextSeq = seqs[len(seqs)-1]
-	if req.Epoch != s.tailEpoch {
-		return ret, nil
-	}
 
 	args := []any{seqs[0], seqs[len(seqs)-1]}
 	items := make([]string, 0, len(seqs))

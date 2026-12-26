@@ -11,8 +11,8 @@ package riskman
 import (
 	"context"
 	"database/sql"
-	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -22,16 +22,18 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/pkg/errors"
 	"go.uber.org/zap"
 )
 
 const (
-	scheduleInterval = 10 * time.Second
-	runInterval      = time.Minute
-	runIntervalNew   = 5 * time.Minute
-	minRunRange      = time.Minute
-	maxRunRange      = 24 * time.Hour
-	maxBackoff       = 10 * time.Minute
+	scheduleInterval  = 10 * time.Second
+	runInterval       = time.Minute
+	runIntervalNew    = 5 * time.Minute
+	runIntervalFactor = 10
+	minRunRange       = time.Minute
+	maxRunRange       = 24 * time.Hour
+	maxBackoff        = 10 * time.Minute
 )
 
 type ruleState struct {
@@ -47,6 +49,26 @@ type ruleState struct {
 	matchFrom         time.Time
 	droppedCount      uint64
 	lastDroppedAt     time.Time
+}
+
+type ruleRun struct {
+	rule           *riskv1.DetectionRule
+	state          *ruleState
+	mc             *matchCtx
+	now            time.Time
+	startedAt      time.Time
+	frontier       time.Time
+	hi             time.Time
+	scannedThrough time.Time
+	late           map[string]time.Time
+	gaps           []*gapRange
+	matches        []*match
+	evidence       *evidence
+}
+
+type runResult struct {
+	isBehind bool
+	duration time.Duration
 }
 
 type ruleAttempt struct {
@@ -118,7 +140,7 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 			continue
 		}
 
-		isBehind, err := s.prepareAndRunRule(ctx, rule, now)
+		res, err := s.prepareAndRunRule(ctx, rule, now)
 		if err != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -126,24 +148,29 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 
 			zap.L().Warn("Could not run DetectionRule",
 				zap.String("name", rule.Metadata.Name), zap.Error(err))
-			s.setRuleFailure(uid, revision, now)
-			if err := s.saveRuleError(ctx, uid, err, now); err != nil {
+			s.setRuleFailure(uid, revision, res.duration, now)
+			if err := s.saveRuleError(ctx, uid, err, res.duration, now); err != nil {
 				zap.L().Warn("Could not set the DetectionRule error", zap.Error(err))
 			}
 			continue
 		}
 
-		interval := runInterval
-		switch {
-		case isBehind:
-			interval = 0
-		case rule.Spec.GetNewValue() != nil:
-			interval = runIntervalNew
-		}
-		s.setRuleSuccess(uid, revision, now.Add(interval))
+		s.setRuleSuccess(uid, revision, now.Add(getRunInterval(rule.Spec, res)))
 	}
 
 	return nil
+}
+
+func getRunInterval(spec *riskv1.DetectionRule_Spec, res runResult) time.Duration {
+	ret := runInterval
+	switch {
+	case res.isBehind:
+		return 0
+	case spec.GetNewValue() != nil:
+		ret = runIntervalNew
+	}
+
+	return max(ret, runIntervalFactor*res.duration)
 }
 
 func (s *Server) isDue(uid, revision string, now time.Time) bool {
@@ -165,7 +192,7 @@ func (s *Server) setRuleSuccess(uid, revision string, nextAt time.Time) {
 	}
 }
 
-func (s *Server) setRuleFailure(uid, revision string, now time.Time) {
+func (s *Server) setRuleFailure(uid, revision string, duration time.Duration, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -174,19 +201,22 @@ func (s *Server) setRuleFailure(uid, revision string, now time.Time) {
 		failures = attempt.failures + 1
 	}
 
+	backoff := min(scheduleInterval<<min(failures, 6), maxBackoff)
 	s.attempts[uid] = &ruleAttempt{
 		revision: revision,
-		nextAt:   now.Add(min(scheduleInterval<<min(failures, 6), maxBackoff)),
+		nextAt:   now.Add(max(backoff, runIntervalFactor*duration)),
 		failures: failures,
 	}
 }
 
-func (s *Server) saveRuleError(ctx context.Context, uid string, runErr error, now time.Time) error {
+func (s *Server) saveRuleError(ctx context.Context, uid string, runErr error,
+	duration time.Duration, now time.Time) error {
 	return s.withTx(ctx, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, `
-INSERT INTO rule_state (uid, last_error, last_run_at) VALUES (?, ?, ?)
-ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = excluded.last_run_at`,
-			uid, runErr.Error(), now)
+INSERT INTO rule_state (uid, last_error, last_run_at, last_run_duration_ms) VALUES (?, ?, ?, ?)
+ON CONFLICT (uid) DO UPDATE SET last_error = excluded.last_error, last_run_at = excluded.last_run_at,
+	last_run_duration_ms = excluded.last_run_duration_ms`,
+			uid, runErr.Error(), now, uint32(duration.Milliseconds()))
 		return err
 	})
 }
@@ -412,80 +442,116 @@ func loadGroupRows(ctx context.Context, q queryer, ruleUID, revision string,
 	return ret, err
 }
 
-func (s *Server) prepareAndRunRule(ctx context.Context, rule *riskv1.DetectionRule, now time.Time) (bool, error) {
+func (s *Server) prepareAndRunRule(ctx context.Context, rule *riskv1.DetectionRule, now time.Time) (runResult, error) {
 	if err := riskutils.ValidateDetectionRuleSpec(rule.Spec); err != nil {
-		return false, err
+		return runResult{}, err
 	}
 
 	mc, err := s.prepareMatches(ctx, rule, now)
 	if err != nil {
-		return false, err
+		return runResult{}, err
 	}
 
 	return s.runRule(ctx, rule, mc, now)
 }
 
-func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule, mc *matchCtx, now time.Time) (bool, error) {
+func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule,
+	mc *matchCtx, now time.Time) (runResult, error) {
 	if err := riskutils.ValidateDetectionRuleSpec(rule.Spec); err != nil {
-		return false, err
+		return runResult{}, err
 	}
 
-	isBehind := false
-	err := s.withTx(ctx, func(tx *sql.Tx) error {
-		var err error
-		isBehind, err = s.doRunRule(ctx, tx, rule, mc, now)
-		return err
-	})
-
-	return isBehind, err
-}
-
-func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule,
-	mc *matchCtx, now time.Time) (bool, error) {
 	uid := rule.Metadata.Uid
 	revision := getRuleRevision(rule)
 
-	state, err := getRuleState(ctx, tx, uid)
+	state, err := getRuleState(ctx, s.db, uid)
 	if err != nil {
-		return false, err
+		return runResult{}, err
 	}
 
 	if state == nil || state.revision != revision || state.evaluatedThrough.IsZero() {
-		return true, s.activateRule(ctx, tx, uid, revision, state, now)
+		return runResult{isBehind: true}, s.withTx(ctx, func(tx *sql.Tx) error {
+			return s.activateRule(ctx, tx, uid, revision, state, now)
+		})
 	}
 
-	if mc.hasExprs() {
-		if state.matchID != mc.maxID {
+	run := newRuleRun(rule, state, mc, now)
+
+	isBehind, err := s.evaluateRule(ctx, run)
+	ret := runResult{
+		isBehind: isBehind,
+		duration: time.Since(run.startedAt),
+	}
+	if err != nil || run.hi.IsZero() {
+		return ret, err
+	}
+
+	return ret, s.withTx(ctx, func(tx *sql.Tx) error {
+		return s.saveRun(ctx, tx, run)
+	})
+}
+
+func newRuleRun(rule *riskv1.DetectionRule, state *ruleState, mc *matchCtx, now time.Time) *ruleRun {
+	return &ruleRun{
+		rule:      rule,
+		state:     state,
+		mc:        mc,
+		now:       now,
+		startedAt: time.Now(),
+		late:      make(map[string]time.Time),
+		evidence:  newEvidence(),
+	}
+}
+
+func (s *Server) evaluateRule(ctx context.Context, run *ruleRun) (bool, error) {
+	runCtx, cancel := context.WithTimeout(ctx, s.maxRunDuration)
+	defer cancel()
+
+	ret, err := s.doEvaluateRule(runCtx, run)
+	if err != nil && runCtx.Err() != nil && ctx.Err() == nil {
+		return false, errors.Errorf("The evaluation was stopped because it took more than %s. "+
+			"Narrow down the Condition of the DetectionRule or shorten its time window", s.maxRunDuration)
+	}
+
+	return ret, err
+}
+
+func (s *Server) doEvaluateRule(ctx context.Context, run *ruleRun) (bool, error) {
+	spec, state := run.rule.Spec, run.state
+
+	if run.mc.hasExprs() {
+		if state.matchID != run.mc.maxID {
 			return false, nil
 		}
-		mc.from = state.matchFrom
+		run.mc.from = state.matchFrom
 	}
 
-	if usesUsers(rule.Spec) && !s.isUsersSynced() {
+	if usesUsers(spec) && !s.isUsersSynced() {
 		return false, nil
 	}
 
-	hi, err := s.getWatermark(ctx, tx, riskutils.GetKinds(rule.Spec))
+	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return false, err
 	}
-	if hi.IsZero() {
-		return false, nil
+	defer tx.Rollback()
+
+	watermark, err := s.getWatermark(ctx, tx, riskutils.GetKinds(spec))
+	if err != nil || watermark.IsZero() {
+		return false, err
 	}
 
 	frontier := state.evaluatedThrough
-	if hi.Before(frontier) {
-		hi = frontier
+	if watermark.Before(frontier) {
+		watermark = frontier
 	}
 
-	end, err := s.getRunEnd(ctx, tx, rule.Spec, frontier, hi)
+	hi, err := s.getRunEnd(ctx, tx, spec, frontier, watermark)
 	if err != nil {
 		return false, err
 	}
-	isBehind := end.Before(hi)
-	hi = end
 
-	lateGroups, scannedThrough, err := s.getLateGroups(ctx, tx, rule.Spec, mc, state.scannedThrough, frontier, now)
+	lateGroups, scannedThrough, err := s.getLateGroups(ctx, tx, spec, run.mc, state.scannedThrough, frontier, run.now)
 	if err != nil {
 		return false, err
 	}
@@ -494,22 +560,140 @@ func (s *Server) doRunRule(ctx context.Context, tx *sql.Tx, rule *riskv1.Detecti
 		return false, nil
 	}
 
-	startedAt := time.Now()
+	for key, at := range lateGroups {
+		if at.Before(state.activeFrom) {
+			at = state.activeFrom
+		}
+		if at.Before(frontier) {
+			run.late[key] = at
+		}
+	}
 
-	warning, err := s.evaluateRule(ctx, tx, rule, state, mc, lateGroups, frontier, hi, now)
+	run.gaps, err = s.getGaps(ctx, tx, riskutils.GetKinds(spec), run.now)
+	if err != nil {
+		return false, err
+	}
+	if gap := run.mc.getGap(); gap != nil {
+		run.gaps = append(run.gaps, gap)
+	}
+
+	run.frontier, run.scannedThrough = frontier, scannedThrough
+
+	sw, err := s.getRunSweeper(ctx, tx, run)
 	if err != nil {
 		return false, err
 	}
 
-	state.evaluatedThrough = hi
-	if scannedThrough.After(state.scannedThrough) {
-		state.scannedThrough = scannedThrough
+	if lo := sw.getRunFrom(frontier); lo.Before(frontier) {
+		run.matches, err = s.evaluate(ctx, tx, spec, run.mc, run.gaps, lo, frontier,
+			slices.Collect(maps.Keys(run.late))...)
+		if err != nil {
+			return false, err
+		}
 	}
-	state.lastRunAt = now
-	state.lastRunDurationMs = uint32(time.Since(startedAt).Milliseconds())
-	state.lastError = warning
+	if frontier.Before(hi) {
+		matches, err := s.evaluate(ctx, tx, spec, run.mc, run.gaps, frontier, hi)
+		if err != nil {
+			return false, err
+		}
+		run.matches = append(run.matches, matches...)
+	}
 
-	return isBehind, saveRuleState(ctx, tx, state)
+	if _, err := s.sweepRun(ctx, tx, run, sw); err != nil {
+		return false, err
+	}
+
+	run.hi = hi
+
+	return hi.Before(watermark), nil
+}
+
+func (s *Server) getRunSweeper(ctx context.Context, tx *sql.Tx, run *ruleRun) (*sweeper, error) {
+	uid := run.rule.Metadata.Uid
+
+	var recentCount int
+	if err := tx.QueryRowContext(ctx,
+		`SELECT COUNT(*) FROM detection WHERE rule_uid = ? AND created_at > ?`,
+		uid, run.now.Add(-ruleDetectionsPeriod)).Scan(&recentCount); err != nil {
+		return nil, err
+	}
+
+	ret := newSweeper(run.rule, run.state.revision, run.frontier, maxRuleDetections-recentCount, run.now)
+	ret.gaps = run.gaps
+
+	lateFrom := run.frontier
+	for key, at := range run.late {
+		ret.setLate(key, at)
+		if at.Before(lateFrom) {
+			lateFrom = at
+		}
+	}
+
+	rows, err := loadGroupRows(ctx, tx, uid, run.state.revision, slices.Collect(maps.Keys(run.late)), lateFrom)
+	if err != nil {
+		return nil, err
+	}
+	ret.addRows(rows)
+
+	return ret, nil
+}
+
+func (s *Server) sweepRun(ctx context.Context, tx *sql.Tx, run *ruleRun, sw *sweeper) ([]*detection, error) {
+	keys := make(map[string]bool)
+	for _, m := range run.matches {
+		if _, ok := sw.groups[m.groupKey]; !ok {
+			keys[m.groupKey] = true
+		}
+	}
+
+	rows, err := loadGroupRows(ctx, tx, run.rule.Metadata.Uid, run.state.revision,
+		slices.Collect(maps.Keys(keys)), run.hi)
+	if err != nil {
+		return nil, err
+	}
+	sw.addRows(rows)
+
+	sw.run(run.matches)
+
+	ret := sw.getChanged()
+
+	return ret, s.setEvents(ctx, tx, run.rule.Spec, run.mc, ret, run.evidence)
+}
+
+func (s *Server) saveRun(ctx context.Context, tx *sql.Tx, run *ruleRun) error {
+	sw, err := s.getRunSweeper(ctx, tx, run)
+	if err != nil {
+		return err
+	}
+
+	changed, err := s.sweepRun(ctx, tx, run, sw)
+	if err != nil {
+		return err
+	}
+
+	items := make([]*savedDetection, 0, len(changed))
+	for _, det := range changed {
+		items = append(items, &savedDetection{det: det})
+	}
+
+	if err := s.saveDetections(ctx, tx, items, run.now); err != nil {
+		return err
+	}
+
+	state := run.state
+	if sw.dropped > 0 {
+		state.droppedCount += sw.dropped
+		state.lastDroppedAt = run.now
+	}
+	state.evaluatedThrough = run.hi
+	if run.scannedThrough.After(state.scannedThrough) {
+		state.scannedThrough = run.scannedThrough
+	}
+	state.lastRunAt = run.now
+	state.lastRunDurationMs = uint32(time.Since(run.startedAt).Milliseconds())
+	state.lastError = getLimitWarning(sw.dropped, sw.limit)
+
+	return saveRuleState(ctx, tx, state)
 }
 
 func (s *Server) getRunEnd(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,
@@ -554,102 +738,6 @@ func getLimitWarning(dropped uint64, limit int) string {
 	default:
 		return ""
 	}
-}
-
-func (s *Server) evaluateRule(ctx context.Context, tx *sql.Tx, rule *riskv1.DetectionRule, state *ruleState,
-	mc *matchCtx, lateGroups map[string]time.Time, frontier, hi, now time.Time) (string, error) {
-	uid := rule.Metadata.Uid
-
-	var recentCount int
-	if err := tx.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM detection WHERE rule_uid = ? AND created_at > ?`,
-		uid, now.Add(-ruleDetectionsPeriod)).Scan(&recentCount); err != nil {
-		return "", err
-	}
-
-	sw := newSweeper(rule, state.revision, frontier, maxRuleDetections-recentCount, now)
-
-	activeFrom := state.activeFrom
-	lateKeys := make([]string, 0, len(lateGroups))
-	lateFrom := frontier
-	for key, at := range lateGroups {
-		if at.Before(activeFrom) {
-			at = activeFrom
-		}
-		if !at.Before(frontier) {
-			continue
-		}
-		sw.setLate(key, at)
-		lateKeys = append(lateKeys, key)
-		if at.Before(lateFrom) {
-			lateFrom = at
-		}
-	}
-
-	rows, err := loadGroupRows(ctx, tx, uid, state.revision, lateKeys, lateFrom)
-	if err != nil {
-		return "", err
-	}
-	sw.addRows(rows)
-
-	sw.gaps, err = s.getGaps(ctx, tx, riskutils.GetKinds(rule.Spec), now)
-	if err != nil {
-		return "", err
-	}
-	if gap := mc.getGap(); gap != nil {
-		sw.gaps = append(sw.gaps, gap)
-	}
-
-	var matches []*match
-	if lo := sw.getRunFrom(frontier); lo.Before(frontier) {
-		matches, err = s.evaluate(ctx, tx, rule.Spec, mc, sw.gaps, lo, frontier, lateKeys...)
-		if err != nil {
-			return "", err
-		}
-	}
-	if frontier.Before(hi) {
-		items, err := s.evaluate(ctx, tx, rule.Spec, mc, sw.gaps, frontier, hi)
-		if err != nil {
-			return "", err
-		}
-		matches = append(matches, items...)
-	}
-
-	var keys []string
-	for _, m := range matches {
-		if _, ok := sw.groups[m.groupKey]; !ok && !slices.Contains(keys, m.groupKey) {
-			keys = append(keys, m.groupKey)
-		}
-	}
-
-	rows, err = loadGroupRows(ctx, tx, uid, state.revision, keys, hi)
-	if err != nil {
-		return "", err
-	}
-	sw.addRows(rows)
-
-	sw.run(matches)
-
-	changed := sw.getChanged()
-	if err := s.setEvents(ctx, tx, rule.Spec, mc, changed); err != nil {
-		return "", err
-	}
-
-	items := make([]*savedDetection, 0, len(changed))
-	for _, det := range changed {
-		items = append(items, &savedDetection{det: det})
-	}
-
-	if err := s.saveDetections(ctx, tx, items, now); err != nil {
-		return "", err
-	}
-
-	if sw.dropped > 0 {
-		state.droppedCount += sw.dropped
-		state.lastDroppedAt = now
-	}
-
-	return getLimitWarning(sw.dropped, sw.limit), nil
 }
 
 func (s *Server) evaluate(ctx context.Context, q queryer, spec *riskv1.DetectionRule_Spec,

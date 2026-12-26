@@ -38,7 +38,7 @@ const (
 	logStoreHost  = "octeliumee-logstore.octelium.svc:8080"
 	tstLogStore   = "localhost:32123"
 	mockLogStore  = "localhost:40001"
-	maxDBConns    = 4
+	maxDBConns    = 8
 	shutdownGrace = 10 * time.Second
 )
 
@@ -53,7 +53,9 @@ type Server struct {
 	detectionRetention time.Duration
 	tailLimit          uint32
 	maxRunEvents       int
+	maxRunDuration     time.Duration
 	maxPreviewMatches  int
+	maxPreviewDuration time.Duration
 
 	dbMu sync.Mutex
 
@@ -71,6 +73,7 @@ type Server struct {
 	responseError string
 	sweeps        map[riskv1.Event_Kind]*sweep
 	feedCh        chan struct{}
+	previewCh     chan struct{}
 
 	feedEpoch string
 	celEngine *celengine.CELEngine
@@ -89,13 +92,16 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		detectionRetention: 90 * 24 * time.Hour,
 		tailLimit:          1000,
 		maxRunEvents:       100000,
+		maxRunDuration:     30 * time.Second,
 		maxPreviewMatches:  200000,
+		maxPreviewDuration: time.Minute,
 		sourceErrors:       make(map[riskv1.Event_Kind]string),
 		policyErrors:       make(map[string]string),
 		attempts:           make(map[string]*ruleAttempt),
 		sweeps:             make(map[riskv1.Event_Kind]*sweep),
 		exprs:              make(map[string]*matchExpr),
 		feedCh:             make(chan struct{}),
+		previewCh:          make(chan struct{}, 1),
 		doneCh:             make(chan struct{}),
 	}
 }

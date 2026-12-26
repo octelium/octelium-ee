@@ -530,7 +530,9 @@ func TestDetectionTimeRange(t *testing.T) {
 	} {
 		from, to := pbutils.Timestamp(testBase.Add(itm.from*time.Minute)), pbutils.Timestamp(testBase.Add(itm.to*time.Minute))
 
-		itemList, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{From: from, To: to}, now)
+		itemList, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{
+			Common: &vmetav1.CommonListOptions{From: from, To: to},
+		}, now)
 		require.Nil(t, err, "%+v", err)
 		assert.Len(t, itemList.Items, itm.expected, "%d", i)
 

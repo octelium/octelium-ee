@@ -21,6 +21,8 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vmetav1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -226,8 +228,8 @@ func TestEntityRisk(t *testing.T) {
 	ts.saveRows(t, []*detection{closed}, testBase)
 
 	now := testBase.Add(20 * time.Minute)
-	list := func(req *riskv1.ListEntityRiskOptions, now time.Time) []*riskv1.EntityRisk {
-		ret, err := ts.srv.listEntityRisk(ts.ctx, req, now)
+	list := func(req *vriskv1.ListEntityRiskOptions, now time.Time) []*riskv1.EntityRisk {
+		ret, err := ts.srv.doListEntityRisk(ts.ctx, req, now)
 		require.Nil(t, err)
 		if req.Common == nil {
 			assert.Equal(t, uint32(len(ret.Items)), ret.ListResponseMeta.TotalCount)
@@ -235,7 +237,7 @@ func TestEntityRisk(t *testing.T) {
 		return ret.Items
 	}
 
-	items := list(&riskv1.ListEntityRiskOptions{}, now)
+	items := list(&vriskv1.ListEntityRiskOptions{}, now)
 	require.Len(t, items, 2)
 	assert.Equal(t, "uid-alice", items[0].EntityRef.Uid)
 	assert.Equal(t, ucorev1.KindUser, items[0].EntityRef.Kind)
@@ -255,19 +257,19 @@ func TestEntityRisk(t *testing.T) {
 	assert.Equal(t, "uid-alice", items[1].UserRef.Uid)
 	assert.Equal(t, uint32(40), items[1].Score)
 
-	assert.Len(t, list(&riskv1.ListEntityRiskOptions{MinLevel: corev1.RiskState_HIGH}, now), 1)
-	assert.Len(t, list(&riskv1.ListEntityRiskOptions{MinLevel: corev1.RiskState_CRITICAL}, now), 1)
-	assert.Len(t, list(&riskv1.ListEntityRiskOptions{Kind: riskv1.EntityRisk_SESSION}, now), 1)
-	assert.Len(t, list(&riskv1.ListEntityRiskOptions{UserRef: &metav1.ObjectReference{Name: "bob"}}, now), 0)
-	assert.Len(t, list(&riskv1.ListEntityRiskOptions{UserRef: &metav1.ObjectReference{Name: "alice"}}, now), 2)
+	assert.Len(t, list(&vriskv1.ListEntityRiskOptions{MinLevel: corev1.RiskState_HIGH}, now), 1)
+	assert.Len(t, list(&vriskv1.ListEntityRiskOptions{MinLevel: corev1.RiskState_CRITICAL}, now), 1)
+	assert.Len(t, list(&vriskv1.ListEntityRiskOptions{Kind: riskv1.EntityRisk_SESSION}, now), 1)
+	assert.Len(t, list(&vriskv1.ListEntityRiskOptions{UserRef: &metav1.ObjectReference{Name: "bob"}}, now), 0)
+	assert.Len(t, list(&vriskv1.ListEntityRiskOptions{UserRef: &metav1.ObjectReference{Name: "alice"}}, now), 2)
 
-	items = list(&riskv1.ListEntityRiskOptions{
-		Common: &metav1.CommonListOptions{ItemsPerPage: 1, Page: 1},
+	items = list(&vriskv1.ListEntityRiskOptions{
+		Common: &vmetav1.CommonListOptions{ItemsPerPage: 1, Page: 1},
 	}, now)
 	require.Len(t, items, 1)
 	assert.Equal(t, "uid-sess", items[0].EntityRef.Uid)
 
-	items = list(&riskv1.ListEntityRiskOptions{UserRef: &metav1.ObjectReference{Name: "alice"}},
+	items = list(&vriskv1.ListEntityRiskOptions{UserRef: &metav1.ObjectReference{Name: "alice"}},
 		testBase.Add(10*time.Minute+72*time.Hour))
 	assert.Len(t, items, 0)
 

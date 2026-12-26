@@ -78,10 +78,6 @@ func (ts *testServer) setLogStore(items ...*criskv1.ReadLogsResponse_Item) *test
 		resp := &criskv1.GetLogsResponse{
 			Epoch: ret.epoch,
 		}
-		if req.Epoch != ret.epoch {
-			return resp, nil
-		}
-
 		for _, seq := range req.Seqs {
 			if len(resp.Items) == ret.maxResp {
 				break
@@ -258,9 +254,9 @@ func TestRunRuleMatchWaiting(t *testing.T) {
 	mc, err := ts.srv.registerExprs(ts.ctx, []string{testSessionMatch}, now, false)
 	require.Nil(t, err)
 
-	isBehind, err := ts.srv.runRule(ts.ctx, rule, mc, now)
+	res, err := ts.srv.runRule(ts.ctx, rule, mc, now)
 	require.Nil(t, err)
-	assert.False(t, isBehind)
+	assert.False(t, res.isBehind)
 	assert.Equal(t, testBase, ts.getRuleState(t, rule.Metadata.Uid).evaluatedThrough)
 	assert.Len(t, ts.getDetections(t, rule.Metadata.Uid), 0)
 }

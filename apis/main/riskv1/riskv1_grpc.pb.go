@@ -89,11 +89,13 @@ type MainServiceClient interface {
 	// PreviewDetectionRule evaluates a DetectionRule specification over a past
 	// time range as if the DetectionRule had been created at the start of the
 	// time range, without storing anything, and returns the Detections that it
-	// would have created
+	// would have created. The request fails if it takes more than 1 minute.
 	PreviewDetectionRule(ctx context.Context, in *PreviewDetectionRuleRequest, opts ...grpc.CallOption) (*PreviewDetectionRuleResponse, error)
 	// GetDetection retrieves a specific Detection
 	GetDetection(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*Detection, error)
-	// ListDetection lists Detections, most recently matched first
+	// ListDetection lists the Detections whose Mode is ALERT. The ListDetection
+	// method of the visibility API can also filter and search the Detections and
+	// list the ones of the other Modes.
 	ListDetection(ctx context.Context, in *ListDetectionOptions, opts ...grpc.CallOption) (*DetectionList, error)
 	// ListDetectionEvent lists the Events of a Detection together with their
 	// logs
@@ -111,7 +113,8 @@ type MainServiceClient interface {
 	// risk.
 	GetEntityRisk(ctx context.Context, in *GetEntityRiskRequest, opts ...grpc.CallOption) (*EntityRisk, error)
 	// ListEntityRisk lists the Users and the Sessions that currently have a
-	// risk, highest score first
+	// risk, highest score first. The ListEntityRisk method of the visibility API
+	// can also filter, search and order them.
 	ListEntityRisk(ctx context.Context, in *ListEntityRiskOptions, opts ...grpc.CallOption) (*EntityRiskList, error)
 	// CreateResponsePolicy creates a ResponsePolicy
 	CreateResponsePolicy(ctx context.Context, in *ResponsePolicy, opts ...grpc.CallOption) (*ResponsePolicy, error)
@@ -130,7 +133,8 @@ type MainServiceClient interface {
 	CreateResponseAction(ctx context.Context, in *ResponseAction, opts ...grpc.CallOption) (*ResponseAction, error)
 	// GetResponseAction retrieves a specific ResponseAction
 	GetResponseAction(ctx context.Context, in *metav1.GetOptions, opts ...grpc.CallOption) (*ResponseAction, error)
-	// ListResponseAction lists ResponseActions
+	// ListResponseAction lists ResponseActions. The ListResponseAction method of
+	// the visibility API can also filter and search them.
 	ListResponseAction(ctx context.Context, in *ListResponseActionOptions, opts ...grpc.CallOption) (*ResponseActionList, error)
 	// ApproveResponseAction approves a PENDING_APPROVAL ResponseAction so that
 	// it is applied
@@ -468,11 +472,13 @@ type MainServiceServer interface {
 	// PreviewDetectionRule evaluates a DetectionRule specification over a past
 	// time range as if the DetectionRule had been created at the start of the
 	// time range, without storing anything, and returns the Detections that it
-	// would have created
+	// would have created. The request fails if it takes more than 1 minute.
 	PreviewDetectionRule(context.Context, *PreviewDetectionRuleRequest) (*PreviewDetectionRuleResponse, error)
 	// GetDetection retrieves a specific Detection
 	GetDetection(context.Context, *metav1.GetOptions) (*Detection, error)
-	// ListDetection lists Detections, most recently matched first
+	// ListDetection lists the Detections whose Mode is ALERT. The ListDetection
+	// method of the visibility API can also filter and search the Detections and
+	// list the ones of the other Modes.
 	ListDetection(context.Context, *ListDetectionOptions) (*DetectionList, error)
 	// ListDetectionEvent lists the Events of a Detection together with their
 	// logs
@@ -490,7 +496,8 @@ type MainServiceServer interface {
 	// risk.
 	GetEntityRisk(context.Context, *GetEntityRiskRequest) (*EntityRisk, error)
 	// ListEntityRisk lists the Users and the Sessions that currently have a
-	// risk, highest score first
+	// risk, highest score first. The ListEntityRisk method of the visibility API
+	// can also filter, search and order them.
 	ListEntityRisk(context.Context, *ListEntityRiskOptions) (*EntityRiskList, error)
 	// CreateResponsePolicy creates a ResponsePolicy
 	CreateResponsePolicy(context.Context, *ResponsePolicy) (*ResponsePolicy, error)
@@ -509,7 +516,8 @@ type MainServiceServer interface {
 	CreateResponseAction(context.Context, *ResponseAction) (*ResponseAction, error)
 	// GetResponseAction retrieves a specific ResponseAction
 	GetResponseAction(context.Context, *metav1.GetOptions) (*ResponseAction, error)
-	// ListResponseAction lists ResponseActions
+	// ListResponseAction lists ResponseActions. The ListResponseAction method of
+	// the visibility API can also filter and search them.
 	ListResponseAction(context.Context, *ListResponseActionOptions) (*ResponseActionList, error)
 	// ApproveResponseAction approves a PENDING_APPROVAL ResponseAction so that
 	// it is applied

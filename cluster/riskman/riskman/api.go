@@ -471,30 +471,6 @@ func staleCond(b *builder, staleAfter *metav1.Duration, now time.Time) string {
 		riskv1.Detection_Status_Triage_OPEN, b.p(now.Add(-d)))
 }
 
-func getListDetectionOptions(req *riskv1.ListDetectionOptions) *vriskv1.ListDetectionOptions {
-	return &vriskv1.ListDetectionOptions{
-		Common: &vmetav1.CommonListOptions{
-			Page:         req.Common.GetPage(),
-			ItemsPerPage: req.Common.GetItemsPerPage(),
-			From:         req.From,
-			To:           req.To,
-		},
-		DetectionRuleRef:  req.DetectionRuleRef,
-		UserRef:           req.UserRef,
-		SessionRef:        req.SessionRef,
-		EntityRef:         req.EntityRef,
-		ServiceRef:        req.ServiceRef,
-		SourceIP:          req.SourceIP,
-		Modes:             req.Modes,
-		States:            req.States,
-		Severities:        req.Severities,
-		MitreTechniqueIDs: req.MitreTechniqueIDs,
-		TriageStatuses:    req.TriageStatuses,
-		Verdicts:          req.Verdicts,
-		AssigneeRef:       req.AssigneeRef,
-	}
-}
-
 func getDetectionOrderBy(b *builder, req *vriskv1.ListDetectionOptions, now time.Time) (string, error) {
 	mode := req.OrderBy.GetMode()
 	var expr string
@@ -537,7 +513,18 @@ func getOrderMode(mode vmetav1.CommonListOptions_OrderBy_Mode) string {
 
 func (s *Server) listDetection(ctx context.Context,
 	req *riskv1.ListDetectionOptions, now time.Time) (*riskv1.DetectionList, error) {
-	return s.doListDetection(ctx, getListDetectionOptions(req), now)
+	orderBy := req.Common.GetOrderBy()
+
+	return s.doListDetection(ctx, &vriskv1.ListDetectionOptions{
+		Common: &vmetav1.CommonListOptions{
+			Page:         req.Common.GetPage(),
+			ItemsPerPage: req.Common.GetItemsPerPage(),
+			OrderBy: &vmetav1.CommonListOptions_OrderBy{
+				Type: vmetav1.CommonListOptions_OrderBy_Type(orderBy.GetType()),
+				Mode: vmetav1.CommonListOptions_OrderBy_Mode(orderBy.GetMode()),
+			},
+		},
+	}, now)
 }
 
 func (s *Server) doListDetection(ctx context.Context,
@@ -713,6 +700,29 @@ func (s *Server) previewDetectionRule(ctx context.Context,
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
+	select {
+	case s.previewCh <- struct{}{}:
+	case <-ctx.Done():
+		return nil, status.FromContextError(ctx.Err()).Err()
+	}
+	defer func() {
+		<-s.previewCh
+	}()
+
+	runCtx, cancel := context.WithTimeout(ctx, s.maxPreviewDuration)
+	defer cancel()
+
+	ret, err := s.doPreviewDetectionRule(runCtx, req, now)
+	if err != nil && runCtx.Err() != nil && ctx.Err() == nil {
+		return nil, grpcutils.InvalidArg(
+			"The preview takes more than %s. Narrow down the DetectionRule or the time range", s.maxPreviewDuration)
+	}
+
+	return ret, err
+}
+
+func (s *Server) doPreviewDetectionRule(ctx context.Context,
+	req *riskv1.PreviewDetectionRuleRequest, now time.Time) (*riskv1.PreviewDetectionRuleResponse, error) {
 	if usesUsers(req.Spec) && !s.isUsersSynced() {
 		return nil, status.Error(codes.FailedPrecondition, "The Users are not synchronized yet")
 	}

@@ -153,7 +153,10 @@ export interface Event {
      */
     flags: Event_Flag[];
     /**
-     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 20
+     * ServiceCriticality is the criticality, if any, that the Service of the
+     * ACCESS Events had at the time of the log.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 17
      */
     serviceCriticality: Service_Spec_Criticality;
     /**
@@ -166,7 +169,7 @@ export interface Event {
          * ListDetectionEvent method, while the log is still stored. It only has
          * the content that is available to the Condition Match type.
          *
-         * @generated from protobuf field: octelium.api.main.core.v1.AccessLog accessLog = 17
+         * @generated from protobuf field: octelium.api.main.core.v1.AccessLog accessLog = 18
          */
         accessLog: AccessLog;
     } | {
@@ -176,7 +179,7 @@ export interface Event {
          * by the ListDetectionEvent method, while the log is still stored. It only
          * has the content that is available to the Condition Match type.
          *
-         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 18
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 19
          */
         authenticationLog: AuthenticationLog;
     } | {
@@ -186,7 +189,7 @@ export interface Event {
          * ListDetectionEvent method, while the log is still stored. It only has
          * the content that is available to the Condition Match type.
          *
-         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuditLog auditLog = 19
+         * @generated from protobuf field: octelium.api.main.enterprise.v1.AuditLog auditLog = 20
          */
         auditLog: AuditLog;
     } | {
@@ -768,9 +771,10 @@ export interface DetectionRule_Spec_Condition {
          * of the external authentications are not available. The expression
          * cannot depend on the current time (e.g. `now()`). An expression that
          * cannot be evaluated (e.g. it uses a field that the log does not
-         * have) does not match. The logs that are no longer stored cannot be
-         * evaluated, and the DetectionRules that use the expression ignore
-         * their Events, even within a Not.
+         * have) does not match, which means that a Not of it matches. The logs
+         * that are no longer stored cannot be evaluated, and the
+         * DetectionRules that use the expression ignore their Events, even
+         * within a Not.
          *
          * @generated from protobuf field: string match = 21
          */
@@ -778,6 +782,9 @@ export interface DetectionRule_Spec_Condition {
     } | {
         oneofKind: "serviceCriticality";
         /**
+         * ServiceCriticality matches the criticality that the Service had at
+         * the time of the log.
+         *
          * @generated from protobuf field: octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 22
          */
         serviceCriticality: Service_Spec_Criticality;
@@ -2327,110 +2334,12 @@ export interface DetectionList {
  */
 export interface ListDetectionOptions {
     /**
-     * Common is the common list options. Only the pagination is used.
+     * Common is the common list options. The Detections are ordered by their last
+     * match, most recent first, unless its OrderBy is set.
      *
      * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
      */
     common?: CommonListOptions;
-    /**
-     * DetectionRuleRef filters by the DetectionRule.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 2
-     */
-    detectionRuleRef?: ObjectReference;
-    /**
-     * UserRef filters by the User of the Detections.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
-     */
-    userRef?: ObjectReference;
-    /**
-     * SessionRef filters by the Session of the Detections.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference sessionRef = 4
-     */
-    sessionRef?: ObjectReference;
-    /**
-     * EntityRef filters the Detections that raise the risk of a User or a
-     * Session. Unlike UserRef, it excludes the Detections of a User that raise
-     * the risk of one of its Sessions or of nobody.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference entityRef = 5
-     */
-    entityRef?: ObjectReference;
-    /**
-     * ServiceRef filters by the Service of the group.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference serviceRef = 6
-     */
-    serviceRef?: ObjectReference;
-    /**
-     * SourceIP filters by the downstream IP address of the group.
-     *
-     * @generated from protobuf field: string sourceIP = 7
-     */
-    sourceIP: string;
-    /**
-     * Modes filters by the modes. Only the ALERT Detections are listed if unset.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Mode modes = 8
-     */
-    modes: DetectionRule_Spec_Mode[];
-    /**
-     * States filters by the states. All the states are listed if unset.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.State states = 9
-     */
-    states: Detection_Status_State[];
-    /**
-     * Severities filters by the severities. All the severities are listed if
-     * unset.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Severity severities = 10
-     */
-    severities: Severity[];
-    /**
-     * MitreTechniqueIDs filters by the IDs of the MITRE ATT&CK techniques. The
-     * Detections that have at least one of the techniques, or one of their
-     * sub-techniques (e.g. `T1110.003` for `T1110`), are listed.
-     *
-     * @generated from protobuf field: repeated string mitreTechniqueIDs = 11
-     */
-    mitreTechniqueIDs: string[];
-    /**
-     * TriageStatuses filters by the statuses of the triage. All the statuses are
-     * listed if unset.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Triage.Status triageStatuses = 12
-     */
-    triageStatuses: Detection_Status_Triage_Status[];
-    /**
-     * Verdicts filters by the verdicts of the triage. All the verdicts,
-     * including none, are listed if unset.
-     *
-     * @generated from protobuf field: repeated octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdicts = 13
-     */
-    verdicts: Detection_Status_Triage_Verdict[];
-    /**
-     * AssigneeRef filters by the assignee of the triage.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference assigneeRef = 14
-     */
-    assigneeRef?: ObjectReference;
-    /**
-     * From filters the Detections that were last matched at or after this time.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp from = 15
-     */
-    from?: Timestamp;
-    /**
-     * To filters the Detections that were first matched before this time.
-     * Together with From, the Detections that were ongoing at any time within
-     * the time range are listed.
-     *
-     * @generated from protobuf field: google.protobuf.Timestamp to = 16
-     */
-    to?: Timestamp;
 }
 /**
  * ListDetectionEventOptions is the list options of the ListDetectionEvent
@@ -2760,25 +2669,6 @@ export interface ListEntityRiskOptions {
      * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
      */
     common?: CommonListOptions;
-    /**
-     * Kind filters by the kind of the entities. Both the Users and the Sessions
-     * are listed if unset.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.EntityRisk.Kind kind = 2
-     */
-    kind: EntityRisk_Kind;
-    /**
-     * MinLevel filters the entities whose level is at least this level.
-     *
-     * @generated from protobuf field: octelium.api.main.core.v1.RiskState.Level minLevel = 3
-     */
-    minLevel: RiskState_Level;
-    /**
-     * UserRef filters by the User. The Sessions of the User are included.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 4
-     */
-    userRef?: ObjectReference;
 }
 /**
  * ResponsePolicy creates ResponseActions whenever an ALERT Detection that
@@ -3530,31 +3420,6 @@ export interface ListResponseActionOptions {
      * @generated from protobuf field: octelium.api.main.meta.v1.CommonListOptions common = 1
      */
     common?: CommonListOptions;
-    /**
-     * State filters by the state.
-     *
-     * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Status.State state = 2
-     */
-    state: ResponseAction_Status_State;
-    /**
-     * UserRef filters by the User. The ResponseActions of the User's Sessions
-     * are included.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference userRef = 3
-     */
-    userRef?: ObjectReference;
-    /**
-     * ResponsePolicyRef filters by the ResponsePolicy.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4
-     */
-    responsePolicyRef?: ObjectReference;
-    /**
-     * DetectionRef filters by the Detection.
-     *
-     * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference detectionRef = 5
-     */
-    detectionRef?: ObjectReference;
 }
 /**
  * ApproveResponseActionRequest is the request of the ApproveResponseAction
@@ -3769,7 +3634,10 @@ export enum GetStatusResponse_Source_Gap_Reason {
     RESET = 2
 }
 /**
- * DetectionRuleState is the state of the evaluation of a DetectionRule
+ * DetectionRuleState is the state of the evaluation of a DetectionRule. A
+ * DetectionRule is evaluated every minute, or every 5 minutes if it is a
+ * NewValue. It is evaluated less often if its evaluation takes long, so that
+ * it does not delay the other DetectionRules.
  *
  * @generated from protobuf message octelium.api.main.risk.v1.GetStatusResponse.DetectionRuleState
  */
@@ -3800,7 +3668,9 @@ export interface GetStatusResponse_DetectionRuleState {
      */
     lastRunDuration?: Duration;
     /**
-     * LastError is the error of the last evaluation, if it failed.
+     * LastError is the error of the last evaluation, if it failed (e.g. it took
+     * more than 30 seconds). The next evaluation starts from EvaluatedThrough,
+     * so the Events that could not be evaluated are not skipped.
      *
      * @generated from protobuf field: string lastError = 5
      */
@@ -4068,10 +3938,10 @@ class Event$Type extends MessageType<Event> {
             { no: 14, name: "country", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
             { no: 15, name: "asn", kind: "scalar", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 16, name: "flags", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Event.Flag", Event_Flag] },
-            { no: 20, name: "serviceCriticality", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] },
-            { no: 17, name: "accessLog", kind: "message", oneof: "log", T: () => AccessLog },
-            { no: 18, name: "authenticationLog", kind: "message", oneof: "log", T: () => AuthenticationLog },
-            { no: 19, name: "auditLog", kind: "message", oneof: "log", T: () => AuditLog }
+            { no: 17, name: "serviceCriticality", kind: "enum", T: () => ["octelium.api.main.core.v1.Service.Spec.Criticality", Service_Spec_Criticality] },
+            { no: 18, name: "accessLog", kind: "message", oneof: "log", T: () => AccessLog },
+            { no: 19, name: "authenticationLog", kind: "message", oneof: "log", T: () => AuthenticationLog },
+            { no: 20, name: "auditLog", kind: "message", oneof: "log", T: () => AuditLog }
         ]);
     }
     create(value?: PartialMessage<Event>): Event {
@@ -4148,22 +4018,22 @@ class Event$Type extends MessageType<Event> {
                     else
                         message.flags.push(reader.int32());
                     break;
-                case /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality */ 20:
+                case /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality */ 17:
                     message.serviceCriticality = reader.int32();
                     break;
-                case /* octelium.api.main.core.v1.AccessLog accessLog */ 17:
+                case /* octelium.api.main.core.v1.AccessLog accessLog */ 18:
                     message.log = {
                         oneofKind: "accessLog",
                         accessLog: AccessLog.internalBinaryRead(reader, reader.uint32(), options, (message.log as any).accessLog)
                     };
                     break;
-                case /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog */ 18:
+                case /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog */ 19:
                     message.log = {
                         oneofKind: "authenticationLog",
                         authenticationLog: AuthenticationLog.internalBinaryRead(reader, reader.uint32(), options, (message.log as any).authenticationLog)
                     };
                     break;
-                case /* octelium.api.main.enterprise.v1.AuditLog auditLog */ 19:
+                case /* octelium.api.main.enterprise.v1.AuditLog auditLog */ 20:
                     message.log = {
                         oneofKind: "auditLog",
                         auditLog: AuditLog.internalBinaryRead(reader, reader.uint32(), options, (message.log as any).auditLog)
@@ -4233,18 +4103,18 @@ class Event$Type extends MessageType<Event> {
                 writer.int32(message.flags[i]);
             writer.join();
         }
-        /* octelium.api.main.core.v1.AccessLog accessLog = 17; */
-        if (message.log.oneofKind === "accessLog")
-            AccessLog.internalBinaryWrite(message.log.accessLog, writer.tag(17, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 18; */
-        if (message.log.oneofKind === "authenticationLog")
-            AuthenticationLog.internalBinaryWrite(message.log.authenticationLog, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.enterprise.v1.AuditLog auditLog = 19; */
-        if (message.log.oneofKind === "auditLog")
-            AuditLog.internalBinaryWrite(message.log.auditLog, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 20; */
+        /* octelium.api.main.core.v1.Service.Spec.Criticality serviceCriticality = 17; */
         if (message.serviceCriticality !== 0)
-            writer.tag(20, WireType.Varint).int32(message.serviceCriticality);
+            writer.tag(17, WireType.Varint).int32(message.serviceCriticality);
+        /* octelium.api.main.core.v1.AccessLog accessLog = 18; */
+        if (message.log.oneofKind === "accessLog")
+            AccessLog.internalBinaryWrite(message.log.accessLog, writer.tag(18, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.AuthenticationLog authenticationLog = 19; */
+        if (message.log.oneofKind === "authenticationLog")
+            AuthenticationLog.internalBinaryWrite(message.log.authenticationLog, writer.tag(19, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.enterprise.v1.AuditLog auditLog = 20; */
+        if (message.log.oneofKind === "auditLog")
+            AuditLog.internalBinaryWrite(message.log.auditLog, writer.tag(20, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -7270,33 +7140,11 @@ export const DetectionList = new DetectionList$Type();
 class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
     constructor() {
         super("octelium.api.main.risk.v1.ListDetectionOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "detectionRuleRef", kind: "message", T: () => ObjectReference },
-            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 4, name: "sessionRef", kind: "message", T: () => ObjectReference },
-            { no: 5, name: "entityRef", kind: "message", T: () => ObjectReference },
-            { no: 6, name: "serviceRef", kind: "message", T: () => ObjectReference },
-            { no: 7, name: "sourceIP", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 8, name: "modes", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.DetectionRule.Spec.Mode", DetectionRule_Spec_Mode] },
-            { no: 9, name: "states", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Status.State", Detection_Status_State] },
-            { no: 10, name: "severities", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Severity", Severity] },
-            { no: 11, name: "mitreTechniqueIDs", kind: "scalar", repeat: 2 /*RepeatType.UNPACKED*/, T: 9 /*ScalarType.STRING*/ },
-            { no: 12, name: "triageStatuses", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Status.Triage.Status", Detection_Status_Triage_Status] },
-            { no: 13, name: "verdicts", kind: "enum", repeat: 1 /*RepeatType.PACKED*/, T: () => ["octelium.api.main.risk.v1.Detection.Status.Triage.Verdict", Detection_Status_Triage_Verdict] },
-            { no: 14, name: "assigneeRef", kind: "message", T: () => ObjectReference },
-            { no: 15, name: "from", kind: "message", T: () => Timestamp },
-            { no: 16, name: "to", kind: "message", T: () => Timestamp }
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
         ]);
     }
     create(value?: PartialMessage<ListDetectionOptions>): ListDetectionOptions {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.sourceIP = "";
-        message.modes = [];
-        message.states = [];
-        message.severities = [];
-        message.mitreTechniqueIDs = [];
-        message.triageStatuses = [];
-        message.verdicts = [];
         if (value !== undefined)
             reflectionMergePartial<ListDetectionOptions>(this, message, value);
         return message;
@@ -7308,71 +7156,6 @@ class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
             switch (fieldNo) {
                 case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
                     message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef */ 2:
-                    message.detectionRuleRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRuleRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
-                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference sessionRef */ 4:
-                    message.sessionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.sessionRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference entityRef */ 5:
-                    message.entityRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.entityRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference serviceRef */ 6:
-                    message.serviceRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.serviceRef);
-                    break;
-                case /* string sourceIP */ 7:
-                    message.sourceIP = reader.string();
-                    break;
-                case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Mode modes */ 8:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.modes.push(reader.int32());
-                    else
-                        message.modes.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Status.State states */ 9:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.states.push(reader.int32());
-                    else
-                        message.states.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Severity severities */ 10:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.severities.push(reader.int32());
-                    else
-                        message.severities.push(reader.int32());
-                    break;
-                case /* repeated string mitreTechniqueIDs */ 11:
-                    message.mitreTechniqueIDs.push(reader.string());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Status.Triage.Status triageStatuses */ 12:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.triageStatuses.push(reader.int32());
-                    else
-                        message.triageStatuses.push(reader.int32());
-                    break;
-                case /* repeated octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdicts */ 13:
-                    if (wireType === WireType.LengthDelimited)
-                        for (let e = reader.int32() + reader.pos; reader.pos < e;)
-                            message.verdicts.push(reader.int32());
-                    else
-                        message.verdicts.push(reader.int32());
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference assigneeRef */ 14:
-                    message.assigneeRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.assigneeRef);
-                    break;
-                case /* google.protobuf.Timestamp from */ 15:
-                    message.from = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.from);
-                    break;
-                case /* google.protobuf.Timestamp to */ 16:
-                    message.to = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.to);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -7389,71 +7172,6 @@ class ListDetectionOptions$Type extends MessageType<ListDetectionOptions> {
         /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
         if (message.common)
             CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference detectionRuleRef = 2; */
-        if (message.detectionRuleRef)
-            ObjectReference.internalBinaryWrite(message.detectionRuleRef, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
-        if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference sessionRef = 4; */
-        if (message.sessionRef)
-            ObjectReference.internalBinaryWrite(message.sessionRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference entityRef = 5; */
-        if (message.entityRef)
-            ObjectReference.internalBinaryWrite(message.entityRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference serviceRef = 6; */
-        if (message.serviceRef)
-            ObjectReference.internalBinaryWrite(message.serviceRef, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
-        /* string sourceIP = 7; */
-        if (message.sourceIP !== "")
-            writer.tag(7, WireType.LengthDelimited).string(message.sourceIP);
-        /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Mode modes = 8; */
-        if (message.modes.length) {
-            writer.tag(8, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.modes.length; i++)
-                writer.int32(message.modes[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Detection.Status.State states = 9; */
-        if (message.states.length) {
-            writer.tag(9, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.states.length; i++)
-                writer.int32(message.states[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Severity severities = 10; */
-        if (message.severities.length) {
-            writer.tag(10, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.severities.length; i++)
-                writer.int32(message.severities[i]);
-            writer.join();
-        }
-        /* repeated string mitreTechniqueIDs = 11; */
-        for (let i = 0; i < message.mitreTechniqueIDs.length; i++)
-            writer.tag(11, WireType.LengthDelimited).string(message.mitreTechniqueIDs[i]);
-        /* repeated octelium.api.main.risk.v1.Detection.Status.Triage.Status triageStatuses = 12; */
-        if (message.triageStatuses.length) {
-            writer.tag(12, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.triageStatuses.length; i++)
-                writer.int32(message.triageStatuses[i]);
-            writer.join();
-        }
-        /* repeated octelium.api.main.risk.v1.Detection.Status.Triage.Verdict verdicts = 13; */
-        if (message.verdicts.length) {
-            writer.tag(13, WireType.LengthDelimited).fork();
-            for (let i = 0; i < message.verdicts.length; i++)
-                writer.int32(message.verdicts[i]);
-            writer.join();
-        }
-        /* octelium.api.main.meta.v1.ObjectReference assigneeRef = 14; */
-        if (message.assigneeRef)
-            ObjectReference.internalBinaryWrite(message.assigneeRef, writer.tag(14, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp from = 15; */
-        if (message.from)
-            Timestamp.internalBinaryWrite(message.from, writer.tag(15, WireType.LengthDelimited).fork(), options).join();
-        /* google.protobuf.Timestamp to = 16; */
-        if (message.to)
-            Timestamp.internalBinaryWrite(message.to, writer.tag(16, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -8030,16 +7748,11 @@ export const GetEntityRiskRequest = new GetEntityRiskRequest$Type();
 class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
     constructor() {
         super("octelium.api.main.risk.v1.ListEntityRiskOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "kind", kind: "enum", T: () => ["octelium.api.main.risk.v1.EntityRisk.Kind", EntityRisk_Kind] },
-            { no: 3, name: "minLevel", kind: "enum", T: () => ["octelium.api.main.core.v1.RiskState.Level", RiskState_Level] },
-            { no: 4, name: "userRef", kind: "message", T: () => ObjectReference }
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
         ]);
     }
     create(value?: PartialMessage<ListEntityRiskOptions>): ListEntityRiskOptions {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.kind = 0;
-        message.minLevel = 0;
         if (value !== undefined)
             reflectionMergePartial<ListEntityRiskOptions>(this, message, value);
         return message;
@@ -8051,15 +7764,6 @@ class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
             switch (fieldNo) {
                 case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
                     message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
-                    break;
-                case /* octelium.api.main.risk.v1.EntityRisk.Kind kind */ 2:
-                    message.kind = reader.int32();
-                    break;
-                case /* octelium.api.main.core.v1.RiskState.Level minLevel */ 3:
-                    message.minLevel = reader.int32();
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 4:
-                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -8076,15 +7780,6 @@ class ListEntityRiskOptions$Type extends MessageType<ListEntityRiskOptions> {
         /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
         if (message.common)
             CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.EntityRisk.Kind kind = 2; */
-        if (message.kind !== 0)
-            writer.tag(2, WireType.Varint).int32(message.kind);
-        /* octelium.api.main.core.v1.RiskState.Level minLevel = 3; */
-        if (message.minLevel !== 0)
-            writer.tag(3, WireType.Varint).int32(message.minLevel);
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 4; */
-        if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9273,16 +8968,11 @@ export const ResponseActionList = new ResponseActionList$Type();
 class ListResponseActionOptions$Type extends MessageType<ListResponseActionOptions> {
     constructor() {
         super("octelium.api.main.risk.v1.ListResponseActionOptions", [
-            { no: 1, name: "common", kind: "message", T: () => CommonListOptions },
-            { no: 2, name: "state", kind: "enum", T: () => ["octelium.api.main.risk.v1.ResponseAction.Status.State", ResponseAction_Status_State] },
-            { no: 3, name: "userRef", kind: "message", T: () => ObjectReference },
-            { no: 4, name: "responsePolicyRef", kind: "message", T: () => ObjectReference },
-            { no: 5, name: "detectionRef", kind: "message", T: () => ObjectReference }
+            { no: 1, name: "common", kind: "message", T: () => CommonListOptions }
         ]);
     }
     create(value?: PartialMessage<ListResponseActionOptions>): ListResponseActionOptions {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.state = 0;
         if (value !== undefined)
             reflectionMergePartial<ListResponseActionOptions>(this, message, value);
         return message;
@@ -9294,18 +8984,6 @@ class ListResponseActionOptions$Type extends MessageType<ListResponseActionOptio
             switch (fieldNo) {
                 case /* octelium.api.main.meta.v1.CommonListOptions common */ 1:
                     message.common = CommonListOptions.internalBinaryRead(reader, reader.uint32(), options, message.common);
-                    break;
-                case /* octelium.api.main.risk.v1.ResponseAction.Status.State state */ 2:
-                    message.state = reader.int32();
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference userRef */ 3:
-                    message.userRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.userRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef */ 4:
-                    message.responsePolicyRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.responsePolicyRef);
-                    break;
-                case /* octelium.api.main.meta.v1.ObjectReference detectionRef */ 5:
-                    message.detectionRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.detectionRef);
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -9322,18 +9000,6 @@ class ListResponseActionOptions$Type extends MessageType<ListResponseActionOptio
         /* octelium.api.main.meta.v1.CommonListOptions common = 1; */
         if (message.common)
             CommonListOptions.internalBinaryWrite(message.common, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.ResponseAction.Status.State state = 2; */
-        if (message.state !== 0)
-            writer.tag(2, WireType.Varint).int32(message.state);
-        /* octelium.api.main.meta.v1.ObjectReference userRef = 3; */
-        if (message.userRef)
-            ObjectReference.internalBinaryWrite(message.userRef, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference responsePolicyRef = 4; */
-        if (message.responsePolicyRef)
-            ObjectReference.internalBinaryWrite(message.responsePolicyRef, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.meta.v1.ObjectReference detectionRef = 5; */
-        if (message.detectionRef)
-            ObjectReference.internalBinaryWrite(message.detectionRef, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

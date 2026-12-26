@@ -16,6 +16,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -324,7 +325,7 @@ func TestCreateDetection(t *testing.T) {
 	}, now)
 	assert.True(t, grpcerr.IsInvalidArg(err))
 
-	items, err := ts.srv.listDetection(ts.ctx, &riskv1.ListDetectionOptions{
+	items, err := ts.srv.doListDetection(ts.ctx, &vriskv1.ListDetectionOptions{
 		EntityRef: &metav1.ObjectReference{Kind: ucorev1.KindUser, Name: "alice"},
 	}, now)
 	require.Nil(t, err)
