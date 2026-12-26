@@ -5,6 +5,7 @@
 // Commercial Agreement from Octelium Labs, LLC.
 //
 // See the LICENSE file in the repository root for full license text.
+
 package logutils
 
 import (
