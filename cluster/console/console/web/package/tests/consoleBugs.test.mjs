@@ -445,6 +445,30 @@ describe("Console bug regressions", () => {
     );
   });
 
+  it("shows the step-up and the protocol details of the access logs", async () => {
+    await load("accesslogs", "/visibility/accesslogs", { logs: "details" });
+    const open = async (name) => {
+      const row = page.getByRole("button", { name: new RegExp(`alice\\s*${name}`) });
+      await row.click();
+      const id = await row.getAttribute("aria-controls");
+      const details = page.locator(`[id="${id}"]`);
+      await details.getByText("Event details").waitFor();
+      const text = `${await row.innerText()}\n${await details.innerText()}`.replace(/\s+/g, " ");
+      await row.click();
+      return text;
+    };
+    assert.match(await open("http"), /Step-up required\. The request is allowed once the Session authenticates via FIDO or TOTP\./);
+    const postgres = await open("postgres");
+    assert.match(postgres, /DELETE public\.orders; UPDATE users/);
+    assert.match(postgres, /DELETE public\.orders without WHERE UPDATE users(?! without WHERE)/);
+    assert.match(await open("mysql"), /LOAD DATA events/);
+    const kubernetes = await open("kubernetes");
+    assert.match(kubernetes, /CREATE · STREAM START/);
+    assert.match(kubernetes, /CONTAINER app PROGRAM psql/i);
+    assert.match(await open("ssh"), /PROGRAM rsync/i);
+    assert.match(await open("tunnel"), /CONNECTION Failed/i);
+  });
+
   it("filters the access logs by reason and mode", async () => {
     await load(
       "accesslogs",

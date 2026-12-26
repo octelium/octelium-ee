@@ -6,6 +6,7 @@ import InfoItem from "@/components/InfoItem";
 import Label from "@/components/Label";
 import { ResourceListLabel } from "@/components/ResourceList";
 import EditItemWrap from "@/components/ResourceLayout/EditItemWrap";
+import { riskStateItems } from "@/pages/risk/common";
 import { useUpdateResource } from "@/pages/utils/resource";
 import { ResourceMainInfo } from "@/pages/utils/types";
 import { randomStringLowerCase, slugify } from "@/utils";
@@ -370,6 +371,7 @@ export const MainInfo = (props: { item: CoreC.User }): ResourceMainInfo => {
         ),
       },
 
+      ...riskStateItems(item.status?.risk, "Profile"),
       ...(fullName
         ? [{ label: "Name", group: "Profile", value: fullName }]
         : []),

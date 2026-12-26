@@ -46,6 +46,7 @@ export type RuleDraft = {
   name: string;
   effect: "ALLOW" | "DENY";
   priority: number;
+  stepUp?: boolean;
   node?: ConditionNode;
 };
 
@@ -548,6 +549,27 @@ export const STARTERS: Starter[] = [
           effect: "DENY",
           priority: -2,
           node: block("session.aal", { values: ["AAL2", "AAL3"] }, "condition"),
+        },
+      ],
+    }),
+  },
+  {
+    id: "step-up-writes",
+    title: "Step-up for HTTP writes",
+    description: "Ask for a recent FIDO or TOTP authentication before writes",
+    icon: "fingerprint",
+    tone: "deny",
+    build: () => ({
+      enforcementRules: [],
+      rules: [
+        {
+          name: "step-up-writes",
+          effect: "DENY",
+          priority: 0,
+          stepUp: true,
+          node: block("http.method", {
+            values: ["POST", "PUT", "PATCH", "DELETE"],
+          }),
         },
       ],
     }),

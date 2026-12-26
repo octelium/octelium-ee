@@ -295,6 +295,59 @@ for (const [client, method, response] of [
   };
 }
 
+if (params.get("logs") === "details") {
+  const denied = {
+    status: "DENIED",
+    reason: {
+      type: "POLICY_MATCH",
+      details: {
+        policyMatch: {
+          policy: { policyRef: { name: "production", uid: "policy-1" } },
+          stepUp: { authenticatorTypes: ["FIDO", "TOTP"] },
+        },
+      },
+    },
+  };
+  const entries: [string, object, object][] = [
+    ["http", { mode: "HTTP", ...denied }, { http: { request: { method: "DELETE", path: "/orders" } } }],
+    [
+      "postgres",
+      { mode: "POSTGRES" },
+      {
+        postgres: {
+          type: "QUERY",
+          statements: [
+            { verb: "DELETE", tables: ["public.orders"] },
+            { verb: "UPDATE", tables: ["users"], hasWhere: true },
+          ],
+        },
+      },
+    ],
+    ["mysql", { mode: "MYSQL" }, { mysql: { type: "QUERY", statements: [{ verb: "LOAD_DATA", tables: ["events"] }] } }],
+    [
+      "kubernetes",
+      { mode: "KUBERNETES" },
+      { kubernetes: { verb: "create", resource: "pods", subresource: "exec", name: "api-0", type: "STREAM_START", container: "app", program: "psql" } },
+    ],
+    ["ssh", { mode: "SSH" }, { ssh: { type: "SESSION_REQUEST_EXEC", program: "rsync", sessionRequestExec: { command: "rsync --server" } } }],
+    ["tunnel", { mode: "SSH" }, { ssh: { type: "DIRECT_TCPIP_START", directTCPIPStart: { host: "db.internal", port: 5432, isFailed: true } } }],
+  ];
+  (Object.getPrototypeOf(getClientVisibilityAccessLog()) as any).listAccessLog = async () => ({
+    response: ListAccessLogResponse.fromJson({
+      items: entries.map(([name, common, info]) => ({
+        apiVersion: "core/v1",
+        kind: "AccessLog",
+        metadata: { id: name },
+        entry: {
+          common: { status: "ALLOWED", userRef: { name: "alice" }, serviceRef: { name }, ...common },
+          info,
+        },
+      })),
+      listResponseMeta: { totalCount: entries.length },
+    } as any),
+  });
+}
+
 store.dispatch(
   setStatus({
     status: GetStatusResponse.create({

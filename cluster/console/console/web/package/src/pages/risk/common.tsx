@@ -2,10 +2,18 @@ import * as CoreP from "@/apis/corev1/corev1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { ObjectReference } from "@/apis/metav1/metav1";
 import type { GetEntityRiskSummaryResponse } from "@/apis/visibilityv1/risk/vriskv1";
-import { TONE_DOT, TONE_SOFT } from "@/components/ResourceLayout/overview";
+import {
+  TONE_DOT,
+  TONE_SOFT,
+  toDate,
+} from "@/components/ResourceLayout/overview";
 import { hasRef, RefLabel } from "@/components/ResourceLayout/overviewItems";
 import { twMerge } from "@/lib/utils";
-import type { ResourceStatusTone } from "@/pages/utils/types";
+import TimeAgo from "@/components/TimeAgo";
+import type {
+  ResourceInfoMainItem,
+  ResourceStatusTone,
+} from "@/pages/utils/types";
 import { formatBytes } from "@/utils";
 import { seriesColor, STATUS_COLORS } from "@/utils/charts/palette";
 import {
@@ -136,6 +144,35 @@ export const ScoreBadge = (props: { score?: number; className?: string }) => {
       <span className="font-sans font-medium opacity-80">/100</span>
     </span>
   );
+};
+
+export const riskStateItems = (
+  risk: CoreP.RiskState | undefined,
+  group: string,
+): ResourceInfoMainItem[] => {
+  const expiresAt = toDate(risk?.expiresAt);
+  if (!risk?.score || (expiresAt && expiresAt.getTime() <= Date.now())) {
+    return [];
+  }
+  return [
+    {
+      label: "Risk",
+      group,
+      value: (
+        <span className="flex flex-wrap items-center gap-1.5">
+          <ScoreBadge score={risk.score} />
+          <span className="font-semibold">
+            {LEVEL_META[risk.level]?.label ?? "Unknown"}
+          </span>
+          {risk.updatedAt && (
+            <span className="text-xs font-normal text-slate-500">
+              <TimeAgo rfc3339={risk.updatedAt} />
+            </span>
+          )}
+        </span>
+      ),
+    },
+  ];
 };
 
 export const severityLabel = (severity?: number) =>

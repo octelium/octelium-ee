@@ -353,6 +353,7 @@ const services: Record<string, CoreP.Service> = {
         isTLS: true,
         auth: { password: { fromSecret: "mysql-password" } },
         authorization: { mode: "NONE" },
+        visibility: { statementMode: "DISABLED" },
       },
     },
   }),

@@ -32,6 +32,7 @@ import SelectInlinePolicies from "../ResourceLayout/SelectInlinePolicies";
 import SelectPolicies from "../ResourceLayout/SelectPolicies";
 import SelectResource from "../ResourceLayout/SelectResource";
 import { ResourceListLabel } from "../ResourceList";
+import { StepUpNote } from "../StepUp";
 import AnimatedConnector from "./Connector";
 import RequestContextEditor, {
   createRequestContext,
@@ -608,6 +609,12 @@ const PolicyTester = () => {
                               itemRef={
                                 details.policyMatch.type.inlinePolicy.resourceRef
                               }
+                            />
+                          )}
+                          {details.policyMatch.stepUp && (
+                            <StepUpNote
+                              stepUp={details.policyMatch.stepUp}
+                              className="mt-2"
                             />
                           )}
                         </div>

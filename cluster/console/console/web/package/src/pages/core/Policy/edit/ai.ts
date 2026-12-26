@@ -8,6 +8,7 @@ export type PolicyAIAction = "draft" | "review" | "explain" | "tests";
 
 const EVALUATION = [
   "How Octelium evaluates core Policies: the rules of every Policy that applies to a request (attached to the User, its Groups, the Session, the Device, the Service, its Namespace or Cluster-wide) are sorted by priority from -4 (first) to 4 (last), DENY before ALLOW at equal priority, and the first rule whose condition matches decides. A request that matches no rule is denied.",
+  "A DENY rule can have a step-up action, which is ignored once the Session authenticated via one of the listed Authenticator types (FIDO, TOTP or TPM) within its maxAge; the other rules then decide, so it never allows a request by itself. At equal priority, DENY rules without a step-up are checked first, then DENY rules with a step-up, then ALLOW rules. By default, a step-up is ignored for the WORKLOAD Users. Client Sessions (the octelium CLI) can only use TOTP and TPM, browser Sessions can only use FIDO and TOTP, and WORKLOAD Users can only use TPM.",
   "A Policy's enforcement rules decide whether its rules are evaluated at all: if an ENFORCE rule matches, the Policy is evaluated; otherwise if an IGNORE rule matches, the Policy is skipped; with no enforcement rules it is always evaluated.",
   'Conditions are CEL expressions over the request context `ctx` (ctx.user, ctx.groups, ctx.session, ctx.device, ctx.service, ctx.namespace and ctx.request with protocol-specific fields such as ctx.request.http, ctx.request.grpc, ctx.request.ssh, ctx.request.kubernetes, ctx.request.postgres, ctx.request.mcp or ctx.request.llm) and over the Policy attributes `attrs`. Besides standard CEL, the functions now(), net.isIPInRange(ip, cidr), net.isPrivateIP(ip), time.isWeekdayInTZ(ts, tz), json.parse(s) are available, and timestamps support getHours("Europe/Berlin"), getDayOfWeek(tz) (0 is Sunday). An expression that reads a missing field does not match.',
 ].join("\n");
@@ -111,12 +112,13 @@ export const rulePrompt = (args: {
   name: string;
   index: number;
   effect: string;
+  stepUp?: string;
   priority?: number;
   cel?: string;
 }) => {
   const subject =
     args.kind === "rule"
-      ? `${ruleLabel(args.name, args.index)} of the Policy draft in the console context (effect ${args.effect}, priority ${args.priority ?? 0})`
+      ? `${ruleLabel(args.name, args.index)} of the Policy draft in the console context (effect ${args.effect}${args.stepUp ? ` with a step-up via ${args.stepUp}` : ""}, priority ${args.priority ?? 0})`
       : `enforcement rule #${args.index + 1} of the Policy draft in the console context (effect ${args.effect})`;
   const current = args.cel
     ? `Its current condition, as CEL:\n\`\`\`cel\n${args.cel}\n\`\`\``
@@ -152,7 +154,7 @@ export const policyPrompt = (args: {
     ? "It has no rules yet."
     : `Its current spec:\n\`\`\`yaml\n${args.yaml}\`\`\``;
   const format =
-    "Reply with a short explanation, then exactly one ```yaml code block holding only the Policy spec (the keys rules, enforcementRules and, if useful, attrs), so that it can be applied from the console. Each rule has a name, an effect (ALLOW or DENY), a priority (-4 to 4, 0 by default) and a condition, which is one of `match: <CEL>`, `not: <CEL>`, `matchAny: true`, or `all`, `any` or `none` with `of: [<conditions>]`. Prefer one simple condition per rule, split with all/any when it reads better.";
+    "Reply with a short explanation, then exactly one ```yaml code block holding only the Policy spec (the keys rules, enforcementRules and, if useful, attrs), so that it can be applied from the console. Each rule has a name, an effect (ALLOW or DENY), a priority (-4 to 4, 0 by default) and a condition, which is one of `match: <CEL>`, `not: <CEL>`, `matchAny: true`, or `all`, `any` or `none` with `of: [<conditions>]`. A DENY rule can also have `action: {stepUp: {authenticatorTypes: [FIDO, TOTP], maxAge: {minutes: 15}}}` (userTypes is optional, [HUMAN] by default, and maxAge is at least 1 minute). Prefer one simple condition per rule, split with all/any when it reads better.";
   const extra = args.text.trim()
     ? `\nAdditional notes: ${args.text.trim()}`
     : "";

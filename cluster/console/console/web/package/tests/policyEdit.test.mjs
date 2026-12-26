@@ -42,6 +42,18 @@ const EXISTING_SPEC = {
   ],
 };
 
+const STEP_UP_SPEC = {
+  rules: [
+    { name: "allow-sre", condition: { match: '"sre" in ctx.user.spec.groups' }, effect: "ALLOW" },
+    {
+      name: "step-up-writes",
+      condition: { match: 'ctx.request.http.method in ["POST", "DELETE"]' },
+      effect: "DENY",
+      action: { stepUp: { authenticatorTypes: ["FIDO"], maxAge: { minutes: 15 } } },
+    },
+  ],
+};
+
 describe("Core Policy editor", () => {
   let server;
   let browser;
@@ -320,6 +332,85 @@ describe("Core Policy editor", () => {
     assert.equal(call.request.upstream.serviceRef.name, "billing.production");
     assert.equal(call.request.additional.inlinePolicies[0].name, "sre-production");
     assert.equal(call.request.additional.inlinePolicies[0].spec.rules.length, 3);
+  });
+
+  it("keeps the step-up of an existing Deny rule", async () => {
+    await load({ policy: "step-up" });
+    assert.match(await card(1).innerText(), /unless authenticated via\s+FIDO within the last 15m/);
+    assert.equal(await card(0).getByText("Step-up", { exact: true }).count(), 0);
+    assert.deepEqual((await save()).spec, STEP_UP_SPEC);
+  });
+
+  it("edits the step-up of a Deny rule", async () => {
+    await load({ policy: "step-up" });
+    const rule = card(1);
+    const chip = (name) => rule.getByRole("checkbox", { name, exact: true });
+    await rule.getByRole("button", { name: "Expand rule" }).click();
+    await rule.getByText("The octelium CLI cannot use FIDO").waitFor();
+    await chip("TOTP").click();
+    assert.equal(await rule.getByText("The octelium CLI cannot use FIDO").count(), 0);
+
+    assert.equal(await chip("Human").getAttribute("aria-checked"), "true");
+    await chip("Workload").click();
+    await rule.getByText("Workload Users can only use TPM").waitFor();
+    await chip("TPM").click();
+    assert.equal(await rule.getByText("Workload Users can only use TPM").count(), 0);
+
+    await rule.getByRole("button", { name: /^15 Minutes/ }).click();
+    await page.getByRole("button", { name: "1 Hour", exact: true }).click();
+    assert.deepEqual((await save()).spec.rules[1].action, {
+      stepUp: {
+        authenticatorTypes: ["FIDO", "TOTP", "TPM"],
+        maxAge: { hours: 1 },
+        userTypes: ["HUMAN", "WORKLOAD"],
+      },
+    });
+  });
+
+  it("requires an Authenticator type and drops the step-up of an Allow rule", async () => {
+    await load({ policy: "step-up" });
+    const rule = card(1);
+    await rule.getByRole("button", { name: "Expand rule" }).click();
+    await rule.getByRole("checkbox", { name: "FIDO", exact: true }).click();
+    await footer().getByText("Rule “step-up-writes”: Choose at least one Authenticator type for the step-up").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save" }).isDisabled(), true);
+
+    await rule.getByRole("radio", { name: /^Allow/ }).click();
+    assert.equal(await rule.getByText("Step-up authentication").count(), 0);
+    assert.deepEqual((await save()).spec.rules[1], {
+      name: "step-up-writes",
+      condition: STEP_UP_SPEC.rules[1].condition,
+      effect: "ALLOW",
+    });
+  });
+
+  it("adds a step-up from a template and removes it", async () => {
+    await load({ policy: "new" });
+    await page.getByRole("textbox", { name: /^Name/ }).fill("step-up");
+    await page.getByRole("button", { name: /Step-up for HTTP writes/ }).click();
+    const submitted = await save();
+    assert.deepEqual(submitted.spec.rules, [
+      {
+        name: "step-up-writes",
+        condition: { match: 'ctx.request.http.method in ["POST", "PUT", "PATCH", "DELETE"]' },
+        effect: "DENY",
+        action: { stepUp: { authenticatorTypes: ["FIDO", "TOTP"], maxAge: { minutes: 15 } } },
+      },
+    ]);
+    await card(0).getByRole("switch", { name: /^Ask for a recent authentication/ }).uncheck();
+    assert.equal((await save()).spec.rules[0].action, undefined);
+  });
+
+  it("shows that a step-up is enough in the Policy tester", async () => {
+    await load({ policy: "step-up" });
+    await page.getByRole("button", { name: /Try this draft/ }).click();
+    await page.getByText("Select a User…").click();
+    await page.getByRole("option", { name: /bob/ }).click();
+    await page.getByText("Select a Service…").click();
+    await page.getByRole("option", { name: /billing\.production/ }).click();
+    await page.getByRole("button", { name: "Evaluate the draft" }).click();
+    const status = page.getByRole("status").filter({ hasText: "Denied" });
+    await status.getByText(/allowed once the Session authenticates via FIDO/).waitFor();
   });
 
   for (const theme of ["light", "dark"]) {

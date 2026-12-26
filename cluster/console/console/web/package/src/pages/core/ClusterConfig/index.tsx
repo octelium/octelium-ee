@@ -1388,35 +1388,54 @@ const Edit = (props: {
                   }}
                 >
                   {req.spec!.authentication.login && (
-                    <EditItem
-                      title="Icon"
-                      description="Replace the default Octelium logo on the login page."
-                      obj={req.spec!.authentication.login.icon}
-                      onSet={() => {
-                        req.spec!.authentication!.login!.icon =
-                          CoreP.ClusterConfig_Spec_Authentication_Login_Icon.create({
-                            type: {
-                              oneofKind: "inlineBytes",
-                              inlineBytes: new Uint8Array(),
-                            },
-                          });
-                        updateReq();
-                      }}
-                      onUnset={() => {
-                        req.spec!.authentication!.login!.icon = undefined;
-                        updateReq();
-                      }}
-                    >
-                      {req.spec!.authentication.login.icon && (
-                        <LoginIcon
-                          icon={req.spec!.authentication.login.icon}
-                          onUpdate={(v) => {
-                            req.spec!.authentication!.login!.icon!.type = v;
+                    <>
+                      <div className="mb-4">
+                        <SelectResource
+                          api="core"
+                          kind="Service"
+                          label="Default Service"
+                          description="The Service that Users visit after a web login without a redirect. It must be public and use the WEB, HTTP or RDP_WEB mode. The Portal is used by default."
+                          clearable
+                          defaultValue={
+                            req.spec!.authentication.login.defaultService
+                          }
+                          onChange={(item) => {
+                            req.spec!.authentication!.login!.defaultService =
+                              item?.metadata?.name ?? "";
                             updateReq();
                           }}
                         />
-                      )}
-                    </EditItem>
+                      </div>
+                      <EditItem
+                        title="Icon"
+                        description="Replace the default Octelium logo on the login page."
+                        obj={req.spec!.authentication.login.icon}
+                        onSet={() => {
+                          req.spec!.authentication!.login!.icon =
+                            CoreP.ClusterConfig_Spec_Authentication_Login_Icon.create({
+                              type: {
+                                oneofKind: "inlineBytes",
+                                inlineBytes: new Uint8Array(),
+                              },
+                            });
+                          updateReq();
+                        }}
+                        onUnset={() => {
+                          req.spec!.authentication!.login!.icon = undefined;
+                          updateReq();
+                        }}
+                      >
+                        {req.spec!.authentication.login.icon && (
+                          <LoginIcon
+                            icon={req.spec!.authentication.login.icon}
+                            onUpdate={(v) => {
+                              req.spec!.authentication!.login!.icon!.type = v;
+                              updateReq();
+                            }}
+                          />
+                        )}
+                      </EditItem>
+                    </>
                   )}
                 </EditItem>
                 <EditItem

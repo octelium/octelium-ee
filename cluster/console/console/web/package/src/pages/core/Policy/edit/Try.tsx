@@ -10,6 +10,7 @@ import RequestContextEditor, {
 } from "@/components/PolicyTester/RequestContextEditor";
 import SelectResource from "@/components/ResourceLayout/SelectResource";
 import { ResourceListLabel } from "@/components/ResourceList";
+import { StepUpNote } from "@/components/StepUp";
 import { twMerge } from "@/lib/utils";
 import { onError } from "@/utils";
 import { getClientPolicyPortal } from "@/utils/client";
@@ -257,6 +258,9 @@ const TryPolicy = (props: { policy: CoreP.Policy; blocked?: string }) => {
                   · priority {match.priority}
                 </span>
               </span>
+            )}
+            {match?.stepUp && (
+              <StepUpNote stepUp={match.stepUp} className="mt-1" />
             )}
           </div>
         </div>

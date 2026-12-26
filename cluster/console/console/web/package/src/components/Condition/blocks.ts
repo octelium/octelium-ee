@@ -127,7 +127,7 @@ export const CATEGORIES: {
 ];
 
 const SKIPPED_ENUM =
-  /^(TYPE_UNSET|TYPE_UNKNOWN|MODE_UNSET|AAL_UNSET|OS_TYPE_UNKNOWN|ASSURANCE_UNKNOWN|RISK_LEVEL_UNKNOWN|PROTOCOL_UNSET|OPERATION_UNSET|ADDRESS_TYPE_UNSPECIFIED|ESTIMATE_QUALITY_UNSET|SIGNAL_STATE_UNKNOWN)$/;
+  /^(TYPE_UNSET|TYPE_UNKNOWN|MODE_UNSET|AAL_UNSET|OS_TYPE_UNKNOWN|ASSURANCE_UNKNOWN|RISK_LEVEL_UNKNOWN|PROTOCOL_UNSET|OPERATION_UNSET|ADDRESS_TYPE_UNSPECIFIED|ESTIMATE_QUALITY_UNSET|SIGNAL_STATE_UNKNOWN|CRITICALITY_UNSET|LEVEL_UNSET)$/;
 
 const ACRONYMS = new Set([
   "HTTP",
@@ -1405,6 +1405,18 @@ export const BLOCKS: BlockDef[] = [
     placeholder: "@example.com",
     initial: { op: "suffix", values: [] },
   }),
+  optionsBlock({
+    id: "identity.risk",
+    category: "identity",
+    title: "User risk level",
+    description: "The current risk level of the User",
+    keywords: ["risk", "threat", "detection", "score", "compromised"],
+    field: "ctx.user.status.risk.level",
+    options: enumOptions(CoreP.RiskState_Level),
+    subject: "User risk",
+    label: "Levels",
+    initial: ["HIGH", "CRITICAL"],
+  }),
   keyedMatchBlock({
     id: "identity.userLabel",
     category: "identity",
@@ -1455,6 +1467,18 @@ export const BLOCKS: BlockDef[] = [
     options: enumOptions(CoreP.Service_Spec_Mode),
     subject: "Service mode",
     label: "Modes",
+  }),
+  optionsBlock({
+    id: "resource.criticality",
+    category: "resource",
+    title: "Service criticality",
+    description: "How important the Service is, e.g. High or Critical",
+    keywords: ["criticality", "important", "sensitive", "production", "tier"],
+    field: "ctx.service.spec.criticality",
+    options: enumOptions(CoreP.Service_Spec_Criticality),
+    subject: "Service criticality",
+    label: "Criticality",
+    initial: ["HIGH", "CRITICAL"],
   }),
   flagBlock({
     id: "resource.public",
@@ -1510,6 +1534,18 @@ export const BLOCKS: BlockDef[] = [
     subject: "Assurance level",
     label: "Levels",
     initial: ["AAL2", "AAL3"],
+  }),
+  optionsBlock({
+    id: "session.risk",
+    category: "session",
+    title: "Session risk level",
+    description: "The current risk level of the Session",
+    keywords: ["risk", "threat", "detection", "score", "hijack"],
+    field: "ctx.session.status.risk.level",
+    options: enumOptions(CoreP.RiskState_Level),
+    subject: "Session risk",
+    label: "Levels",
+    initial: ["HIGH", "CRITICAL"],
   }),
   optionsBlock({
     id: "session.authType",

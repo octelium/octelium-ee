@@ -197,6 +197,9 @@ describe("Policy conditions", () => {
         ["api.octelium", { apis: ["octelium.api.main.core.v1"], services: [], methods: [], readOnly: true }, 'ctx.service.status.namespaceRef.name == "octelium-api" && ctx.service.spec.mode == "GRPC" && ctx.request.grpc.package == "octelium.api.main.core.v1" && ["Get", "List"].exists(x, ctx.request.grpc.method.startsWith(x))'],
         ["mcp.tool", { match: { op: "in", values: ["a", "b"] } }, 'ctx.request.mcp.method == "tools/call" && ctx.request.mcp.name in ["a", "b"]'],
         ["protocol.socks5Port", { number: { op: ">", value: 1024 } }, "ctx.request.socks5.connect.port > uint(1024)"],
+        ["resource.criticality", { values: ["HIGH", "CRITICAL"] }, 'ctx.service.spec.criticality in ["HIGH", "CRITICAL"]'],
+        ["identity.risk", { values: ["CRITICAL"] }, 'ctx.user.status.risk.level == "CRITICAL"'],
+        ["session.risk", { values: ["HIGH", "CRITICAL"] }, 'ctx.session.status.risk.level in ["HIGH", "CRITICAL"]'],
         ["device.posture", { checks: ["threatFree"], grace: true }, 'ctx.device.status.posture.threatFree in ["PASS", "GRACE_PERIOD"]'],
       ];
       for (const [id, values, expected] of cases) {
@@ -414,6 +417,15 @@ describe("Policy conditions", () => {
       assert.deepEqual(ai.parseSpec("foo: bar"), { error: "The spec has no rules" });
       assert.deepEqual(ai.parseSpec("rules:\n  - name: a\n    effect: ALLOW\n"), { error: "Rule #1 has no condition or effect" });
       assert.match(ai.parseSpec("rules:\n  - priority: high\n").error, /^The spec is invalid/);
+    });
+
+    it("keeps the step-up of a proposed Policy and describes it in the prompts", () => {
+      const parsed = ai.parseSpec("rules:\n  - effect: DENY\n    condition:\n      matchAny: true\n    action:\n      stepUp:\n        authenticatorTypes: [FIDO]\n        maxAge:\n          minutes: 15\n");
+      const { stepUp } = parsed.spec.rules[0].action.type;
+      assert.deepEqual(stepUp.authenticatorTypes, [core.Authenticator_Status_Type.FIDO]);
+      assert.equal(stepUp.maxAge.type.minutes, 15);
+      const prompt = ai.rulePrompt({ action: "review", text: "", kind: "rule", name: "a", index: 0, effect: "DENY", stepUp: "FIDO within the last 15m" });
+      assert.match(prompt, /effect DENY with a step-up via FIDO within the last 15m, priority 0/);
     });
 
     it("only applies complete CEL expressions", () => {

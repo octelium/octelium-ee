@@ -90,6 +90,13 @@ const configs = ["brand-icon", "geo-database"].map((name) => CoreP.Config.create
   metadata: { name, uid: `config-${name}` },
 }));
 
+const services = ["dashboard.default", "wiki.team"].map((name) => CoreP.Service.create({
+  apiVersion: "core/v1",
+  kind: "Service",
+  metadata: { name, uid: `service-${name}` },
+  spec: { mode: CoreP.Service_Spec_Mode.WEB, isPublic: true },
+}));
+
 for (const client of [clients.getClientCore(), clients.getClientVisibilityCore()]) {
   for (const method of client.methods) {
     Object.getPrototypeOf(client)[method.localName] = async (request: CoreP.ClusterConfig) => {
@@ -101,6 +108,7 @@ for (const client of [clients.getClientCore(), clients.getClientVisibilityCore()
         window.coreConfig.saved = CoreP.ClusterConfig.toJson(config);
         return { response: CoreP.ClusterConfig.clone(config) };
       }
+      if (method.localName === "listService") return { response: CoreP.ServiceList.create({ items: services }) };
       if (method.localName === "listConfig") return { response: CoreP.ConfigList.create({ items: configs }) };
       return { response: method.O.create() };
     };

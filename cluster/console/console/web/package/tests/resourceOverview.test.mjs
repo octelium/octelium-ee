@@ -612,6 +612,27 @@ describe("Resource overview details", () => {
       "ctx.service.metadata.labels.env == 'production'",
       "ctx.user.spec.groups.exists(g, g == 'engineering')",
     ]);
+    const stepUp = page.locator("li").filter({ hasText: "Deny with step-up" });
+    assert.match(
+      await stepUp.innerText(),
+      /Unless authenticated via\s+FIDO or TPM within the last 1h/,
+    );
+  });
+
+  it("shows the current risk of a Session and ignores an expired one", async () => {
+    await load("/core/sessions/alice-browser-k3x9");
+    await page.getByTitle("High risk").getByText("62").waitFor();
+    await load("/core/users/alice");
+    assert.equal(await page.getByTitle("Critical risk").count(), 0);
+  });
+
+  it("shows what requires an Authenticator authentication of a Session", async () => {
+    await load("/core/sessions/alice-isolated-p2r7");
+    const notice = page
+      .getByRole("status")
+      .filter({ hasText: "Authenticator authentication required." });
+    await notice.getByText("isolate-high-risk").waitFor();
+    assert.match(await notice.innerText(), /Required\s+by/);
   });
 
   it("explains that Secret values are write-only", async () => {

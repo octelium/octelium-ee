@@ -10,9 +10,11 @@ import {
   OverviewNotice,
   TonePill,
 } from "@/components/ResourceLayout/overview";
+import { ruleStepUp, stepUpSummary, type StepUp } from "@/components/StepUp/utils";
 import { attrsItems } from "@/components/ResourceLayout/overviewItems";
 import {
   Ban,
+  Fingerprint,
   ListChecks,
   ShieldAlert,
   ShieldCheck,
@@ -85,6 +87,7 @@ const RuleRow = (props: {
   effect: React.ReactNode;
   priority?: number;
   condition?: CoreC.Condition;
+  stepUp?: StepUp;
 }) => (
   <li className="flex min-w-0 flex-col gap-1 px-3 py-2">
     <span className="flex flex-wrap items-center gap-2">
@@ -103,6 +106,14 @@ const RuleRow = (props: {
     <code className="text-xs leading-5 text-slate-600 [overflow-wrap:anywhere]">
       {conditionSummary(props.condition)}
     </code>
+    {props.stepUp && (
+      <span className="text-xs leading-5 text-slate-600">
+        <span className="font-semibold text-slate-500">
+          Unless authenticated via{" "}
+        </span>
+        {stepUpSummary(props.stepUp)}
+      </span>
+    )}
   </li>
 );
 
@@ -180,8 +191,13 @@ export const MainInfo = (props: { item: CoreC.Policy }): ResourceMainInfo => {
                   name={rule.name || `Rule ${index + 1}`}
                   priority={rule.priority}
                   condition={rule.condition}
+                  stepUp={ruleStepUp(rule)}
                   effect={
-                    rule.effect === CoreC.Policy_Spec_Rule_Effect.DENY ? (
+                    ruleStepUp(rule) ? (
+                      <TonePill tone="warning" icon={Fingerprint}>
+                        Deny with step-up
+                      </TonePill>
+                    ) : rule.effect === CoreC.Policy_Spec_Rule_Effect.DENY ? (
                       <TonePill tone="danger" icon={ShieldX}>
                         Deny
                       </TonePill>

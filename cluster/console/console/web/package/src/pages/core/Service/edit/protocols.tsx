@@ -7,6 +7,7 @@ import {
   secretName,
   toSecret,
   ToggleList,
+  ToggleRow,
 } from "@/pages/enterprise/CollectorExporter/fields";
 import { Select, Textarea } from "@mantine/core";
 import {
@@ -32,7 +33,11 @@ import {
 
 const SSLMode = CoreP.Service_Spec_Config_Postgres_SSLMode;
 const PostgresAuthorization = CoreP.Service_Spec_Config_Postgres_Authorization_Mode;
+const PostgresStatementMode =
+  CoreP.Service_Spec_Config_Postgres_Visibility_StatementMode;
 const MySQLAuthorization = CoreP.Service_Spec_Config_MySQL_Authorization_Mode;
+const MySQLStatementMode =
+  CoreP.Service_Spec_Config_MySQL_Visibility_StatementMode;
 
 type SSHAuthKind = "none" | "password" | "privateKey";
 
@@ -312,7 +317,19 @@ export const PostgresForm = (props: {
 }) => {
   const { value, update } = props;
   const sslMode = SSL_MODES.find((item) => item.value === value.sslMode);
-  const disableQuery = !!value.visibility?.disableQuery;
+  const updateVisibility = (
+    change: Partial<CoreP.Service_Spec_Config_Postgres_Visibility>,
+  ) => {
+    const visibility = CoreP.Service_Spec_Config_Postgres_Visibility.create({
+      ...value.visibility,
+      ...change,
+    });
+    value.visibility =
+      visibility.disableQuery || visibility.statementMode
+        ? visibility
+        : undefined;
+    update();
+  };
   return (
     <>
       <FormSection
@@ -368,46 +385,65 @@ export const PostgresForm = (props: {
             update();
           }}
         />
-        <ToggleList>
-          <ToggleQuery
-            checked={disableQuery}
-            onChange={(checked) => {
-              value.visibility = checked
-                ? CoreP.Service_Spec_Config_Postgres_Visibility.create({
-                    disableQuery: true,
-                  })
-                : undefined;
-              update();
-            }}
-          />
-        </ToggleList>
+        <SQLVisibility
+          disableQuery={!!value.visibility?.disableQuery}
+          disableStatements={
+            value.visibility?.statementMode === PostgresStatementMode.DISABLED
+          }
+          onDisableQuery={(disableQuery) => updateVisibility({ disableQuery })}
+          onDisableStatements={(disabled) =>
+            updateVisibility({
+              statementMode: disabled
+                ? PostgresStatementMode.DISABLED
+                : PostgresStatementMode.STATEMENT_MODE_UNSET,
+            })
+          }
+        />
       </FormSection>
     </>
   );
 };
 
-const ToggleQuery = (props: {
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) => {
-  const holder = { disableQuery: props.checked };
-  return (
-    <Toggle
-      of={holder}
-      name="disableQuery"
-      update={() => props.onChange(holder.disableQuery)}
-      label="Do not record statements"
-      description="Recommended when statements embed credentials or other sensitive values."
+const SQLVisibility = (props: {
+  disableQuery: boolean;
+  disableStatements: boolean;
+  onDisableQuery: (disabled: boolean) => void;
+  onDisableStatements: (disabled: boolean) => void;
+}) => (
+  <ToggleList>
+    <ToggleRow
+      label="Do not record the query text"
+      description="Recommended when queries embed credentials or other sensitive values."
+      checked={props.disableQuery}
+      onChange={props.onDisableQuery}
     />
-  );
-};
+    <ToggleRow
+      label="Do not record the statement information"
+      description="Leaves out the verb and the tables of each SQL statement. They never include any values."
+      checked={props.disableStatements}
+      onChange={props.onDisableStatements}
+    />
+  </ToggleList>
+);
 
 export const MySQLForm = (props: {
   value: CoreP.Service_Spec_Config_MySQL;
   update: Update;
 }) => {
   const { value, update } = props;
-  const disableQuery = !!value.visibility?.disableQuery;
+  const updateVisibility = (
+    change: Partial<CoreP.Service_Spec_Config_MySQL_Visibility>,
+  ) => {
+    const visibility = CoreP.Service_Spec_Config_MySQL_Visibility.create({
+      ...value.visibility,
+      ...change,
+    });
+    value.visibility =
+      visibility.disableQuery || visibility.statementMode
+        ? visibility
+        : undefined;
+    update();
+  };
   return (
     <>
       <FormSection
@@ -458,19 +494,20 @@ export const MySQLForm = (props: {
             update();
           }}
         />
-        <ToggleList>
-          <ToggleQuery
-            checked={disableQuery}
-            onChange={(checked) => {
-              value.visibility = checked
-                ? CoreP.Service_Spec_Config_MySQL_Visibility.create({
-                    disableQuery: true,
-                  })
-                : undefined;
-              update();
-            }}
-          />
-        </ToggleList>
+        <SQLVisibility
+          disableQuery={!!value.visibility?.disableQuery}
+          disableStatements={
+            value.visibility?.statementMode === MySQLStatementMode.DISABLED
+          }
+          onDisableQuery={(disableQuery) => updateVisibility({ disableQuery })}
+          onDisableStatements={(disabled) =>
+            updateVisibility({
+              statementMode: disabled
+                ? MySQLStatementMode.DISABLED
+                : MySQLStatementMode.STATEMENT_MODE_UNSET,
+            })
+          }
+        />
       </FormSection>
     </>
   );

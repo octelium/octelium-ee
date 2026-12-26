@@ -116,6 +116,29 @@ describe("Service edit", () => {
     assert.equal(await page.evaluate(() => window.serviceEdit.value.spec.criticality), "CRITICAL");
   });
 
+  it("keeps the query and the statement visibility of SQL Services independent", async () => {
+    const visibility = (mode) =>
+      page.evaluate((key) => window.serviceEdit.value.spec.config[key].visibility, mode);
+    const query = () => page.getByRole("switch", { name: /^Do not record the query text/ });
+    const statement = () => page.getByRole("switch", { name: /^Do not record the statement information/ });
+
+    await load("/edit-only", { name: "mysql-main" });
+    await page.getByRole("tab", { name: "MySQL" }).click();
+    assert.equal(await statement().isChecked(), true);
+    await query().check();
+    assert.deepEqual(await visibility("mysql"), { disableQuery: true, statementMode: "DISABLED" });
+    await query().uncheck();
+    assert.deepEqual(await visibility("mysql"), { statementMode: "DISABLED" });
+    await statement().uncheck();
+    assert.equal(await visibility("mysql"), undefined);
+
+    await load("/edit-only", { name: "pg-main" });
+    await page.getByRole("tab", { name: /^Postgre/ }).click();
+    assert.equal(await query().isChecked(), true);
+    await statement().check();
+    assert.deepEqual(await visibility("postgres"), { disableQuery: true, statementMode: "DISABLED" });
+  });
+
   it("keeps exposure in Settings and policy evaluation in Access Control", async () => {
     await load("/edit-only", { name: "anon-docs" });
     await page.getByRole("tab", { name: "Settings" }).click();

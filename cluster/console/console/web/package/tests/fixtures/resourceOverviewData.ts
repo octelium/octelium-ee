@@ -96,6 +96,7 @@ const sources: Record<string, () => Resource> = {
         ],
         totalAuthentications: 4,
         authenticatorAction: "AUTHENTICATION_RECOMMENDED",
+        risk: { level: "HIGH", score: 62, updatedAt: at(-600), expiresAt: at(HOUR) },
         scopes: [
           {
             service: {
@@ -104,6 +105,24 @@ const sources: Record<string, () => Resource> = {
           },
           { api: { all: {} } },
         ],
+      },
+    }),
+  "core/sessions/alice-isolated-p2r7": () =>
+    CoreP.Session.fromJson({
+      apiVersion: "core/v1",
+      kind: "Session",
+      metadata: md("alice-isolated-p2r7", { createdAt: at(-7 * HOUR) }),
+      spec: { state: "ACTIVE", expiresAt: at(5 * HOUR) },
+      status: {
+        type: "CLIENTLESS",
+        isBrowser: true,
+        userRef: ref("core/v1", "User", "alice"),
+        authentication: browserAuthentication(-25 * 60),
+        authenticatorAction: "AUTHENTICATION_REQUIRED",
+        authenticatorRequirement: {
+          ownerRef: ref("risk/v1", "ResponseAction", "isolate-high-risk"),
+          createdAt: at(-300),
+        },
       },
     }),
   "core/sessions/bob-client-q7m2": () =>
@@ -283,7 +302,9 @@ const sources: Record<string, () => Resource> = {
         authorization: { policies: ["allow-engineering"] },
         attrs: { team: "platform", level: 4 },
       },
-      status: {},
+      status: {
+        risk: { level: "CRITICAL", score: 90, updatedAt: at(-DAY), expiresAt: at(-HOUR) },
+      },
     }),
   "core/groups/engineering": () =>
     CoreP.Group.fromJson({
@@ -521,6 +542,9 @@ const sources: Record<string, () => Resource> = {
             effect: "DENY",
             priority: 0,
             condition: { match: "ctx.service.metadata.labels.env == 'production'" },
+            action: {
+              stepUp: { authenticatorTypes: ["FIDO", "TPM"], maxAge: { hours: 1 } },
+            },
           },
         ],
         enforcementRules: [{ effect: "ENFORCE", condition: { match: "true" } }],

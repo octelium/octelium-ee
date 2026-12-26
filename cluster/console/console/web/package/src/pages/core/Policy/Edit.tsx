@@ -21,6 +21,13 @@ import {
   type Recipe,
   type Starter,
 } from "@/components/Condition/recipes";
+import {
+  newStepUp,
+  ruleStepUp,
+  stepUpIssues,
+  stepUpSummary,
+  type StepUp,
+} from "@/components/StepUp/utils";
 import { twMerge } from "@/lib/utils";
 import { useFormIssues } from "@/utils/forms";
 import { Button, Collapse, JsonInput, Menu, Switch } from "@mantine/core";
@@ -65,6 +72,11 @@ const EnforcementEffect = CoreP.Policy_Spec_EnforcementRule_Effect;
 
 const newKey = () =>
   globalThis.crypto?.randomUUID?.() ?? `rule-${Date.now()}-${Math.random()}`;
+
+const stepUpAction = (stepUp: StepUp) =>
+  CoreP.Policy_Spec_Rule_Action.create({
+    type: { oneofKind: "stepUp", stepUp },
+  });
 
 const rowsOf = (spec?: CoreP.Policy_Spec): Rows => ({
   rules: (spec?.rules ?? []).map((rule) => ({
@@ -412,6 +424,7 @@ const Edit = (props: {
             name: uniqueName(specOf(draft).rules, item.name),
             effect: item.effect === "DENY" ? Effect.DENY : Effect.ALLOW,
             priority: item.priority,
+            action: item.stepUp ? stepUpAction(newStepUp()) : undefined,
             condition:
               item.node && isNodeComplete(item.node)
                 ? compileNode(item.node)
@@ -535,6 +548,10 @@ const Edit = (props: {
     ];
     const node = state.rows[group][index].node;
     const name = group === "rules" ? (item as CoreP.Policy_Spec_Rule).name : "";
+    const stepUp =
+      group === "rules"
+        ? ruleStepUp(item as CoreP.Policy_Spec_Rule)
+        : undefined;
     const id = `policy-rule:${key}`;
     targets.current.add(id);
     setAgentApplyTarget({
@@ -569,6 +586,7 @@ const Edit = (props: {
         name,
         index,
         effect: effectName(group, item.effect),
+        stepUp: stepUp ? stepUpSummary(stepUp) : undefined,
         priority:
           group === "rules"
             ? (item as CoreP.Policy_Spec_Rule).priority
@@ -610,6 +628,9 @@ const Edit = (props: {
     const ret: string[] = [];
     if (!effectName(group, item.effect)) ret.push("Choose the effect");
     ret.push(...conditionIssues(state.rows[group][index]?.node));
+    if (group === "rules") {
+      ret.push(...stepUpIssues(ruleStepUp(item as CoreP.Policy_Spec_Rule)));
+    }
     return ret;
   };
 
@@ -664,6 +685,7 @@ const Edit = (props: {
         name={rule?.name ?? ""}
         effect={effectName(group, item.effect)}
         priority={rule?.priority}
+        stepUp={ruleStepUp(rule)}
         node={row.node}
         issues={ruleIssues(group, index)}
         open={open.has(row.key)}
@@ -679,6 +701,9 @@ const Edit = (props: {
               group === "rules"
                 ? Effect[effect as "ALLOW" | "DENY"]
                 : EnforcementEffect[effect as "ENFORCE" | "IGNORE"];
+            if (group === "rules" && current.effect !== Effect.DENY) {
+              (current as CoreP.Policy_Spec_Rule).action = undefined;
+            }
           })
         }
         onName={
@@ -697,6 +722,16 @@ const Edit = (props: {
                 })
             : undefined
         }
+        onStepUp={
+          rule
+            ? (stepUp) =>
+                updateItem(group, row.key, (current) => {
+                  (current as CoreP.Policy_Spec_Rule).action = stepUp
+                    ? stepUpAction(stepUp)
+                    : undefined;
+                })
+            : undefined
+        }
         onNode={(node) => setNode(group, row.key, node)}
         onRecipe={
           rule
@@ -706,6 +741,7 @@ const Edit = (props: {
                   if (target.name) return;
                   target.name = uniqueName(specOf(draft).rules, recipe.name);
                   if (recipe.effect) target.effect = Effect[recipe.effect];
+                  if (target.effect !== Effect.DENY) target.action = undefined;
                 })
             : undefined
         }
@@ -849,7 +885,9 @@ const Edit = (props: {
               (attached to the User, its Groups, the Service, its Namespace…)
               are checked together from priority −4 to 4, Deny before Allow at
               the same priority. <b>The first rule that matches decides</b>; a
-              request that matches no rule is denied.
+              request that matches no rule is denied. A Deny rule with a step-up
+              is checked after the other Deny rules of the same priority, and it
+              is ignored once the Session satisfies it.
             </span>
           </div>
         </Collapse>

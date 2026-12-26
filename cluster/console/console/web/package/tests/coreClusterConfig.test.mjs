@@ -109,6 +109,15 @@ describe("Core ClusterConfig", () => {
     assert.ok(calls.every((call) => call.service === "octelium.api.main.core.v1.MainService"));
   });
 
+  it("sets and clears the default Service of the web login", async () => {
+    await load();
+    await section("Login").getByText("Select a Service…", { exact: true }).click();
+    await page.getByRole("option").filter({ has: page.getByText("wiki.team", { exact: true }) }).click();
+    assert.deepEqual((await save()).spec.authentication.login, { icon: { inline: await page.getByLabel("SVG content", { exact: true }).inputValue() }, defaultService: "wiki.team" });
+    await section("Login").getByRole("button", { name: /clear/i }).first().click();
+    assert.equal((await save()).spec.authentication.login.defaultService, undefined);
+  });
+
   it("rejects oversized uploads and invalid UTF-8 without replacing the icon", async () => {
     await load();
     const original = await page.getByLabel("SVG content", { exact: true }).inputValue();

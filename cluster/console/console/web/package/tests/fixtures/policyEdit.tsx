@@ -140,7 +140,38 @@ const fresh = CoreP.Policy.create({
   spec: {},
 });
 
-const policy = params.get("policy") === "new" ? fresh : existing;
+const stepUp = CoreP.Policy_Spec_Rule_Action_StepUp.create({
+  authenticatorTypes: [CoreP.Authenticator_Status_Type.FIDO],
+  maxAge: { type: { oneofKind: "minutes", minutes: 15 } },
+});
+
+const withStepUp = CoreP.Policy.create({
+  apiVersion: "core/v1",
+  kind: "Policy",
+  metadata: { name: "production", uid: "uid-production" },
+  spec: {
+    rules: [
+      {
+        name: "allow-sre",
+        effect: CoreP.Policy_Spec_Rule_Effect.ALLOW,
+        condition: match('"sre" in ctx.user.spec.groups'),
+      },
+      {
+        name: "step-up-writes",
+        effect: CoreP.Policy_Spec_Rule_Effect.DENY,
+        condition: match('ctx.request.http.method in ["POST", "DELETE"]'),
+        action: { type: { oneofKind: "stepUp", stepUp } },
+      },
+    ],
+  },
+});
+
+const policy =
+  params.get("policy") === "new"
+    ? fresh
+    : params.get("policy") === "step-up"
+      ? withStepUp
+      : existing;
 
 const lists: Record<string, () => unknown> = {
   listUser: () => CoreP.UserList.create({ items: users }),
@@ -170,6 +201,7 @@ const handlers: Record<string, (request: any) => unknown> = {
               },
               ruleName: "sre-business-hours",
               priority: 0,
+              stepUp: params.get("policy") === "step-up" ? stepUp : undefined,
             },
           },
         },

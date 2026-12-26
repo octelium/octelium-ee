@@ -2,6 +2,7 @@ import ConditionBuilder from "@/components/Condition/Builder";
 import { summarize, type ConditionNode } from "@/components/Condition/model";
 import type { Recipe } from "@/components/Condition/recipes";
 import PriorityPicker from "@/components/PriorityPicker";
+import { stepUpSummary, type StepUp } from "@/components/StepUp/utils";
 import { twMerge } from "@/lib/utils";
 import { ActionIcon, Collapse, TextInput, Tooltip } from "@mantine/core";
 import {
@@ -10,6 +11,7 @@ import {
   CircleOff,
   Copy,
   Filter,
+  Fingerprint,
   ListOrdered,
   Power,
   ShieldCheck,
@@ -20,6 +22,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import * as React from "react";
+import StepUpFields from "./StepUpFields";
 
 export type RuleKind = "rule" | "enforcement";
 
@@ -181,6 +184,7 @@ export const RuleCard = (props: {
   name: string;
   effect: string;
   priority?: number;
+  stepUp?: StepUp;
   node?: ConditionNode;
   issues: string[];
   open: boolean;
@@ -189,6 +193,7 @@ export const RuleCard = (props: {
   onEffect: (effect: string) => void;
   onName?: (name: string) => void;
   onPriority?: (priority: number) => void;
+  onStepUp?: (stepUp?: StepUp) => void;
   onNode: (node?: ConditionNode) => void;
   onRecipe?: (recipe: Recipe) => void;
   onAskAI?: () => void;
@@ -235,6 +240,12 @@ export const RuleCard = (props: {
                 {title}
               </span>
               <EffectBadge kind={props.kind} effect={props.effect} />
+              {props.stepUp && (
+                <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-px text-micro font-semibold text-amber-700">
+                  <Fingerprint size={10} strokeWidth={2.5} />
+                  Step-up
+                </span>
+              )}
               {rule && (
                 <span className="rounded-md border border-slate-200 px-1.5 py-px text-micro font-semibold tabular-nums text-slate-500">
                   priority{" "}
@@ -256,6 +267,15 @@ export const RuleCard = (props: {
                 {props.node
                   ? summarize(props.node)
                   : "no condition is set (never matches)"}
+                {props.stepUp && (
+                  <>
+                    <span className="font-semibold text-slate-500">
+                      {" "}
+                      unless authenticated via{" "}
+                    </span>
+                    {stepUpSummary(props.stepUp)}
+                  </>
+                )}
               </span>
             )}
           </span>
@@ -361,6 +381,16 @@ export const RuleCard = (props: {
               onAskAI={props.onAskAI}
             />
           </Section>
+
+          {rule && props.effect === "DENY" && props.onStepUp && (
+            <Section
+              icon={Fingerprint}
+              title="Step-up authentication"
+              hint="Ignore this rule for the Sessions that recently authenticated via an Authenticator. The other rules then decide, so it never allows a request by itself."
+            >
+              <StepUpFields value={props.stepUp} onChange={props.onStepUp} />
+            </Section>
+          )}
 
           {rule && props.onName && props.onPriority && (
             <Section icon={ListOrdered} title="Name and priority">

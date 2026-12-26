@@ -5,9 +5,13 @@ import {
   AccessLog,
   AccessLog_Entry_Common_Reason_Type,
   AccessLog_Entry_Common_Status,
+  AccessLog_Entry_Info,
   AccessLog_Entry_Info_DNS_Type,
+  AccessLog_Entry_Info_Kubernetes_Type,
+  AccessLog_Entry_Info_MySQL_Statement_Verb,
   AccessLog_Entry_Info_MySQL_Type,
   AccessLog_Entry_Info_MCP_Type,
+  AccessLog_Entry_Info_Postgres_Statement_Verb,
   AccessLog_Entry_Info_Postgres_Type,
   AccessLog_Entry_Info_SOCKS5_AddressType,
   AccessLog_Entry_Info_SOCKS5_Type,
@@ -45,6 +49,7 @@ import CopyText from "../CopyText";
 import AccessLogSummary from "../LogSummary/AccessLogSummary";
 import { CountryFilter } from "../SelectCountry";
 import { ResourceListLabel } from "../ResourceList";
+import { StepUpNote } from "../StepUp";
 import TimeAgo from "../TimeAgo";
 import { CompactSummary } from "../Summary";
 import AskLog from "./AskLog";
@@ -212,6 +217,63 @@ const ContextChip = ({ label }: { label: string }) => (
   </span>
 );
 
+type SQLStatement = { verb: string; tables: string[]; noWhere: boolean };
+
+const getSQLStatements = (info?: AccessLog_Entry_Info): SQLStatement[] => {
+  const type = info?.type;
+  if (type?.oneofKind !== "postgres" && type?.oneofKind !== "mysql") return [];
+  const statements =
+    type.oneofKind === "postgres"
+      ? type.postgres.statements.map((item) => ({
+          ...item,
+          verb: AccessLog_Entry_Info_Postgres_Statement_Verb[item.verb],
+        }))
+      : type.mysql.statements.map((item) => ({
+          ...item,
+          verb: AccessLog_Entry_Info_MySQL_Statement_Verb[item.verb],
+        }));
+  return statements.map(({ verb = "UNKNOWN", tables, hasWhere }) => ({
+    verb: verb.replaceAll("_", " "),
+    tables,
+    noWhere: ["UPDATE", "DELETE"].includes(verb) && !hasWhere,
+  }));
+};
+
+const SQLStatements = ({ statements }: { statements: SQLStatement[] }) =>
+  statements.length > 0 && (
+    <div className="col-span-full">
+      <DetailField label="Statements" mono={false}>
+        <span className="flex flex-wrap gap-1.5">
+          {statements.map((statement, index) => (
+            <span
+              key={index}
+              className="inline-flex max-w-full flex-wrap items-center gap-1.5 rounded-md border border-slate-200 bg-white px-1.5 py-0.5 font-mono"
+            >
+              {statement.verb}
+              {statement.tables.length > 0 && (
+                <span className="break-all font-normal text-slate-600">
+                  {statement.tables.join(", ")}
+                </span>
+              )}
+              {statement.noWhere && (
+                <span className="font-sans text-micro text-amber-700">
+                  without WHERE
+                </span>
+              )}
+            </span>
+          ))}
+        </span>
+      </DetailField>
+    </div>
+  );
+
+const getKubernetesStream = (type?: AccessLog_Entry_Info_Kubernetes_Type) =>
+  type === AccessLog_Entry_Info_Kubernetes_Type.STREAM_START
+    ? "Stream start"
+    : type === AccessLog_Entry_Info_Kubernetes_Type.STREAM_END
+      ? "Stream end"
+      : undefined;
+
 const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
   const x = accessLog;
   const common = x.entry?.common;
@@ -334,6 +396,12 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
                 }
               />
             )}
+            {common.reason.details.type.policyMatch.stepUp && (
+              <StepUpNote
+                stepUp={common.reason.details.type.policyMatch.stepUp}
+                className="mt-2"
+              />
+            )}
           </div>
         )}
 
@@ -429,6 +497,21 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
                 {info.type.kubernetes.subresource}
               </DetailField>
             )}
+            {getKubernetesStream(info.type.kubernetes.type) && (
+              <DetailField label="Type">
+                {getKubernetesStream(info.type.kubernetes.type)}
+              </DetailField>
+            )}
+            {info.type.kubernetes.container && (
+              <DetailField label="Container">
+                {info.type.kubernetes.container}
+              </DetailField>
+            )}
+            {info.type.kubernetes.program && (
+              <DetailField label="Program">
+                {info.type.kubernetes.program}
+              </DetailField>
+            )}
             {info.type.kubernetes.namespace && (
               <DetailField label="Namespace">
                 {info.type.kubernetes.namespace}
@@ -505,6 +588,7 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
                   </DetailField>
                 </div>
               )}
+            <SQLStatements statements={getSQLStatements(info)} />
           </>
         )}
 
@@ -523,6 +607,7 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
                   </DetailField>
                 </div>
               )}
+            <SQLStatements statements={getSQLStatements(info)} />
           </>
         )}
 
@@ -562,6 +647,15 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
                 {info.type.ssh.details.directTCPIPStart.host}:
                 {info.type.ssh.details.directTCPIPStart.port}
               </DetailField>
+            )}
+            {info.type.ssh.details.oneofKind === "directTCPIPStart" &&
+              info.type.ssh.details.directTCPIPStart.isFailed && (
+                <DetailField label="Connection">
+                  <span className="text-red-600">Failed</span>
+                </DetailField>
+              )}
+            {info.type.ssh.program && (
+              <DetailField label="Program">{info.type.ssh.program}</DetailField>
             )}
             {info.type.ssh.details.oneofKind === "sessionRequestExec" && (
               <DetailField label="Command">
@@ -723,6 +817,12 @@ export const AccessLogC = ({ accessLog }: { accessLog: AccessLog }) => {
   let target: string | undefined;
   let response: React.ReactNode;
   let responseLabel = "Response";
+  const sqlTarget =
+    getSQLStatements(info)
+      .map((statement) =>
+        [statement.verb, statement.tables.join(", ")].filter(Boolean).join(" "),
+      )
+      .join("; ") || undefined;
 
   if (info?.type.oneofKind === "tcp") {
     operation = AccessLog_Entry_Info_TCP_Type[info.type.tcp.type];
@@ -739,7 +839,12 @@ export const AccessLogC = ({ accessLog }: { accessLog: AccessLog }) => {
       response = <HttpStatusBadge code={info.type.http.response.code} />;
     }
   } else if (info?.type.oneofKind === "kubernetes") {
-    operation = info.type.kubernetes.verb;
+    operation = [
+      info.type.kubernetes.verb,
+      getKubernetesStream(info.type.kubernetes.type),
+    ]
+      .filter(Boolean)
+      .join(" · ");
     target = [
       info.type.kubernetes.namespace,
       info.type.kubernetes.resource,
@@ -759,16 +864,22 @@ export const AccessLogC = ({ accessLog }: { accessLog: AccessLog }) => {
     operation = info.type.postgres.type
       ? AccessLog_Entry_Info_Postgres_Type[info.type.postgres.type]
       : undefined;
+    target = sqlTarget;
   } else if (info?.type.oneofKind === "mysql") {
     operation = info.type.mysql.type
       ? AccessLog_Entry_Info_MySQL_Type[info.type.mysql.type]
       : undefined;
+    target = sqlTarget;
   } else if (info?.type.oneofKind === "ssh") {
     operation = info.type.ssh.type
       ? AccessLog_Entry_Info_SSH_Type[info.type.ssh.type]
       : undefined;
     if (info.type.ssh.details.oneofKind === "directTCPIPStart") {
       target = `${info.type.ssh.details.directTCPIPStart.host}:${info.type.ssh.details.directTCPIPStart.port}`;
+      if (info.type.ssh.details.directTCPIPStart.isFailed) {
+        responseLabel = "Connection";
+        response = <span className="font-semibold text-red-600">Failed</span>;
+      }
     } else if (info.type.ssh.details.oneofKind === "sessionRequestExec") {
       target = info.type.ssh.details.sessionRequestExec.command;
     } else if (info.type.ssh.details.oneofKind === "sessionRequestSubsystem") {
