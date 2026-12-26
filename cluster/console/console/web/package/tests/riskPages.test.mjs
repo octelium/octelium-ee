@@ -194,9 +194,9 @@ describe("Risk event filters", () => {
   });
 
   it("builds the exception of a Detection from what it was grouped by", () => {
-    const exception = (status) =>
-      risk.DetectionRule_Spec_Condition.toJson(
-        filters.getExceptionFilter(risk.Detection.fromJson({ status })),
+    const exception = (status, metadata = { name: "failures-1a2b3" }) =>
+      risk.DetectionRule_Spec_Exception.toJson(
+        filters.getException(risk.Detection.fromJson({ metadata, status })),
       );
     assert.deepEqual(
       exception({
@@ -206,14 +206,18 @@ describe("Risk event filters", () => {
         ],
         userRef: { uid: "uid-alice", name: "alice" },
         threshold: { count: 3 },
+        triage: { status: "CLOSED", verdict: "FALSE_POSITIVE", reason: "A load test" },
       }),
       {
-        all: {
-          of: [
-            { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-alice", name: "alice" } },
-            { sourceNetwork: "203.0.113.7" },
-          ],
+        condition: {
+          all: {
+            of: [
+              { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-alice", name: "alice" } },
+              { sourceNetwork: "203.0.113.7" },
+            ],
+          },
         },
+        reason: "A load test",
       },
     );
     assert.deepEqual(
@@ -221,25 +225,17 @@ describe("Risk event filters", () => {
         groupBy: [{ field: "REASON", value: "INVALID_CREDENTIAL" }],
         threshold: { count: 3 },
       }),
-      { reason: { exact: "INVALID_CREDENTIAL" } },
+      { condition: { reason: { exact: "INVALID_CREDENTIAL" } }, reason: "Detection failures-1a2b3" },
     );
-    assert.equal(filters.getExceptionFilter(risk.Detection.create()), undefined);
+    assert.equal(filters.getException(risk.Detection.create()), undefined);
   });
 
-  it("adds an exception to a filter as a negated condition", () => {
-    const add = (filter, exception) =>
-      risk.DetectionRule_Spec_Condition.toJson(
-        filters.addException(filter && risk.DetectionRule_Spec_Condition.fromJson(filter), risk.DetectionRule_Spec_Condition.fromJson(exception)),
-      );
-    const workload = { userType: "WORKLOAD" };
-    assert.deepEqual(add(undefined, workload), { not: workload });
-    assert.deepEqual(add({ kind: "AUDIT" }, workload), { all: { of: [{ kind: "AUDIT" }, { not: workload }] } });
-    assert.deepEqual(add({ any: { of: [{ kind: "AUDIT" }, { country: "US" }] } }, workload), {
-      all: { of: [{ any: { of: [{ kind: "AUDIT" }, { country: "US" }] } }, { not: workload }] },
-    });
-    assert.deepEqual(add({ all: { of: [{ kind: "AUDIT" }, { country: "US" }] } }, workload), {
-      all: { of: [{ kind: "AUDIT" }, { country: "US" }, { not: workload }] },
-    });
+  it("offers every condition except a log expression to an exception", () => {
+    const fields = (sections) => sections.flatMap((section) => section.fields);
+    assert.deepEqual(
+      fields(filters.EXCEPTION_FIELD_SECTIONS),
+      fields(filters.FIELD_SECTIONS).filter((field) => field !== "match"),
+    );
   });
 
   it("describes the time and the log expression of a condition", () => {
@@ -293,6 +289,34 @@ describe("Risk Detection Rules", () => {
       "Choose what the Detection Rule detects",
     ]);
     assert.deepEqual(rules.specIssues(undefined), ["Configure the Detection Rule"]);
+  });
+
+  it("asks for the Events and the reason of every exception", () => {
+    const issues = (...exceptions) =>
+      rules.specIssues(
+        spec(valid({ exceptions, threshold: { groupBy: ["USER"], minCount: 3 } })),
+      );
+    const condition = { sourceNetwork: "192.0.2.10" };
+    const reason = "The nightly scanner";
+    assert.deepEqual(issues({ condition, reason }, { condition, reason, expiresAt: "2026-01-01T00:00:00Z" }), []);
+    assert.deepEqual(issues({ condition, reason }, {}), [
+      "Exception 2 needs a condition",
+      "Exception 2 needs a reason",
+    ]);
+    assert.deepEqual(issues({ condition: { all: {} }, reason: "  " }), [
+      "Exception 1 has a condition without a value",
+      "Exception 1 needs a reason",
+    ]);
+    assert.deepEqual(issues({ condition: { sourceNetwork: "10.0.0" }, reason: "a".repeat(1025) }), [
+      "Use IP addresses or CIDRs (10.0.0)",
+      "The reason of exception 1 must not exceed 1024 characters",
+    ]);
+    assert.deepEqual(issues({ condition: { not: { match: "ctx.accessLog.entry.info.http.path == '/a'" } }, reason }), [
+      "Exception 1 cannot use a log expression",
+    ]);
+    assert.deepEqual(issues(...Array.from({ length: 257 }, () => ({ condition, reason }))), [
+      "Use at most 256 conditions in the whole Detection Rule",
+    ]);
   });
 
   for (const [name, json, issue] of [
@@ -1923,11 +1947,60 @@ describe("Risk pages", () => {
     assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateDetectionRule");
-    assert.deepEqual(request.spec.condition.all.of.at(-1), {
-      not: { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-bob", name: "bob" } },
-    });
-    assert.equal(request.spec.condition.all.of.length, 4);
-    assert.equal(request.spec.exceptions, undefined);
+    assert.deepEqual(request.spec.exceptions, [
+      {
+        condition: { userRef: { apiVersion: "core/v1", kind: "User", uid: "uid-bob", name: "bob" } },
+        reason: "Planned cleanup of the staging Namespace.",
+      },
+    ]);
+    assert.equal(request.spec.condition.all.of.length, 3);
+  });
+
+  it("edits the exceptions of a Detection Rule", async () => {
+    await open("/risk/rules/impossible-travel/edit");
+    await page.getByText("What it detects").waitFor();
+    const exception = (index) => page.getByRole("listitem", { name: `Exception ${index}`, exact: true });
+    assert.equal(
+      await exception(1).getByRole("textbox", { name: "Reason" }).inputValue(),
+      "The egress of the corporate VPN",
+    );
+    await page.getByRole("button", { name: "Remove exception 1", exact: true }).click();
+    await exception(2).waitFor({ state: "detached" });
+    assert.equal(await exception(1).getByRole("textbox", { name: "Reason" }).inputValue(), "A business trip");
+
+    await page.getByRole("button", { name: "Add exception", exact: true }).click();
+    await page.getByText("Exception 2 needs a condition", { exact: true }).waitFor();
+    await page.getByText("Exception 2 needs a reason", { exact: true }).waitFor();
+    await exception(2).getByRole("button", { name: "Add condition" }).click();
+    assert.equal(await page.getByRole("menuitem", { name: /^Log expression/ }).count(), 0);
+    await page.getByRole("menuitem", { name: /^Source network/ }).click();
+    const network = exception(2).getByPlaceholder("10.0.0.0/8, 192.0.2.10");
+    await network.fill("198.51.100.7");
+    await network.press("Enter");
+    await exception(2).getByRole("textbox", { name: "Reason" }).fill("The nightly scanner");
+    await exception(2).getByText("Never expires").click();
+    await page.getByRole("button", { name: "In 1 week", exact: true }).click();
+    assert.equal(await page.getByText("Exception 2 needs", { exact: false }).count(), 0);
+    await page.setViewportSize({ width: 390, height: 1000 });
+    assert.deepEqual(await overflow(), []);
+    await page.setViewportSize({ width: 1440, height: 1000 });
+
+    await page.getByRole("button", { name: "Run preview" }).click();
+    assert.equal((await waitForCall("previewDetectionRule")).spec.exceptions.length, 2);
+    await page.getByRole("button", { name: "Save changes" }).click();
+    const { exceptions } = (await waitForCall("updateDetectionRule")).spec;
+    assert.deepEqual(exceptions.map((item) => item.reason), ["A business trip", "The nightly scanner"]);
+    assert.deepEqual(exceptions[1].condition, { sourceNetwork: "198.51.100.7" });
+    const days = (Date.parse(exceptions[1].expiresAt) - Date.now()) / 86400_000;
+    assert.ok(days > 6 && days < 8, `${days}`);
+  });
+
+  it("shows the exceptions of a Detection Rule", async () => {
+    await open("/risk/rules/impossible-travel");
+    await overview();
+    await page.getByText("The egress of the corporate VPN", { exact: true }).waitFor();
+    await page.getByText(/^A business trip · Expired /).waitFor();
+    await page.getByText("192.0.2.0/24", { exact: true }).waitFor();
   });
 
   it("does not add an exception to another Detection Rule with the same name", async () => {
@@ -1938,6 +2011,7 @@ describe("Risk pages", () => {
     await page.getByText("Its exception has not been added to this one", { exact: false }).waitFor();
     assert.equal(await location(), "/risk/rules/bulk-deletions/edit");
     assert.equal(await page.getByRole("button", { name: "Remove bob" }).count(), 0);
+    assert.equal(await page.getByRole("button", { name: "Remove exception 1" }).count(), 0);
   });
 
   it("removes the selected resources of a condition with the keyboard", async () => {
@@ -1945,10 +2019,7 @@ describe("Risk pages", () => {
     await overview();
     await page.getByRole("button", { name: "Add exception" }).click();
     await page.getByText("What it detects").waitFor();
-    const exception = page
-      .getByRole("listitem")
-      .filter({ has: page.getByRole("button", { name: "Remove user", exact: true }) })
-      .last();
+    const exception = page.getByRole("listitem", { name: "Exception 1", exact: true });
     await exception.getByText("bob").waitFor();
     const trigger = exception.getByRole("button", { name: "Select one or more User resources…" });
     await trigger.click();

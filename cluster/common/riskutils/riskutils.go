@@ -307,6 +307,12 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 		return err
 	}
 
+	for i, exception := range spec.Exceptions {
+		if err := validateException(v, exception); err != nil {
+			return errors.Wrapf(err, "exception %d", i+1)
+		}
+	}
+
 	if len(GetMatches(spec)) > maxMatches {
 		return errors.Errorf("The distinct match expressions must not exceed %d", maxMatches)
 	}
@@ -324,6 +330,20 @@ func ValidateDetectionRuleSpec(spec *riskv1.DetectionRule_Spec) error {
 	}
 
 	return nil
+}
+
+func validateException(v *filterValidator, exception *riskv1.DetectionRule_Spec_Exception) error {
+	if err := v.validate(exception.GetCondition(), 1); err != nil {
+		return err
+	}
+	if len(listFilterMatches(exception.Condition)) > 0 {
+		return errors.Errorf("A match cannot be used in an exception. Use the condition of the DetectionRule instead")
+	}
+	if exception.ExpiresAt != nil && !exception.ExpiresAt.IsValid() {
+		return errors.Errorf("Invalid expiresAt")
+	}
+
+	return ValidateReason(exception.Reason, true)
 }
 
 func validateRisk(spec *riskv1.DetectionRule_Spec) error {

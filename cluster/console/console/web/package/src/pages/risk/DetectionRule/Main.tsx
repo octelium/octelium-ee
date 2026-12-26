@@ -9,6 +9,7 @@ import {
   TonePill,
   formatDuration,
   formatSeconds,
+  toDate,
 } from "@/components/ResourceLayout/overview";
 import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
@@ -16,6 +17,7 @@ import { getResourceRef } from "@/utils/pb";
 import { Button } from "@mantine/core";
 import {
   AlertTriangle,
+  Ban,
   BellRing,
   ChartColumn,
   CirclePause,
@@ -58,6 +60,11 @@ const Quality = React.lazy(() => import("./Quality"));
 
 const detectionsPath = (item: RiskP.DetectionRule) =>
   `/risk/detections?triage=all&mode=all&detectionRuleRef.name=${encodeURIComponent(item.metadata?.name ?? "")}`;
+
+const isExpired = (exception: RiskP.DetectionRule_Spec_Exception) => {
+  const expiresAt = toDate(exception.expiresAt);
+  return !!expiresAt && expiresAt.getTime() <= Date.now();
+};
 
 const runText = (duration?: Duration) => {
   if (duration?.type.oneofKind === "milliseconds") {
@@ -246,6 +253,36 @@ export const MainInfo = (props: {
             }),
           )
         : []),
+      {
+        label: "Exceptions",
+        group: "Events",
+        layout: "stacked",
+        span: "full",
+        icon: Ban,
+        value: spec?.exceptions.length ? (
+          <ul className="flex flex-col gap-2">
+            {spec.exceptions.map((exception, index) => (
+              <li
+                key={index}
+                className="flex min-w-0 flex-col gap-1 border-l-2 border-slate-200 pl-2.5"
+              >
+                <FilterView filter={exception.condition} empty="Empty" />
+                <span className="break-words text-xs text-slate-500">
+                  {exception.reason}
+                  {exception.expiresAt && (
+                    <>
+                      {isExpired(exception) ? " · Expired " : " · Until "}
+                      <TimeAgo rfc3339={exception.expiresAt} />
+                    </>
+                  )}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <MutedValue>None</MutedValue>
+        ),
+      },
       {
         label: "Mode",
         group: "Detections",

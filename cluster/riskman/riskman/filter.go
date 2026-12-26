@@ -10,6 +10,7 @@ package riskman
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -294,6 +295,14 @@ func (b *builder) ruleFilter(spec *riskv1.DetectionRule_Spec) (string, error) {
 		conds = append(conds, cond)
 	}
 
+	if len(spec.Exceptions) > 0 && spec.GetNewValue() == nil {
+		cond, err := b.exceptions(spec)
+		if err != nil {
+			return "", err
+		}
+		conds = append(conds, "NOT "+cond)
+	}
+
 	if b.mc.hasExprs() {
 		cond := fmt.Sprintf("COALESCE(e.expr_through, 0) >= %s", b.p(b.mc.maxID))
 		if !b.mc.from.IsZero() {
@@ -309,8 +318,31 @@ func (b *builder) ruleFilter(spec *riskv1.DetectionRule_Spec) (string, error) {
 	return strings.Join(conds, " AND "), nil
 }
 
+func (b *builder) exceptions(spec *riskv1.DetectionRule_Spec) (string, error) {
+	if len(spec.Exceptions) == 0 {
+		return "false", nil
+	}
+
+	conds := make([]string, 0, len(spec.Exceptions))
+	for _, exception := range spec.Exceptions {
+		cond, err := b.filter(exception.Condition)
+		if err != nil {
+			return "", err
+		}
+		if exception.ExpiresAt != nil {
+			cond = fmt.Sprintf("(%s AND e.ts < %s)", cond, b.p(exception.ExpiresAt.AsTime().UTC()))
+		}
+		conds = append(conds, cond)
+	}
+
+	return fmt.Sprintf("COALESCE(%s, false)", strings.Join(conds, " OR ")), nil
+}
+
 func usesUsers(spec *riskv1.DetectionRule_Spec) bool {
 	return riskutils.HasUserCondition(spec.Condition) ||
 		riskutils.HasUserCondition(spec.GetSequence().GetFirst()) ||
-		riskutils.HasUserCondition(spec.GetSequence().GetLast())
+		riskutils.HasUserCondition(spec.GetSequence().GetLast()) ||
+		slices.ContainsFunc(spec.Exceptions, func(exception *riskv1.DetectionRule_Spec_Exception) bool {
+			return riskutils.HasUserCondition(exception.Condition)
+		})
 }

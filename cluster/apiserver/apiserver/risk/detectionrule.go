@@ -69,10 +69,20 @@ func (s *Server) CreateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 }
 
 func newRuleStatus() *riskv1.DetectionRule_Status {
+	now := pbutils.Now()
+
 	return &riskv1.DetectionRule_Status{
-		Revision:  uuid.NewString(),
-		RevisedAt: pbutils.Now(),
+		Revision:      uuid.NewString(),
+		RevisedAt:     now,
+		SpecUpdatedAt: now,
 	}
+}
+
+func isRuleSpecUpdated(old, new *riskv1.DetectionRule_Spec) bool {
+	old = pbutils.Clone(old).(*riskv1.DetectionRule_Spec)
+	old.Exceptions = new.Exceptions
+
+	return !pbutils.IsEqual(old, new)
 }
 
 func isRuleRevised(old, new *riskv1.DetectionRule_Spec) (bool, error) {
@@ -176,12 +186,18 @@ func (s *Server) UpdateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
+	isSpecUpdated := isRuleSpecUpdated(item.Spec, req.Spec)
+
 	apisrvcommon.MetadataUpdate(item.Metadata, req.Metadata)
 	item.Spec = req.Spec
-	if isRevised {
-		item.Status = newRuleStatus()
-	} else if item.Status == nil {
+	if item.Status == nil {
 		item.Status = &riskv1.DetectionRule_Status{}
+	}
+	switch {
+	case isRevised:
+		item.Status = newRuleStatus()
+	case isSpecUpdated:
+		item.Status.SpecUpdatedAt = pbutils.Now()
 	}
 
 	item, err = s.octeliumC.RiskC().UpdateDetectionRule(ctx, item)

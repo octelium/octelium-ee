@@ -13,7 +13,7 @@ import {
 import * as React from "react";
 import { useNavigate } from "react-router";
 import { TriageStatus, Verdict } from "../common";
-import { getExceptionFilter } from "../DetectionRule/filter";
+import { getException } from "../DetectionRule/filter";
 import { responseActionYAML } from "../ResponseAction/seed";
 import { isConfirmed, isTriageOpen } from "./result";
 import {
@@ -43,7 +43,7 @@ const Triage = (props: { item: RiskP.Detection }) => {
   const isWrong =
     triage?.verdict === Verdict.BENIGN_POSITIVE ||
     triage?.verdict === Verdict.FALSE_POSITIVE;
-  const exception = getExceptionFilter(item);
+  const exception = getException(item);
 
   return (
     <>
@@ -100,13 +100,13 @@ const Triage = (props: { item: RiskP.Detection }) => {
       {isWrong && ruleRef?.name && exception && (
         <ResourceActionButton
           icon={Ban}
-          title="Stop raising such Detections"
+          title="Ignore the next Events of this group. The other Detections of the rule are kept"
           onClick={() =>
             navigate(`/risk/rules/${ruleRef.name}/edit`, {
               state: {
                 detectionRuleUID: ruleRef.uid,
                 exceptionJSON:
-                  RiskP.DetectionRule_Spec_Condition.toJsonString(exception),
+                  RiskP.DetectionRule_Spec_Exception.toJsonString(exception),
               },
             })
           }

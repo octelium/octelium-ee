@@ -138,12 +138,20 @@ func getPolicyTime(md *metav1.Metadata) time.Time {
 	return ret
 }
 
+func getRuleTime(rule *riskv1.DetectionRule) time.Time {
+	if at := rule.GetStatus().GetSpecUpdatedAt(); at != nil {
+		return at.AsTime()
+	}
+
+	return getPolicyTime(rule.Metadata)
+}
+
 func getActionState(policy *riskv1.ResponsePolicy, rule *riskv1.DetectionRule) riskv1.ResponseAction_Status_State {
 	switch policy.Spec.Mode {
 	case riskv1.ResponsePolicy_Spec_REPORT_ONLY:
 		return riskv1.ResponseAction_Status_SIMULATED
 	case riskv1.ResponsePolicy_Spec_AUTOMATIC:
-		if rule != nil && !getPolicyTime(rule.Metadata).After(getPolicyTime(policy.Metadata)) {
+		if rule != nil && !getRuleTime(rule).After(getPolicyTime(policy.Metadata)) {
 			return riskv1.ResponseAction_Status_APPROVED
 		}
 		return riskv1.ResponseAction_Status_PENDING_APPROVAL

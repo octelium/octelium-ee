@@ -499,7 +499,7 @@ export const MODE_META: Record<
   [RiskP.ResponsePolicy_Spec_Mode.AUTOMATIC]: {
     label: "Automatic",
     tone: "danger",
-    description: "Applies at once unless the Detection Rule changed after this policy. In that case, approval is required.",
+    description: "Applies at once unless the Detection Rule changed after this policy, other than its exceptions. In that case, approval is required.",
   },
 };
 

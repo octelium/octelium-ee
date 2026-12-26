@@ -507,6 +507,11 @@ func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 	}
 	q.setGroups(groupBy, groups)
 
+	exceptions, err := q.exceptions(spec)
+	if err != nil {
+		return nil, err
+	}
+
 	from := q.from()
 	keys := append(fieldKeys("g", nGroup), fieldKeys("v", nValue)...)
 
@@ -531,10 +536,11 @@ func compileNewValue(spec *riskv1.DetectionRule_Spec, mc *matchCtx, lo, hi time.
 	SELECT %s, d, MAX(mx) AS mx FROM hist GROUP BY ALL
 )
 SELECT %s FROM cur
-WHERE NOT EXISTS (SELECT 1 FROM hist WHERE %s AND %s AND hist.prev_mx >= %s)
+WHERE NOT cur.is_ignored AND NOT EXISTS (SELECT 1 FROM hist WHERE %s AND %s AND hist.prev_mx >= %s)
 AND (SELECT COUNT(*) FROM days WHERE %s AND days.mx >= %s AND days.d < CAST(cur.ts AS DATE)) >= %d
 ORDER BY cur.ts, cur.id`,
-		joinCols([]string{"e.id", "e.ts"}, selectFields("g", groupBy), selectFields("v", nv.Fields), selectRefs()),
+		joinCols([]string{"e.id", "e.ts", exceptions + " AS is_ignored"},
+			selectFields("g", groupBy), selectFields("v", nv.Fields), selectRefs()),
 		from, q.where, q.lo, strings.Join(keys, ", "),
 		strings.Join(histSel, ", "), q.lo, from, q.where,
 		strings.Join(fieldKeys("g", nGroup), ", "), strings.Join(fieldKeys("g", nGroup), ", "),

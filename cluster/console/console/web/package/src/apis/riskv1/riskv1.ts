@@ -572,9 +572,10 @@ export interface DetectionRule_Spec {
      */
     mitreTechniqueIDs: string[];
     /**
-     * Condition selects the Events that are evaluated (e.g. a Not ignores the
-     * Events that are known to be harmless). All the Events are evaluated if
-     * unset.
+     * Condition selects the Events that are evaluated. All the Events are
+     * evaluated if unset. The Exceptions are a better way to ignore the Events
+     * that are known to be harmless, because a change of the Condition retires
+     * the current Detections.
      *
      * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Condition condition = 6
      */
@@ -641,6 +642,15 @@ export interface DetectionRule_Spec {
     } | {
         oneofKind: undefined;
     };
+    /**
+     * Exceptions is the list of the Exceptions. An Event is ignored if it
+     * matches at least one of them. A change of the Exceptions does not change
+     * the revision of the DetectionRule. It keeps the current Detections and it
+     * only applies to the Events that are evaluated afterwards.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.risk.v1.DetectionRule.Spec.Exception exceptions = 13
+     */
+    exceptions: DetectionRule_Spec_Exception[];
 }
 /**
  * Condition matches Events. A type that checks a field that an Event does
@@ -812,9 +822,7 @@ export interface DetectionRule_Spec_Condition {
     } | {
         oneofKind: "createdAt";
         /**
-         * CreatedAt matches the creation time of the log. Within a Not, it can
-         * ignore some Events only until a time (e.g. a Not of an All of a
-         * SourceNetwork and of a CreatedAt that only sets To).
+         * CreatedAt matches the creation time of the log.
          *
          * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Condition.TimeRange createdAt = 20
          */
@@ -967,6 +975,35 @@ export interface DetectionRule_Spec_Condition_TimeRange {
      * @generated from protobuf field: google.protobuf.Timestamp to = 2
      */
     to?: Timestamp;
+}
+/**
+ * Exception ignores Events that are known to be harmless (e.g. the ones of
+ * your own vulnerability scanner). The DetectionRule is evaluated as if
+ * these Events had not occurred, except that a NewValue still learns their
+ * values.
+ *
+ * @generated from protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Exception
+ */
+export interface DetectionRule_Spec_Exception {
+    /**
+     * Condition matches the ignored Events. It cannot use a Match. Required.
+     *
+     * @generated from protobuf field: octelium.api.main.risk.v1.DetectionRule.Spec.Condition condition = 1
+     */
+    condition?: DetectionRule_Spec_Condition;
+    /**
+     * Reason explains why the Events are harmless. Required.
+     *
+     * @generated from protobuf field: string reason = 2
+     */
+    reason: string;
+    /**
+     * ExpiresAt is the time from which the Events are no longer ignored. The
+     * Exception never expires if unset.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp expiresAt = 3
+     */
+    expiresAt?: Timestamp;
 }
 /**
  * Risk sets the risk score of the Detections over time and whether they
@@ -1292,6 +1329,13 @@ export interface DetectionRule_Status {
      * @generated from protobuf field: google.protobuf.Timestamp revisedAt = 2
      */
     revisedAt?: Timestamp;
+    /**
+     * SpecUpdatedAt is the time at which anything in the specification other
+     * than its Exceptions was last changed.
+     *
+     * @generated from protobuf field: google.protobuf.Timestamp specUpdatedAt = 3
+     */
+    specUpdatedAt?: Timestamp;
 }
 /**
  * DetectionRuleList is the list of DetectionRules returned by the
@@ -3315,8 +3359,9 @@ export enum ResponsePolicy_Spec_Mode {
     REQUIRE_APPROVAL = 2,
     /**
      * AUTOMATIC creates ResponseActions that are applied immediately. They
-     * are created as PENDING_APPROVAL instead if the DetectionRule of the
-     * Detection was updated after the ResponsePolicy was last updated.
+     * are created as PENDING_APPROVAL instead if anything in the
+     * specification of the DetectionRule of the Detection, other than its
+     * Exceptions, was changed after the ResponsePolicy was last updated.
      *
      * @generated from protobuf enum value: AUTOMATIC = 3;
      */
@@ -4732,7 +4777,8 @@ class DetectionRule_Spec$Type extends MessageType<DetectionRule_Spec> {
             { no: 9, name: "threshold", kind: "message", oneof: "type", T: () => DetectionRule_Spec_Threshold },
             { no: 10, name: "newValue", kind: "message", oneof: "type", T: () => DetectionRule_Spec_NewValue },
             { no: 11, name: "sequence", kind: "message", oneof: "type", T: () => DetectionRule_Spec_Sequence },
-            { no: 12, name: "impossibleTravel", kind: "message", oneof: "type", T: () => DetectionRule_Spec_ImpossibleTravel }
+            { no: 12, name: "impossibleTravel", kind: "message", oneof: "type", T: () => DetectionRule_Spec_ImpossibleTravel },
+            { no: 13, name: "exceptions", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => DetectionRule_Spec_Exception }
         ]);
     }
     create(value?: PartialMessage<DetectionRule_Spec>): DetectionRule_Spec {
@@ -4743,6 +4789,7 @@ class DetectionRule_Spec$Type extends MessageType<DetectionRule_Spec> {
         message.confidence = 0;
         message.mitreTechniqueIDs = [];
         message.type = { oneofKind: undefined };
+        message.exceptions = [];
         if (value !== undefined)
             reflectionMergePartial<DetectionRule_Spec>(this, message, value);
         return message;
@@ -4800,6 +4847,9 @@ class DetectionRule_Spec$Type extends MessageType<DetectionRule_Spec> {
                         impossibleTravel: DetectionRule_Spec_ImpossibleTravel.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).impossibleTravel)
                     };
                     break;
+                case /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Exception exceptions */ 13:
+                    message.exceptions.push(DetectionRule_Spec_Exception.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -4848,6 +4898,9 @@ class DetectionRule_Spec$Type extends MessageType<DetectionRule_Spec> {
         /* octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel impossibleTravel = 12; */
         if (message.type.oneofKind === "impossibleTravel")
             DetectionRule_Spec_ImpossibleTravel.internalBinaryWrite(message.type.impossibleTravel, writer.tag(12, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.risk.v1.DetectionRule.Spec.Exception exceptions = 13; */
+        for (let i = 0; i < message.exceptions.length; i++)
+            DetectionRule_Spec_Exception.internalBinaryWrite(message.exceptions[i], writer.tag(13, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -5401,6 +5454,67 @@ class DetectionRule_Spec_Condition_TimeRange$Type extends MessageType<DetectionR
  */
 export const DetectionRule_Spec_Condition_TimeRange = new DetectionRule_Spec_Condition_TimeRange$Type();
 // @generated message type with reflection information, may provide speed optimized methods
+class DetectionRule_Spec_Exception$Type extends MessageType<DetectionRule_Spec_Exception> {
+    constructor() {
+        super("octelium.api.main.risk.v1.DetectionRule.Spec.Exception", [
+            { no: 1, name: "condition", kind: "message", T: () => DetectionRule_Spec_Condition },
+            { no: 2, name: "reason", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 3, name: "expiresAt", kind: "message", T: () => Timestamp }
+        ]);
+    }
+    create(value?: PartialMessage<DetectionRule_Spec_Exception>): DetectionRule_Spec_Exception {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.reason = "";
+        if (value !== undefined)
+            reflectionMergePartial<DetectionRule_Spec_Exception>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: DetectionRule_Spec_Exception): DetectionRule_Spec_Exception {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.risk.v1.DetectionRule.Spec.Condition condition */ 1:
+                    message.condition = DetectionRule_Spec_Condition.internalBinaryRead(reader, reader.uint32(), options, message.condition);
+                    break;
+                case /* string reason */ 2:
+                    message.reason = reader.string();
+                    break;
+                case /* google.protobuf.Timestamp expiresAt */ 3:
+                    message.expiresAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.expiresAt);
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: DetectionRule_Spec_Exception, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.risk.v1.DetectionRule.Spec.Condition condition = 1; */
+        if (message.condition)
+            DetectionRule_Spec_Condition.internalBinaryWrite(message.condition, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string reason = 2; */
+        if (message.reason !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.reason);
+        /* google.protobuf.Timestamp expiresAt = 3; */
+        if (message.expiresAt)
+            Timestamp.internalBinaryWrite(message.expiresAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.DetectionRule.Spec.Exception
+ */
+export const DetectionRule_Spec_Exception = new DetectionRule_Spec_Exception$Type();
+// @generated message type with reflection information, may provide speed optimized methods
 class DetectionRule_Spec_Risk$Type extends MessageType<DetectionRule_Spec_Risk> {
     constructor() {
         super("octelium.api.main.risk.v1.DetectionRule.Spec.Risk", [
@@ -5903,7 +6017,8 @@ class DetectionRule_Status$Type extends MessageType<DetectionRule_Status> {
     constructor() {
         super("octelium.api.main.risk.v1.DetectionRule.Status", [
             { no: 1, name: "revision", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
-            { no: 2, name: "revisedAt", kind: "message", T: () => Timestamp }
+            { no: 2, name: "revisedAt", kind: "message", T: () => Timestamp },
+            { no: 3, name: "specUpdatedAt", kind: "message", T: () => Timestamp }
         ]);
     }
     create(value?: PartialMessage<DetectionRule_Status>): DetectionRule_Status {
@@ -5924,6 +6039,9 @@ class DetectionRule_Status$Type extends MessageType<DetectionRule_Status> {
                 case /* google.protobuf.Timestamp revisedAt */ 2:
                     message.revisedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.revisedAt);
                     break;
+                case /* google.protobuf.Timestamp specUpdatedAt */ 3:
+                    message.specUpdatedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.specUpdatedAt);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -5942,6 +6060,9 @@ class DetectionRule_Status$Type extends MessageType<DetectionRule_Status> {
         /* google.protobuf.Timestamp revisedAt = 2; */
         if (message.revisedAt)
             Timestamp.internalBinaryWrite(message.revisedAt, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* google.protobuf.Timestamp specUpdatedAt = 3; */
+        if (message.specUpdatedAt)
+            Timestamp.internalBinaryWrite(message.specUpdatedAt, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

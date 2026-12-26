@@ -22,6 +22,7 @@ import {
   compileFilter,
   conditionNode,
   EventFilter,
+  EXCEPTION_FIELD_SECTIONS,
   FIELD_SECTIONS,
   FILTER_META,
   getFilterRef,
@@ -383,19 +384,25 @@ const FIELDS: FilterFields<EventFilter, ConditionField> = {
     ),
 };
 
+const EXCEPTION_FIELDS: FilterFields<EventFilter, ConditionField> = {
+  ...FIELDS,
+  sections: EXCEPTION_FIELD_SECTIONS,
+};
+
 const TREE = { parse: parseFilter, compile: compileFilter };
 
 export const FilterEdit = (props: {
   value?: EventFilter;
   emptyLabel: string;
   addLabel?: string;
+  isException?: boolean;
   onChange: (value?: EventFilter) => void;
 }) => (
   <FilterTreeEdit
     value={props.value}
     type={RiskP.DetectionRule_Spec_Condition}
     tree={TREE}
-    fields={FIELDS}
+    fields={props.isException ? EXCEPTION_FIELDS : FIELDS}
     emptyLabel={props.emptyLabel}
     addLabel={props.addLabel}
     onChange={props.onChange}

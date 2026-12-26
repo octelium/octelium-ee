@@ -8,8 +8,10 @@ import {
   EVENT_KINDS,
   FIELD_META,
   getScoreBand,
+  MAX_REASON,
   MEASURE_META,
   measureText,
+  reasonTooLong,
   RuleKind,
   SEVERITY_META,
   Tone,
@@ -452,7 +454,28 @@ const getSpecFilters = (spec: RiskP.DetectionRule_Spec) => [
   ...(spec.type.oneofKind === "sequence"
     ? [spec.type.sequence.first, spec.type.sequence.last]
     : []),
+  ...spec.exceptions.map((exception) => exception.condition),
 ];
+
+const exceptionIssues = (
+  exception: RiskP.DetectionRule_Spec_Exception,
+  index: number,
+) => {
+  const label = `Exception ${index + 1}`;
+  const issues = filterIssues(exception.condition, label);
+  if (!exception.condition) issues.push(`${label} needs a condition`);
+  if (getMatches(exception.condition).length > 0) {
+    issues.push(`${label} cannot use a log expression`);
+  }
+  if (!exception.reason.trim()) {
+    issues.push(`${label} needs a reason`);
+  } else if (reasonTooLong(exception.reason)) {
+    issues.push(
+      `The reason of exception ${index + 1} must not exceed ${MAX_REASON} characters`,
+    );
+  }
+  return issues;
+};
 
 const countSpecNodes = (spec: RiskP.DetectionRule_Spec) =>
   getSpecFilters(spec).reduce((total, filter) => total + countNodes(filter), 0);
@@ -467,6 +490,7 @@ export const specIssues = (spec?: RiskP.DetectionRule_Spec): string[] => {
   }
 
   issues.push(...filterIssues(spec.condition, "The filter"));
+  issues.push(...spec.exceptions.flatMap(exceptionIssues));
   if (new Set(getSpecFilters(spec).flatMap(getMatches)).size > MAX_MATCHES) {
     issues.push(`Use at most ${MAX_MATCHES} different log expressions`);
   }

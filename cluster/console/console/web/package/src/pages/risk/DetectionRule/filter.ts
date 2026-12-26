@@ -58,6 +58,10 @@ export const FIELD_SECTIONS: { title: string; fields: ConditionField[] }[] = [
   { title: "Advanced", fields: ["match"] },
 ];
 
+export const EXCEPTION_FIELD_SECTIONS = FIELD_SECTIONS.filter(
+  (section) => !section.fields.includes("match"),
+);
+
 export const FILTER_META: Record<ConditionField, FieldMeta> = {
   kind: { label: "Log kind", hint: "Access, authentication or audit logs" },
   outcome: { label: "Outcome", hint: "Allowed, denied, succeeded or failed" },
@@ -496,7 +500,7 @@ const groupLeaf = (
   }
 };
 
-export const getExceptionFilter = (
+const getExceptionFilter = (
   item: RiskP.Detection,
 ): EventFilter | undefined => {
   const status = item.status;
@@ -527,17 +531,16 @@ export const getExceptionFilter = (
     : newLeaf({ oneofKind: "all", all: { of: leaves } });
 };
 
-export const addException = (
-  filter: EventFilter | undefined,
-  exception: EventFilter,
-): EventFilter => {
-  const not = newLeaf({ oneofKind: "not", not: exception });
-  if (!filter) return not;
-  if (filter.type.oneofKind === "all") {
-    return newLeaf({
-      oneofKind: "all",
-      all: { of: [...filter.type.all.of, not] },
-    });
-  }
-  return newLeaf({ oneofKind: "all", all: { of: [filter, not] } });
+export const getException = (
+  item: RiskP.Detection,
+): RiskP.DetectionRule_Spec_Exception | undefined => {
+  const condition = getExceptionFilter(item);
+  return (
+    condition &&
+    RiskP.DetectionRule_Spec_Exception.create({
+      condition,
+      reason:
+        item.status?.triage?.reason || `Detection ${item.metadata?.name}`,
+    })
+  );
 };

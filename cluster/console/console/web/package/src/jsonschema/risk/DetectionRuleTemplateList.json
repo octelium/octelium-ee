@@ -244,7 +244,7 @@
                 "condition": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition",
                     "additionalProperties": false,
-                    "description": "Condition selects the Events that are evaluated (e.g. a Not ignores the Events that are known to be harmless). All the Events are evaluated if unset."
+                    "description": "Condition selects the Events that are evaluated. All the Events are evaluated if unset. The Exceptions are a better way to ignore the Events that are known to be harmless, because a change of the Condition retires the current Detections."
                 },
                 "mergePeriod": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
@@ -275,6 +275,14 @@
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel",
                     "additionalProperties": false,
                     "description": "ImpossibleTravel matches the authentications that imply an implausible travel speed."
+                },
+                "exceptions": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Exception"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "Exceptions is the list of the Exceptions. An Event is ignored if it matches at least one of them. A change of the Exceptions does not change the revision of the DetectionRule. It keeps the current Detections and it only applies to the Events that are evaluated afterwards."
                 }
             },
             "additionalProperties": false,
@@ -478,7 +486,7 @@
                 "createdAt": {
                     "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition.TimeRange",
                     "additionalProperties": false,
-                    "description": "CreatedAt matches the creation time of the log. Within a Not, it can ignore some Events only until a time (e.g. a Not of an All of a SourceNetwork and of a CreatedAt that only sets To)."
+                    "description": "CreatedAt matches the creation time of the log."
                 },
                 "match": {
                     "type": "string",
@@ -874,6 +882,28 @@
             "type": "object",
             "title": "Time Range",
             "description": "TimeRange matches a range of times. At least one of From and To must be set."
+        },
+        "octelium.api.main.risk.v1.DetectionRule.Spec.Exception": {
+            "properties": {
+                "condition": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.DetectionRule.Spec.Condition",
+                    "additionalProperties": false,
+                    "description": "Condition matches the ignored Events. It cannot use a Match. Required."
+                },
+                "reason": {
+                    "type": "string",
+                    "description": "Reason explains why the Events are harmless. Required."
+                },
+                "expiresAt": {
+                    "type": "string",
+                    "description": "ExpiresAt is the time from which the Events are no longer ignored. The Exception never expires if unset.",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Exception",
+            "description": "Exception ignores Events that are known to be harmless (e.g. the ones of your own vulnerability scanner). The DetectionRule is evaluated as if these Events had not occurred, except that a NewValue still learns their values."
         },
         "octelium.api.main.risk.v1.DetectionRule.Spec.ImpossibleTravel": {
             "properties": {

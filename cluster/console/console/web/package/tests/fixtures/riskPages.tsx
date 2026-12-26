@@ -233,6 +233,17 @@ const rules: Record<string, RiskP.DetectionRule> = {
   ),
   "impossible-travel": rule("impossible-travel", "Impossible travel", 2, {
     impossibleTravel: { maxSpeedKmh: 900, minDistanceKm: 300 },
+    exceptions: [
+      {
+        condition: { sourceNetwork: "192.0.2.0/24" },
+        reason: "The egress of the corporate VPN",
+      },
+      {
+        condition: all({ userRef: userRef("alice") }, { country: "JP" }),
+        reason: "A business trip",
+        expiresAt: at(-2 * DAY),
+      },
+    ],
   }),
 };
 
