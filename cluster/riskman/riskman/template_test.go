@@ -418,6 +418,106 @@ func TestTemplateKubernetesExecStream(t *testing.T) {
 	}
 }
 
+func TestTemplateStepUpRequired(t *testing.T) {
+	const (
+		policyMatch            = corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH
+		tokenExpired           = corev1.AccessLog_Entry_Common_Reason_ACCESS_TOKEN_EXPIRED
+		authenticationRequired = corev1.AccessLog_Entry_Common_Reason_AUTHENTICATOR_AUTHENTICATION_REQUIRED
+	)
+
+	specs := make(map[string]*riskv1.DetectionRule_Spec)
+	for _, tmpl := range riskutils.GetTemplates() {
+		specs[tmpl.Name] = tmpl.Spec
+	}
+
+	newPolicyMatch := func(log *templateLog, stepUp *corev1.Policy_Spec_Rule_Action_StepUp) *templateLog {
+		log.denied(policyMatch)
+		log.access.Common.Reason.Details = &corev1.AccessLog_Entry_Common_Reason_Details{
+			Type: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch_{
+				PolicyMatch: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch{
+					RuleName: "rule",
+					StepUp:   stepUp,
+				},
+			},
+		}
+		return log
+	}
+
+	stepUp := &corev1.Policy_Spec_Rule_Action_StepUp{
+		Types: []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_FIDO},
+	}
+
+	for name, tc := range map[string]struct {
+		count int
+		step  time.Duration
+		log   func(i int) *templateLog
+	}{
+		"denied-access-breadth": {5, time.Minute, func(i int) *templateLog {
+			return newAccessLog("alice", fmt.Sprintf("svc-%d", i), corev1.Service_Spec_HTTP)
+		}},
+		"denied-request-burst": {50, time.Second, func(_ int) *templateLog {
+			return newHTTPLog("alice", "/api", 403, 0)
+		}},
+		"critical-service-denied-request-burst": {10, time.Second, func(_ int) *templateLog {
+			return newHTTPLog("alice", "/api", 403, 0).critical()
+		}},
+		"denied-admin-changes": {3, time.Minute, func(_ int) *templateLog {
+			return newAPILog("octelium.api.main.core.v1", "UpdateUser", 0)
+		}},
+		"mcp-blocked-tool-calls": {5, time.Minute, func(_ int) *templateLog {
+			return newMCPLog("tools/call", "run_query", 0, false)
+		}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.NotNil(t, specs[name])
+
+			getCount := func(logs []*templateLog) int {
+				return newTestServer(t).countTemplateDetections(t, specs[name], logs)
+			}
+
+			assert.Equal(t, 1, getCount(repeatLog(tc.count, tc.step, func(i int) *templateLog {
+				return newPolicyMatch(tc.log(i), nil)
+			})))
+			assert.Equal(t, 0, getCount(repeatLog(2*tc.count, tc.step, func(i int) *templateLog {
+				return newPolicyMatch(tc.log(i), stepUp)
+			})))
+			assert.Equal(t, 1, getCount(append(repeatLog(tc.count, tc.step, func(i int) *templateLog {
+				return newPolicyMatch(tc.log(i), stepUp)
+			}), repeatLog(tc.count, tc.step, func(i int) *templateLog {
+				return newPolicyMatch(tc.log(i), nil)
+			})...)))
+
+			for _, reason := range []corev1.AccessLog_Entry_Common_Reason_Type{tokenExpired, authenticationRequired} {
+				assert.Equal(t, 0, getCount(repeatLog(2*tc.count, tc.step, func(i int) *templateLog {
+					return tc.log(i).denied(reason)
+				})), "%s", reason)
+			}
+		})
+	}
+}
+
+func TestEventStepUpRequired(t *testing.T) {
+	getFlags := func(status corev1.AccessLog_Entry_Common_Status, stepUp *corev1.Policy_Spec_Rule_Action_StepUp) []riskv1.Event_Flag {
+		log := newAccessLog("alice", "svc", corev1.Service_Spec_HTTP).denied(corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH)
+		log.access.Common.Status = status
+		log.access.Common.Reason.Details = &corev1.AccessLog_Entry_Common_Reason_Details{
+			Type: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch_{
+				PolicyMatch: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch{StepUp: stepUp},
+			},
+		}
+		record := getEventRecord(log.toItem(1))
+		require.NotNil(t, record)
+		return record.ev.Flags
+	}
+
+	stepUp := &corev1.Policy_Spec_Rule_Action_StepUp{}
+	flags := getFlags(corev1.AccessLog_Entry_Common_DENIED, stepUp)
+	assert.Equal(t, []riskv1.Event_Flag{riskv1.Event_STEP_UP_REQUIRED}, flags)
+	assert.Equal(t, flags, getFlagsFromMask(getFlagsMask(flags)))
+	assert.Empty(t, getFlags(corev1.AccessLog_Entry_Common_DENIED, nil))
+	assert.Empty(t, getFlags(corev1.AccessLog_Entry_Common_ALLOWED, stepUp))
+}
+
 func TestTemplates(t *testing.T) {
 	const (
 		credential    = corev1.Session_Status_Authentication_Info_CREDENTIAL

@@ -260,6 +260,7 @@ export const FLAG_META: Record<number, string> = {
   [RiskP.Event_Flag.PROTOCOL_ERROR]: "MCP protocol error",
   [RiskP.Event_Flag.TOOL_ERROR]: "MCP tool error",
   [RiskP.Event_Flag.RESPONSE_DENIED]: "Response denied",
+  [RiskP.Event_Flag.STEP_UP_REQUIRED]: "Step-up required",
 };
 
 export const FLAGS = Object.keys(FLAG_META).map(

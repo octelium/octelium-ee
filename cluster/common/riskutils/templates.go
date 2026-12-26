@@ -136,6 +136,7 @@ func matchDeniedByPolicy() *riskv1.DetectionRule_Spec_Condition {
 		matchKind(riskv1.Event_ACCESS),
 		matchOutcome(riskv1.Event_DENIED),
 		matchNot(matchFlag(riskv1.Event_RESPONSE_DENIED)),
+		matchNot(matchFlag(riskv1.Event_STEP_UP_REQUIRED)),
 		matchAny(
 			matchReason(corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH),
 			matchReason(corev1.AccessLog_Entry_Common_Reason_NO_POLICY_MATCH),
@@ -715,10 +716,9 @@ var templates = []*riskv1.DetectionRuleTemplate{
 			Condition: matchAll(
 				matchMode(corev1.Service_Spec_MCP),
 				matchAny(
-					matchOutcome(riskv1.Event_DENIED),
+					matchDeniedByPolicy(),
 					matchCode(-40005, -40005),
 				),
-				matchNot(matchFlag(riskv1.Event_RESPONSE_DENIED)),
 				matchCEL(`ctx.accessLog.entry.info.mcp.method == "tools/call"`),
 			),
 			Risk: userRisk("denied-access"),

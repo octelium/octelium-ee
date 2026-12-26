@@ -558,7 +558,8 @@
                         "CONTENT_FILTERED",
                         "PROTOCOL_ERROR",
                         "TOOL_ERROR",
-                        "RESPONSE_DENIED"
+                        "RESPONSE_DENIED",
+                        "STEP_UP_REQUIRED"
                     ],
                     "type": "string",
                     "title": "Flag",

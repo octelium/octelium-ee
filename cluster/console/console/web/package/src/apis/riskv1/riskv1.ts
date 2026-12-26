@@ -360,7 +360,14 @@ export enum Event_Flag {
      *
      * @generated from protobuf enum value: RESPONSE_DENIED = 8;
      */
-    RESPONSE_DENIED = 8
+    RESPONSE_DENIED = 8,
+    /**
+     * STEP_UP_REQUIRED means that the Policies allow the access once the
+     * Session authenticates with an Authenticator.
+     *
+     * @generated from protobuf enum value: STEP_UP_REQUIRED = 9;
+     */
+    STEP_UP_REQUIRED = 9
 }
 /**
  * Field is a field of an Event that the DetectionRules can group by, count
