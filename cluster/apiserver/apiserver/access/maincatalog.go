@@ -215,7 +215,7 @@ func (s *ServerMain) validateCatalog(ctx context.Context, req *accessv1.Catalog)
 		}
 
 		if audience.Match != "" {
-			if err := validatePolicyMatch(ctx, audience.Match); err != nil {
+			if err := s.validatePolicyMatch(ctx, audience.Match); err != nil {
 				return err
 			}
 		}
@@ -309,7 +309,7 @@ func (s *ServerMain) validateCatalogAccessLevel(ctx context.Context,
 		}
 
 		for _, pol := range restricted.InlinePolicies {
-			if err := validateInlinePolicy(ctx, level.Name, pol); err != nil {
+			if err := s.validateInlinePolicy(ctx, level.Name, pol); err != nil {
 				return err
 			}
 		}
@@ -348,7 +348,7 @@ func (s *ServerMain) validateCatalogAccessLevel(ctx context.Context,
 	return nil
 }
 
-func validateInlinePolicy(ctx context.Context, levelName string, pol *corev1.InlinePolicy) error {
+func (s *ServerMain) validateInlinePolicy(ctx context.Context, levelName string, pol *corev1.InlinePolicy) error {
 	if pol == nil || pol.Spec == nil {
 		return grpcutils.InvalidArg("The access level %s has an empty inline Policy", levelName)
 	}
@@ -375,7 +375,7 @@ func validateInlinePolicy(ctx context.Context, levelName string, pol *corev1.Inl
 				levelName)
 		}
 
-		if err := validateCoreCondition(ctx, rule.Condition, 0); err != nil {
+		if err := s.validateCoreCondition(ctx, rule.Condition, 0); err != nil {
 			return err
 		}
 
@@ -387,7 +387,7 @@ func validateInlinePolicy(ctx context.Context, levelName string, pol *corev1.Inl
 	return nil
 }
 
-func validateCoreCondition(ctx context.Context, cond *corev1.Condition, depth int) error {
+func (s *ServerMain) validateCoreCondition(ctx context.Context, cond *corev1.Condition, depth int) error {
 	if cond == nil {
 		return grpcutils.InvalidArg("Nil Condition")
 	}
@@ -398,27 +398,27 @@ func validateCoreCondition(ctx context.Context, cond *corev1.Condition, depth in
 
 	switch cond.Type.(type) {
 	case *corev1.Condition_Match:
-		return validatePolicyMatch(ctx, cond.GetMatch())
+		return s.validatePolicyMatch(ctx, cond.GetMatch())
 	case *corev1.Condition_All_:
 		for _, sub := range cond.GetAll().GetOf() {
-			if err := validateCoreCondition(ctx, sub, depth+1); err != nil {
+			if err := s.validateCoreCondition(ctx, sub, depth+1); err != nil {
 				return err
 			}
 		}
 	case *corev1.Condition_Any_:
 		for _, sub := range cond.GetAny().GetOf() {
-			if err := validateCoreCondition(ctx, sub, depth+1); err != nil {
+			if err := s.validateCoreCondition(ctx, sub, depth+1); err != nil {
 				return err
 			}
 		}
 	case *corev1.Condition_None_:
 		for _, sub := range cond.GetNone().GetOf() {
-			if err := validateCoreCondition(ctx, sub, depth+1); err != nil {
+			if err := s.validateCoreCondition(ctx, sub, depth+1); err != nil {
 				return err
 			}
 		}
 	case *corev1.Condition_Not:
-		return validatePolicyMatch(ctx, cond.GetNot())
+		return s.validatePolicyMatch(ctx, cond.GetNot())
 	case nil:
 		return grpcutils.InvalidArg("Condition type must be set")
 	}

@@ -39,7 +39,8 @@ func TestDeviceManager(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	sec := tstCreateDeviceManagerSecret(ctx, t, srv)
 
@@ -176,7 +177,8 @@ func TestValidateDeviceManager(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	secretName := tstCreateDeviceManagerSecret(ctx, t, srv).Metadata.Name
 
@@ -601,7 +603,8 @@ func TestValidateDeviceManagerLimits(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	secretName := tstCreateDeviceManagerSecret(ctx, t, srv).Metadata.Name
 
@@ -833,7 +836,8 @@ func TestResetDeviceBinding(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	bindingUID := utilrand.GetRandomStringCanonical(32)
 
@@ -956,7 +960,8 @@ func TestClusterConfigDeviceManagers(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	secretName := tstCreateDeviceManagerSecret(ctx, t, srv).Metadata.Name
 
@@ -1082,7 +1087,8 @@ func TestResetDeviceBindingReplayPreservesReplacementBinding(t *testing.T) {
 	tst, err := tests.Initialize(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { tst.Destroy() })
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	firstUID, secondUID := utilrand.GetRandomStringCanonical(32), utilrand.GetRandomStringCanonical(32)
 	device, err := tst.C.OcteliumC.CoreC().CreateDevice(t.Context(), &corev1.Device{
 		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)}, Spec: &corev1.Device_Spec{State: corev1.Device_Spec_ACTIVE},
@@ -1147,7 +1153,8 @@ func TestResetDeviceBindingConflict(t *testing.T) {
 	t.Cleanup(func() { tst.Destroy() })
 
 	core := &tstDeviceConflictCore{ResourceServiceClient: tst.C.OcteliumC.CoreC()}
-	srv := NewServer(&tstDeviceConflictClient{ClientInterface: tst.C.OcteliumC, core: core})
+	srv, err := NewServer(t.Context(), &tstDeviceConflictClient{ClientInterface: tst.C.OcteliumC, core: core})
+	assert.Nil(t, err)
 
 	reset := func(beforeUpdate func(dev *corev1.Device)) (*corev1.Device, error) {
 		bindingUID := utilrand.GetRandomStringCanonical(32)

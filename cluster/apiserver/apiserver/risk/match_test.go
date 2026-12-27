@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
+	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,12 +21,21 @@ import (
 	"google.golang.org/protobuf/reflect/protoregistry"
 )
 
+func newTstCELEngine(t *testing.T) *celengine.CELEngine {
+	ret, err := celengine.New(t.Context(), &celengine.Opts{})
+	require.Nil(t, err)
+
+	return ret
+}
+
 func TestMatchTemplates(t *testing.T) {
+	srv := &Server{celEngine: newTstCELEngine(t)}
+
 	count := 0
 	for _, tmpl := range riskutils.GetTemplates() {
 		matches := riskutils.GetMatches(tmpl.Spec)
 		count += len(matches)
-		assert.Nil(t, validateMatches(context.Background(), matches, ruleMatchInput), tmpl.Name)
+		assert.Nil(t, srv.validateMatches(context.Background(), matches, ruleMatchInput), tmpl.Name)
 	}
 	assert.NotZero(t, count)
 }
@@ -97,11 +107,12 @@ func TestCheckRuleMatch(t *testing.T) {
 		assert.Contains(t, err.Error(), msg, exp)
 	}
 
-	assert.Nil(t, validateMatches(context.Background(), nil, ruleMatchInput))
-	assert.True(t, grpcerr.IsInvalidArg(validateMatches(context.Background(), []string{
+	srv := &Server{celEngine: newTstCELEngine(t)}
+	assert.Nil(t, srv.validateMatches(context.Background(), nil, ruleMatchInput))
+	assert.True(t, grpcerr.IsInvalidArg(srv.validateMatches(context.Background(), []string{
 		`true`, `ctx.accessLog.unknown == "a"`,
 	}, ruleMatchInput)))
-	assert.True(t, grpcerr.IsInvalidArg(validateMatches(context.Background(), []string{`ctx.(`}, ruleMatchInput)))
+	assert.True(t, grpcerr.IsInvalidArg(srv.validateMatches(context.Background(), []string{`ctx.(`}, ruleMatchInput)))
 }
 
 func TestCheckPolicyMatch(t *testing.T) {

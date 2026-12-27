@@ -64,7 +64,8 @@ func TestCollectorExporterValidation(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	secretName := tstSecretName()
 	_, err = srv.CreateSecret(t.Context(), tstSecret(secretName, tstSecretValue("credential")))
 	require.Nil(t, err)
@@ -674,9 +675,12 @@ func newEnterpriseAPI(t *testing.T) (enterprisev1.MainServiceClient, *tests.T) {
 		tst.Destroy()
 	})
 
+	mainSrv, err := NewServer(t.Context(), tst.C.OcteliumC)
+	require.Nil(t, err)
+
 	lis := bufconn.Listen(1024 * 1024)
 	srv := grpc.NewServer()
-	enterprisev1.RegisterMainServiceServer(srv, NewServer(tst.C.OcteliumC))
+	enterprisev1.RegisterMainServiceServer(srv, mainSrv)
 	go srv.Serve(lis)
 
 	conn, err := grpc.NewClient("passthrough:///enterprise-api",
@@ -799,7 +803,9 @@ func TestCollectorExporterAPIValidation(t *testing.T) {
 		_, err := client.DeleteCollectorExporter(ctx, opts)
 		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
 	}
-	_, err := NewServer(nil).DeleteCollectorExporter(ctx, nil)
+	srv, err := NewServer(ctx, nil)
+	assert.Nil(t, err)
+	_, err = srv.DeleteCollectorExporter(ctx, nil)
 	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
 	_, err = client.UpdateCollectorExporter(ctx, &enterprisev1.CollectorExporter{})
 	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
@@ -878,7 +884,8 @@ func TestCollectorExporterAuth(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	secretName := tstSecretName()
 	_, err = srv.CreateSecret(t.Context(), tstSecret(secretName, tstSecretValue("credential")))
 	require.Nil(t, err)

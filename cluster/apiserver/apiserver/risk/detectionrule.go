@@ -46,7 +46,7 @@ func (s *Server) CreateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	if err := validateMatches(ctx, riskutils.GetMatches(req.Spec), ruleMatchInput); err != nil {
+	if err := s.validateMatches(ctx, riskutils.GetMatches(req.Spec), ruleMatchInput); err != nil {
 		return nil, err
 	}
 
@@ -160,7 +160,7 @@ func (s *Server) UpdateDetectionRule(ctx context.Context, req *riskv1.DetectionR
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	if err := validateMatches(ctx, riskutils.GetMatches(req.Spec), ruleMatchInput); err != nil {
+	if err := s.validateMatches(ctx, riskutils.GetMatches(req.Spec), ruleMatchInput); err != nil {
 		return nil, err
 	}
 
@@ -227,7 +227,7 @@ func (s *Server) PreviewDetectionRule(ctx context.Context, req *riskv1.PreviewDe
 		return nil, grpcutils.InvalidArgWithErr(err)
 	}
 
-	if err := validateMatches(ctx, riskutils.GetMatches(req.Spec), ruleMatchInput); err != nil {
+	if err := s.validateMatches(ctx, riskutils.GetMatches(req.Spec), ruleMatchInput); err != nil {
 		return nil, err
 	}
 

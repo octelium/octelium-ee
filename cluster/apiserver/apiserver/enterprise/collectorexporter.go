@@ -25,7 +25,6 @@ import (
 	apisrvcommon "github.com/octelium/octelium/cluster/apiserver/apiserver/common"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
-	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -220,12 +219,7 @@ func (s *Server) validateCollectorExporterLogCondition(
 		return grpcutils.InvalidArg("logCondition is not supported by PrometheusRemoteWrite since it does not export logs")
 	}
 
-	celEngine, err := celengine.New(ctx, &celengine.Opts{})
-	if err != nil {
-		return grpcutils.InternalWithErr(err)
-	}
-
-	if err := logcondition.Validate(ctx, celEngine, spec.LogCondition); err != nil {
+	if err := logcondition.Validate(ctx, s.celEngine, spec.LogCondition); err != nil {
 		return grpcutils.InvalidArg("Invalid logCondition: %s", err)
 	}
 

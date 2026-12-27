@@ -277,11 +277,17 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	srv := admin.NewServer(&admin.Opts{
+	srv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC: octeliumC,
 	})
+	if err != nil {
+		return err
+	}
 	usrSrv := user.NewServer(octeliumC)
-	eeSrv := enterprise.NewServer(octeliumC)
+	eeSrv, err := enterprise.NewServer(ctx, octeliumC)
+	if err != nil {
+		return err
+	}
 
 	visibilityRscSrv, err := visibility.NewServerResource(ctx, octeliumC)
 	if err != nil {
@@ -467,9 +473,12 @@ type Middleware struct {
 
 func newMiddleware(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Middleware, error) {
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC: octeliumC,
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	usr, err := adminSrv.CreateUser(ctx, &corev1.User{
 		Metadata: &metav1.Metadata{

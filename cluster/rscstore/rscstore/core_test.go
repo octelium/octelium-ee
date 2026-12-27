@@ -111,10 +111,11 @@ func TestCoreSession(t *testing.T) {
 		assert.Nil(t, err)
 	*/
 
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  srv.octeliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 
 	// uid := vutils.UUIDv4()
 	for range 100 {

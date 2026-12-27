@@ -64,16 +64,19 @@ func newTestEnv(t *testing.T) *testEnv {
 		tst.Destroy()
 	})
 
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
+		OcteliumC:  tst.C.OcteliumC,
+		IsEmbedded: true,
+	})
+	require.NoError(t, err)
+
 	ret := &testEnv{
 		ctx:       ctx,
 		octeliumC: tst.C.OcteliumC,
-		adminSrv: admin.NewServer(&admin.Opts{
-			OcteliumC:  tst.C.OcteliumC,
-			IsEmbedded: true,
-		}),
-		usrSrv:  user.NewServer(tst.C.OcteliumC),
-		mainSrv: access.NewServerMain(tst.C.OcteliumC),
-		users:   make(map[string]*tstuser.User),
+		adminSrv:  adminSrv,
+		usrSrv:    user.NewServer(tst.C.OcteliumC),
+		mainSrv:   access.NewServerMain(tst.C.OcteliumC),
+		users:     make(map[string]*tstuser.User),
 	}
 
 	srv, err := newServer(ctx, tst.C.OcteliumC, ret.getUserCtx)

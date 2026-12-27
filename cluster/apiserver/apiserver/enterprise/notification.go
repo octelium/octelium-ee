@@ -25,7 +25,6 @@ import (
 	apisrvcommon "github.com/octelium/octelium/cluster/apiserver/apiserver/common"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
-	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
@@ -392,7 +391,6 @@ func (s *Server) validateNotification(ctx context.Context, req *enterprisev1.Not
 
 type notificationFilterValidator struct {
 	s              *Server
-	celEngine      *celengine.CELEngine
 	skipRefs       bool
 	conditionNodes int
 	celExprs       int
@@ -544,15 +542,7 @@ func (v *notificationFilterValidator) validateCEL(ctx context.Context, arg strin
 		return grpcutils.InvalidArg("The filter has too many CEL expressions")
 	}
 
-	if v.celEngine == nil {
-		engine, err := celengine.New(ctx, &celengine.Opts{})
-		if err != nil {
-			return grpcutils.InternalWithErr(err)
-		}
-		v.celEngine = engine
-	}
-
-	if err := v.celEngine.AddPolicy(ctx, arg); err != nil {
+	if err := v.s.celEngine.AddPolicy(ctx, arg); err != nil {
 		return grpcutils.InvalidArgWithErr(err)
 	}
 
@@ -587,7 +577,7 @@ func validateNotificationDelivery(delivery *enterprisev1.Notification_Spec_Deliv
 	return nil
 }
 
-func validateNotificationPayload(ctx context.Context, payload *enterprisev1.Notification_Spec_Webhook_Payload) error {
+func (s *Server) validateNotificationPayload(ctx context.Context, payload *enterprisev1.Notification_Spec_Webhook_Payload) error {
 	switch payload.GetType().(type) {
 	case *enterprisev1.Notification_Spec_Webhook_Payload_Mode_:
 		if _, ok := enterprisev1.Notification_Spec_Webhook_Payload_Mode_name[int32(payload.GetMode())]; !ok {
@@ -603,16 +593,11 @@ func validateNotificationPayload(ctx context.Context, payload *enterprisev1.Noti
 			return grpcutils.InvalidArg("The payload CEL expression is too long")
 		}
 
-		engine, err := celengine.New(ctx, &celengine.Opts{})
-		if err != nil {
-			return grpcutils.InternalWithErr(err)
-		}
-
-		if err := engine.AddPolicyMapAny(ctx, exp); err != nil {
+		if err := s.celEngine.AddPolicyMapAny(ctx, exp); err != nil {
 			return grpcutils.InvalidArgWithErr(err)
 		}
 
-		if err := engine.AddPolicy(ctx, fmt.Sprintf("(\n%s\n) == {}", exp)); err != nil {
+		if err := s.celEngine.AddPolicy(ctx, fmt.Sprintf("(\n%s\n) == {}", exp)); err != nil {
 			return grpcutils.InvalidArg("The result of the payload CEL expression must be a map")
 		}
 	}
@@ -650,7 +635,7 @@ func (s *Server) validateNotificationWebhook(ctx context.Context,
 		}
 	}
 
-	if err := validateNotificationPayload(ctx, webhook.Payload); err != nil {
+	if err := s.validateNotificationPayload(ctx, webhook.Payload); err != nil {
 		return err
 	}
 

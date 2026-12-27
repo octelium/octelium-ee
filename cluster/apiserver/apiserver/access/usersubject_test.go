@@ -45,10 +45,11 @@ func TestUserSubjectUser(t *testing.T) {
 		tst.Destroy()
 	})
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  tst.C.OcteliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 	usrSrv := user.NewServer(tst.C.OcteliumC)
 
 	srv, err := NewServerUser(ctx, tst.C.OcteliumC)
@@ -163,10 +164,11 @@ func TestUserCreateRequestForSubject(t *testing.T) {
 		tst.Destroy()
 	})
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  tst.C.OcteliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 	usrSrv := user.NewServer(tst.C.OcteliumC)
 
 	srv, err := NewServerUser(ctx, tst.C.OcteliumC)

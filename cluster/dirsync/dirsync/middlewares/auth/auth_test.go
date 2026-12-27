@@ -40,7 +40,8 @@ func newSCIMAuthFixture(t *testing.T) (*middleware, *enterprisev1.DirectoryProvi
 	tst, err := otests.Initialize(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { tst.Destroy() })
-	api := enterprise.NewServer(tst.C.OcteliumC)
+	api, err := enterprise.NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	dp, err := api.CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
 		Spec:     &enterprisev1.DirectoryProvider_Spec{Type: &enterprisev1.DirectoryProvider_Spec_Scim{Scim: &enterprisev1.DirectoryProvider_Spec_SCIM{}}},

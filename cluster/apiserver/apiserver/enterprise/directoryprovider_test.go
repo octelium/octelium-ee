@@ -34,7 +34,8 @@ func TestDirectoryProvider(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		dp, err := srv.CreateDirectoryProvider(ctx, tstDirectoryProviderSCIM())
@@ -180,7 +181,8 @@ func TestDirectoryProviderTypes(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 	secretName := tstCreateDirectoryProviderSecret(ctx, t, srv)
 
 	{
@@ -237,7 +239,8 @@ func TestValidateDirectoryProvider(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 	secretName := tstCreateDirectoryProviderSecret(ctx, t, srv)
 
 	{
@@ -444,7 +447,8 @@ func TestGenerateDirectoryProviderCredential(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		_, err := srv.GenerateDirectoryProviderCredential(ctx, nil)
@@ -498,7 +502,8 @@ func TestSynchronizeDirectoryProvider(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 	secretName := tstCreateDirectoryProviderSecret(ctx, t, srv)
 
 	{
@@ -558,7 +563,8 @@ func TestListDirectoryProviderUsersAndGroups(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 	dp1, err := srv.CreateDirectoryProvider(ctx, tstDirectoryProviderSCIM())
 	assert.Nil(t, err, "%+v", err)
 	dp2, err := srv.CreateDirectoryProvider(ctx, tstDirectoryProviderSCIM())

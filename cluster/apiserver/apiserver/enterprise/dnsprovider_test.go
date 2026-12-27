@@ -29,7 +29,8 @@ func TestDNSProvider(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	sec := tstCreateDNSProviderSecret(ctx, t, srv)
 	item := tstCreateDNSProvider(ctx, t, srv, tstDNSProviderCloudflareSpec(sec.Metadata.Name))
@@ -137,7 +138,8 @@ func TestValidateDNSProvider(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	sec := tstCreateDNSProviderSecret(ctx, t, srv)
 	secretName := providerSecretName(sec)
@@ -508,7 +510,8 @@ func TestValidateDNSProviderHelpers(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	sec := tstCreateDNSProviderSecret(ctx, t, srv)
 

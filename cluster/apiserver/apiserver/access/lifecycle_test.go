@@ -55,13 +55,16 @@ func newLifecycleTest(t *testing.T) *lifecycleTest {
 	userSrv, err := NewServerUser(ctx, tst.C.OcteliumC)
 	require.NoError(t, err)
 
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
+		OcteliumC:  tst.C.OcteliumC,
+		IsEmbedded: true,
+	})
+	require.NoError(t, err)
+
 	return &lifecycleTest{
-		ctx:       ctx,
-		octeliumC: tst.C.OcteliumC,
-		adminSrv: admin.NewServer(&admin.Opts{
-			OcteliumC:  tst.C.OcteliumC,
-			IsEmbedded: true,
-		}),
+		ctx:         ctx,
+		octeliumC:   tst.C.OcteliumC,
+		adminSrv:    adminSrv,
 		usrSrv:      user.NewServer(tst.C.OcteliumC),
 		mainSrv:     NewServerMain(tst.C.OcteliumC),
 		userSrv:     userSrv,

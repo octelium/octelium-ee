@@ -144,6 +144,7 @@ func TestResponsePolicy(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	policy, err := srv.CreateResponsePolicy(ctx, &riskv1.ResponsePolicy{
@@ -203,6 +204,7 @@ func TestResponseAction(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	usr, err := tst.C.OcteliumC.CoreC().CreateUser(ctx, &corev1.User{
@@ -361,6 +363,7 @@ func TestRiskClusterConfig(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	cc, err := srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
@@ -417,6 +420,7 @@ func TestResponsePolicyRefs(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	rule, err := srv.CreateDetectionRule(ctx, &riskv1.DetectionRule{
@@ -523,6 +527,7 @@ func TestResponseActionApprovalDeadline(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	create := func(approvalExpiresAt *timestamppb.Timestamp) *riskv1.ResponseAction {
@@ -590,6 +595,7 @@ func TestUpdateResourceVersion(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	cc, err := srv.GetClusterConfig(ctx, &riskv1.GetClusterConfigRequest{})
@@ -644,6 +650,7 @@ func TestResponseActionDecisionChecks(t *testing.T) {
 	}
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 		c:         c,
 	}
 	actorCtx := newActorCtx(t, tst)
@@ -809,6 +816,7 @@ func TestCreateResponseActionDetection(t *testing.T) {
 	}
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 		c: &fakeDetectionItemsC{
 			items: []*riskv1.Detection{
 				{

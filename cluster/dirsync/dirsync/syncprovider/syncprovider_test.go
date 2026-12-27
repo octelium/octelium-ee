@@ -59,7 +59,8 @@ func TestSync(t *testing.T) {
 	})
 	fakeC := tst.C
 
-	apiSrv := enterprise.NewServer(fakeC.OcteliumC)
+	apiSrv, err := enterprise.NewServer(ctx, fakeC.OcteliumC)
+	assert.Nil(t, err)
 
 	dp, err := apiSrv.CreateDirectoryProvider(ctx, &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{
@@ -78,7 +79,8 @@ func TestSync(t *testing.T) {
 	})
 	assert.Nil(t, err)
 
-	reconciler := NewReconciler(fakeC.OcteliumC, dp)
+	reconciler, err := NewReconciler(ctx, fakeC.OcteliumC, dp)
+	assert.Nil(t, err)
 
 	uid1 := "87453e5a-1f78-4e3e-9932-345cee971fe8"
 	uid2 := "1b2c3d4e-5f60-4a1b-8c2d-3e4f5a6b7c8d"
@@ -242,7 +244,9 @@ func newDirectorySyncTestReconciler(t *testing.T, fail func(string, any) error) 
 	tst, err := otests.Initialize(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { tst.Destroy() })
-	dp, err := enterprise.NewServer(tst.C.OcteliumC).CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
+	apiSrv, err := enterprise.NewServer(t.Context(), tst.C.OcteliumC)
+	require.NoError(t, err)
+	dp, err := apiSrv.CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
 		Spec: &enterprisev1.DirectoryProvider_Spec{
 			Type: &enterprisev1.DirectoryProvider_Spec_Scim{Scim: &enterprisev1.DirectoryProvider_Spec_SCIM{}},
@@ -262,7 +266,9 @@ func newDirectorySyncTestReconciler(t *testing.T, fail func(string, any) error) 
 	conn, err := grpc.NewClient(fmt.Sprintf("localhost:%s", os.Getenv("OCTELIUM_TEST_RSCSERVER_PORT")), opts...)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
-	return NewReconciler(&directorySyncTestClient{ClientInterface: tst.C.OcteliumC, conn: conn}, dp)
+	ret, err := NewReconciler(t.Context(), &directorySyncTestClient{ClientInterface: tst.C.OcteliumC, conn: conn}, dp)
+	require.NoError(t, err)
+	return ret
 }
 
 func TestSyncUpsertFailuresPreserveExistingResources(t *testing.T) {
@@ -455,7 +461,9 @@ func TestSyncPruningPreservesSharedResources(t *testing.T) {
 	require.NoError(t, err)
 	coreGrp, err := r.octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Name: r.genGroupName(grp)})
 	require.NoError(t, err)
-	otherDP, err := enterprise.NewServer(r.octeliumC).CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
+	apiSrv, err := enterprise.NewServer(t.Context(), r.octeliumC)
+	require.NoError(t, err)
+	otherDP, err := apiSrv.CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
 		Spec: &enterprisev1.DirectoryProvider_Spec{
 			Type: &enterprisev1.DirectoryProvider_Spec_Scim{Scim: &enterprisev1.DirectoryProvider_Spec_SCIM{}},
@@ -494,7 +502,9 @@ func TestSyncPruningPreservesSharedResources(t *testing.T) {
 	_, err = r.octeliumC.EnterpriseC().GetDirectoryProviderGroup(t.Context(), &rmetav1.GetOptions{Name: r.genGroupName(grp)})
 	assert.True(t, grpcerr.IsNotFound(err), "%+v", err)
 
-	require.NoError(t, NewReconciler(r.octeliumC, otherDP).Sync(t.Context(), &testSource{}))
+	other, err := NewReconciler(t.Context(), r.octeliumC, otherDP)
+	require.NoError(t, err)
+	require.NoError(t, other.Sync(t.Context(), &testSource{}))
 	_, err = r.octeliumC.CoreC().GetUser(t.Context(), &rmetav1.GetOptions{Uid: coreUsr.Metadata.Uid})
 	assert.True(t, grpcerr.IsNotFound(err), "%+v", err)
 	_, err = r.octeliumC.CoreC().GetGroup(t.Context(), &rmetav1.GetOptions{Uid: coreGrp.Metadata.Uid})
@@ -638,14 +648,17 @@ func TestDirectoryDeletionUnlockFailure(t *testing.T) {
 
 func TestSyncConcurrentPruningOfSharedUser(t *testing.T) {
 	r := newDirectorySyncTestReconciler(t, nil)
-	otherDP, err := enterprise.NewServer(r.octeliumC).CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
+	apiSrv, err := enterprise.NewServer(t.Context(), r.octeliumC)
+	require.NoError(t, err)
+	otherDP, err := apiSrv.CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
 		Spec: &enterprisev1.DirectoryProvider_Spec{
 			Type: &enterprisev1.DirectoryProvider_Spec_Scim{Scim: &enterprisev1.DirectoryProvider_Spec_SCIM{}},
 		},
 	})
 	require.NoError(t, err)
-	other := NewReconciler(r.octeliumC, otherDP)
+	other, err := NewReconciler(t.Context(), r.octeliumC, otherDP)
+	require.NoError(t, err)
 	for i := range 5 {
 		usr := &User{ExternalID: fmt.Sprintf("user-%d", i), Email: fmt.Sprintf("user%d@example.com", i)}
 		src := &testSource{users: []*User{usr}}

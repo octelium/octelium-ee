@@ -234,7 +234,12 @@ func (r *responseLimitReadCloser) Read(buf []byte) (int, error) {
 func (p *Provider) Synchronize(ctx context.Context) error {
 	defer p.Close()
 
-	return syncprovider.NewReconciler(p.octeliumC, p.dp).Sync(ctx, p)
+	reconciler, err := syncprovider.NewReconciler(ctx, p.octeliumC, p.dp)
+	if err != nil {
+		return err
+	}
+
+	return reconciler.Sync(ctx, p)
 }
 
 func (p *Provider) Close() {

@@ -9,10 +9,12 @@
 package enterprise
 
 import (
+	"context"
 	"sync"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	pb "github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/cluster/common/celengine"
 )
 
 type Server struct {
@@ -21,10 +23,18 @@ type Server struct {
 
 	notificationMu sync.Mutex
 	notificationC  pb.MainServiceClient
+
+	celEngine *celengine.CELEngine
 }
 
-func NewServer(octeliumC octeliumc.ClientInterface) *Server {
+func NewServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Server, error) {
+	celEngine, err := celengine.New(ctx, &celengine.Opts{})
+	if err != nil {
+		return nil, err
+	}
+
 	return &Server{
 		octeliumC: octeliumC,
-	}
+		celEngine: celEngine,
+	}, nil
 }

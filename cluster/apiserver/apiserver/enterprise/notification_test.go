@@ -45,12 +45,14 @@ func TestNotification(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  tst.C.OcteliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 	usr, err := tstuser.NewUser(tst.C.OcteliumC, adminSrv, user.NewServer(tst.C.OcteliumC), nil)
 	require.Nil(t, err)
 
@@ -218,7 +220,8 @@ func TestNotificationValidation(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	sec := tstCreateDeviceManagerSecret(ctx, t, srv)
 
@@ -574,7 +577,8 @@ func TestNotificationHTTPURL(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	filter := &enterprisev1.Notification_Spec_Filter{
 		Type: &enterprisev1.Notification_Spec_Filter_MatchAny{MatchAny: true},
@@ -630,7 +634,8 @@ func TestNotificationLimit(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	spec := tstNotificationSpec("https://example.com", &enterprisev1.Notification_Spec_Filter{
 		Type: &enterprisev1.Notification_Spec_Filter_MatchAny{MatchAny: true},
@@ -711,7 +716,8 @@ func TestNotificationProxy(t *testing.T) {
 		conn.Close()
 	})
 
-	srv := NewServer(nil)
+	srv, err := NewServer(ctx, nil)
+	assert.Nil(t, err)
 	srv.notificationC = enterprisev1.NewMainServiceClient(conn)
 
 	resumeReq := &enterprisev1.ResumeNotificationRequest{
@@ -797,7 +803,8 @@ func TestNotificationServiceName(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	create := func(name, namespace string) (*enterprisev1.Notification, error) {
 		return srv.CreateNotification(ctx, &enterprisev1.Notification{
@@ -858,12 +865,14 @@ func TestNotificationDisableWithMissingRefs(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  tst.C.OcteliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 	usr, err := tstuser.NewUser(tst.C.OcteliumC, adminSrv, user.NewServer(tst.C.OcteliumC), nil)
 	require.Nil(t, err)
 
@@ -948,7 +957,8 @@ func TestNotificationFilterBudget(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	create := func(cond *corev1.Condition) error {
 		_, err := srv.CreateNotification(ctx, &enterprisev1.Notification{
@@ -999,7 +1009,8 @@ func TestNotificationWebhookHeaders(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	sec := tstCreateDeviceManagerSecret(ctx, t, srv)
 
@@ -1068,7 +1079,8 @@ func TestNotificationEndpointID(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	item, err := srv.CreateNotification(ctx, &enterprisev1.Notification{
 		Metadata: &metav1.Metadata{

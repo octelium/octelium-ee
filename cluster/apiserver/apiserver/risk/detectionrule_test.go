@@ -66,6 +66,7 @@ func TestDetectionRule(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	tmpl := riskutils.GetTemplates()[0]
@@ -227,6 +228,7 @@ func TestDetectionRuleBehavior(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 	}
 
 	spec := riskutils.GetTemplates()[0].Spec
@@ -289,7 +291,8 @@ func TestProxy(t *testing.T) {
 	ctx := context.Background()
 	c := &fakeMainC{}
 	srv := &Server{
-		c: c,
+		c:         c,
+		celEngine: newTstCELEngine(t),
 	}
 
 	list, err := srv.ListDetection(ctx, &riskv1.ListDetectionOptions{})

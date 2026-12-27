@@ -29,7 +29,8 @@ func TestCertificateIssuer(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		item := tstCreateCertificateIssuer(ctx, t, srv, tstCertificateIssuerACMESpec(
@@ -119,7 +120,8 @@ func TestValidateCertificateIssuer(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		err := srv.validateCertificateIssuer(ctx, &enterprisev1.CertificateIssuer{

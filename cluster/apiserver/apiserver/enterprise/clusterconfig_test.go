@@ -29,7 +29,8 @@ func TestClusterConfig(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	exporter := tstCreateClusterConfigCollectorExporter(ctx, t, srv)
 
@@ -124,7 +125,8 @@ func TestValidateClusterConfig(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	exporter := tstCreateClusterConfigCollectorExporter(ctx, t, srv)
 	cc, err := srv.GetClusterConfig(ctx, &enterprisev1.GetClusterConfigRequest{})
@@ -447,7 +449,8 @@ func TestUpdateClusterConfigInvalid(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	cc, err := srv.GetClusterConfig(ctx, &enterprisev1.GetClusterConfigRequest{})
 	assert.Nil(t, err, "%+v", err)

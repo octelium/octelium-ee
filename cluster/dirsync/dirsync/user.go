@@ -113,10 +113,14 @@ func (s *server) handleCreateUser(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  s.octeliumC,
 		IsEmbedded: true,
 	})
+	if err != nil {
+		s.setErrorInternal(w, err)
+		return
+	}
 
 	directoryOwned := false
 	if usr.Spec.Email != "" {
@@ -1034,10 +1038,13 @@ func (s *server) getUserFromDPUser(ctx context.Context, dpu *enterprisev1.Direct
 }
 
 func (s *server) updateUser(ctx context.Context, usr *corev1.User) (*corev1.User, error) {
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  s.octeliumC,
 		IsEmbedded: true,
 	})
+	if err != nil {
+		return nil, err
+	}
 
 	ret, err := coreSrv.UpdateUser(ctx, usr)
 	if err == nil || !grpcerr.IsInvalidArg(err) {

@@ -83,13 +83,16 @@ func newTestServer(t *testing.T) *testServer {
 		tst.Destroy()
 	})
 
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
+		IsEmbedded: true,
+		OcteliumC:  srv.octeliumC,
+	})
+	assert.Nil(t, err)
+
 	return &testServer{
-		ctx: ctx,
-		srv: srv,
-		coreSrv: admin.NewServer(&admin.Opts{
-			IsEmbedded: true,
-			OcteliumC:  srv.octeliumC,
-		}),
+		ctx:     ctx,
+		srv:     srv,
+		coreSrv: coreSrv,
 	}
 }
 
@@ -386,10 +389,11 @@ func TestServer(t *testing.T) {
 	})
 	assert.Nil(t, err)
 
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		IsEmbedded: true,
 		OcteliumC:  srv.octeliumC,
 	})
+	assert.Nil(t, err)
 
 	usr, err := coreSrv.CreateUser(ctx, tests.GenUser(nil))
 	assert.Nil(t, err)
@@ -1035,10 +1039,11 @@ func TestServerDataPoint(t *testing.T) {
 	})
 	assert.Nil(t, err)
 
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		IsEmbedded: true,
 		OcteliumC:  srv.octeliumC,
 	})
+	assert.Nil(t, err)
 
 	usr, err := coreSrv.CreateUser(ctx, tests.GenUser(nil))
 	assert.Nil(t, err)
@@ -1139,10 +1144,11 @@ func TestTop(t *testing.T) {
 	})
 	assert.Nil(t, err)
 
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		IsEmbedded: true,
 		OcteliumC:  srv.octeliumC,
 	})
+	assert.Nil(t, err)
 
 	var usrList []*corev1.User
 

@@ -33,7 +33,8 @@ func TestSecret(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		secretName := tstSecretName()
@@ -93,7 +94,8 @@ func TestSecretDataTypes(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		secretName := tstSecretName()
@@ -211,7 +213,8 @@ func TestValidateSecret(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		err := srv.validateSecret(ctx, tstSecret(tstSecretName(), tstSecretValue("topsecret")))
@@ -409,7 +412,8 @@ func TestSecretSystem(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		secretName := tstSecretName()
@@ -449,7 +453,8 @@ func TestSecretStatusIsServerOwned(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		secretName := tstSecretName()
@@ -490,7 +495,8 @@ func TestSecretErrors(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		_, err := srv.GetSecret(ctx, &metav1.GetOptions{})

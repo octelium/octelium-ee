@@ -42,7 +42,8 @@ func TestSecretStore(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	item := tstCreateSecretStore(ctx, t, srv, tstGenSecretStore(tstSecretStoreKubernetesSpec()))
 
@@ -164,7 +165,8 @@ func TestUpdateSecretStore(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	item := tstCreateSecretStore(ctx, t, srv, tstGenSecretStore(tstSecretStoreKubernetesSpec()))
 
@@ -225,7 +227,8 @@ func TestSynchronizeSecretStore(t *testing.T) {
 	t.Cleanup(func() {
 		tst.Destroy()
 	})
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	item := tstCreateSecretStore(ctx, t, srv, tstGenSecretStore(tstSecretStoreKubernetesSpec()))
 

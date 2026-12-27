@@ -308,10 +308,11 @@ func TestCertificate(t *testing.T) {
 
 	domain := cc.Status.Domain
 
-	coreSrv := admin.NewServer(&admin.Opts{
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  fakeC.OcteliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 
 	svc, err := coreSrv.CreateService(ctx, tests.GenService(""))
 	assert.Nil(t, err)

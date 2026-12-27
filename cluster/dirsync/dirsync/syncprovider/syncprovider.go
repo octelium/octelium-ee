@@ -70,15 +70,21 @@ type Reconciler struct {
 	dp        *enterprisev1.DirectoryProvider
 }
 
-func NewReconciler(octeliumC octeliumc.ClientInterface, dp *enterprisev1.DirectoryProvider) *Reconciler {
+func NewReconciler(ctx context.Context, octeliumC octeliumc.ClientInterface,
+	dp *enterprisev1.DirectoryProvider) (*Reconciler, error) {
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
+		OcteliumC:  octeliumC,
+		IsEmbedded: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	return &Reconciler{
 		octeliumC: octeliumC,
 		dp:        dp,
-		coreSrv: admin.NewServer(&admin.Opts{
-			OcteliumC:  octeliumC,
-			IsEmbedded: true,
-		}),
-	}
+		coreSrv:   coreSrv,
+	}, nil
 }
 
 func (r *Reconciler) genUserName(u *User) string {

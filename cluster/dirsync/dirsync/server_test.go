@@ -78,7 +78,8 @@ func TestServer(t *testing.T) {
 
 	time.Sleep(1 * time.Second)
 
-	apiSrv := enterprise.NewServer(srv.octeliumC)
+	apiSrv, err := enterprise.NewServer(ctx, srv.octeliumC)
+	assert.Nil(t, err)
 
 	dp, err := apiSrv.CreateDirectoryProvider(ctx, &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{
@@ -427,7 +428,8 @@ func newSCIMPatchTestServer(t *testing.T) (*server, http.Handler, *enterprisev1.
 	t.Cleanup(func() { tst.Destroy() })
 	srv, err := newServer(t.Context(), tst.C.OcteliumC)
 	require.NoError(t, err)
-	api := enterprise.NewServer(tst.C.OcteliumC)
+	api, err := enterprise.NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	dp, err := api.CreateDirectoryProvider(t.Context(), &enterprisev1.DirectoryProvider{
 		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
 		Spec: &enterprisev1.DirectoryProvider_Spec{
@@ -745,7 +747,8 @@ func TestSCIMConcurrentUserUpdates(t *testing.T) {
 
 func TestSCIMResourceNames(t *testing.T) {
 	srv, handler, dp := newSCIMPatchTestServer(t)
-	coreSrv := admin.NewServer(&admin.Opts{OcteliumC: srv.octeliumC, IsEmbedded: true})
+	coreSrv, err := admin.NewServer(t.Context(), &admin.Opts{OcteliumC: srv.octeliumC, IsEmbedded: true})
+	assert.Nil(t, err)
 
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))

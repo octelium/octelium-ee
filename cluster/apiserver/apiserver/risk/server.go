@@ -15,6 +15,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/cluster/common/celengine"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
 	"google.golang.org/grpc"
@@ -24,7 +25,8 @@ type Server struct {
 	octeliumC octeliumc.ClientInterface
 	riskv1.UnimplementedMainServiceServer
 
-	c riskv1.MainServiceClient
+	c         riskv1.MainServiceClient
+	celEngine *celengine.CELEngine
 }
 
 func NewServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Server, error) {
@@ -50,9 +52,15 @@ func NewServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Serve
 		return nil, err
 	}
 
+	celEngine, err := celengine.New(ctx, &celengine.Opts{})
+	if err != nil {
+		return nil, err
+	}
+
 	return &Server{
 		octeliumC: octeliumC,
 		c:         riskv1.NewMainServiceClient(grpcConn),
+		celEngine: celEngine,
 	}, nil
 }
 

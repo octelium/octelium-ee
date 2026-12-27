@@ -24,7 +24,6 @@ import (
 	apisrvcommon "github.com/octelium/octelium/cluster/apiserver/apiserver/common"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
-	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -512,19 +511,19 @@ func (s *Server) validateDeviceManagerCondition(ctx context.Context, c *corev1.C
 	case *corev1.Condition_None_:
 		return validateChildren(c.GetNone().GetOf(), "none")
 	case *corev1.Condition_Match:
-		return validateDeviceManagerCEL(ctx, c.GetMatch())
+		return s.validateDeviceManagerCEL(ctx, c.GetMatch())
 	case *corev1.Condition_Not:
-		return validateDeviceManagerCEL(ctx, c.GetNot())
+		return s.validateDeviceManagerCEL(ctx, c.GetNot())
 	case *corev1.Condition_MatchAny:
 		return nil
 	case *corev1.Condition_Opa:
-		return validateDeviceManagerOPA(ctx, c.GetOpa().GetInline())
+		return s.validateDeviceManagerOPA(ctx, c.GetOpa().GetInline())
 	default:
 		return grpcutils.InvalidArg("Invalid Condition type")
 	}
 }
 
-func validateDeviceManagerCEL(ctx context.Context, arg string) error {
+func (s *Server) validateDeviceManagerCEL(ctx context.Context, arg string) error {
 	if strings.TrimSpace(arg) == "" {
 		return grpcutils.InvalidArg("Empty CEL expression")
 	}
@@ -533,19 +532,14 @@ func validateDeviceManagerCEL(ctx context.Context, arg string) error {
 		return grpcutils.InvalidArg("CEL expression is too long")
 	}
 
-	engine, err := celengine.New(ctx, &celengine.Opts{})
-	if err != nil {
-		return grpcutils.InternalWithErr(err)
-	}
-
-	if err := engine.AddPolicy(ctx, arg); err != nil {
+	if err := s.celEngine.AddPolicy(ctx, arg); err != nil {
 		return grpcutils.InvalidArgWithErr(err)
 	}
 
 	return nil
 }
 
-func validateDeviceManagerOPA(ctx context.Context, arg string) error {
+func (s *Server) validateDeviceManagerOPA(ctx context.Context, arg string) error {
 	if strings.TrimSpace(arg) == "" {
 		return grpcutils.InvalidArg("Empty OPA script")
 	}
@@ -554,12 +548,7 @@ func validateDeviceManagerOPA(ctx context.Context, arg string) error {
 		return grpcutils.InvalidArg("OPA script is too large")
 	}
 
-	engine, err := celengine.New(ctx, &celengine.Opts{})
-	if err != nil {
-		return grpcutils.InternalWithErr(err)
-	}
-
-	if err := engine.AddPolicyOPA(ctx, arg); err != nil {
+	if err := s.celEngine.AddPolicyOPA(ctx, arg); err != nil {
 		return grpcutils.InvalidArgWithErr(err)
 	}
 

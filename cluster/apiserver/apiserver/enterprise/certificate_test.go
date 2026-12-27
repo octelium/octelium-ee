@@ -42,7 +42,8 @@ func TestCertificate(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		_, err := srv.CreateCertificate(ctx, &enterprisev1.Certificate{})
@@ -153,7 +154,8 @@ func TestValidateCertificate(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		err := srv.validateCertificate(ctx, tstCertificate(enterprisev1.Certificate_Spec_MANUAL))
@@ -200,7 +202,8 @@ func TestIssueCertificate(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 
 	{
 		_, err := srv.IssueCertificate(ctx, nil)
@@ -242,7 +245,8 @@ func TestSetCertificate(t *testing.T) {
 		tst.Destroy()
 	})
 
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(ctx, tst.C.OcteliumC)
+	assert.Nil(t, err)
 	crt, err := srv.CreateCertificate(ctx, tstCertificate(enterprisev1.Certificate_Spec_MANUAL))
 	assert.Nil(t, err, "%+v", err)
 
@@ -493,7 +497,8 @@ func TestIssueCertificateKeepsBoundedOrderedHistory(t *testing.T) {
 	tst, err := tests.Initialize(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { tst.Destroy() })
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	certificate, err := srv.CreateCertificate(t.Context(), tstCertificate(enterprisev1.Certificate_Spec_MANAGED))
 	require.NoError(t, err)
 	base := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
@@ -524,7 +529,8 @@ func TestSetCertificateRotationRejectsInvalidReplacementAtomically(t *testing.T)
 	tst, err := tests.Initialize(nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { tst.Destroy() })
-	srv := NewServer(tst.C.OcteliumC)
+	srv, err := NewServer(t.Context(), tst.C.OcteliumC)
+	assert.Nil(t, err)
 	certificate, err := srv.CreateCertificate(t.Context(), tstCertificate(enterprisev1.Certificate_Spec_MANUAL))
 	require.NoError(t, err)
 	firstCert, firstKey, _ := tstCertificatePEM(t, time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour))

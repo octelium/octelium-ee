@@ -385,10 +385,13 @@ func genResources(ctx context.Context, octeliumC octeliumc.ClientInterface) erro
 
 	zap.L().Debug("Starting generating resources")
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  octeliumC,
 		IsEmbedded: true,
 	})
+	if err != nil {
+		return err
+	}
 
 	displayNames := []string{
 		"",

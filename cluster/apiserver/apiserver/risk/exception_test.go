@@ -37,6 +37,7 @@ func TestDetectionRuleExceptions(t *testing.T) {
 
 	srv := &Server{
 		octeliumC: tst.C.OcteliumC,
+		celEngine: newTstCELEngine(t),
 		c:         &fakeMainC{},
 	}
 

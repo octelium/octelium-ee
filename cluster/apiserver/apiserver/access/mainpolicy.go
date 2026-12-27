@@ -19,7 +19,6 @@ import (
 	apisrvcommon "github.com/octelium/octelium/cluster/apiserver/apiserver/common"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/serr"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
-	"github.com/octelium/octelium/cluster/common/celengine"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -365,7 +364,7 @@ func (s *ServerMain) validatePolicyCondition(ctx context.Context,
 			return grpcutils.InvalidArg("CEL match expression cannot be empty")
 		}
 
-		if err := validatePolicyMatch(ctx, cond.GetMatch()); err != nil {
+		if err := s.validatePolicyMatch(ctx, cond.GetMatch()); err != nil {
 			return err
 		}
 
@@ -386,8 +385,8 @@ func (s *ServerMain) validatePolicyCondition(ctx context.Context,
 	return nil
 }
 
-func validatePolicyMatch(ctx context.Context, exp string) error {
-	engine, err := celengine.New(ctx, &celengine.Opts{})
+func (s *ServerMain) validatePolicyMatch(ctx context.Context, exp string) error {
+	engine, err := s.cel.get(ctx)
 	if err != nil {
 		return grpcutils.InternalWithErr(err)
 	}

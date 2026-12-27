@@ -36,10 +36,11 @@ func newReviewerTest(t *testing.T) (*ServerReviewer, *tstuser.User, *tstuser.Use
 		tst.Destroy()
 	})
 
-	adminSrv := admin.NewServer(&admin.Opts{
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
 		OcteliumC:  tst.C.OcteliumC,
 		IsEmbedded: true,
 	})
+	assert.Nil(t, err)
 	usrSrv := user.NewServer(tst.C.OcteliumC)
 
 	mainSrv := NewServerMain(tst.C.OcteliumC)

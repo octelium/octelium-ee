@@ -46,15 +46,18 @@ func newDecisionTest(t *testing.T) *decisionTest {
 		tst.Destroy()
 	})
 
+	adminSrv, err := admin.NewServer(ctx, &admin.Opts{
+		OcteliumC:  tst.C.OcteliumC,
+		IsEmbedded: true,
+	})
+	assert.Nil(t, err)
+
 	return &decisionTest{
 		ctx:       ctx,
 		srv:       NewServerReviewer(tst.C.OcteliumC),
 		octeliumC: tst.C.OcteliumC,
-		adminSrv: admin.NewServer(&admin.Opts{
-			OcteliumC:  tst.C.OcteliumC,
-			IsEmbedded: true,
-		}),
-		usrSrv: user.NewServer(tst.C.OcteliumC),
+		adminSrv:  adminSrv,
+		usrSrv:    user.NewServer(tst.C.OcteliumC),
 	}
 }
 

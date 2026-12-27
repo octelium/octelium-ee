@@ -54,12 +54,17 @@ type server struct {
 func newServer(ctx context.Context,
 	octeliumC octeliumc.ClientInterface) (*server, error) {
 
+	coreSrv, err := admin.NewServer(ctx, &admin.Opts{
+		OcteliumC:  octeliumC,
+		IsEmbedded: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	ret := &server{
 		octeliumC: octeliumC,
-		coreSrv: admin.NewServer(&admin.Opts{
-			OcteliumC:  octeliumC,
-			IsEmbedded: true,
-		}),
+		coreSrv:   coreSrv,
 		dpMap: struct {
 			sync.RWMutex
 			dpMap map[string]*enterprisev1.DirectoryProvider

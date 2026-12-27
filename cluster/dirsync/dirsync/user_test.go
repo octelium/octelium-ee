@@ -972,11 +972,12 @@ func TestSCIMUserEmailCase(t *testing.T) {
 	})
 
 	t.Run("LinkExisting", func(t *testing.T) {
-		existing, err := admin.NewServer(&admin.Opts{OcteliumC: srv.octeliumC, IsEmbedded: true}).
-			CreateUser(t.Context(), &corev1.User{
-				Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
-				Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Email: "existing@contoso.com"},
-			})
+		coreSrv, err := admin.NewServer(t.Context(), &admin.Opts{OcteliumC: srv.octeliumC, IsEmbedded: true})
+		require.NoError(t, err)
+		existing, err := coreSrv.CreateUser(t.Context(), &corev1.User{
+			Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8)},
+			Spec:     &corev1.User_Spec{Type: corev1.User_Spec_HUMAN, Email: "existing@contoso.com"},
+		})
 		require.NoError(t, err)
 
 		scimID := create(t, "link-user", "Existing@Contoso.com")
@@ -1045,7 +1046,8 @@ func TestSCIMUserKeepsAdminSettings(t *testing.T) {
 		ClientInterface: octeliumC,
 		coreC:           &groupTestCoreClient{ResourceServiceClient: refsC},
 	}
-	adminSrv := admin.NewServer(&admin.Opts{OcteliumC: octeliumC, IsEmbedded: true})
+	adminSrv, err := admin.NewServer(t.Context(), &admin.Opts{OcteliumC: octeliumC, IsEmbedded: true})
+	assert.Nil(t, err)
 
 	request := func(method, path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))

@@ -58,7 +58,10 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	srv := eesrv.NewServer(octeliumC)
+	srv, err := eesrv.NewServer(ctx, octeliumC)
+	if err != nil {
+		return err
+	}
 
 	zap.L().Debug("starting gRPC server....")
 
