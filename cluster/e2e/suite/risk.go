@@ -1,58 +1,22 @@
-//go:build e2e
-
-package tests
+package suite
 
 import (
 	"context"
-	"os"
-	"strings"
 	"testing"
 	"time"
 
 	eeharness "github.com/octelium/octelium-ee/cluster/e2e/harness"
-	eesuite "github.com/octelium/octelium-ee/cluster/e2e/suite"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/e2e/harness"
-	"github.com/octelium/octelium/cluster/e2e/suite"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/proto"
 )
-
-func TestE2ERisk(t *testing.T) {
-	switch strings.ToLower(strings.TrimSpace(os.Getenv(eesuite.EnvSuite))) {
-	case "", eesuite.SuiteEnterprise, eesuite.SuiteAll:
-	default:
-		t.Skipf("The enterprise suite is not selected by %s", eesuite.EnvSuite)
-	}
-	suite.Run(t, []suite.Phase{
-		{Name: "UserAndSessionPolicy", Run: testRiskUserAndSessionPolicy},
-		{Name: "TriageAndAudit", Run: testRiskTriageAndAudit},
-		{Name: "ConcurrentTriage", Run: testRiskConcurrentTriage},
-		{Name: "PublisherRecovery", Run: testRiskPublisherRecovery},
-		{Name: "UserReplacement", Run: testRiskUserReplacement},
-		{Name: "AccessSignals", Run: testRiskAccessSignals},
-		{Name: "GroupMembership", Run: testRiskGroupMembership},
-		{Name: "AuthenticationSequence", Run: testRiskAuthenticationSequence},
-		{Name: "RevokedCredential", Run: testRiskRevokedCredential},
-		{Name: "DecayAndConfirmation", Run: testRiskDecayAndConfirmation},
-		{Name: "AuditRule", Run: testRiskAuditRule},
-		{Name: "RestrictionLifecycle", Run: testRiskRestrictionLifecycle},
-		{Name: "RestrictionExpiry", Run: testRiskRestrictionExpiry},
-		{Name: "RevokeSessions", Run: testRiskRevokeSessions},
-		{Name: "AutomaticRevocation", Run: testRiskAutomaticRevocation},
-		{Name: "Reauthentication", Run: testRiskReauthentication},
-		{Name: "ProtectedIdentities", Run: testRiskProtectedIdentities},
-		{Name: "ResponsePolicies", Run: testRiskResponsePolicies},
-		{Name: "ResponseLimits", Run: testRiskResponseLimits},
-		{Name: "ResponseCancellation", Run: testRiskResponseCancellation},
-	})
-}
 
 type riskCluster struct {
 	*eeharness.H

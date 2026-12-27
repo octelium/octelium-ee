@@ -1,6 +1,4 @@
-//go:build e2e
-
-package tests
+package suite
 
 import (
 	"context"

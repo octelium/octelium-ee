@@ -134,6 +134,31 @@ func Phases() []suite.Phase {
 	}
 }
 
+func RiskPhases() []suite.Phase {
+	return []suite.Phase{
+		{Name: "RiskUserAndSessionPolicy", Run: testRiskUserAndSessionPolicy},
+		{Name: "RiskTriageAndAudit", Run: testRiskTriageAndAudit},
+		{Name: "RiskConcurrentTriage", Run: testRiskConcurrentTriage},
+		{Name: "RiskPublisherRecovery", Run: testRiskPublisherRecovery},
+		{Name: "RiskUserReplacement", Run: testRiskUserReplacement},
+		{Name: "RiskAccessSignals", Run: testRiskAccessSignals},
+		{Name: "RiskGroupMembership", Run: testRiskGroupMembership},
+		{Name: "RiskAuthenticationSequence", Run: testRiskAuthenticationSequence},
+		{Name: "RiskRevokedCredential", Run: testRiskRevokedCredential},
+		{Name: "RiskDecayAndConfirmation", Run: testRiskDecayAndConfirmation},
+		{Name: "RiskAuditRule", Run: testRiskAuditRule},
+		{Name: "RiskRestrictionLifecycle", Run: testRiskRestrictionLifecycle},
+		{Name: "RiskRestrictionExpiry", Run: testRiskRestrictionExpiry},
+		{Name: "RiskRevokeSessions", Run: testRiskRevokeSessions},
+		{Name: "RiskAutomaticRevocation", Run: testRiskAutomaticRevocation},
+		{Name: "RiskReauthentication", Run: testRiskReauthentication},
+		{Name: "RiskProtectedIdentities", Run: testRiskProtectedIdentities},
+		{Name: "RiskResponsePolicies", Run: testRiskResponsePolicies},
+		{Name: "RiskResponseLimits", Run: testRiskResponseLimits},
+		{Name: "RiskResponseCancellation", Run: testRiskResponseCancellation},
+	}
+}
+
 func SecretStorePhases() []suite.Phase {
 	return []suite.Phase{
 		{Name: "SecretStoreAzureKeyVault", Run: testSecretStoreAzureKeyVault},
@@ -214,6 +239,7 @@ const (
 	SuiteEnterprise   = "enterprise"
 	SuiteAll          = "all"
 	SuiteMultiRegion  = "multi-region"
+	SuiteRisk         = "risk"
 	SuiteSecretStores = "secret-stores"
 
 	SuiteClusterManager = "cluster-manager"
@@ -226,6 +252,8 @@ func All() []suite.Phase {
 	switch strings.ToLower(strings.TrimSpace(os.Getenv(EnvSuite))) {
 	case SuiteAll:
 		return withCore()
+	case SuiteRisk:
+		return Risk()
 	case SuiteSecretStores:
 		return SecretStores()
 	case SuiteMultiRegion:
@@ -248,6 +276,13 @@ func Enterprise() []suite.Phase {
 	ret = append(ret, suite.Only(suite.Phases(), "ComponentHealth")...)
 
 	return append(ret, TailPhases()...)
+}
+
+func Risk() []suite.Phase {
+	ret := suite.Only(suite.Phases(), "ClusterReady")
+	ret = append(ret, ReadyPhase())
+
+	return append(ret, RiskPhases()...)
 }
 
 func SecretStores() []suite.Phase {
