@@ -235,6 +235,28 @@ describe("Console runtime regressions", () => {
     });
   }
 
+  it("renders the ingress controller metrics", async () => {
+    await load("metrics");
+    await page.getByText("Ingress", { exact: true }).click();
+    await page.getByRole("region", { name: "Envoy snapshots" }).waitFor();
+    await visible("*", true);
+    await page.getByText("5 s", { exact: true }).waitFor();
+    await page.waitForFunction(
+      () => document.querySelectorAll("canvas").length === 8,
+    );
+    assert.deepEqual(
+      [...new Set(await page.evaluate(() => window.calls))].sort(),
+      [
+        "cert.unusable",
+        "snapshot.age",
+        "snapshot.duration",
+        "snapshot.total",
+        "xds.response.total",
+        "xds.stream.active",
+      ],
+    );
+  });
+
   it("keeps explicitly disabled metric queries disabled in view", async () => {
     await page.clock.install();
     await load("metric", { enabled: "false" });

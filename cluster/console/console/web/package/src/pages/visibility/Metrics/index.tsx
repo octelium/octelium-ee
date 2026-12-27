@@ -67,7 +67,13 @@ import {
 import * as React from "react";
 import { useSearchParams } from "react-router";
 
-type View = "overview" | "traffic" | "octovigil" | "rscserver" | "components";
+type View =
+  | "overview"
+  | "traffic"
+  | "octovigil"
+  | "rscserver"
+  | "ingress"
+  | "components";
 type Resolution = "auto" | "1m" | "5m" | "15m";
 type TrafficDetail = "decisions" | "streams" | "http" | "dns";
 type ResourceOperation =
@@ -83,6 +89,7 @@ const VIEWS: View[] = [
   "traffic",
   "octovigil",
   "rscserver",
+  "ingress",
   "components",
 ];
 const RESOLUTIONS: Resolution[] = ["auto", "1m", "5m", "15m"];
@@ -163,9 +170,14 @@ const duration = (value: Resolution, periodMinutes: number): Duration => {
 
 const aggregation = (operation: QueryOperation) => {
   if (operation.type.oneofKind === "gauge") {
-    return operation.type.gauge.function === GaugeOperation_Function.AVG
-      ? QueryMetricsRequest_SeriesAggregation.AVG
-      : QueryMetricsRequest_SeriesAggregation.SUM;
+    switch (operation.type.gauge.function) {
+      case GaugeOperation_Function.AVG:
+        return QueryMetricsRequest_SeriesAggregation.AVG;
+      case GaugeOperation_Function.MAX:
+        return QueryMetricsRequest_SeriesAggregation.MAX;
+      default:
+        return QueryMetricsRequest_SeriesAggregation.SUM;
+    }
   }
   return operation.type.oneofKind === "histogram"
     ? QueryMetricsRequest_SeriesAggregation.MERGE
@@ -192,6 +204,7 @@ const formatValue = (value: number | undefined, unit: string): string => {
     return value >= 1000
       ? `${(value / 1000).toFixed(1)} ms`
       : `${value.toFixed(value < 10 ? 1 : 0)} µs`;
+  if (unit === "seconds") return `${Math.round(value).toLocaleString()} s`;
   if (unit === "cores") return `${value.toFixed(2)} cores`;
   if (unit.endsWith("/s")) return `${value.toFixed(value < 10 ? 2 : 1)}/s`;
   return Math.round(value).toLocaleString();
@@ -399,6 +412,10 @@ const Metrics = () => {
   const rscserver = ComponentSelector.create({
     type: "rscserver",
   });
+  const ingress = ComponentSelector.create({
+    type: "ingress",
+    namespace: "octelium",
+  });
   const serviceFilters = showServiceFilter && serviceName
     ? [eqFilter("octelium.vigil.svc.name", serviceName)]
     : undefined;
@@ -586,6 +603,7 @@ const Metrics = () => {
             { value: "traffic", label: "Services" },
             { value: "octovigil", label: "Octovigil" },
             { value: "rscserver", label: "Resource Server" },
+            { value: "ingress", label: "Ingress" },
             { value: "components", label: "Components" },
           ]}
         />
@@ -1258,6 +1276,141 @@ const Metrics = () => {
               filters={resourceFilters}
               groupBy={["api", "version"]}
               limitSeries={12}
+              {...shared}
+            />
+          </div>
+        </>
+      )}
+
+      {view === "ingress" && (
+        <>
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+            <MetricStat
+              title="Active xDS streams"
+              metric="xds.stream.active"
+              operation={gaugeOp(GaugeOperation_Function.LAST)}
+              unit="streams"
+              icon={<Waypoints size={16} />}
+              lookbackSeconds={lookbackSeconds}
+              step={step}
+              component={ingress}
+              autoRefresh={refresh}
+            />
+            <MetricStat
+              title="Snapshot age"
+              metric="snapshot.age"
+              operation={gaugeOp(GaugeOperation_Function.MAX)}
+              unit="seconds"
+              icon={<Clock3 size={16} />}
+              lookbackSeconds={lookbackSeconds}
+              step={step}
+              component={ingress}
+              autoRefresh={refresh}
+            />
+            <MetricStat
+              title="Unusable certificates"
+              metric="cert.unusable"
+              operation={gaugeOp(GaugeOperation_Function.MAX)}
+              unit="certificates"
+              icon={<ShieldX size={16} />}
+              lookbackSeconds={lookbackSeconds}
+              step={step}
+              component={ingress}
+              autoRefresh={refresh}
+            />
+            <MetricStat
+              title="xDS rejections in range"
+              metric="xds.response.total"
+              operation={counterOp(CounterOperation_Function.INCREASE)}
+              unit="responses"
+              icon={<TriangleAlert size={16} />}
+              lookbackSeconds={lookbackSeconds}
+              step={step}
+              component={ingress}
+              filters={[eqBoolFilter("error", true)]}
+              autoRefresh={refresh}
+            />
+          </div>
+          <div className="grid gap-4 xl:grid-cols-2">
+            <MetricChart
+              title="Envoy snapshots"
+              unit="snapshots"
+              metric="snapshot.total"
+              operation={counterOp(CounterOperation_Function.INCREASE)}
+              component={ingress}
+              groupBy={["error"]}
+              limitSeries={3}
+              {...shared}
+            />
+            <MetricChart
+              title="Snapshot duration"
+              unit="ms"
+              metric="snapshot.duration"
+              operation={histogramOp(
+                HistogramOperation_Function.QUANTILE,
+                [0.5, 0.95, 0.99],
+              )}
+              component={ingress}
+              limitSeries={6}
+              {...shared}
+            />
+            <MetricChart
+              title="Snapshot age by replica"
+              unit="seconds"
+              metric="snapshot.age"
+              operation={gaugeOp(GaugeOperation_Function.MAX)}
+              component={ingress}
+              groupBy={["octelium.component.uid"]}
+              limitSeries={10}
+              {...shared}
+            />
+            <MetricChart
+              title="Unusable TLS certificates"
+              unit="certificates"
+              metric="cert.unusable"
+              operation={gaugeOp(GaugeOperation_Function.MAX)}
+              component={ingress}
+              {...shared}
+            />
+            <MetricChart
+              title="Active xDS streams by type"
+              unit="streams"
+              metric="xds.stream.active"
+              operation={gaugeOp(GaugeOperation_Function.LAST)}
+              component={ingress}
+              groupBy={["type"]}
+              limitSeries={8}
+              {...shared}
+            />
+            <MetricChart
+              title="Active xDS streams by replica"
+              unit="streams"
+              metric="xds.stream.active"
+              operation={gaugeOp(GaugeOperation_Function.LAST)}
+              component={ingress}
+              groupBy={["octelium.component.uid"]}
+              limitSeries={10}
+              {...shared}
+            />
+            <MetricChart
+              title="xDS responses by type"
+              unit="responses"
+              metric="xds.response.total"
+              operation={counterOp(CounterOperation_Function.INCREASE)}
+              component={ingress}
+              groupBy={["type"]}
+              limitSeries={8}
+              {...shared}
+            />
+            <MetricChart
+              title="Rejected xDS responses by type"
+              unit="responses"
+              metric="xds.response.total"
+              operation={counterOp(CounterOperation_Function.INCREASE)}
+              component={ingress}
+              filters={[eqBoolFilter("error", true)]}
+              groupBy={["type"]}
+              limitSeries={8}
               {...shared}
             />
           </div>

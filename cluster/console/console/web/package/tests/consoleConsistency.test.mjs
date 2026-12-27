@@ -198,6 +198,64 @@ describe("Console time-range consistency", () => {
     assert.equal(params().get("keep"), "value");
   });
 
+  it("scopes the ingress metrics view to the ingress controller", async () => {
+    await page.setViewportSize({ width: 1440, height: 3000 });
+    await load("metrics", { keep: "value" });
+    await choose("Ingress");
+    await page.waitForURL(
+      (url) => url.searchParams.get("metrics.view") === "ingress",
+    );
+    await page.reload();
+    await selected("Ingress");
+    assert.equal(params().get("keep"), "value");
+    await page.waitForFunction(
+      () =>
+        window.consistency.calls.filter((call) => call.name === "queryMetrics")
+          .length === 12,
+    );
+    await settled();
+    const calls = (await requests("queryMetrics")).map((call) => call.request);
+    assert.ok(
+      calls.every(
+        ({ component }) =>
+          component.type === "ingress" && component.namespace === "octelium",
+      ),
+    );
+    const { QueryMetricsRequest_SeriesAggregation: aggregation } =
+      await page.evaluate(async () => {
+        const { QueryMetricsRequest_SeriesAggregation } =
+          await import("/src/apis/visibilityv1/metrics/vmetricsv1.ts");
+        return { QueryMetricsRequest_SeriesAggregation };
+      });
+    assert.deepEqual(
+      calls
+        .map(({ metric, operation, seriesAggregation, groupBy, filters }) =>
+          [
+            metric.selector.name,
+            operation.type.oneofKind,
+            aggregation[seriesAggregation],
+            ...groupBy,
+            ...filters.map((f) => `${f.key}=${f.value.value.boolValue}`),
+          ].join(" "),
+        )
+        .sort(),
+      [
+        "cert.unusable gauge MAX",
+        "cert.unusable gauge MAX",
+        "snapshot.age gauge MAX",
+        "snapshot.age gauge MAX octelium.component.uid",
+        "snapshot.duration histogram MERGE",
+        "snapshot.total counter SUM error",
+        "xds.response.total counter SUM error=true",
+        "xds.response.total counter SUM type",
+        "xds.response.total counter SUM type error=true",
+        "xds.stream.active gauge SUM",
+        "xds.stream.active gauge SUM octelium.component.uid",
+        "xds.stream.active gauge SUM type",
+      ],
+    );
+  });
+
   for (const scenario of ["service", "namespace"]) {
     it(`shares and restores ${scenario} metrics without losing resource scope`, async () => {
       await load(scenario, { range: "720", keep: "value" });
