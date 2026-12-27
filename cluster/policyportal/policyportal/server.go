@@ -12,6 +12,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"runtime/debug"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
@@ -34,6 +35,8 @@ import (
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"go.uber.org/zap"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -102,15 +105,7 @@ func (s *Server) run(ctx context.Context) error {
 		return err
 	}
 
-	grpcSrv := grpc.NewServer(
-		cred,
-		grpc.ReadBufferSize(32*1024),
-		grpc.MaxConcurrentStreams(1024),
-		grpc.MaxRecvMsgSize(4<<20),
-		grpc.MaxSendMsgSize(16<<20),
-	)
-
-	enterprisev1.RegisterPolicyPortalServiceServer(grpcSrv, s)
+	grpcSrv := s.newGRPCServer(cred)
 
 	lis, err := net.Listen("tcp", ":8080")
 	if err != nil {
@@ -129,6 +124,36 @@ func (s *Server) run(ctx context.Context) error {
 	}()
 
 	return nil
+}
+
+func (s *Server) newGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
+	ret := grpc.NewServer(append([]grpc.ServerOption{
+		grpc.ReadBufferSize(32 * 1024),
+		grpc.MaxConcurrentStreams(1024),
+		grpc.MaxRecvMsgSize(4 << 20),
+		grpc.MaxSendMsgSize(16 << 20),
+		grpc.ChainUnaryInterceptor(unaryRecoverInterceptor),
+	}, opts...)...)
+
+	enterprisev1.RegisterPolicyPortalServiceServer(ret, s)
+
+	return ret
+}
+
+func unaryRecoverInterceptor(ctx context.Context, req any,
+	info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			zap.L().Error("Recovered from a panic in a gRPC handler",
+				zap.String("method", info.FullMethod),
+				zap.Any("panic", r),
+				zap.ByteString("stack", debug.Stack()))
+			resp = nil
+			err = status.Error(codes.Internal, "Internal error")
+		}
+	}()
+
+	return handler(ctx, req)
 }
 
 func (s *Server) startWatchers(ctx context.Context) error {
@@ -391,6 +416,12 @@ func validateAdditional(req *enterprisev1.IsAuthorizedRequest) error {
 
 	if len(req.Additional.InlinePolicies) > maxAdditionalInlinePolicies {
 		return grpcutils.InvalidArg("Too many additional inline policies")
+	}
+
+	for _, pol := range req.Additional.InlinePolicies {
+		if pol == nil || pol.Spec == nil {
+			return grpcutils.InvalidArg("Invalid inline Policy")
+		}
 	}
 
 	return nil

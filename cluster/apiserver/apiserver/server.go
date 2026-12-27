@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/support"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/visibility"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/riskv1"
@@ -66,7 +67,7 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
-	s := grpc.NewServer(
+	s := newGRPCServer(
 		grpc.ChainStreamInterceptor(mdlwr.StreamServerInterceptor()),
 		grpc.ChainUnaryInterceptor(mdlwr.UnaryServerInterceptor()),
 	)
@@ -194,4 +195,25 @@ func Run(ctx context.Context) error {
 	s.Stop()
 
 	return nil
+}
+
+func newGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
+	return grpc.NewServer(append([]grpc.ServerOption{
+		grpc.ChainUnaryInterceptor(unaryRecoverInterceptor),
+		grpc.ChainStreamInterceptor(streamRecoverInterceptor),
+	}, opts...)...)
+}
+
+func unaryRecoverInterceptor(ctx context.Context, req any,
+	info *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (resp any, err error) {
+	defer ovutils.RecoverErr(&err, zap.String("method", info.FullMethod))
+
+	return handler(ctx, req)
+}
+
+func streamRecoverInterceptor(srv any, stream grpc.ServerStream,
+	info *grpc.StreamServerInfo, handler grpc.StreamHandler) (err error) {
+	defer ovutils.RecoverErr(&err, zap.String("method", info.FullMethod))
+
+	return handler(srv, stream)
 }

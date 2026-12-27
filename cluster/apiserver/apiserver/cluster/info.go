@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-resty/resty/v2"
 	"github.com/hashicorp/go-version"
+	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
@@ -453,14 +454,7 @@ func (c *versionCache) refreshAll(ctx context.Context) bool {
 }
 
 func (c *versionCache) refresh(ctx context.Context, repo string) {
-	latest, err := c.fetch(ctx, repo)
-	if err == nil {
-		latest = sanitizeVersion(latest)
-		if latest == "" {
-			err = errors.Errorf("The resolved version is not usable")
-		}
-	}
-
+	latest, err := c.doFetch(ctx, repo)
 	if err != nil {
 		c.recordFailure(repo, err)
 		return
@@ -475,6 +469,22 @@ func (c *versionCache) refresh(ctx context.Context, repo string) {
 		lastAttemptAt: now,
 	}
 	c.mu.Unlock()
+}
+
+func (c *versionCache) doFetch(ctx context.Context, repo string) (ret string, err error) {
+	defer ovutils.RecoverErr(&err, zap.String("repo", repo))
+
+	ret, err = c.fetch(ctx, repo)
+	if err != nil {
+		return "", err
+	}
+
+	ret = sanitizeVersion(ret)
+	if ret == "" {
+		return "", errors.Errorf("The resolved version is not usable")
+	}
+
+	return ret, nil
 }
 
 func (c *versionCache) recordFailure(repo string, cause error) {

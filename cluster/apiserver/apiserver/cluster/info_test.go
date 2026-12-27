@@ -431,6 +431,35 @@ func TestVersionCachePolling(t *testing.T) {
 	}, time.Second, time.Millisecond)
 }
 
+func TestVersionCachePanic(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	var isPanicking atomic.Bool
+	isPanicking.Store(true)
+	c := newVersionCacheWithFetch(func(ctx context.Context, repo string) (string, error) {
+		if repo == repoCore && isPanicking.Load() {
+			panic("failed")
+		}
+		return "1.2.3", nil
+	})
+
+	got := c.getAll(ctx)
+	assert.Empty(t, got[repoCore])
+	assert.Equal(t, "1.2.3", got[repoPackageEnterprise])
+	assert.Equal(t, "1.2.3", got[repoPackageCordium])
+
+	c.mu.RLock()
+	assert.True(t, c.running)
+	assert.Equal(t, uint32(1), c.entries[repoCore].failures)
+	c.mu.RUnlock()
+	assert.Less(t, c.nextInterval(), versionPollInterval)
+
+	isPanicking.Store(false)
+	c.refresh(ctx, repoCore)
+	assert.Equal(t, "1.2.3", c.getAll(ctx)[repoCore])
+}
+
 func TestVersionCacheCancellation(t *testing.T) {
 	t.Run("BeforeRefresh", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())

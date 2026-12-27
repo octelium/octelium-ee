@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/pkg/errors"
 	"golang.org/x/sync/singleflight"
 )
@@ -112,7 +113,9 @@ func (c *portalClient) getToken(ctx context.Context, cred *credential) (*accessT
 		return cur, nil
 	}
 
-	ch := c.group.DoChan(key, func() (any, error) {
+	ch := c.group.DoChan(key, func() (ret any, err error) {
+		defer ovutils.RecoverErr(&err)
+
 		c.mu.Lock()
 		cur := c.token
 		c.mu.Unlock()

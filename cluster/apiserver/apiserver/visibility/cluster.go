@@ -29,6 +29,7 @@ import (
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/utils/ldflags"
+	"go.uber.org/zap"
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -106,6 +107,13 @@ func NewServerCluster(ctx context.Context, octeliumC octeliumc.ClientInterface) 
 type summaryTask struct {
 	kind pb.GetClusterSummaryRequest_Kind
 	fn   func(context.Context, *vmetav1.CommonSummaryOptions, *pb.GetClusterSummaryResponse) error
+}
+
+func (t *summaryTask) run(ctx context.Context,
+	common *vmetav1.CommonSummaryOptions, ret *pb.GetClusterSummaryResponse) (err error) {
+	defer ovutils.RecoverErr(&err, zap.String("kind", t.kind.String()))
+
+	return t.fn(ctx, common, ret)
 }
 
 func (s *ServerCluster) getSummaryTasks() []*summaryTask {
@@ -514,7 +522,7 @@ func (s *ServerCluster) GetClusterSummary(ctx context.Context,
 
 			// Every task writes its own, distinct response field, so only the
 			// unavailables slice needs to be serialized.
-			err := task.fn(ctx, req.GetCommon(), ret)
+			err := task.run(ctx, req.GetCommon(), ret)
 			if err == nil {
 				return
 			}
@@ -610,10 +618,22 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 		})
 	}
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+	runSubsystem := func(sType pb.GetClusterHealthResponse_Subsystem_Type, fn func() error) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
 
+			if err := func() (err error) {
+				defer ovutils.RecoverErr(&err, zap.String("subsystem", sType.String()))
+
+				return fn()
+			}(); err != nil {
+				unknownSubsystem(sType, err)
+			}
+		}()
+	}
+
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_COMPONENTS, func() error {
 		res, err := s.componentLogC.ListComponentLogTopComponent(ctx,
 			&pb.ListComponentLogTopComponentRequest{
 				From:    fromPB,
@@ -622,8 +642,7 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 				Limit:   maxUnhealthyComponents,
 			})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_COMPONENTS, err)
-			return
+			return err
 		}
 
 		var critical, degraded uint64
@@ -671,19 +690,17 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     res.TotalCount,
 			Unhealthy: critical + degraded,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_AUTHORIZATION, func() error {
 		res, err := s.accessLogC.GetAccessLogSummary(ctx, &pb.GetAccessLogSummaryRequest{
 			From: fromPB,
 			To:   toPB,
 		})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_AUTHORIZATION, err)
-			return
+			return err
 		}
 
 		status := pb.GetClusterHealthResponse_OK
@@ -699,24 +716,21 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     res.TotalNumber,
 			Unhealthy: res.TotalDenied,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_CERTIFICATES, func() error {
 		certificates, err := s.enterpriseC.GetCertificateSummary(ctx,
 			&venterprisev1.GetCertificateSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_CERTIFICATES, err)
-			return
+			return err
 		}
 
 		issuers, err := s.enterpriseC.GetCertificateIssuerSummary(ctx,
 			&venterprisev1.GetCertificateIssuerSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_CERTIFICATES, err)
-			return
+			return err
 		}
 
 		critical := certificates.TotalExpired + certificates.TotalIssuanceFailed + issuers.TotalNotReady
@@ -731,17 +745,15 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     certificates.TotalNumber + issuers.TotalNumber,
 			Unhealthy: critical + degraded,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_DIRECTORY_PROVIDERS, func() error {
 		res, err := s.enterpriseC.GetDirectoryProviderSummary(ctx,
 			&venterprisev1.GetDirectoryProviderSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_DIRECTORY_PROVIDERS, err)
-			return
+			return err
 		}
 
 		addSubsystem(&pb.GetClusterHealthResponse_Subsystem{
@@ -752,17 +764,15 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     res.TotalNumber,
 			Unhealthy: res.TotalSynchronizationFailed,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_SECRET_STORES, func() error {
 		res, err := s.enterpriseC.GetSecretStoreSummary(ctx,
 			&venterprisev1.GetSecretStoreSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_SECRET_STORES, err)
-			return
+			return err
 		}
 
 		addSubsystem(&pb.GetClusterHealthResponse_Subsystem{
@@ -773,17 +783,15 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     res.TotalNumber,
 			Unhealthy: res.TotalSynchronizationFailed,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_DEVICE_MANAGERS, func() error {
 		res, err := s.enterpriseC.GetDeviceManagerSummary(ctx,
 			&venterprisev1.GetDeviceManagerSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_DEVICE_MANAGERS, err)
-			return
+			return err
 		}
 
 		addSubsystem(&pb.GetClusterHealthResponse_Subsystem{
@@ -794,29 +802,25 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     res.TotalNumber,
 			Unhealthy: res.TotalError + res.TotalDegraded,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_ENROLLMENT, func() error {
 		sessions, err := s.coreC.GetSessionSummary(ctx, &vcorev1.GetSessionSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_ENROLLMENT, err)
-			return
+			return err
 		}
 
 		devices, err := s.coreC.GetDeviceSummary(ctx, &vcorev1.GetDeviceSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_ENROLLMENT, err)
-			return
+			return err
 		}
 
 		authenticators, err := s.coreC.GetAuthenticatorSummary(ctx,
 			&vcorev1.GetAuthenticatorSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_ENROLLMENT, err)
-			return
+			return err
 		}
 
 		pending := sessions.TotalPending + devices.TotalPending + authenticators.TotalPending
@@ -829,16 +833,14 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     sessions.TotalNumber + devices.TotalNumber + authenticators.TotalNumber,
 			Unhealthy: pending,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_ACCESS_REQUESTS, func() error {
 		requests, err := s.accessC.GetRequestSummary(ctx, &vaccessv1.GetRequestSummaryRequest{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_ACCESS_REQUESTS, err)
-			return
+			return err
 		}
 
 		addSubsystem(&pb.GetClusterHealthResponse_Subsystem{
@@ -849,22 +851,19 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     requests.TotalNumber,
 			Unhealthy: requests.TotalPending,
 		})
-	}()
 
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
+		return nil
+	})
 
+	runSubsystem(pb.GetClusterHealthResponse_Subsystem_DATA_PLANE, func() error {
 		regions, err := s.octeliumC.CoreC().ListRegion(ctx, &rmetav1.ListOptions{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_DATA_PLANE, err)
-			return
+			return err
 		}
 
 		gateways, err := s.octeliumC.CoreC().ListGateway(ctx, &rmetav1.ListOptions{})
 		if err != nil {
-			unknownSubsystem(pb.GetClusterHealthResponse_Subsystem_DATA_PLANE, err)
-			return
+			return err
 		}
 
 		gatewaysByRegion := make(map[string]uint64)
@@ -903,7 +902,9 @@ func (s *ServerCluster) GetClusterHealth(ctx context.Context,
 			Total:     uint64(len(regions.Items)),
 			Unhealthy: withoutGateway,
 		})
-	}()
+
+		return nil
+	})
 
 	wg.Wait()
 

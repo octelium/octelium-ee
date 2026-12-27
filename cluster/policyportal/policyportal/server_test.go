@@ -289,6 +289,29 @@ func TestValidateAdditional(t *testing.T) {
 	})
 	assert.NotNil(t, err)
 	assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+
+	for _, pol := range []*corev1.InlinePolicy{nil, {}, {Name: "inline"}} {
+		err = validateAdditional(&enterprisev1.IsAuthorizedRequest{
+			Additional: &enterprisev1.IsAuthorizedRequest_Additional{
+				InlinePolicies: []*corev1.InlinePolicy{
+					policyPortalInlinePolicy("valid", corev1.Policy_Spec_Rule_ALLOW),
+					pol,
+				},
+			},
+		})
+		assert.NotNil(t, err)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+
+	assert.Nil(t, validateAdditional(&enterprisev1.IsAuthorizedRequest{
+		Additional: &enterprisev1.IsAuthorizedRequest_Additional{
+			InlinePolicies: []*corev1.InlinePolicy{
+				{
+					Spec: &corev1.Policy_Spec{},
+				},
+			},
+		},
+	}))
 }
 
 func TestIsAuthorizedValidatesRequiredSelectors(t *testing.T) {
@@ -498,8 +521,7 @@ func TestIsAuthorizedReturnsNotFoundForMissingSession(t *testing.T) {
 func newPolicyPortalRPCClient(t *testing.T, env *policyPortalTestEnv) enterprisev1.PolicyPortalServiceClient {
 	t.Helper()
 	listener := bufconn.Listen(1024 * 1024)
-	srv := grpc.NewServer()
-	enterprisev1.RegisterPolicyPortalServiceServer(srv, env.srv)
+	srv := env.srv.newGRPCServer()
 	go srv.Serve(listener)
 	conn, err := grpc.NewClient("passthrough:///policyportal", grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithContextDialer(func(context.Context, string) (net.Conn, error) { return listener.Dial() }))
@@ -681,4 +703,50 @@ func TestPolicyPortalAdditionalAuthorizationDoesNotPersist(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, proto.Equal(beforeSession, afterSession))
 	assert.True(t, proto.Equal(beforeNamespace, afterNamespace))
+}
+
+func TestPolicyPortalPanic(t *testing.T) {
+	env := newPolicyPortalTestEnv(t)
+	require.NotNil(t, env)
+	client := newPolicyPortalRPCClient(t, env)
+
+	allow := func() {
+		res, err := client.IsAuthorized(env.ctx, policyPortalSessionNamespaceRequest(env,
+			policyPortalInlinePolicy("allow", corev1.Policy_Spec_Rule_ALLOW)))
+		require.NoError(t, err)
+		assert.True(t, res.IsAuthorized)
+	}
+	allow()
+
+	{
+		res, err := client.IsAuthorized(env.ctx, policyPortalSessionNamespaceRequest(env,
+			policyPortalInlinePolicy("allow", corev1.Policy_Spec_Rule_ALLOW), &corev1.InlinePolicy{Name: "no-spec"}))
+		assert.Nil(t, res)
+		assert.Equal(t, codes.InvalidArgument, status.Code(err))
+		allow()
+	}
+
+	{
+		svc := proto.Clone(env.service).(*corev1.Service)
+		svc.Metadata = &metav1.Metadata{
+			Name: fmt.Sprintf("%s.default", utilrand.GetRandomStringCanonical(8)),
+		}
+		svc.Spec.Authorization = &corev1.Service_Spec_Authorization{
+			InlinePolicies: []*corev1.InlinePolicy{{Name: "no-spec"}},
+		}
+		svc, err := env.srv.octeliumC.CoreC().CreateService(env.ctx, svc)
+		require.NoError(t, err)
+
+		req := policyPortalSessionNamespaceRequest(env, policyPortalInlinePolicy("allow", corev1.Policy_Spec_Rule_ALLOW))
+		req.Upstream = &enterprisev1.IsAuthorizedRequest_ServiceRef{
+			ServiceRef: umetav1.GetObjectReference(svc),
+		}
+		for range 3 {
+			res, err := client.IsAuthorized(env.ctx, req)
+			assert.Nil(t, res)
+			assert.Equal(t, codes.Internal, status.Code(err))
+			assert.Equal(t, "Internal error", status.Convert(err).Message())
+			allow()
+		}
+	}
 }

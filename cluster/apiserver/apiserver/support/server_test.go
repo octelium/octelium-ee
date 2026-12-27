@@ -18,6 +18,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -751,6 +752,52 @@ func TestPortalClientTokenWait(t *testing.T) {
 	tkn := <-waited
 	assert.Equal(t, "tkn-1", tkn.value)
 	assert.Equal(t, 1, portal.exchanges)
+}
+
+type tstPanicTransport struct {
+	http.RoundTripper
+	isPanicking atomic.Bool
+	blockCh     chan struct{}
+}
+
+func (r *tstPanicTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if r.isPanicking.Load() {
+		<-r.blockCh
+		panic("failed")
+	}
+	return r.RoundTripper.RoundTrip(req)
+}
+
+func TestPortalClientTokenPanic(t *testing.T) {
+	portal := newTstPortal(t)
+	c := newPortalClient(portal.srv.URL)
+	transport := &tstPanicTransport{
+		RoundTripper: http.DefaultTransport,
+		blockCh:      make(chan struct{}),
+	}
+	transport.isPanicking.Store(true)
+	c.httpC.Transport = transport
+	cred := &credential{
+		license:         "jwt",
+		clusterDomain:   "cluster.acme.example",
+		installationKey: strings.Repeat("k", 43),
+	}
+
+	var wg sync.WaitGroup
+	for range 16 {
+		wg.Go(func() {
+			tkn, err := c.getToken(t.Context(), cred)
+			assert.Nil(t, tkn)
+			assert.Equal(t, codes.Internal, status.Code(toGRPCError(err)))
+		})
+	}
+	close(transport.blockCh)
+	wg.Wait()
+
+	transport.isPanicking.Store(false)
+	tkn, err := c.getToken(t.Context(), cred)
+	assert.Nil(t, err)
+	assert.Equal(t, "tkn-1", tkn.value)
 }
 
 func TestPortalClientInvalidateToken(t *testing.T) {

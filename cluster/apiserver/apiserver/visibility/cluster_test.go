@@ -275,23 +275,24 @@ func TestClusterHealth(t *testing.T) {
 	assert.Equal(t, pb.GetClusterHealthResponse_CRITICAL, res.Regions[1].Status)
 }
 
+var tstClusterHealthMethods = []string{
+	pb.ComponentLogService_ListComponentLogTopComponent_FullMethodName,
+	pb.AccessLogService_GetAccessLogSummary_FullMethodName,
+	venterprisev1.ResourceService_GetCertificateSummary_FullMethodName,
+	venterprisev1.ResourceService_GetCertificateIssuerSummary_FullMethodName,
+	venterprisev1.ResourceService_GetDirectoryProviderSummary_FullMethodName,
+	venterprisev1.ResourceService_GetSecretStoreSummary_FullMethodName,
+	venterprisev1.ResourceService_GetDeviceManagerSummary_FullMethodName,
+	vcorev1.ResourceService_GetSessionSummary_FullMethodName,
+	vcorev1.ResourceService_GetDeviceSummary_FullMethodName,
+	vcorev1.ResourceService_GetAuthenticatorSummary_FullMethodName,
+	vaccessv1.ResourceService_GetRequestSummary_FullMethodName,
+	rcorev1.ResourceService_ListRegion_FullMethodName,
+	rcorev1.ResourceService_ListGateway_FullMethodName,
+}
+
 func TestClusterHealthUnavailable(t *testing.T) {
-	methods := []string{
-		pb.ComponentLogService_ListComponentLogTopComponent_FullMethodName,
-		pb.AccessLogService_GetAccessLogSummary_FullMethodName,
-		venterprisev1.ResourceService_GetCertificateSummary_FullMethodName,
-		venterprisev1.ResourceService_GetCertificateIssuerSummary_FullMethodName,
-		venterprisev1.ResourceService_GetDirectoryProviderSummary_FullMethodName,
-		venterprisev1.ResourceService_GetSecretStoreSummary_FullMethodName,
-		venterprisev1.ResourceService_GetDeviceManagerSummary_FullMethodName,
-		vcorev1.ResourceService_GetSessionSummary_FullMethodName,
-		vcorev1.ResourceService_GetDeviceSummary_FullMethodName,
-		vcorev1.ResourceService_GetAuthenticatorSummary_FullMethodName,
-		vaccessv1.ResourceService_GetRequestSummary_FullMethodName,
-		rcorev1.ResourceService_ListRegion_FullMethodName,
-		rcorev1.ResourceService_ListGateway_FullMethodName,
-	}
-	for _, method := range methods {
+	for _, method := range tstClusterHealthMethods {
 		t.Run(method, func(t *testing.T) {
 			conn := &visibilityClientConn{invoke: func(ctx context.Context, got string, req, res any) error {
 				if got == method {
@@ -315,4 +316,65 @@ func TestClusterHealthUnavailable(t *testing.T) {
 			assert.Equal(t, clusterHealthDefaultWindow, res.To.AsTime().Sub(res.From.AsTime()))
 		})
 	}
+}
+
+func TestClusterSummaryPanic(t *testing.T) {
+	conn := &visibilityClientConn{invoke: func(ctx context.Context, method string, req, res any) error {
+		if method == vcorev1.ResourceService_GetUserSummary_FullMethodName {
+			proto.Merge(res.(proto.Message), &vcorev1.GetUserSummaryResponse{TotalNumber: 3})
+			return nil
+		}
+		panic("secret-value")
+	}}
+	res, err := newTestClusterServer(conn).GetClusterSummary(t.Context(), nil)
+	require.Nil(t, err)
+	assert.Equal(t, uint64(3), res.Core.User.TotalNumber)
+	require.Len(t, res.Unavailables, len(pb.GetClusterSummaryRequest_Kind_name)-2)
+	for _, item := range res.Unavailables {
+		assert.Contains(t, item.Message, "Internal error")
+		assert.NotContains(t, item.Message, "secret-value")
+	}
+}
+
+func TestClusterHealthPanic(t *testing.T) {
+	for _, method := range tstClusterHealthMethods {
+		t.Run(method, func(t *testing.T) {
+			conn := &visibilityClientConn{invoke: func(ctx context.Context, got string, req, res any) error {
+				if got == method {
+					panic("secret-value")
+				}
+				return nil
+			}}
+			res, err := newTestClusterServer(conn).GetClusterHealth(t.Context(), nil)
+			require.Nil(t, err)
+			assert.Equal(t, pb.GetClusterHealthResponse_UNKNOWN, res.Status)
+			assert.Len(t, res.Subsystems, 9)
+			unknown := 0
+			for _, item := range res.Subsystems {
+				if item.Status == pb.GetClusterHealthResponse_UNKNOWN {
+					unknown++
+					assert.Contains(t, item.Message, "Internal error")
+					assert.NotContains(t, item.Message, "secret-value")
+				}
+			}
+			assert.Equal(t, 1, unknown)
+		})
+	}
+
+	t.Run("InvalidRegion", func(t *testing.T) {
+		conn := &visibilityClientConn{invoke: func(ctx context.Context, method string, req, res any) error {
+			if method == rcorev1.ResourceService_ListRegion_FullMethodName {
+				proto.Merge(res.(proto.Message), &corev1.RegionList{Items: []*corev1.Region{{}}})
+			}
+			return nil
+		}}
+		res, err := newTestClusterServer(conn).GetClusterHealth(t.Context(), nil)
+		require.Nil(t, err)
+		require.Len(t, res.Subsystems, 9)
+		item := res.Subsystems[slices.IndexFunc(res.Subsystems, func(item *pb.GetClusterHealthResponse_Subsystem) bool {
+			return item.Type == pb.GetClusterHealthResponse_Subsystem_DATA_PLANE
+		})]
+		assert.Equal(t, pb.GetClusterHealthResponse_UNKNOWN, item.Status)
+		assert.Empty(t, res.Regions)
+	})
 }
