@@ -6,8 +6,8 @@ import { Checkbox, NumberInput } from "@mantine/core";
 import {
   Eye,
   FilePlus2,
+  Fingerprint,
   Gauge,
-  KeyRound,
   LogOut,
   ShieldBan,
   UserRound,
@@ -31,7 +31,7 @@ import {
   IssuesBox,
   RadioCards,
 } from "../edit";
-import { RestrictEdit } from "../ResponseAction/EffectEdit";
+import { EffectFields } from "../ResponseAction/EffectEdit";
 import { isConditionBound, newLeaf } from "./filter";
 import { FilterEdit } from "./FilterEdit";
 import {
@@ -43,11 +43,6 @@ import {
 
 const EntityKind = RiskP.EntityRisk_Kind;
 const Mode = RiskP.ResponsePolicy_Spec_Mode;
-
-const EXCLUSIVE: Partial<Record<EffectKind, EffectKind>> = {
-  revokeSessions: "requireReauthentication",
-  requireReauthentication: "revokeSessions",
-};
 
 const restrictEffect = (hours: number) =>
   RiskP.ResponseAction_Spec_Effect.create({
@@ -110,9 +105,9 @@ const PRESETS: Preset[] = [
   },
   {
     id: "confident",
-    label: "Re-authenticate on confident Detections",
-    description: "Ask again for credentials once approved",
-    icon: KeyRound,
+    label: "Step-up on confident Detections",
+    description: "Ask the User to verify themselves once approved",
+    icon: Fingerprint,
     build: () => ({
       mode: Mode.REQUIRE_APPROVAL,
       condition: newLeaf({
@@ -125,7 +120,7 @@ const PRESETS: Preset[] = [
         },
       }),
       target: EntityKind.USER,
-      effects: [newEffect("requireReauthentication")],
+      effects: [newEffect("requireStepUp")],
     }),
   },
   {
@@ -181,9 +176,7 @@ const EffectCard = (props: {
         description={meta.description}
         onChange={props.onToggle}
       />
-      {effect?.type.oneofKind === "restrictAccess" && (
-        <RestrictEdit restrict={effect.type.restrictAccess} onUpdate={props.onUpdate} />
-      )}
+      <EffectFields effect={effect} onUpdate={props.onUpdate} />
     </li>
   );
 };
@@ -239,10 +232,7 @@ const Edit = (props: {
     const exists = spec.effects.some((effect) => effect.type.oneofKind === kind);
     spec.effects = exists
       ? spec.effects.filter((effect) => effect.type.oneofKind !== kind)
-      : [
-          ...spec.effects.filter((effect) => effect.type.oneofKind !== EXCLUSIVE[kind]),
-          newEffect(kind),
-        ];
+      : [...spec.effects, newEffect(kind)];
     updateReq();
   };
 

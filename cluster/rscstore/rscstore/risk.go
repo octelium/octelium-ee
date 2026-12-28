@@ -99,8 +99,8 @@ func (s *Server) doSummaryRiskResponsePolicy(ctx context.Context, common *vmetav
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = 'SESSION') AS count_target_session`, colSpecTarget)),
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s) AS count_restrict_access`, getResponsePolicyEffectExpr("restrictAccess"))),
 			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s) AS count_revoke_sessions`, getResponsePolicyEffectExpr("revokeSessions"))),
-			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s) AS count_require_reauthentication`,
-				getResponsePolicyEffectExpr("requireReauthentication"))),
+			goqu.L(fmt.Sprintf(`COUNT(*) FILTER (WHERE %s) AS count_require_step_up`,
+				getResponsePolicyEffectExpr("requireStepUp"))),
 		)
 
 	sqln, sqlargs, err := ds.ToSQL()
@@ -111,7 +111,7 @@ func (s *Server) doSummaryRiskResponsePolicy(ctx context.Context, common *vmetav
 	if err := s.db.QueryRowContext(ctx, sqln, sqlargs...).Scan(&ret.TotalNumber, &ret.TotalDisabled,
 		&ret.TotalReportOnly, &ret.TotalRequireApproval, &ret.TotalAutomatic, &ret.TotalEnforced,
 		&ret.TotalTargetUser, &ret.TotalTargetSession,
-		&ret.TotalRestrictAccess, &ret.TotalRevokeSessions, &ret.TotalRequireReauthentication); err != nil {
+		&ret.TotalRestrictAccess, &ret.TotalRevokeSessions, &ret.TotalRequireStepUp); err != nil {
 		return nil, grpcutils.InternalWithErr(err)
 	}
 
@@ -167,8 +167,8 @@ func (s *Server) doSummaryRiskResponseAction(ctx context.Context, common *vmetav
 
 	appendColumn(&ret.TotalRestrictAccess, fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'restrictAccess'))`, colSpecEffectKeys))
 	appendColumn(&ret.TotalRevokeSessions, fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'revokeSessions'))`, colSpecEffectKeys))
-	appendColumn(&ret.TotalRequireReauthentication,
-		fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'requireReauthentication'))`, colSpecEffectKeys))
+	appendColumn(&ret.TotalRequireStepUp,
+		fmt.Sprintf(`COUNT(*) FILTER (WHERE list_contains(%s, 'requireStepUp'))`, colSpecEffectKeys))
 
 	appendColumn(&ret.TotalTargetUser, fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = 'User')`, colSpecEntityKind))
 	appendColumn(&ret.TotalTargetSession, fmt.Sprintf(`COUNT(*) FILTER (WHERE %s = 'Session')`, colSpecEntityKind))
@@ -299,8 +299,8 @@ func getEffectTypeKey(typ vriskv1.EffectType) (string, error) {
 		return "restrictAccess", nil
 	case vriskv1.EffectType_REVOKE_SESSIONS:
 		return "revokeSessions", nil
-	case vriskv1.EffectType_REQUIRE_REAUTHENTICATION:
-		return "requireReauthentication", nil
+	case vriskv1.EffectType_REQUIRE_STEP_UP:
+		return "requireStepUp", nil
 	default:
 		return "", grpcutils.InvalidArg("Invalid effectType")
 	}
@@ -376,10 +376,10 @@ func getResponseActionDataPointGroup(
 		return &accessDataPointGroup{
 			key: fmt.Sprintf(`CASE WHEN list_contains(%s, 'restrictAccess') THEN '%s'
 				WHEN list_contains(%s, 'revokeSessions') THEN '%s'
-				WHEN list_contains(%s, 'requireReauthentication') THEN '%s' ELSE '%s' END`,
+				WHEN list_contains(%s, 'requireStepUp') THEN '%s' ELSE '%s' END`,
 				colSpecEffectKeys, vriskv1.EffectType_RESTRICT_ACCESS.String(),
 				colSpecEffectKeys, vriskv1.EffectType_REVOKE_SESSIONS.String(),
-				colSpecEffectKeys, vriskv1.EffectType_REQUIRE_REAUTHENTICATION.String(),
+				colSpecEffectKeys, vriskv1.EffectType_REQUIRE_STEP_UP.String(),
 				vriskv1.EffectType_EFFECT_TYPE_UNSET.String()),
 			name: `''`,
 		}, nil

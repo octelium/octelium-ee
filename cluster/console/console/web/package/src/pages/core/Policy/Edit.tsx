@@ -10,6 +10,7 @@ import {
   cloneNode,
   compileNode,
   conditionIssues,
+  everyNode,
   isNodeComplete,
   nodeCEL,
   parseCondition,
@@ -25,8 +26,8 @@ import {
   newStepUp,
   ruleStepUp,
   stepUpIssues,
+  stepUpRequirement,
   stepUpSummary,
-  type StepUp,
 } from "@/components/StepUp/utils";
 import { twMerge } from "@/lib/utils";
 import { useFormIssues } from "@/utils/forms";
@@ -59,12 +60,17 @@ import {
   type RuleAIAction,
 } from "./edit/ai";
 import AskAIDialog from "./edit/AskAI";
+import { onlyPeople, withoutPeople, withPeople } from "./edit/people";
 import { RuleCard } from "./edit/RuleCard";
 
 const TryPolicy = React.lazy(() => import("./edit/Try"));
 
 type Group = "rules" | "enforcement";
-type Row = { key: string; node?: ConditionNode };
+type Row = {
+  key: string;
+  node?: ConditionNode;
+  addedPeople?: { insteadOf?: ConditionNode };
+};
 type Rows = Record<Group, Row[]>;
 
 const Effect = CoreP.Policy_Spec_Rule_Effect;
@@ -72,11 +78,6 @@ const EnforcementEffect = CoreP.Policy_Spec_EnforcementRule_Effect;
 
 const newKey = () =>
   globalThis.crypto?.randomUUID?.() ?? `rule-${Date.now()}-${Math.random()}`;
-
-const stepUpAction = (stepUp: StepUp) =>
-  CoreP.Policy_Spec_Rule_Action.create({
-    type: { oneofKind: "stepUp", stepUp },
-  });
 
 const rowsOf = (spec?: CoreP.Policy_Spec): Rows => ({
   rules: (spec?.rules ?? []).map((rule) => ({
@@ -106,7 +107,9 @@ const effectName = (kind: Group, value: number) =>
       ? "ALLOW"
       : value === Effect.DENY
         ? "DENY"
-        : ""
+        : value === Effect.REQUIRE
+          ? "REQUIRE"
+          : ""
     : value === EnforcementEffect.ENFORCE
       ? "ENFORCE"
       : value === EnforcementEffect.IGNORE
@@ -247,6 +250,9 @@ const listOf = (draft: Draft, group: Group) =>
 const indexOf = (draft: Draft, group: Group, key: string) =>
   draft.rows[group].findIndex((row) => row.key === key);
 
+const nodeOf = (draft: Draft, key: string) =>
+  draft.rows.rules.find((row) => row.key === key)?.node;
+
 const setNodeIn = (
   draft: Draft,
   group: Group,
@@ -255,10 +261,48 @@ const setNodeIn = (
 ) => {
   const index = indexOf(draft, group, key);
   if (index < 0) return;
-  draft.rows[group][index] = { key, node };
+  draft.rows[group][index] = { ...draft.rows[group][index], node };
   const item = listOf(draft, group)[index];
   if (!node) item.condition = undefined;
   else if (isNodeComplete(node)) item.condition = compileNode(node);
+};
+
+const setPeopleIn = (draft: Draft, key: string, people: boolean) => {
+  const row = draft.rows.rules.find((item) => item.key === key);
+  if (!row || onlyPeople(row.node) === people) return;
+  setNodeIn(
+    draft,
+    "rules",
+    key,
+    people
+      ? withPeople(row.node)
+      : (withoutPeople(row.node) ?? row.addedPeople?.insteadOf),
+  );
+  const index = indexOf(draft, "rules", key);
+  draft.rows.rules[index] = {
+    ...draft.rows.rules[index],
+    addedPeople: people
+      ? { insteadOf: row.node?.kind === "every" ? row.node : undefined }
+      : undefined,
+  };
+};
+
+const setRuleEffectIn = (
+  draft: Draft,
+  key: string,
+  rule: CoreP.Policy_Spec_Rule,
+  effect: keyof typeof Effect,
+) => {
+  rule.effect = Effect[effect];
+  if (rule.effect === Effect.REQUIRE) {
+    rule.requirement = stepUpRequirement(newStepUp());
+    setPeopleIn(draft, key, true);
+    return;
+  }
+  rule.requirement = undefined;
+  if (draft.rows.rules.find((row) => row.key === key)?.addedPeople) {
+    setPeopleIn(draft, key, false);
+  }
 };
 
 const ruleLabel = (rule: CoreP.Policy_Spec_Rule, index: number) =>
@@ -422,9 +466,12 @@ const Edit = (props: {
         specOf(draft).rules.push(
           CoreP.Policy_Spec_Rule.create({
             name: uniqueName(specOf(draft).rules, item.name),
-            effect: item.effect === "DENY" ? Effect.DENY : Effect.ALLOW,
+            effect: Effect[item.effect],
             priority: item.priority,
-            action: item.stepUp ? stepUpAction(newStepUp()) : undefined,
+            requirement:
+              item.effect === "REQUIRE"
+                ? stepUpRequirement(newStepUp())
+                : undefined,
             condition:
               item.node && isNodeComplete(item.node)
                 ? compileNode(item.node)
@@ -453,7 +500,7 @@ const Edit = (props: {
     change((draft) => {
       const index = indexOf(draft, group, key);
       if (index < 0) return;
-      const node = draft.rows[group][index].node;
+      const { node, addedPeople } = draft.rows[group][index];
       if (group === "rules") {
         const rules = specOf(draft).rules;
         const copy = CoreP.Policy_Spec_Rule.clone(rules[index]);
@@ -470,6 +517,7 @@ const Edit = (props: {
       draft.rows[group].splice(index + 1, 0, {
         key: copyKey,
         node: node ? cloneNode(node) : undefined,
+        addedPeople,
       });
     });
     expand(copyKey);
@@ -686,6 +734,14 @@ const Edit = (props: {
         effect={effectName(group, item.effect)}
         priority={rule?.priority}
         stepUp={ruleStepUp(rule)}
+        people={onlyPeople(row.node)}
+        strongerAllows={spec.rules.flatMap((other, otherIndex) =>
+          rule &&
+          other.effect === Effect.ALLOW &&
+          other.priority < rule.priority
+            ? [ruleLabel(other, otherIndex)]
+            : [],
+        )}
         node={row.node}
         issues={ruleIssues(group, index)}
         open={open.has(row.key)}
@@ -696,14 +752,17 @@ const Edit = (props: {
         }
         onToggle={() => toggle(row.key)}
         onEffect={(effect) =>
-          updateItem(group, row.key, (current) => {
-            current.effect =
-              group === "rules"
-                ? Effect[effect as "ALLOW" | "DENY"]
-                : EnforcementEffect[effect as "ENFORCE" | "IGNORE"];
-            if (group === "rules" && current.effect !== Effect.DENY) {
-              (current as CoreP.Policy_Spec_Rule).action = undefined;
+          updateItem(group, row.key, (current, draft) => {
+            if (group === "rules") {
+              setRuleEffectIn(
+                draft,
+                row.key,
+                current as CoreP.Policy_Spec_Rule,
+                effect as "ALLOW" | "DENY" | "REQUIRE",
+              );
+              return;
             }
+            current.effect = EnforcementEffect[effect as "ENFORCE" | "IGNORE"];
           })
         }
         onName={
@@ -726,9 +785,19 @@ const Edit = (props: {
           rule
             ? (stepUp) =>
                 updateItem(group, row.key, (current) => {
-                  (current as CoreP.Policy_Spec_Rule).action = stepUp
-                    ? stepUpAction(stepUp)
-                    : undefined;
+                  (current as CoreP.Policy_Spec_Rule).requirement =
+                    stepUpRequirement(stepUp);
+                })
+            : undefined
+        }
+        onPeople={
+          rule
+            ? (people) =>
+                change((draft) => {
+                  setPeopleIn(draft, row.key, people);
+                  if (!people && !nodeOf(draft, row.key)) {
+                    setNodeIn(draft, "rules", row.key, everyNode());
+                  }
                 })
             : undefined
         }
@@ -740,8 +809,9 @@ const Edit = (props: {
                   const target = current as CoreP.Policy_Spec_Rule;
                   if (target.name) return;
                   target.name = uniqueName(specOf(draft).rules, recipe.name);
-                  if (recipe.effect) target.effect = Effect[recipe.effect];
-                  if (target.effect !== Effect.DENY) target.action = undefined;
+                  if (recipe.effect && target.effect !== Effect.REQUIRE) {
+                    target.effect = Effect[recipe.effect];
+                  }
                 })
             : undefined
         }
@@ -883,11 +953,11 @@ const Edit = (props: {
             <span>
               For every request, the rules of all the Policies that apply
               (attached to the User, its Groups, the Service, its Namespace…)
-              are checked together from priority −4 to 4, Deny before Allow at
-              the same priority. <b>The first rule that matches decides</b>; a
-              request that matches no rule is denied. A Deny rule with a step-up
-              is checked after the other Deny rules of the same priority, and it
-              is ignored once the Session satisfies it.
+              are checked together from priority −4 to 4, Deny before Require
+              and Require before Allow at the same priority.{" "}
+              <b>The first rule that matches decides</b>; a request that matches
+              no rule is denied. A Require rule denies the request until the
+              User verifies themselves, and it is ignored afterwards.
             </span>
           </div>
         </Collapse>

@@ -1,5 +1,5 @@
-import * as RiskP from "@/apis/riskv1/riskv1";
 import DurationPicker from "@/components/DurationPicker";
+import StepUpFields from "@/pages/core/Policy/edit/StepUpFields";
 import { SegmentedControl } from "@mantine/core";
 import * as React from "react";
 import {
@@ -7,57 +7,75 @@ import {
   EFFECT_META,
   Effect,
   EffectKind,
+  effectScope,
   newEffect,
+  STEP_UP_DENIED_TEXT,
 } from "../common";
-import { RadioCards, RefsPicker } from "../edit";
+import { InfoCallout, RadioCards, RefsPicker } from "../edit";
 
-export const RestrictEdit = (props: {
-  restrict: RiskP.ResponseAction_Spec_Effect_RestrictAccess;
+const SCOPE_TEXT = {
+  restrictAccess: {
+    access: "Access to",
+    duration: "Default: 1 hour",
+    services: "Only these Services are restricted.",
+  },
+  requireStepUp: {
+    access: "To access",
+    duration: "Default: 24 hours",
+    services: "Only these Services require it.",
+  },
+};
+
+const ScopeEdit = (props: {
+  scope: NonNullable<ReturnType<typeof effectScope>>;
+  text: (typeof SCOPE_TEXT)[keyof typeof SCOPE_TEXT];
   onUpdate: () => void;
 }) => {
-  const { restrict, onUpdate } = props;
+  const { scope, text, onUpdate } = props;
   return (
-    <div className="flex min-w-0 flex-col gap-3">
+    <>
       <DurationPicker
         title="For"
         description="Between 1 minute and 7 days."
-        placeholder="Default: 1 hour"
-        value={restrict.duration}
+        placeholder={text.duration}
+        value={scope.duration}
         onChange={(value) => {
-          restrict.duration = value;
+          scope.duration = value;
           onUpdate();
         }}
       />
       <div className="flex flex-col gap-1.5">
-        <span className="text-xs font-semibold text-slate-800">Access to</span>
+        <span className="text-xs font-semibold text-slate-800">
+          {text.access}
+        </span>
         <SegmentedControl
           className="w-fit"
           size="xs"
-          aria-label="Access to"
-          value={restrict.allServices ? "all" : "chosen"}
+          aria-label={text.access}
+          value={scope.allServices ? "all" : "chosen"}
           data={[
             { value: "chosen", label: "Chosen Services" },
             { value: "all", label: "Every Service" },
           ]}
           onChange={(value) => {
-            restrict.allServices = value === "all";
-            if (restrict.allServices) {
-              restrict.serviceRefs = [];
-              restrict.namespaceRefs = [];
+            scope.allServices = value === "all";
+            if (scope.allServices) {
+              scope.serviceRefs = [];
+              scope.namespaceRefs = [];
             }
             onUpdate();
           }}
         />
       </div>
-      {!restrict.allServices && (
+      {!scope.allServices && (
         <div className="grid grid-cols-1 gap-3 @2xl:grid-cols-2">
           <RefsPicker
             kind="Service"
             label="Services"
-            description="Only these Services are restricted."
-            value={restrict.serviceRefs}
+            description={text.services}
+            value={scope.serviceRefs}
             onChange={(refs) => {
-              restrict.serviceRefs = refs;
+              scope.serviceRefs = refs;
               onUpdate();
             }}
           />
@@ -65,16 +83,56 @@ export const RestrictEdit = (props: {
             kind="Namespace"
             label="Namespaces"
             description="Every Service of these Namespaces."
-            value={restrict.namespaceRefs}
+            value={scope.namespaceRefs}
             onChange={(refs) => {
-              restrict.namespaceRefs = refs;
+              scope.namespaceRefs = refs;
               onUpdate();
             }}
           />
         </div>
       )}
-    </div>
+    </>
   );
+};
+
+export const EffectFields = (props: {
+  effect?: Effect;
+  onUpdate: () => void;
+}) => {
+  const type = props.effect?.type;
+  switch (type?.oneofKind) {
+    case "restrictAccess":
+      return (
+        <div className="flex min-w-0 flex-col gap-3">
+          <ScopeEdit
+            scope={type.restrictAccess}
+            text={SCOPE_TEXT.restrictAccess}
+            onUpdate={props.onUpdate}
+          />
+        </div>
+      );
+    case "requireStepUp":
+      return (
+        <div className="flex min-w-0 flex-col gap-3">
+          <ScopeEdit
+            scope={type.requireStepUp}
+            text={SCOPE_TEXT.requireStepUp}
+            onUpdate={props.onUpdate}
+          />
+          <StepUpFields
+            value={type.requireStepUp.stepUp}
+            agePlaceholder="Default: once is enough"
+            onChange={(stepUp) => {
+              type.requireStepUp.stepUp = stepUp;
+              props.onUpdate();
+            }}
+          />
+          <InfoCallout>{STEP_UP_DENIED_TEXT}</InfoCallout>
+        </div>
+      );
+    default:
+      return null;
+  }
 };
 
 export const EffectEdit = (props: {
@@ -103,12 +161,7 @@ export const EffectEdit = (props: {
           props.onChange(stash.current[value] ?? newEffect(value));
         }}
       />
-      {effect?.type.oneofKind === "restrictAccess" && (
-        <RestrictEdit
-          restrict={effect.type.restrictAccess}
-          onUpdate={props.onUpdate}
-        />
-      )}
+      <EffectFields effect={effect} onUpdate={props.onUpdate} />
     </div>
   );
 };

@@ -145,9 +145,25 @@ func newResponsePolicySpec() *riskv1.ResponsePolicy_Spec {
 	}
 }
 
+func newStepUpEffect(stepUp *corev1.Policy_Spec_Rule_Requirement_StepUp) *riskv1.ResponseAction_Spec_Effect {
+	return &riskv1.ResponseAction_Spec_Effect{
+		Type: &riskv1.ResponseAction_Spec_Effect_RequireStepUp_{
+			RequireStepUp: &riskv1.ResponseAction_Spec_Effect_RequireStepUp{
+				AllServices: true,
+				StepUp:      stepUp,
+			},
+		},
+	}
+}
+
 func TestValidateResponsePolicySpec(t *testing.T) {
 	valid := newResponsePolicySpec()
 	assert.Nil(t, ValidateResponsePolicySpec(valid))
+
+	stepUp := pbutils.Clone(valid).(*riskv1.ResponsePolicy_Spec)
+	stepUp.Target = riskv1.EntityRisk_USER
+	stepUp.Effects[0] = newStepUpEffect(nil)
+	assert.Nil(t, ValidateResponsePolicySpec(stepUp))
 
 	approval := pbutils.Clone(valid).(*riskv1.ResponsePolicy_Spec)
 	approval.Mode = riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL
@@ -181,12 +197,8 @@ func TestValidateResponsePolicySpec(t *testing.T) {
 				},
 			}
 		}},
-		{"revocation and reauthentication", func(s *riskv1.ResponsePolicy_Spec) {
-			s.Effects[0] = &riskv1.ResponseAction_Spec_Effect{
-				Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
-					RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
-				},
-			}
+		{"step-up of a Session", func(s *riskv1.ResponsePolicy_Spec) {
+			s.Effects[0] = newStepUpEffect(nil)
 		}},
 		{"service", func(s *riskv1.ResponsePolicy_Spec) {
 			s.Effects[0].GetRestrictAccess().ServiceRefs[0].Name = ""
@@ -250,8 +262,8 @@ func TestValidateResponseActionSpec(t *testing.T) {
 	assert.Nil(t, ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
 		EntityRef: &metav1.ObjectReference{Kind: "Session", Name: "alice-abc"},
 		Effect: &riskv1.ResponseAction_Spec_Effect{
-			Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
-				RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+			Type: &riskv1.ResponseAction_Spec_Effect_RevokeSessions_{
+				RevokeSessions: &riskv1.ResponseAction_Spec_Effect_RevokeSessions{},
 			},
 		},
 		DetectionRef: &metav1.ObjectReference{Name: "brute-force-0123456789ab"},
@@ -283,10 +295,89 @@ func TestValidateResponseActionSpec(t *testing.T) {
 		DetectionRef: &metav1.ObjectReference{Kind: "User", Name: "alice"},
 	}))
 
-	assert.Equal(t, DefaultRestrictDuration, GetRestrictDuration(nil))
 	assert.Equal(t, DefaultMaxActionsPerHour, GetMaxActionsPerHour(&riskv1.ResponsePolicy_Spec{}))
 	assert.Equal(t, EffectKindRestrictAccess, GetEffectKind(restrict))
 	assert.Equal(t, "", GetEffectKind(nil))
+}
+
+func TestValidateRequireStepUp(t *testing.T) {
+	validate := func(kind string, effect *riskv1.ResponseAction_Spec_Effect) error {
+		return ValidateResponseActionSpec(&riskv1.ResponseAction_Spec{
+			EntityRef: &metav1.ObjectReference{Kind: kind, Name: "alice"},
+			Effect:    effect,
+		})
+	}
+
+	assert.Nil(t, validate("User", newStepUpEffect(nil)))
+	assert.ErrorContains(t, validate("Session", newStepUpEffect(nil)), "can only be applied to a User")
+	assert.Nil(t, validate("User", newStepUpEffect(&corev1.Policy_Spec_Rule_Requirement_StepUp{
+		AuthenticatorTypes:      []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_FIDO},
+		MaxAge:                  &metav1.Duration{Type: &metav1.Duration_Hours{Hours: 1}},
+		RequireUserVerification: true,
+	})))
+	assert.ErrorContains(t, validate("User", newStepUpEffect(&corev1.Policy_Spec_Rule_Requirement_StepUp{
+		NotBefore: pbutils.Now(),
+	})), "notBefore")
+	assert.NotNil(t, validate("User", newStepUpEffect(&corev1.Policy_Spec_Rule_Requirement_StepUp{
+		AuthenticatorTypes: []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_TPM},
+	})))
+
+	for name, update := range map[string]func(*riskv1.ResponseAction_Spec_Effect_RequireStepUp){
+		"no scope": func(s *riskv1.ResponseAction_Spec_Effect_RequireStepUp) { s.AllServices = false },
+		"two scopes": func(s *riskv1.ResponseAction_Spec_Effect_RequireStepUp) {
+			s.ServiceRefs = []*metav1.ObjectReference{{Name: "db.default"}}
+		},
+		"invalid Service": func(s *riskv1.ResponseAction_Spec_Effect_RequireStepUp) {
+			s.AllServices = false
+			s.ServiceRefs = []*metav1.ObjectReference{{}}
+		},
+		"invalid Namespace": func(s *riskv1.ResponseAction_Spec_Effect_RequireStepUp) {
+			s.AllServices = false
+			s.NamespaceRefs = []*metav1.ObjectReference{{}}
+		},
+		"long duration": func(s *riskv1.ResponseAction_Spec_Effect_RequireStepUp) {
+			s.Duration = &metav1.Duration{Type: &metav1.Duration_Days{Days: 8}}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			effect := newStepUpEffect(nil)
+			update(effect.GetRequireStepUp())
+			assert.NotNil(t, validate("User", effect))
+		})
+	}
+}
+
+func TestGetEffect(t *testing.T) {
+	restrict := &riskv1.ResponseAction_Spec_Effect{
+		Type: &riskv1.ResponseAction_Spec_Effect_RestrictAccess_{
+			RestrictAccess: &riskv1.ResponseAction_Spec_Effect_RestrictAccess{AllServices: true},
+		},
+	}
+	revoke := &riskv1.ResponseAction_Spec_Effect{
+		Type: &riskv1.ResponseAction_Spec_Effect_RevokeSessions_{
+			RevokeSessions: &riskv1.ResponseAction_Spec_Effect_RevokeSessions{},
+		},
+	}
+
+	for _, tc := range []struct {
+		effect   *riskv1.ResponseAction_Spec_Effect
+		kind     string
+		duration time.Duration
+		hasScope bool
+	}{
+		{nil, "", 0, false},
+		{restrict, EffectKindRestrictAccess, time.Hour, true},
+		{revoke, EffectKindRevokeSessions, 0, false},
+		{newStepUpEffect(nil), EffectKindRequireStepUp, 24 * time.Hour, true},
+	} {
+		assert.Equal(t, tc.kind, GetEffectKind(tc.effect))
+		assert.Equal(t, tc.duration, GetEffectDuration(tc.effect))
+		scope := GetEffectScope(tc.effect)
+		assert.Equal(t, tc.hasScope, scope != nil)
+		if tc.hasScope {
+			assert.True(t, scope.GetAllServices())
+		}
+	}
 }
 
 func TestValidateReason(t *testing.T) {

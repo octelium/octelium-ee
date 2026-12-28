@@ -214,6 +214,21 @@ func policyPortalInlinePolicy(
 	}
 }
 
+func policyPortalStepUpPolicy() *corev1.InlinePolicy {
+	ret := policyPortalInlinePolicy("step-up", corev1.Policy_Spec_Rule_REQUIRE)
+	ret.Spec.Rules[0].Priority = -4
+	ret.Spec.Rules[0].Requirement = &corev1.Policy_Spec_Rule_Requirement{
+		Type: &corev1.Policy_Spec_Rule_Requirement_StepUp_{
+			StepUp: &corev1.Policy_Spec_Rule_Requirement_StepUp{
+				AuthenticatorTypes: []corev1.Authenticator_Status_Type{
+					corev1.Authenticator_Status_FIDO,
+				},
+			},
+		},
+	}
+	return ret
+}
+
 func policyPortalSessionNamespaceRequest(
 	env *policyPortalTestEnv,
 	inlinePolicies ...*corev1.InlinePolicy,
@@ -312,6 +327,98 @@ func TestValidateAdditional(t *testing.T) {
 			},
 		},
 	}))
+}
+
+func TestValidateAdditionalRules(t *testing.T) {
+	validate := func(rule *corev1.Policy_Spec_Rule) error {
+		return validateAdditional(&enterprisev1.IsAuthorizedRequest{
+			Additional: &enterprisev1.IsAuthorizedRequest_Additional{
+				InlinePolicies: []*corev1.InlinePolicy{
+					{
+						Spec: &corev1.Policy_Spec{
+							Rules: []*corev1.Policy_Spec_Rule{rule},
+						},
+					},
+				},
+			},
+		})
+	}
+
+	assert.Nil(t, validate(policyPortalStepUpPolicy().Spec.Rules[0]))
+
+	for _, rule := range []*corev1.Policy_Spec_Rule{
+		nil,
+		{},
+		{Effect: corev1.Policy_Spec_Rule_REQUIRE},
+		{Effect: corev1.Policy_Spec_Rule_ALLOW, Priority: 5},
+		{
+			Effect:      corev1.Policy_Spec_Rule_DENY,
+			Requirement: policyPortalStepUpPolicy().Spec.Rules[0].Requirement,
+		},
+	} {
+		err := validate(rule)
+		assert.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
+	}
+}
+
+func TestIsAuthorizedStepUp(t *testing.T) {
+	env := newPolicyPortalTestEnv(t)
+	if env == nil {
+		return
+	}
+
+	workload, err := env.srv.octeliumC.CoreC().CreateUser(env.ctx, &corev1.User{
+		Metadata: &metav1.Metadata{
+			Name: fmt.Sprintf("policy-portal-%s", utilrand.GetRandomStringCanonical(8)),
+		},
+		Spec: &corev1.User_Spec{
+			Type: corev1.User_Spec_WORKLOAD,
+		},
+		Status: &corev1.User_Status{},
+	})
+	assert.Nil(t, err, "%+v", err)
+	if err != nil {
+		return
+	}
+
+	env.service.Spec.IsPublic = true
+	_, err = env.srv.octeliumC.CoreC().UpdateService(env.ctx, env.service)
+	assert.Nil(t, err, "%+v", err)
+	if err != nil {
+		return
+	}
+
+	for _, tc := range []struct {
+		usr    *corev1.User
+		reason corev1.AccessLog_Entry_Common_Reason_Type
+	}{
+		{env.user, corev1.AccessLog_Entry_Common_Reason_STEP_UP_REQUIRED},
+		{workload, corev1.AccessLog_Entry_Common_Reason_STEP_UP_UNSUPPORTED},
+	} {
+		req := policyPortalSessionNamespaceRequest(
+			env,
+			policyPortalInlinePolicy("allow", corev1.Policy_Spec_Rule_ALLOW),
+			policyPortalStepUpPolicy(),
+		)
+		req.Downstream = &enterprisev1.IsAuthorizedRequest_UserRef{
+			UserRef: umetav1.GetObjectReference(tc.usr),
+		}
+		req.Upstream = &enterprisev1.IsAuthorizedRequest_ServiceRef{
+			ServiceRef: umetav1.GetObjectReference(env.service),
+		}
+
+		resp, err := env.srv.IsAuthorized(env.ctx, req)
+		assert.Nil(t, err, "%+v", err)
+		if err != nil {
+			return
+		}
+
+		assert.False(t, resp.IsAuthorized)
+		assert.Equal(t, tc.reason, resp.Reason.GetType())
+		assert.Equal(t, []corev1.Authenticator_Status_Type{
+			corev1.Authenticator_Status_FIDO,
+		}, resp.Reason.GetDetails().GetStepUp().GetRequirement().GetAuthenticatorTypes())
+	}
 }
 
 func TestIsAuthorizedValidatesRequiredSelectors(t *testing.T) {

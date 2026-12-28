@@ -37,7 +37,10 @@
                         "AUTHENTICATOR_AUTHENTICATION_REQUIRED",
                         "AUTHENTICATOR_REGISTRATION_REQUIRED",
                         "SESSION_EXPIRED",
-                        "ACCESS_TOKEN_EXPIRED"
+                        "ACCESS_TOKEN_EXPIRED",
+                        "SESSION_IP_ADDRESS_MISMATCH",
+                        "STEP_UP_REQUIRED",
+                        "STEP_UP_UNSUPPORTED"
                     ],
                     "type": "string",
                     "title": "Type",
@@ -65,6 +68,11 @@
                     "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.SessionNotActive",
                     "additionalProperties": false,
                     "description": "SessionNotActive shows the details of the Session that is not active"
+                },
+                "stepUp": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.StepUp",
+                    "additionalProperties": false,
+                    "description": "StepUp shows the details of the StepUp that was required for the request, if any. It is set for the denied requests whose Reason is STEP_UP_REQUIRED or STEP_UP_UNSUPPORTED as well as for the allowed requests that satisfied it."
                 }
             },
             "additionalProperties": false,
@@ -123,11 +131,6 @@
                 "priority": {
                     "type": "integer",
                     "description": "Priority is the priority level of the Policy rule that matched"
-                },
-                "stepUp": {
-                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp",
-                    "additionalProperties": false,
-                    "description": "StepUp is the StepUp of the Policy rule that matched. It is only set if satisfying it is enough to have the request allowed."
                 }
             },
             "additionalProperties": false,
@@ -216,7 +219,41 @@
             "title": "Session Not Active",
             "description": "SessionNotActive is the details of a decision that was triggered by a Session that is not active"
         },
-        "octelium.api.main.core.v1.Policy.Spec.Rule.Action.StepUp": {
+        "octelium.api.main.core.v1.AccessLog.Entry.Common.Reason.Details.StepUp": {
+            "properties": {
+                "requirement": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp",
+                    "additionalProperties": false,
+                    "description": "Requirement is the StepUp that was required, including its defaults. If several Policy rules required one, then it is the combination of the ones that are not satisfied for a denied request and of all of them for an allowed request."
+                },
+                "authenticatorRef": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference",
+                    "additionalProperties": false,
+                    "description": "AuthenticatorRef is the reference of the Authenticator that satisfied the Requirement. If several Policy rules were satisfied by different Authenticators, then it is the most recently used one. It is not set for a denied request."
+                },
+                "authenticatorType": {
+                    "enum": [
+                        "TYPE_UNKNOWN",
+                        "FIDO",
+                        "TOTP",
+                        "TPM"
+                    ],
+                    "type": "string",
+                    "title": "Type",
+                    "description": "Type is the type of the Authenticator"
+                },
+                "authenticatedAt": {
+                    "type": "string",
+                    "description": "AuthenticatedAt is the timestamp at which the User authenticated via the Authenticator that satisfied the Requirement",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Step Up",
+            "description": "StepUp is the details of the StepUp that was required for the request"
+        },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp": {
             "properties": {
                 "authenticatorTypes": {
                     "items": {
@@ -234,25 +271,22 @@
                 "maxAge": {
                     "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
                     "additionalProperties": false,
-                    "description": "MaxAge is the maximum duration since the Session was last authenticated via any of the AuthenticatorTypes. It cannot be shorter than 1 minute. If not set, then any of the authentications that are still recorded by the Session satisfies the StepUp."
+                    "description": "MaxAge is the maximum duration since the User verified themselves. It must be between 1 minute and 7 days. If not set, then it defaults to 1 hour unless NotBefore is set."
                 },
-                "userTypes": {
-                    "items": {
-                        "enum": [
-                            "TYPE_UNKNOWN",
-                            "HUMAN",
-                            "WORKLOAD"
-                        ]
-                    },
-                    "type": "array",
-                    "title": "Type",
-                    "description": "Type is the type of the User"
+                "requireUserVerification": {
+                    "type": "boolean",
+                    "description": "RequireUserVerification only accepts the Authenticators that verified the User via a PIN or biometrics (i.e. FIDO/WebAuthn user verification). It cannot be used with TOTP."
+                },
+                "notBefore": {
+                    "type": "string",
+                    "description": "NotBefore only accepts the authentications that were done after this timestamp (e.g. the time of an incident)",
+                    "format": "date-time"
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Step Up",
-            "description": "StepUp requires the Session to have recently authenticated via an Authenticator. The Rule is ignored if the Session satisfies the StepUp. Otherwise, the request is denied and the User is asked to authenticate whenever that is enough to have the request allowed. By default, the Rule is also ignored for the WORKLOAD Users. It can only be used with the DENY effect."
+            "description": "StepUp requires the User of the Session to have recently verified themselves via one of their Authenticators. It can only be satisfied by the authentications of the Session itself, including a Passkey login and MFA right after an IdentityProvider login, but never by the ones of another Session. Note that only the HUMAN Users can satisfy it, via their browser-based Sessions using FIDO or TOTP and via their CLIENT Sessions using TOTP."
         },
         "octelium.api.main.meta.v1.Duration": {
             "properties": {

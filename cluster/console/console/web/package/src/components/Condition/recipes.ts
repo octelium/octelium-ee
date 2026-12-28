@@ -44,9 +44,8 @@ export type Recipe = {
 
 export type RuleDraft = {
   name: string;
-  effect: "ALLOW" | "DENY";
+  effect: "ALLOW" | "DENY" | "REQUIRE";
   priority: number;
-  stepUp?: boolean;
   node?: ConditionNode;
 };
 
@@ -556,20 +555,22 @@ export const STARTERS: Starter[] = [
   {
     id: "step-up-writes",
     title: "Step-up for HTTP writes",
-    description: "Ask for a recent FIDO or TOTP authentication before writes",
+    description: "Ask people to verify themselves via FIDO or TOTP before writes",
     icon: "fingerprint",
-    tone: "deny",
+    tone: "neutral",
     build: () => ({
       enforcementRules: [],
       rules: [
         {
           name: "step-up-writes",
-          effect: "DENY",
-          priority: 0,
-          stepUp: true,
-          node: block("http.method", {
-            values: ["POST", "PUT", "PATCH", "DELETE"],
-          }),
+          effect: "REQUIRE",
+          priority: -4,
+          node: groupNode("all", [
+            block("identity.userType", { values: ["HUMAN"] }),
+            block("http.method", {
+              values: ["POST", "PUT", "PATCH", "DELETE"],
+            }),
+          ]),
         },
       ],
     }),

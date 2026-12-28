@@ -42,8 +42,8 @@ const EFFECT_SERIES = [
   { key: "RESTRICT_ACCESS", name: EFFECT_META.restrictAccess.label, slot: 0 },
   { key: "REVOKE_SESSIONS", name: EFFECT_META.revokeSessions.label, slot: 1 },
   {
-    key: "REQUIRE_REAUTHENTICATION",
-    name: EFFECT_META.requireReauthentication.label,
+    key: "REQUIRE_STEP_UP",
+    name: EFFECT_META.requireStepUp.label,
     slot: 2,
   },
 ];

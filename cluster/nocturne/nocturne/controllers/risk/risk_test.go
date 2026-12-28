@@ -22,6 +22,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rriskv1"
+	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -118,12 +119,17 @@ func newRevokeSpec(ref *metav1.ObjectReference) *riskv1.ResponseAction_Spec {
 	}
 }
 
-func newReauthSpec(ref *metav1.ObjectReference) *riskv1.ResponseAction_Spec {
+func newStepUpSpec(ref *metav1.ObjectReference, stepUp *corev1.Policy_Spec_Rule_Requirement_StepUp,
+	services ...*metav1.ObjectReference) *riskv1.ResponseAction_Spec {
 	return &riskv1.ResponseAction_Spec{
 		EntityRef: ref,
 		Effect: &riskv1.ResponseAction_Spec_Effect{
-			Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
-				RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+			Type: &riskv1.ResponseAction_Spec_Effect_RequireStepUp_{
+				RequireStepUp: &riskv1.ResponseAction_Spec_Effect_RequireStepUp{
+					StepUp:      stepUp,
+					ServiceRefs: services,
+					AllServices: len(services) == 0,
+				},
 			},
 		},
 	}
@@ -232,50 +238,13 @@ func TestActionRestrictAccess(t *testing.T) {
 	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, missing.Status.State)
 }
 
-func TestActionSessionActions(t *testing.T) {
+func TestActionRevokeSession(t *testing.T) {
 	e := newTstEnv(t)
 	ctl := newActionController(e.octeliumC, nil)
 	now := time.Now()
 
 	usr := e.createUser(t, corev1.User_Spec_HUMAN)
 	sess := e.createSession(t, usr)
-
-	reauth := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(sess)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	reauth = e.reconcile(t, ctl, reauth, now)
-	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, reauth.Status.State)
-	assert.Equal(t, "The User has no registered Authenticator", reauth.Status.Message)
-
-	_, err := e.octeliumC.CoreC().CreateAuthenticator(e.ctx, &corev1.Authenticator{
-		Metadata: &metav1.Metadata{
-			Name: utilrand.GetRandomStringCanonical(8),
-		},
-		Spec: &corev1.Authenticator_Spec{
-			State: corev1.Authenticator_Spec_ACTIVE,
-		},
-		Status: &corev1.Authenticator_Status{
-			Type:         corev1.Authenticator_Status_TOTP,
-			UserRef:      umetav1.GetObjectReference(usr),
-			IsRegistered: true,
-		},
-	})
-	require.Nil(t, err)
-
-	reauth = e.createAction(t, reauth.Spec, &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	reauth = e.reconcile(t, ctl, reauth, now)
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, reauth.Status.State)
-
-	sessG, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
-	require.Nil(t, err)
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sessG.Status.AuthenticatorAction)
-	assert.Equal(t, reauth.Metadata.Uid, sessG.Status.AuthenticatorRequirement.OwnerRef.Uid)
-	assert.Equal(t, uriskv1.KindResponseAction, sessG.Status.AuthenticatorRequirement.OwnerRef.Kind)
-	assert.True(t, sessG.Status.AuthenticatorRequirement.CreatedAt.IsValid())
 
 	revoke := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(sess)), &riskv1.ResponseAction_Status{
 		State:   riskv1.ResponseAction_Status_APPROVED,
@@ -284,15 +253,161 @@ func TestActionSessionActions(t *testing.T) {
 	revoke = e.reconcile(t, ctl, revoke, now)
 	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, revoke.Status.State)
 
-	_, err = e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
+	_, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
 	assert.True(t, grpcerr.IsNotFound(err))
+}
 
-	wl := e.createUser(t, corev1.User_Spec_WORKLOAD)
-	wlReauth := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(e.createSession(t, wl))), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(wl),
+func TestActionRequireStepUp(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := newActionController(e.octeliumC, nil)
+	now := time.Now()
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	sess := e.createSession(t, usr)
+
+	apply := func(usr *corev1.User, stepUp *corev1.Policy_Spec_Rule_Requirement_StepUp,
+		services ...*metav1.ObjectReference) *riskv1.ResponseAction {
+		return e.reconcile(t, ctl, e.createAction(t,
+			newStepUpSpec(umetav1.GetObjectReference(usr), stepUp, services...), &riskv1.ResponseAction_Status{
+				State:   riskv1.ResponseAction_Status_APPROVED,
+				UserRef: umetav1.GetObjectReference(usr),
+			}), now)
+	}
+	checkFailed := func(action *riskv1.ResponseAction, message string) {
+		t.Helper()
+		assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
+		assert.Contains(t, action.Status.Message, message)
+		assert.Contains(t, action.Status.Message, "revokeSessions")
+		_, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+		assert.True(t, grpcerr.IsNotFound(err))
+	}
+
+	checkFailed(apply(e.createUser(t, corev1.User_Spec_WORKLOAD), nil), "HUMAN")
+	checkFailed(apply(usr, nil), "no active Authenticator")
+	e.createAuthenticator(t, usr)
+	checkFailed(apply(usr, &corev1.Policy_Spec_Rule_Requirement_StepUp{
+		RequireUserVerification: true,
+	}), "no active Authenticator")
+
+	action := apply(usr, nil)
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State, action.Status.Message)
+	assert.Equal(t, now.Add(24*time.Hour).Unix(), action.Status.ExpiresAt.AsTime().Unix())
+	assert.True(t, pbutils.IsEqual(&corev1.Session_Status{
+		Type:    sess.Status.Type,
+		UserRef: sess.Status.UserRef,
+	}, sess.Status))
+
+	pt, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	require.Nil(t, err)
+	assert.Equal(t, action.Metadata.Uid, pt.Status.OwnerRef.Uid)
+	of := pt.Status.PreCondition.GetAll().Of
+	require.Len(t, of, 2)
+	assert.Equal(t, usr.Metadata.Uid, of[0].GetUserRef().Uid)
+	assert.Equal(t, action.Status.ExpiresAt.AsTime(), of[1].GetNotAfter().AsTime())
+
+	rule := pt.Status.InlinePolicies[0].Spec.Rules[0]
+	assert.Equal(t, corev1.Policy_Spec_Rule_REQUIRE, rule.Effect)
+	assert.Equal(t, int32(-4), rule.Priority)
+	assert.Contains(t, rule.Condition.GetMatch(), "dns.octelium")
+	assert.True(t, pbutils.IsEqual(&corev1.Policy_Spec_Rule_Requirement_StepUp{
+		NotBefore: action.Status.StartedAt,
+	}, rule.Requirement.GetStepUp()))
+	assert.Nil(t, apivalidation.ValidatePolicyRule(rule))
+
+	other := apply(usr, nil)
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, other.Status.State)
+	other.Status.State = riskv1.ResponseAction_Status_REVERTING
+	_, err = e.octeliumC.RiskC().UpdateResponseAction(e.ctx, other)
+	require.Nil(t, err)
+	assert.Equal(t, riskv1.ResponseAction_Status_REVERTED, e.reconcile(t, ctl, other, now).Status.State)
+	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(other)})
+	assert.True(t, grpcerr.IsNotFound(err))
+	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: pt.Metadata.Name})
+	assert.Nil(t, err)
+
+	action = e.reconcile(t, ctl, action, now.Add(24*time.Hour))
+	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, action.Status.State)
+	_, err = e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: pt.Metadata.Name})
+	assert.True(t, grpcerr.IsNotFound(err))
+}
+
+func TestActionResumeStepUp(t *testing.T) {
+	e := newTstEnv(t)
+	ctl := newActionController(e.octeliumC, nil)
+
+	usr := e.createUser(t, corev1.User_Spec_HUMAN)
+	authn := e.createAuthenticator(t, usr)
+	authn.Status.Type = corev1.Authenticator_Status_FIDO
+	_, err := e.octeliumC.CoreC().UpdateAuthenticator(e.ctx, authn)
+	require.Nil(t, err)
+	svc, err := e.octeliumC.CoreC().CreateService(e.ctx, &corev1.Service{
+		Metadata: &metav1.Metadata{Name: utilrand.GetRandomStringCanonical(8) + ".default"},
+		Spec:     &corev1.Service_Spec{},
+		Status:   &corev1.Service_Status{},
 	})
-	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, e.reconcile(t, ctl, wlReauth, now).Status.State)
+	require.Nil(t, err)
+
+	stepUp := &corev1.Policy_Spec_Rule_Requirement_StepUp{
+		AuthenticatorTypes:      []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_FIDO},
+		RequireUserVerification: true,
+	}
+	startedAt := time.Now().Add(-10 * time.Minute)
+	action := e.createAction(t, newStepUpSpec(umetav1.GetObjectReference(usr), stepUp, umetav1.GetObjectReference(svc)),
+		&riskv1.ResponseAction_Status{
+			State:     riskv1.ResponseAction_Status_APPLYING,
+			UserRef:   umetav1.GetObjectReference(usr),
+			StartedAt: pbutils.Timestamp(startedAt),
+		})
+	require.Nil(t, ctl.apply(e.ctx, action, nil, true))
+
+	action = e.reconcile(t, ctl, action, time.Now())
+	require.Equal(t, riskv1.ResponseAction_Status_APPLIED, action.Status.State, action.Status.Message)
+	assert.Equal(t, startedAt.Add(24*time.Hour).Unix(), action.Status.ExpiresAt.AsTime().Unix())
+	assert.Nil(t, action.Spec.Effect.GetRequireStepUp().StepUp.NotBefore)
+
+	pt, err := e.octeliumC.CoreC().GetPolicyTrigger(e.ctx, &rmetav1.GetOptions{Name: getPolicyTriggerName(action)})
+	require.Nil(t, err)
+	of := pt.Status.PreCondition.GetAll().Of
+	require.Len(t, of, 3)
+	assert.Equal(t, svc.Metadata.Uid, of[2].GetAny().Of[0].GetServiceRef().Uid)
+	got := pt.Status.InlinePolicies[0].Spec.Rules[0].Requirement.GetStepUp()
+	assert.Equal(t, stepUp.AuthenticatorTypes, got.AuthenticatorTypes)
+	assert.True(t, got.RequireUserVerification)
+	assert.Equal(t, startedAt.UnixMicro(), got.NotBefore.AsTime().UnixMicro())
+}
+
+func TestIsStepUpAuthenticator(t *testing.T) {
+	onlyTypes := func(types ...corev1.Authenticator_Status_Type) *corev1.Policy_Spec_Rule_Requirement_StepUp {
+		return &corev1.Policy_Spec_Rule_Requirement_StepUp{AuthenticatorTypes: types}
+	}
+	userVerification := &corev1.Policy_Spec_Rule_Requirement_StepUp{RequireUserVerification: true}
+
+	for _, tc := range []struct {
+		typ       corev1.Authenticator_Status_Type
+		stepUp    *corev1.Policy_Spec_Rule_Requirement_StepUp
+		isAllowed bool
+	}{
+		{corev1.Authenticator_Status_FIDO, nil, true},
+		{corev1.Authenticator_Status_TOTP, nil, true},
+		{corev1.Authenticator_Status_TPM, nil, false},
+		{corev1.Authenticator_Status_FIDO, onlyTypes(corev1.Authenticator_Status_FIDO), true},
+		{corev1.Authenticator_Status_TOTP, onlyTypes(corev1.Authenticator_Status_FIDO), false},
+		{corev1.Authenticator_Status_FIDO, onlyTypes(corev1.Authenticator_Status_TOTP), false},
+		{corev1.Authenticator_Status_TOTP, onlyTypes(corev1.Authenticator_Status_TOTP), true},
+		{corev1.Authenticator_Status_FIDO, userVerification, true},
+		{corev1.Authenticator_Status_TOTP, userVerification, false},
+	} {
+		authn := &corev1.Authenticator{
+			Spec:   &corev1.Authenticator_Spec{State: corev1.Authenticator_Spec_ACTIVE},
+			Status: &corev1.Authenticator_Status{Type: tc.typ, IsRegistered: true},
+		}
+		assert.Equal(t, tc.isAllowed, isStepUpAuthenticator(authn, tc.stepUp), "%s %+v", tc.typ, tc.stepUp)
+		authn.Status.IsRegistered = false
+		assert.False(t, isStepUpAuthenticator(authn, tc.stepUp))
+		authn.Status.IsRegistered = true
+		authn.Spec.State = corev1.Authenticator_Spec_REJECTED
+		assert.False(t, isStepUpAuthenticator(authn, tc.stepUp))
+	}
 }
 
 func TestActionProtectionAndApproval(t *testing.T) {
@@ -640,7 +755,7 @@ func TestActionRetryExistingTrigger(t *testing.T) {
 		StartedAt: pbutils.Timestamp(now),
 	})
 
-	pt, err := ctl.buildPolicyTrigger(e.ctx, action, now.Add(time.Hour))
+	pt, err := ctl.buildPolicyTrigger(e.ctx, action, now)
 	require.Nil(t, err)
 	_, err = e.octeliumC.CoreC().CreatePolicyTrigger(e.ctx, pt)
 	require.Nil(t, err)
@@ -722,32 +837,6 @@ func TestActionUserSessions(t *testing.T) {
 	}
 	now := time.Now()
 
-	_, err := e.octeliumC.CoreC().CreateAuthenticator(e.ctx, &corev1.Authenticator{
-		Metadata: &metav1.Metadata{
-			Name: utilrand.GetRandomStringCanonical(8),
-		},
-		Spec: &corev1.Authenticator_Spec{
-			State: corev1.Authenticator_Spec_ACTIVE,
-		},
-		Status: &corev1.Authenticator_Status{
-			Type:         corev1.Authenticator_Status_TOTP,
-			UserRef:      umetav1.GetObjectReference(usr),
-			IsRegistered: true,
-		},
-	})
-	require.Nil(t, err)
-
-	reauth := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, reauth, now).Status.State)
-	for _, sess := range sessions {
-		sess, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
-		require.Nil(t, err)
-		assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sess.Status.AuthenticatorAction)
-	}
-
 	revoke := e.createAction(t, newRevokeSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
 		State:   riskv1.ResponseAction_Status_APPROVED,
 		UserRef: umetav1.GetObjectReference(usr),
@@ -758,9 +847,8 @@ func TestActionUserSessions(t *testing.T) {
 		assert.True(t, grpcerr.IsNotFound(err))
 	}
 
-	other, err = e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: other.Metadata.Uid})
+	_, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: other.Metadata.Uid})
 	require.Nil(t, err)
-	assert.NotEqual(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, other.Status.AuthenticatorAction)
 }
 
 func TestActionRestrictTargets(t *testing.T) {
@@ -884,198 +972,6 @@ func TestActionRetryRevokeSessions(t *testing.T) {
 	assert.Equal(t, now.UnixMicro(), action.Status.StartedAt.AsTime().UnixMicro())
 	assert.False(t, hasSession(fresh))
 	assert.True(t, hasSession(afterStart))
-}
-
-func TestActionRetryReauthentication(t *testing.T) {
-	e := newTstEnv(t)
-	ctl := newActionController(e.octeliumC, nil)
-
-	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	authn := e.createAuthenticator(t, usr)
-	completed, outstanding := e.createSession(t, usr), e.createSession(t, usr)
-
-	getSession := func(sess *corev1.Session) *corev1.Session {
-		ret, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
-		require.Nil(t, err)
-		return ret
-	}
-
-	action := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:     riskv1.ResponseAction_Status_APPLYING,
-		UserRef:   umetav1.GetObjectReference(usr),
-		StartedAt: pbutils.Now(),
-	})
-	require.Nil(t, ctl.apply(e.ctx, action, nil, true))
-
-	completed = getSession(completed)
-	require.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, completed.Status.AuthenticatorAction)
-	completed.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET
-	completed.Status.AuthenticatorRequirement = nil
-	completed.Status.LastAuthentications = []*corev1.Session_Status_Authentication{
-		{
-			SetAt: pbutils.Now(),
-			Info: &corev1.Session_Status_Authentication_Info{
-				Type: corev1.Session_Status_Authentication_Info_AUTHENTICATOR,
-				Details: &corev1.Session_Status_Authentication_Info_Authenticator_{
-					Authenticator: &corev1.Session_Status_Authentication_Info_Authenticator{
-						AuthenticatorRef: umetav1.GetObjectReference(authn),
-					},
-				},
-			},
-		},
-	}
-	completed.Status.Authentication = &corev1.Session_Status_Authentication{
-		SetAt: pbutils.Now(),
-		Info: &corev1.Session_Status_Authentication_Info{
-			Type: corev1.Session_Status_Authentication_Info_REFRESH_TOKEN,
-		},
-	}
-	_, err := e.octeliumC.CoreC().UpdateSession(e.ctx, completed)
-	require.Nil(t, err)
-	fresh := e.createSession(t, usr)
-
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, time.Now()).Status.State)
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(completed).Status.AuthenticatorAction)
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(fresh).Status.AuthenticatorAction)
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(outstanding).Status.AuthenticatorAction)
-
-	action = e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	assert.Equal(t, riskv1.ResponseAction_Status_COMPLETED, e.reconcile(t, ctl, action, time.Now()).Status.State)
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(completed).Status.AuthenticatorAction)
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, getSession(fresh).Status.AuthenticatorAction)
-}
-
-func TestCanReauthenticate(t *testing.T) {
-	const fido = corev1.Authenticator_Status_FIDO
-	const totp = corev1.Authenticator_Status_TOTP
-	const tpm = corev1.Authenticator_Status_TPM
-
-	device := &metav1.ObjectReference{Uid: "device"}
-	newAuthenticator := func(typ corev1.Authenticator_Status_Type) *corev1.Authenticator {
-		ret := &corev1.Authenticator{
-			Metadata: &metav1.Metadata{Uid: typ.String()},
-			Spec:     &corev1.Authenticator_Spec{State: corev1.Authenticator_Spec_ACTIVE},
-			Status:   &corev1.Authenticator_Status{Type: typ, IsRegistered: true},
-		}
-		if typ == tpm {
-			ret.Status.DeviceRef = device
-		}
-		return ret
-	}
-
-	for _, tc := range []struct {
-		name   string
-		status *corev1.Session_Status
-		types  []corev1.Authenticator_Status_Type
-	}{
-		{"browser", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS, IsBrowser: true},
-			[]corev1.Authenticator_Status_Type{fido, totp}},
-		{"bound browser", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS, IsBrowser: true,
-			RequiredAuthenticatorRef: &metav1.ObjectReference{Uid: fido.String()}},
-			[]corev1.Authenticator_Status_Type{fido}},
-		{"passkey browser", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS, IsBrowser: true,
-			InitialAuthentication: &corev1.Session_Status_Authentication{
-				Info: &corev1.Session_Status_Authentication_Info{
-					Type: corev1.Session_Status_Authentication_Info_AUTHENTICATOR,
-					Details: &corev1.Session_Status_Authentication_Info_Authenticator_{
-						Authenticator: &corev1.Session_Status_Authentication_Info_Authenticator{
-							AuthenticatorRef: &metav1.ObjectReference{Uid: fido.String()},
-							Type:             fido,
-						},
-					},
-				},
-			}}, []corev1.Authenticator_Status_Type{fido}},
-		{"clientless", &corev1.Session_Status{Type: corev1.Session_Status_CLIENTLESS}, nil},
-		{"client", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT},
-			[]corev1.Authenticator_Status_Type{totp}},
-		{"client with a Device", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT, DeviceRef: device},
-			[]corev1.Authenticator_Status_Type{totp, tpm}},
-		{"client with another Device", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT,
-			DeviceRef: &metav1.ObjectReference{Uid: "other"}},
-			[]corev1.Authenticator_Status_Type{totp}},
-		{"bound client", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT, DeviceRef: device,
-			RequiredAuthenticatorRef: &metav1.ObjectReference{Uid: tpm.String()}},
-			[]corev1.Authenticator_Status_Type{tpm}},
-		{"internal client", &corev1.Session_Status{Type: corev1.Session_Status_CLIENT, DeviceRef: device,
-			InitialAuthentication: &corev1.Session_Status_Authentication{
-				Info: &corev1.Session_Status_Authentication_Info{
-					Type: corev1.Session_Status_Authentication_Info_INTERNAL,
-				},
-			}}, nil},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var types []corev1.Authenticator_Status_Type
-			for _, typ := range []corev1.Authenticator_Status_Type{fido, totp, tpm} {
-				authn := newAuthenticator(typ)
-				if canReauthenticate(&corev1.Session{Status: tc.status}, []*corev1.Authenticator{authn}) {
-					types = append(types, typ)
-				}
-
-				authn.Spec.State = corev1.Authenticator_Spec_REJECTED
-				assert.False(t, canReauthenticate(&corev1.Session{Status: tc.status}, []*corev1.Authenticator{authn}))
-
-				authn = newAuthenticator(typ)
-				authn.Status.IsRegistered = false
-				assert.False(t, canReauthenticate(&corev1.Session{Status: tc.status}, []*corev1.Authenticator{authn}))
-			}
-			assert.Equal(t, tc.types, types)
-		})
-	}
-}
-
-func TestActionReauthenticationUnusable(t *testing.T) {
-	e := newTstEnv(t)
-	ctl := newActionController(e.octeliumC, nil)
-
-	usr := e.createUser(t, corev1.User_Spec_HUMAN)
-	e.createAuthenticator(t, usr)
-	usable, enforced, internal := e.createSession(t, usr), e.createSession(t, usr), e.createSession(t, usr)
-
-	getSession := func(sess *corev1.Session) *corev1.Session {
-		ret, err := e.octeliumC.CoreC().GetSession(e.ctx, &rmetav1.GetOptions{Uid: sess.Metadata.Uid})
-		require.Nil(t, err)
-		return ret
-	}
-
-	enforced.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATION_REQUIRED
-	_, err := e.octeliumC.CoreC().UpdateSession(e.ctx, enforced)
-	require.Nil(t, err)
-
-	internal.Status.InitialAuthentication = &corev1.Session_Status_Authentication{
-		SetAt: pbutils.Now(),
-		Info: &corev1.Session_Status_Authentication_Info{
-			Type: corev1.Session_Status_Authentication_Info_INTERNAL,
-		},
-	}
-	_, err = e.octeliumC.CoreC().UpdateSession(e.ctx, internal)
-	require.Nil(t, err)
-
-	action := e.createAction(t, newReauthSpec(umetav1.GetObjectReference(internal)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	action = e.reconcile(t, ctl, action, time.Now())
-	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
-	assert.Equal(t, "The Session cannot use any of the Authenticators of the User", action.Status.Message)
-
-	action = e.createAction(t, newReauthSpec(umetav1.GetObjectReference(usr)), &riskv1.ResponseAction_Status{
-		State:   riskv1.ResponseAction_Status_APPROVED,
-		UserRef: umetav1.GetObjectReference(usr),
-	})
-	action = e.reconcile(t, ctl, action, time.Now())
-	assert.Equal(t, riskv1.ResponseAction_Status_FAILED, action.Status.State)
-	assert.Contains(t, action.Status.Message, "1 of 3 Sessions were not changed")
-
-	for _, sess := range []*corev1.Session{usable, enforced} {
-		sess = getSession(sess)
-		assert.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, sess.Status.AuthenticatorAction)
-		assert.Equal(t, action.Metadata.Uid, sess.Status.AuthenticatorRequirement.GetOwnerRef().GetUid())
-	}
-	assert.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, getSession(internal).Status.AuthenticatorAction)
-	assert.Nil(t, getSession(internal).Status.AuthenticatorRequirement)
 }
 
 func TestActionResumeProtected(t *testing.T) {

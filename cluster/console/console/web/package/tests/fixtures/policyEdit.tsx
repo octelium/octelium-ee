@@ -140,7 +140,7 @@ const fresh = CoreP.Policy.create({
   spec: {},
 });
 
-const stepUp = CoreP.Policy_Spec_Rule_Action_StepUp.create({
+const stepUp = CoreP.Policy_Spec_Rule_Requirement_StepUp.create({
   authenticatorTypes: [CoreP.Authenticator_Status_Type.FIDO],
   maxAge: { type: { oneofKind: "minutes", minutes: 15 } },
 });
@@ -158,9 +158,20 @@ const withStepUp = CoreP.Policy.create({
       },
       {
         name: "step-up-writes",
-        effect: CoreP.Policy_Spec_Rule_Effect.DENY,
-        condition: match('ctx.request.http.method in ["POST", "DELETE"]'),
-        action: { type: { oneofKind: "stepUp", stepUp } },
+        effect: CoreP.Policy_Spec_Rule_Effect.REQUIRE,
+        priority: -4,
+        condition: {
+          type: {
+            oneofKind: "all",
+            all: {
+              of: [
+                match('ctx.user.spec.type == "HUMAN"'),
+                match('ctx.request.http.method in ["POST", "DELETE"]'),
+              ],
+            },
+          },
+        },
+        requirement: { type: { oneofKind: "stepUp", stepUp } },
       },
     ],
   },
@@ -188,8 +199,15 @@ const handlers: Record<string, (request: any) => unknown> = {
         request.downstream.oneofKind === "userRef" &&
         request.downstream.userRef.name === "alice",
       reason: {
-        type: CoreP.AccessLog_Entry_Common_Reason_Type.POLICY_MATCH,
+        type:
+          params.get("policy") === "step-up"
+            ? CoreP.AccessLog_Entry_Common_Reason_Type.STEP_UP_REQUIRED
+            : CoreP.AccessLog_Entry_Common_Reason_Type.POLICY_MATCH,
         details: {
+          stepUp:
+            params.get("policy") === "step-up"
+              ? { requirement: stepUp }
+              : undefined,
           type: {
             oneofKind: "policyMatch",
             policyMatch: {
@@ -201,7 +219,6 @@ const handlers: Record<string, (request: any) => unknown> = {
               },
               ruleName: "sre-business-hours",
               priority: 0,
-              stepUp: params.get("policy") === "step-up" ? stepUp : undefined,
             },
           },
         },

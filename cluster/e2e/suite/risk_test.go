@@ -27,7 +27,7 @@ func TestRiskPhases(t *testing.T) {
 		"RiskRestrictionExpiry",
 		"RiskRevokeSessions",
 		"RiskAutomaticRevocation",
-		"RiskReauthentication",
+		"RiskStepUp",
 		"RiskProtectedIdentities",
 		"RiskResponsePolicies",
 		"RiskResponseLimits",

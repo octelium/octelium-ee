@@ -457,10 +457,16 @@ func (c *ActionController) apply(ctx context.Context,
 		return errFailed("The User is protected")
 	}
 
+	if requireStepUp := itm.Spec.Effect.GetRequireStepUp(); requireStepUp != nil {
+		if err := c.checkStepUp(ctx, usr, requireStepUp.StepUp); err != nil {
+			return err
+		}
+	}
+
 	switch itm.Spec.Effect.GetType().(type) {
-	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
-		pt, err := c.buildPolicyTrigger(ctx, itm,
-			startedAt.Add(riskutils.GetRestrictDuration(itm.Spec.Effect.GetRestrictAccess())))
+	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_,
+		*riskv1.ResponseAction_Spec_Effect_RequireStepUp_:
+		pt, err := c.buildPolicyTrigger(ctx, itm, startedAt)
 		if err != nil {
 			return err
 		}
@@ -492,13 +498,6 @@ func (c *ActionController) apply(ctx context.Context,
 
 		status.State = riskv1.ResponseAction_Status_COMPLETED
 		status.AppliedAt = pbutils.Timestamp(startedAt)
-	case *riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
-		if err := c.requireReauthentication(ctx, itm, usr); err != nil {
-			return err
-		}
-
-		status.State = riskv1.ResponseAction_Status_COMPLETED
-		status.AppliedAt = pbutils.Timestamp(startedAt)
 	default:
 		return errFailed("Unsupported effect type")
 	}
@@ -506,14 +505,6 @@ func (c *ActionController) apply(ctx context.Context,
 	status.Message = ""
 
 	return nil
-}
-
-func hasReauthenticated(sess *corev1.Session, since time.Time) bool {
-	isAfter := func(itm *corev1.Session_Status_Authentication) bool {
-		return itm.GetInfo().GetAuthenticator() != nil && itm.GetSetAt() != nil && itm.SetAt.AsTime().After(since)
-	}
-
-	return isAfter(sess.Status.Authentication) || slices.ContainsFunc(sess.Status.LastAuthentications, isAfter)
 }
 
 func (c *ActionController) getSessions(ctx context.Context, itm *riskv1.ResponseAction) ([]*corev1.Session, error) {
@@ -562,10 +553,10 @@ func (c *ActionController) revokeSessions(ctx context.Context, itm *riskv1.Respo
 	return errors.Join(errs...)
 }
 
-func (c *ActionController) requireReauthentication(ctx context.Context,
-	itm *riskv1.ResponseAction, usr *corev1.User) error {
+func (c *ActionController) checkStepUp(ctx context.Context, usr *corev1.User,
+	stepUp *corev1.Policy_Spec_Rule_Requirement_StepUp) error {
 	if usr.Spec.Type != corev1.User_Spec_HUMAN {
-		return errFailed("Re-authentication requires a HUMAN User")
+		return errFailed("A step-up requires a HUMAN User. Use revokeSessions or restrictAccess instead")
 	}
 
 	authList, err := c.octeliumC.CoreC().ListAuthenticator(ctx, &rmetav1.ListOptions{
@@ -577,98 +568,34 @@ func (c *ActionController) requireReauthentication(ctx context.Context,
 		return err
 	}
 
-	if !slices.ContainsFunc(authList.Items, func(itm *corev1.Authenticator) bool {
-		return itm.Status.IsRegistered
+	if !slices.ContainsFunc(authList.Items, func(authn *corev1.Authenticator) bool {
+		return isStepUpAuthenticator(authn, stepUp)
 	}) {
-		return errFailed("The User has no registered Authenticator")
+		return errFailed("The User has no active Authenticator that satisfies the step-up. " +
+			"Use revokeSessions or restrictAccess instead")
 	}
 
-	sessions, err := c.getSessions(ctx, itm)
-	if err != nil {
-		return err
-	}
-	if len(sessions) == 0 && itm.Spec.EntityRef.GetKind() == ucorev1.KindSession {
-		return errFailed("The Session does not exist")
-	}
-
-	startedAt := itm.Status.StartedAt.AsTime()
-
-	var errs []error
-	var skipped int
-	for _, sess := range sessions {
-		if hasAuthenticatorRequirement(sess) || hasReauthenticated(sess, startedAt) {
-			continue
-		}
-
-		if !canReauthenticate(sess, authList.Items) {
-			skipped++
-			continue
-		}
-
-		sess.Status.AuthenticatorAction = corev1.Session_Status_AUTHENTICATION_REQUIRED
-		sess.Status.AuthenticatorRequirement = &corev1.Session_Status_AuthenticatorRequirement{
-			OwnerRef:  getOwnerRef(itm),
-			CreatedAt: pbutils.Now(),
-		}
-		if _, err := c.octeliumC.CoreC().UpdateSession(ctx, sess); err != nil && !grpcerr.IsNotFound(err) {
-			errs = append(errs, err)
-		}
-	}
-
-	if len(errs) > 0 {
-		return errors.Join(errs...)
-	}
-
-	switch {
-	case skipped == 0:
-		return nil
-	case itm.Spec.EntityRef.GetKind() == ucorev1.KindSession:
-		return errFailed("The Session cannot use any of the Authenticators of the User")
-	default:
-		return errFailed("%d of %d Sessions were not changed since they cannot use any of the Authenticators of the User",
-			skipped, len(sessions))
-	}
+	return nil
 }
 
-func hasAuthenticatorRequirement(sess *corev1.Session) bool {
-	return sess.Status.AuthenticatorAction == corev1.Session_Status_AUTHENTICATION_REQUIRED &&
-		sess.Status.AuthenticatorRequirement != nil
-}
-
-func canReauthenticate(sess *corev1.Session, authenticators []*corev1.Authenticator) bool {
-	initialInfo := sess.Status.InitialAuthentication.GetInfo()
-	if initialInfo.GetType() == corev1.Session_Status_Authentication_Info_INTERNAL {
+func isStepUpAuthenticator(authn *corev1.Authenticator,
+	stepUp *corev1.Policy_Spec_Rule_Requirement_StepUp) bool {
+	if !authn.Status.IsRegistered || authn.Spec.State != corev1.Authenticator_Spec_ACTIVE {
 		return false
 	}
 
-	requiredRef := sess.Status.RequiredAuthenticatorRef
-	if requiredRef == nil && initialInfo.GetAuthenticator().GetType() == corev1.Authenticator_Status_FIDO {
-		requiredRef = initialInfo.GetAuthenticator().AuthenticatorRef
+	switch authn.Status.Type {
+	case corev1.Authenticator_Status_FIDO:
+	case corev1.Authenticator_Status_TOTP:
+		if stepUp.GetRequireUserVerification() {
+			return false
+		}
+	default:
+		return false
 	}
 
-	return slices.ContainsFunc(authenticators, func(authn *corev1.Authenticator) bool {
-		if !authn.Status.IsRegistered || authn.Spec.State != corev1.Authenticator_Spec_ACTIVE {
-			return false
-		}
-
-		if requiredRef != nil && requiredRef.Uid != authn.Metadata.Uid {
-			return false
-		}
-
-		isClient := sess.Status.Type == corev1.Session_Status_CLIENT
-
-		switch authn.Status.Type {
-		case corev1.Authenticator_Status_TOTP:
-			return isClient || sess.Status.IsBrowser
-		case corev1.Authenticator_Status_FIDO:
-			return !isClient && sess.Status.IsBrowser
-		case corev1.Authenticator_Status_TPM:
-			return isClient && sess.Status.DeviceRef != nil &&
-				sess.Status.DeviceRef.Uid == authn.Status.DeviceRef.GetUid()
-		default:
-			return false
-		}
-	})
+	types := stepUp.GetAuthenticatorTypes()
+	return len(types) == 0 || slices.Contains(types, authn.Status.Type)
 }
 
 func getOwnerRef(itm *riskv1.ResponseAction) *metav1.ObjectReference {
@@ -695,8 +622,9 @@ func getPolicyTriggerName(itm *riskv1.ResponseAction) string {
 }
 
 func (c *ActionController) buildPolicyTrigger(ctx context.Context,
-	itm *riskv1.ResponseAction, expiresAt time.Time) (*corev1.PolicyTrigger, error) {
-	restrict := itm.Spec.Effect.GetRestrictAccess()
+	itm *riskv1.ResponseAction, startedAt time.Time) (*corev1.PolicyTrigger, error) {
+	scope := riskutils.GetEffectScope(itm.Spec.Effect)
+	expiresAt := startedAt.Add(riskutils.GetEffectDuration(itm.Spec.Effect))
 
 	subject := &corev1.PolicyTrigger_Status_PreCondition{
 		Type: &corev1.PolicyTrigger_Status_PreCondition_UserRef{
@@ -719,7 +647,7 @@ func (c *ActionController) buildPolicyTrigger(ctx context.Context,
 	}
 
 	var targets []*corev1.PolicyTrigger_Status_PreCondition
-	for _, ref := range restrict.ServiceRefs {
+	for _, ref := range scope.GetServiceRefs() {
 		svc, err := c.octeliumC.CoreC().GetService(ctx, &rmetav1.GetOptions{Uid: ref.Uid})
 		if err != nil {
 			if grpcerr.IsNotFound(err) {
@@ -733,7 +661,7 @@ func (c *ActionController) buildPolicyTrigger(ctx context.Context,
 			},
 		})
 	}
-	for _, ref := range restrict.NamespaceRefs {
+	for _, ref := range scope.GetNamespaceRefs() {
 		ns, err := c.octeliumC.CoreC().GetNamespace(ctx, &rmetav1.GetOptions{Uid: ref.Uid})
 		if err != nil {
 			if grpcerr.IsNotFound(err) {
@@ -748,7 +676,7 @@ func (c *ActionController) buildPolicyTrigger(ctx context.Context,
 		})
 	}
 
-	if !restrict.AllServices {
+	if !scope.GetAllServices() {
 		if len(targets) == 0 {
 			return nil, errFailed("The Services and the Namespaces do not exist")
 		}
@@ -778,29 +706,55 @@ func (c *ActionController) buildPolicyTrigger(ctx context.Context,
 				},
 			},
 			InlinePolicies: []*corev1.InlinePolicy{
-				{
-					Name: "risk-restrict",
-					Spec: &corev1.Policy_Spec{
-						Rules: []*corev1.Policy_Spec_Rule{
-							{
-								Effect: corev1.Policy_Spec_Rule_DENY,
-								Condition: &corev1.Condition{
-									Type: &corev1.Condition_MatchAny{
-										MatchAny: true,
-									},
-								},
-								Priority: -4,
-							},
-						},
-					},
-				},
+				buildInlinePolicy(itm.Spec.Effect, startedAt),
 			},
 		},
 	}, nil
 }
 
+func buildInlinePolicy(effect *riskv1.ResponseAction_Spec_Effect, startedAt time.Time) *corev1.InlinePolicy {
+	name := "risk-restrict"
+	rule := &corev1.Policy_Spec_Rule{
+		Effect: corev1.Policy_Spec_Rule_DENY,
+		Condition: &corev1.Condition{
+			Type: &corev1.Condition_MatchAny{
+				MatchAny: true,
+			},
+		},
+		Priority: -4,
+	}
+
+	if requireStepUp := effect.GetRequireStepUp(); requireStepUp != nil {
+		stepUp := &corev1.Policy_Spec_Rule_Requirement_StepUp{}
+		if requireStepUp.StepUp != nil {
+			stepUp = pbutils.Clone(requireStepUp.StepUp).(*corev1.Policy_Spec_Rule_Requirement_StepUp)
+		}
+		stepUp.NotBefore = pbutils.Timestamp(startedAt)
+
+		name = "risk-step-up"
+		rule.Effect = corev1.Policy_Spec_Rule_REQUIRE
+		rule.Condition = &corev1.Condition{
+			Type: &corev1.Condition_Match{
+				Match: `ctx.service.metadata.name != "dns.octelium"`,
+			},
+		}
+		rule.Requirement = &corev1.Policy_Spec_Rule_Requirement{
+			Type: &corev1.Policy_Spec_Rule_Requirement_StepUp_{
+				StepUp: stepUp,
+			},
+		}
+	}
+
+	return &corev1.InlinePolicy{
+		Name: name,
+		Spec: &corev1.Policy_Spec{
+			Rules: []*corev1.Policy_Spec_Rule{rule},
+		},
+	}
+}
+
 func (c *ActionController) deletePolicyTrigger(ctx context.Context, itm *riskv1.ResponseAction) error {
-	if itm.Spec.Effect.GetRestrictAccess() == nil {
+	if riskutils.GetEffectScope(itm.Spec.Effect) == nil {
 		return nil
 	}
 

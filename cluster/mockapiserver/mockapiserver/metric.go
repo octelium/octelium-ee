@@ -1158,7 +1158,7 @@ func mockValuesForKey(
 	case "state":
 		values = []string{"ALLOWED", "DENIED"}
 	case "reason":
-		values = []string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_NOT_ACTIVE"}
+		values = []string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_NOT_ACTIVE", "STEP_UP_REQUIRED"}
 	case "req.http.method":
 		values = []string{"GET", "POST", "PUT", "DELETE"}
 	case "req.http.status":
@@ -1915,7 +1915,7 @@ func mockGroupValues(key string) []string {
 	case "state":
 		return []string{"ALLOWED", "DENIED"}
 	case "reason":
-		return []string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_NOT_ACTIVE"}
+		return []string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_NOT_ACTIVE", "STEP_UP_REQUIRED"}
 	case "req.http.method":
 		return []string{"GET", "POST", "PUT", "DELETE"}
 	case "req.http.status":

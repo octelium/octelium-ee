@@ -363,23 +363,11 @@ func (s *ServerMain) validateInlinePolicy(ctx context.Context, levelName string,
 				levelName)
 		}
 
-		switch rule.Effect {
-		case corev1.Policy_Spec_Rule_ALLOW, corev1.Policy_Spec_Rule_DENY:
-		default:
-			return grpcutils.InvalidArg("The inline Policy of the access level %s has a rule without an effect",
-				levelName)
-		}
-
-		if rule.Priority < -4 || rule.Priority > 4 {
-			return grpcutils.InvalidArg("The inline Policy rule priority of the access level %s must be between -4 and 4",
-				levelName)
-		}
-
-		if err := s.validateCoreCondition(ctx, rule.Condition, 0); err != nil {
+		if err := apivalidation.ValidatePolicyRule(rule); err != nil {
 			return err
 		}
 
-		if err := apivalidation.ValidatePolicyRuleAction(rule); err != nil {
+		if err := s.validateCoreCondition(ctx, rule.Condition, 0); err != nil {
 			return err
 		}
 	}

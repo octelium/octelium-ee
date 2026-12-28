@@ -994,9 +994,28 @@ describe("Risk Response Policy rules", () => {
       "Use each effect only once",
     ],
     [
-      "effects that contradict each other",
-      { effects: [{ revokeSessions: {} }, { requireReauthentication: {} }] },
-      "Either revoke the Sessions or require a re-authentication, not both",
+      "a step-up of a Session",
+      { target: "SESSION", effects: [{ requireStepUp: { allServices: true } }] },
+      "A step-up can only be required from a User, not from a single Session",
+    ],
+    [
+      "a step-up without Services",
+      { effects: [{ requireStepUp: {} }] },
+      "Choose the Services to protect, or every Service",
+    ],
+    [
+      "a step-up via TOTP with a PIN",
+      {
+        effects: [
+          {
+            requireStepUp: {
+              allServices: true,
+              stepUp: { authenticatorTypes: ["FIDO", "TOTP"], requireUserVerification: true },
+            },
+          },
+        ],
+      },
+      "TOTP cannot check a PIN or biometrics. Only use FIDO",
     ],
     [
       "too many Response Actions per hour",
@@ -1019,6 +1038,10 @@ describe("Risk Response Policy rules", () => {
     const issues = (json) => rules.responseActionIssues(action(json));
     assert.deepEqual(issues({ entityRef: user, effect: { restrictAccess: { allServices: true } } }), []);
     assert.deepEqual(issues({ entityRef: user, effect: { revokeSessions: {} } }), []);
+    assert.deepEqual(issues({ entityRef: user, effect: { requireStepUp: { allServices: true } } }), []);
+    assert.deepEqual(issues({ entityRef: session, effect: { requireStepUp: { allServices: true } } }), [
+      "A step-up can only be required from a User, not from a single Session",
+    ]);
     assert.deepEqual(issues({ entityRef: { kind: "User" }, effect: { restrictAccess: { allServices: true } } }), [
       "Choose a User or a Session",
     ]);
@@ -1105,6 +1128,20 @@ describe("Risk Response Policy rules", () => {
     assert.equal(
       describe(user, { restrictAccess: {} }),
       "Restrict access to the chosen Services for 1h",
+    );
+    assert.equal(
+      describe(user, { requireStepUp: { allServices: true } }),
+      "Require a step-up via FIDO or TOTP to access every Service for 1d",
+    );
+    assert.equal(
+      describe(user, {
+        requireStepUp: {
+          duration: { hours: 2 },
+          serviceRefs: [{ name: "payments.production" }],
+          stepUp: { requireUserVerification: true },
+        },
+      }),
+      "Require a step-up via FIDO with a PIN or biometrics to access payments.production for 2h",
     );
     assert.equal(describe(user, { revokeSessions: {} }), "Revoke every Session of the User");
     assert.equal(describe(session, { revokeSessions: {} }), "Revoke the Session");
@@ -2706,35 +2743,44 @@ describe("Risk pages", () => {
 
   it("creates a Response Policy from a preset", async () => {
     await open("/risk/responsepolicies/create");
-    await page.getByRole("button", { name: /^Re-authenticate on confident Detections/ }).click();
+    await page.getByRole("button", { name: /^Step-up on confident Detections/ }).click();
     await page.getByText("Response Actions per hour").waitFor();
-    await page.getByRole("textbox", { name: /^Name/ }).fill("reauthenticate");
+    await page.getByRole("textbox", { name: /^Name/ }).fill("step-up");
     await page.getByLabel("Minimum confidence").fill("90");
     await page.getByRole("button", { name: "Create ResponsePolicy" }).click();
     const request = await waitForCall("createResponsePolicy");
-    assert.equal(request.metadata.name, "reauthenticate");
+    assert.equal(request.metadata.name, "step-up");
     assert.equal(request.spec.mode, "REQUIRE_APPROVAL");
     assert.deepEqual(request.spec.condition, {
       all: { of: [{ minSeverity: "MEDIUM" }, { minConfidence: 90 }] },
     });
     assert.equal(request.spec.target, "USER");
-    assert.deepEqual(request.spec.effects, [{ requireReauthentication: {} }]);
+    assert.deepEqual(request.spec.effects, [{ requireStepUp: { allServices: true } }]);
   });
 
-  it("replaces the effects that cannot be used together and asks for one", async () => {
+  it("combines the effects and asks for one", async () => {
     await open("/risk/responsepolicies/revoke-on-travel/edit");
     await page.getByText("Response Actions per hour").waitFor();
     const effect = (name) => page.getByRole("checkbox", { name });
-    await effect("Require re-authentication").click();
-    assert.equal(await effect("Revoke Sessions").isChecked(), false);
-    await effect("Require re-authentication").click();
     await effect("Restrict access").click();
+    await effect("Revoke Sessions").click();
     await page.getByText("Choose at least one effect").first().waitFor();
     assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
     await effect("Revoke Sessions").click();
+    await effect("Require step-up").click();
+    assert.equal(await effect("Revoke Sessions").isChecked(), true);
+    await page.getByText("Sessions that cannot ask the User").waitFor();
+    await page.getByRole("checkbox", { name: "FIDO", exact: true }).click();
+    await page.getByRole("radio", { name: /^Only the Session/ }).click();
+    await page.getByText("A step-up can only be required from a User, not from a single Session").first().waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save changes" }).isDisabled(), true);
+    await page.getByRole("radio", { name: /^The User/ }).click();
     await page.getByRole("button", { name: "Save changes" }).click();
     const request = await waitForCall("updateResponsePolicy");
-    assert.deepEqual(request.spec.effects, [{ revokeSessions: {} }]);
+    assert.deepEqual(request.spec.effects, [
+      { revokeSessions: {} },
+      { requireStepUp: { allServices: true, stepUp: { authenticatorTypes: ["TOTP"] } } },
+    ]);
     assert.equal(
       request.spec.condition.all.of[0].detectionRuleRef.uid,
       "uid-impossible-travel",

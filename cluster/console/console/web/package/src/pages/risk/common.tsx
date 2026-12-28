@@ -19,7 +19,7 @@ import { seriesColor, STATUS_COLORS } from "@/utils/charts/palette";
 import {
   Ban,
   GitCompareArrows,
-  KeyRound,
+  Fingerprint,
   LogOut,
   LucideIcon,
   Plane,
@@ -297,7 +297,6 @@ export const FLAG_META: Record<number, string> = {
   [RiskP.Event_Flag.PROTOCOL_ERROR]: "MCP protocol error",
   [RiskP.Event_Flag.TOOL_ERROR]: "MCP tool error",
   [RiskP.Event_Flag.RESPONSE_DENIED]: "Response denied",
-  [RiskP.Event_Flag.STEP_UP_REQUIRED]: "Step-up required",
 };
 
 export const FLAGS = Object.keys(FLAG_META).map(
@@ -592,18 +591,18 @@ export const EFFECT_META: Record<
     icon: LogOut,
     description: "Delete the Session, or every Session of the User.",
   },
-  requireReauthentication: {
-    label: "Require re-authentication",
-    icon: KeyRound,
+  requireStepUp: {
+    label: "Require step-up",
+    icon: Fingerprint,
     description:
-      "Only for human Users with an Authenticator. Block the selected Sessions until they authenticate again.",
+      "Only for human Users with a FIDO or TOTP Authenticator. Deny each of their Sessions until they verify themselves on it. It can be reverted.",
   },
 };
 
 export const EFFECT_KINDS: EffectKind[] = [
   "restrictAccess",
   "revokeSessions",
-  "requireReauthentication",
+  "requireStepUp",
 ];
 
 export const newEffect = (kind: EffectKind): Effect => {
@@ -615,12 +614,13 @@ export const newEffect = (kind: EffectKind): Effect => {
           revokeSessions: RiskP.ResponseAction_Spec_Effect_RevokeSessions.create(),
         },
       });
-    case "requireReauthentication":
+    case "requireStepUp":
       return RiskP.ResponseAction_Spec_Effect.create({
         type: {
-          oneofKind: "requireReauthentication",
-          requireReauthentication:
-            RiskP.ResponseAction_Spec_Effect_RequireReauthentication.create(),
+          oneofKind: "requireStepUp",
+          requireStepUp: RiskP.ResponseAction_Spec_Effect_RequireStepUp.create({
+            allServices: true,
+          }),
         },
       });
     default:
@@ -632,6 +632,20 @@ export const newEffect = (kind: EffectKind): Effect => {
       });
   }
 };
+
+export const effectScope = (effect?: Effect) => {
+  switch (effect?.type.oneofKind) {
+    case "restrictAccess":
+      return effect.type.restrictAccess;
+    case "requireStepUp":
+      return effect.type.requireStepUp;
+    default:
+      return undefined;
+  }
+};
+
+export const STEP_UP_DENIED_TEXT =
+  "The Sessions that cannot ask the User, such as the ones of workspaces and SDKs, are denied until it ends.";
 
 export const MAX_REASON = 1024;
 

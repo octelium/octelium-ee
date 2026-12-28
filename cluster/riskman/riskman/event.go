@@ -140,10 +140,6 @@ func getAccessEvent(log *corev1.AccessLog) *eventRecord {
 		ev.Flags = append(ev.Flags, riskv1.Event_RESPONSE_DENIED)
 	}
 
-	if isStepUpRequired(common) {
-		ev.Flags = append(ev.Flags, riskv1.Event_STEP_UP_REQUIRED)
-	}
-
 	ret := &eventRecord{
 		ev: ev,
 	}
@@ -208,17 +204,18 @@ func getLLMTokens(llm *corev1.AccessLog_Entry_Info_LLM) uint64 {
 }
 
 func isResponseDenied(common *corev1.AccessLog_Entry_Common) bool {
+	switch common.GetReason().GetType() {
+	case corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH,
+		corev1.AccessLog_Entry_Common_Reason_STEP_UP_REQUIRED,
+		corev1.AccessLog_Entry_Common_Reason_STEP_UP_UNSUPPORTED:
+	default:
+		return false
+	}
+
 	ref := common.GetReason().GetDetails().GetPolicyMatch().GetInlinePolicy().GetResourceRef()
 
 	return common.Status == corev1.AccessLog_Entry_Common_DENIED &&
-		common.GetReason().GetType() == corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH &&
 		ref.GetApiVersion() == uriskv1.APIVersion && ref.GetKind() == uriskv1.KindResponseAction
-}
-
-func isStepUpRequired(common *corev1.AccessLog_Entry_Common) bool {
-	return common.Status == corev1.AccessLog_Entry_Common_DENIED &&
-		common.GetReason().GetType() == corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH &&
-		common.GetReason().GetDetails().GetPolicyMatch().GetStepUp() != nil
 }
 
 func getHTTPCode(info *corev1.AccessLog_Entry_Info_HTTP) *int32 {

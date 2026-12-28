@@ -1,7 +1,15 @@
 import { Duration, ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
 import { durationSeconds, formatSeconds } from "@/components/ResourceLayout/overview";
-import { Effect, EffectKind, MAX_REASON, reasonTooLong, SEVERITY_META } from "../common";
+import { stepUpIssues, stepUpMethod } from "@/components/StepUp/utils";
+import {
+  Effect,
+  EffectKind,
+  effectScope,
+  MAX_REASON,
+  reasonTooLong,
+  SEVERITY_META,
+} from "../common";
 import { refNames } from "../refs";
 import {
   ConditionField,
@@ -16,7 +24,8 @@ export const MAX_ACTIONS_PER_HOUR = 10000;
 export const DEFAULT_MAX_ACTIONS_PER_HOUR = 20;
 export const MAX_REFS = 64;
 export const DEFAULT_RESTRICT_DURATION = 3600;
-export const MAX_RESTRICT_DURATION = 7 * 24 * 3600;
+export const DEFAULT_STEP_UP_DURATION = 24 * 3600;
+export const MAX_EFFECT_DURATION = 7 * 24 * 3600;
 
 const EntityKind = RiskP.EntityRisk_Kind;
 
@@ -38,41 +47,50 @@ export const durationRangeIssue = (
   return undefined;
 };
 
-export const effectIssues = (effect?: Effect): string[] => {
+const scopeIssues = (
+  scope: NonNullable<ReturnType<typeof effectScope>>,
+  label: string,
+  verb: string,
+) => {
+  const issues: string[] = [];
+  const duration = durationRangeIssue(label, scope.duration, 60, MAX_EFFECT_DURATION);
+  if (duration) issues.push(duration);
+  if (
+    !scope.allServices &&
+    scope.serviceRefs.length === 0 &&
+    scope.namespaceRefs.length === 0
+  ) {
+    issues.push(`Choose the Services to ${verb.toLowerCase()}, or every Service`);
+  }
+  if (scope.allServices && (scope.serviceRefs.length || scope.namespaceRefs.length)) {
+    issues.push("Choose either every Service or specific Services and Namespaces");
+  }
+  if (scope.serviceRefs.length > MAX_REFS) {
+    issues.push(`${verb} at most ${MAX_REFS} Services`);
+  }
+  if (scope.namespaceRefs.length > MAX_REFS) {
+    issues.push(`${verb} at most ${MAX_REFS} Namespaces`);
+  }
+  return issues;
+};
+
+export const effectIssues = (
+  effect?: Effect,
+  target?: RiskP.EntityRisk_Kind,
+): string[] => {
   const type = effect?.type;
   switch (type?.oneofKind) {
-    case "restrictAccess": {
-      const issues: string[] = [];
-      const duration = durationRangeIssue(
-        "restriction",
-        type.restrictAccess.duration,
-        60,
-        MAX_RESTRICT_DURATION,
-      );
-      if (duration) issues.push(duration);
-      if (
-        !type.restrictAccess.allServices &&
-        type.restrictAccess.serviceRefs.length === 0 &&
-        type.restrictAccess.namespaceRefs.length === 0
-      ) {
-        issues.push("Choose the Services to restrict, or every Service");
-      }
-      if (
-        type.restrictAccess.allServices &&
-        (type.restrictAccess.serviceRefs.length || type.restrictAccess.namespaceRefs.length)
-      ) {
-        issues.push("Choose either every Service or specific Services and Namespaces");
-      }
-      if (type.restrictAccess.serviceRefs.length > MAX_REFS) {
-        issues.push(`Restrict at most ${MAX_REFS} Services`);
-      }
-      if (type.restrictAccess.namespaceRefs.length > MAX_REFS) {
-        issues.push(`Restrict at most ${MAX_REFS} Namespaces`);
-      }
-      return issues;
-    }
+    case "restrictAccess":
+      return scopeIssues(type.restrictAccess, "restriction", "Restrict");
+    case "requireStepUp":
+      return [
+        ...(target === EntityKind.SESSION
+          ? ["A step-up can only be required from a User, not from a single Session"]
+          : []),
+        ...scopeIssues(type.requireStepUp, "step-up", "Protect"),
+        ...stepUpIssues(type.requireStepUp.stepUp),
+      ];
     case "revokeSessions":
-    case "requireReauthentication":
       return [];
     default:
       return ["Choose what is done"];
@@ -86,7 +104,7 @@ export const responseActionIssues = (spec?: RiskP.ResponseAction_Spec): string[]
   if (!spec) return ["Configure the Response Action"];
   const issues: string[] = [];
   if (!hasTarget(spec.entityRef)) issues.push("Choose a User or a Session");
-  issues.push(...effectIssues(spec.effect));
+  issues.push(...effectIssues(spec.effect, getEntityKind(spec.entityRef)));
   if (reasonTooLong(spec.reason)) {
     issues.push(`The reason must not exceed ${MAX_REASON} characters`);
   }
@@ -106,12 +124,9 @@ export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[]
   if (!spec.target) issues.push("Choose whether it acts on the User or only on the Session");
 
   if (spec.effects.length === 0) issues.push("Choose at least one effect");
-  spec.effects.forEach((effect) => issues.push(...effectIssues(effect)));
+  spec.effects.forEach((effect) => issues.push(...effectIssues(effect, spec.target)));
   const kinds = spec.effects.map(getEffectKind);
   if (new Set(kinds).size !== kinds.length) issues.push("Use each effect only once");
-  if (kinds.includes("revokeSessions") && kinds.includes("requireReauthentication")) {
-    issues.push("Either revoke the Sessions or require a re-authentication, not both");
-  }
 
   if (spec.maxActionsPerHour > MAX_ACTIONS_PER_HOUR) {
     issues.push(
@@ -128,17 +143,17 @@ export const responsePolicyIssues = (spec?: RiskP.ResponsePolicy_Spec): string[]
 const namesText = (refs: ObjectReference[], many: string) =>
   refs.length <= 3 ? refNames(refs).join(", ") : `${refs.length} ${many}`;
 
-const restrictScope = (restrict: RiskP.ResponseAction_Spec_Effect_RestrictAccess) => {
-  if (restrict.allServices) return "every Service";
-  const scope = [
-    ...(restrict.serviceRefs.length > 0 ? [namesText(restrict.serviceRefs, "Services")] : []),
-    ...(restrict.namespaceRefs.length > 0
+const scopeText = (scope: NonNullable<ReturnType<typeof effectScope>>) => {
+  if (scope.allServices) return "every Service";
+  const names = [
+    ...(scope.serviceRefs.length > 0 ? [namesText(scope.serviceRefs, "Services")] : []),
+    ...(scope.namespaceRefs.length > 0
       ? [
-          `${restrict.namespaceRefs.length === 1 ? "the Namespace" : "the Namespaces"} ${namesText(restrict.namespaceRefs, "Namespaces")}`,
+          `${scope.namespaceRefs.length === 1 ? "the Namespace" : "the Namespaces"} ${namesText(scope.namespaceRefs, "Namespaces")}`,
         ]
       : []),
   ];
-  return scope.length > 0 ? scope.join(" and ") : "the chosen Services";
+  return names.length > 0 ? names.join(" and ") : "the chosen Services";
 };
 
 export const describeEffect = (effect?: Effect, target?: RiskP.EntityRisk_Kind) => {
@@ -154,12 +169,16 @@ export const describeEffect = (effect?: Effect, target?: RiskP.EntityRisk_Kind) 
       const seconds = type.restrictAccess.duration
         ? durationSeconds(type.restrictAccess.duration)
         : DEFAULT_RESTRICT_DURATION;
-      return `Restrict access to ${restrictScope(type.restrictAccess)} for ${formatSeconds(seconds)}`;
+      return `Restrict access to ${scopeText(type.restrictAccess)} for ${formatSeconds(seconds)}`;
+    }
+    case "requireStepUp": {
+      const seconds = type.requireStepUp.duration
+        ? durationSeconds(type.requireStepUp.duration)
+        : DEFAULT_STEP_UP_DURATION;
+      return `Require a step-up via ${stepUpMethod(type.requireStepUp.stepUp)} to access ${scopeText(type.requireStepUp)} for ${formatSeconds(seconds)}`;
     }
     case "revokeSessions":
       return `Revoke ${sessions}`;
-    case "requireReauthentication":
-      return `Require ${sessions} to authenticate again`;
     default:
       return "No effect";
   }

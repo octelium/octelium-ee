@@ -18,6 +18,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
+	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/pkg/errors"
 	"google.golang.org/protobuf/proto"
@@ -25,7 +26,8 @@ import (
 
 const (
 	DefaultRestrictDuration  = time.Hour
-	MaxRestrictDuration      = 7 * 24 * time.Hour
+	DefaultStepUpDuration    = 24 * time.Hour
+	MaxEffectDuration        = 7 * 24 * time.Hour
 	DefaultManualDuration    = 24 * time.Hour
 	MaxManualDuration        = 7 * 24 * time.Hour
 	DefaultMaxActionsPerHour = 20
@@ -33,9 +35,9 @@ const (
 	MaxComment               = 4096
 	MaxTriageDetections      = 100
 
-	EffectKindRestrictAccess          = "restrict-access"
-	EffectKindRevokeSessions          = "revoke-sessions"
-	EffectKindRequireReauthentication = "require-reauthentication"
+	EffectKindRestrictAccess = "restrict-access"
+	EffectKindRevokeSessions = "revoke-sessions"
+	EffectKindRequireStepUp  = "require-step-up"
 
 	maxPolicyEffects  = 3
 	maxActionsPerHour = 10000
@@ -77,8 +79,32 @@ func GetEffectiveUser(usr *corev1.User, now time.Time) *corev1.User {
 	return ret
 }
 
-func GetRestrictDuration(spec *riskv1.ResponseAction_Spec_Effect_RestrictAccess) time.Duration {
-	return toDuration(spec.GetDuration(), DefaultRestrictDuration)
+type EffectScope interface {
+	GetServiceRefs() []*metav1.ObjectReference
+	GetNamespaceRefs() []*metav1.ObjectReference
+	GetAllServices() bool
+}
+
+func GetEffectScope(effect *riskv1.ResponseAction_Spec_Effect) EffectScope {
+	switch effect.GetType().(type) {
+	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
+		return effect.GetRestrictAccess()
+	case *riskv1.ResponseAction_Spec_Effect_RequireStepUp_:
+		return effect.GetRequireStepUp()
+	default:
+		return nil
+	}
+}
+
+func GetEffectDuration(effect *riskv1.ResponseAction_Spec_Effect) time.Duration {
+	switch effect.GetType().(type) {
+	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
+		return toDuration(effect.GetRestrictAccess().GetDuration(), DefaultRestrictDuration)
+	case *riskv1.ResponseAction_Spec_Effect_RequireStepUp_:
+		return toDuration(effect.GetRequireStepUp().GetDuration(), DefaultStepUpDuration)
+	default:
+		return 0
+	}
 }
 
 func GetMaxActionsPerHour(spec *riskv1.ResponsePolicy_Spec) int {
@@ -110,8 +136,8 @@ func GetEffectKind(effect *riskv1.ResponseAction_Spec_Effect) string {
 		return EffectKindRestrictAccess
 	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_:
 		return EffectKindRevokeSessions
-	case *riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
-		return EffectKindRequireReauthentication
+	case *riskv1.ResponseAction_Spec_Effect_RequireStepUp_:
+		return EffectKindRequireStepUp
 	default:
 		return ""
 	}
@@ -135,28 +161,49 @@ func validateRefs(name string, refs []*metav1.ObjectReference, kind string) erro
 	return nil
 }
 
-func validateEffect(effect *riskv1.ResponseAction_Spec_Effect) error {
+func validateEffectScope(scope EffectScope) error {
+	hasRefs := len(scope.GetServiceRefs())+len(scope.GetNamespaceRefs()) > 0
+	switch {
+	case scope.GetAllServices() && hasRefs:
+		return errors.Errorf("allServices cannot be used with serviceRefs or namespaceRefs")
+	case !scope.GetAllServices() && !hasRefs:
+		return errors.Errorf("Either allServices, serviceRefs or namespaceRefs must be set")
+	}
+	if err := validateRefs("serviceRefs", scope.GetServiceRefs(), ucorev1.KindService); err != nil {
+		return err
+	}
+	return validateRefs("namespaceRefs", scope.GetNamespaceRefs(), ucorev1.KindNamespace)
+}
+
+func validateEffect(effect *riskv1.ResponseAction_Spec_Effect, target riskv1.EntityRisk_Kind) error {
 	switch effect.GetType().(type) {
 	case *riskv1.ResponseAction_Spec_Effect_RestrictAccess_:
 		restrict := effect.GetRestrictAccess()
 		if err := validateDuration("duration", restrict.GetDuration(),
-			time.Minute, MaxRestrictDuration); err != nil {
+			time.Minute, MaxEffectDuration); err != nil {
 			return err
 		}
-		hasRefs := len(restrict.GetServiceRefs())+len(restrict.GetNamespaceRefs()) > 0
-		switch {
-		case restrict.GetAllServices() && hasRefs:
-			return errors.Errorf("allServices cannot be used with serviceRefs or namespaceRefs")
-		case !restrict.GetAllServices() && !hasRefs:
-			return errors.Errorf("Either allServices, serviceRefs or namespaceRefs must be set")
-		}
-		if err := validateRefs("serviceRefs", restrict.GetServiceRefs(), ucorev1.KindService); err != nil {
-			return err
-		}
-		return validateRefs("namespaceRefs", restrict.GetNamespaceRefs(), ucorev1.KindNamespace)
-	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_,
-		*riskv1.ResponseAction_Spec_Effect_RequireReauthentication_:
+		return validateEffectScope(restrict)
+	case *riskv1.ResponseAction_Spec_Effect_RevokeSessions_:
 		return nil
+	case *riskv1.ResponseAction_Spec_Effect_RequireStepUp_:
+		requireStepUp := effect.GetRequireStepUp()
+		if target != riskv1.EntityRisk_USER {
+			return errors.Errorf("requireStepUp can only be applied to a User")
+		}
+		if err := validateDuration("duration", requireStepUp.GetDuration(),
+			time.Minute, MaxEffectDuration); err != nil {
+			return err
+		}
+		if stepUp := requireStepUp.GetStepUp(); stepUp != nil {
+			if stepUp.NotBefore != nil {
+				return errors.Errorf("The notBefore of the stepUp cannot be set")
+			}
+			if err := apivalidation.ValidateStepUp(stepUp); err != nil {
+				return err
+			}
+		}
+		return validateEffectScope(requireStepUp)
 	default:
 		return errors.Errorf("The effect type must be set")
 	}
@@ -170,7 +217,7 @@ func ValidateResponseActionSpec(spec *riskv1.ResponseAction_Spec) error {
 	if err := ValidateEntityRef(spec.EntityRef); err != nil {
 		return err
 	}
-	if err := validateEffect(spec.Effect); err != nil {
+	if err := validateEffect(spec.Effect, GetEntityKind(spec.EntityRef)); err != nil {
 		return err
 	}
 	if spec.DetectionRef != nil {
@@ -299,7 +346,7 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		return errors.Errorf("The effects must be between 1 and %d", maxPolicyEffects)
 	}
 	for i, effect := range spec.Effects {
-		if err := validateEffect(effect); err != nil {
+		if err := validateEffect(effect, spec.Target); err != nil {
 			return err
 		}
 		if slices.ContainsFunc(spec.Effects[:i], func(o *riskv1.ResponseAction_Spec_Effect) bool {
@@ -307,13 +354,6 @@ func ValidateResponsePolicySpec(spec *riskv1.ResponsePolicy_Spec) error {
 		}) {
 			return errors.Errorf("Duplicate effect types")
 		}
-	}
-	if slices.ContainsFunc(spec.Effects, func(o *riskv1.ResponseAction_Spec_Effect) bool {
-		return o.GetRevokeSessions() != nil
-	}) && slices.ContainsFunc(spec.Effects, func(o *riskv1.ResponseAction_Spec_Effect) bool {
-		return o.GetRequireReauthentication() != nil
-	}) {
-		return errors.Errorf("revokeSessions and requireReauthentication cannot be used together")
 	}
 
 	if spec.MaxActionsPerHour > maxActionsPerHour {

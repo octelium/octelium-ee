@@ -151,7 +151,7 @@ func RiskPhases() []suite.Phase {
 		{Name: "RiskRestrictionExpiry", Run: testRiskRestrictionExpiry},
 		{Name: "RiskRevokeSessions", Run: testRiskRevokeSessions},
 		{Name: "RiskAutomaticRevocation", Run: testRiskAutomaticRevocation},
-		{Name: "RiskReauthentication", Run: testRiskReauthentication},
+		{Name: "RiskStepUp", Run: testRiskStepUp},
 		{Name: "RiskProtectedIdentities", Run: testRiskProtectedIdentities},
 		{Name: "RiskResponsePolicies", Run: testRiskResponsePolicies},
 		{Name: "RiskResponseLimits", Run: testRiskResponseLimits},

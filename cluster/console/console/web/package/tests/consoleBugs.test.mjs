@@ -457,7 +457,9 @@ describe("Console bug regressions", () => {
       await row.click();
       return text;
     };
-    assert.match(await open("http"), /Step-up required\. The request is allowed once the Session authenticates via FIDO or TOTP\./);
+    assert.match(await open("http"), /Step-up required\. The request is allowed once the User verifies themselves via FIDO or TOTP\./);
+    assert.match(await open("grpc"), /Step-up not possible\. The Policies require the User to verify themselves via FIDO with a PIN or biometrics, which this Session cannot do\./);
+    assert.match(await open("web"), /Step-up satisfied\. The User verified themselves via TOTP 5 minutes ago/);
     const postgres = await open("postgres");
     assert.match(postgres, /DELETE public\.orders; UPDATE users/);
     assert.match(postgres, /DELETE public\.orders without WHERE UPDATE users(?! without WHERE)/);

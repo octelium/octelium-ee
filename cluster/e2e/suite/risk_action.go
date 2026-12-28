@@ -36,9 +36,11 @@ func riskRevoke() *riskv1.ResponseAction_Spec_Effect {
 	}}
 }
 
-func riskReauthenticate() *riskv1.ResponseAction_Spec_Effect {
-	return &riskv1.ResponseAction_Spec_Effect{Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
-		RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+func riskRequireStepUp(svc *corev1.Service) *riskv1.ResponseAction_Spec_Effect {
+	return &riskv1.ResponseAction_Spec_Effect{Type: &riskv1.ResponseAction_Spec_Effect_RequireStepUp_{
+		RequireStepUp: &riskv1.ResponseAction_Spec_Effect_RequireStepUp{
+			ServiceRefs: []*metav1.ObjectReference{{Name: svc.Metadata.Name}}, Duration: eeharness.Minutes(30),
+		},
 	}}
 }
 
@@ -238,7 +240,7 @@ func testRiskRevokeSessions(t *testing.T, ch *harness.H) {
 	fresh, _ := h.session(t, usr)
 	h.WaitAllowed(t, h.ServiceClient(svc, fresh))
 
-	action = h.action(t, user, riskReauthenticate(), nil)
+	action = h.action(t, user, riskRequireStepUp(svc), nil)
 	failed := h.waitAction(t, action.Metadata.Uid, riskv1.ResponseAction_Status_FAILED)
 	assert.Contains(t, failed.Status.Message, "HUMAN")
 	require.Nil(t, failed.Status.AppliedAt)
@@ -280,7 +282,7 @@ func testRiskProtectedIdentities(t *testing.T, ch *harness.H) {
 	h.WaitAllowed(t, second)
 }
 
-func testRiskReauthentication(t *testing.T, ch *harness.H) {
+func testRiskStepUp(t *testing.T, ch *harness.H) {
 	h := newRiskCluster(t, ch)
 	svc := h.NewPublicService(t, "default")
 	first := h.NewAuthSession(t, harness.AuthSessionOpts{
@@ -313,7 +315,9 @@ func testRiskReauthentication(t *testing.T, ch *harness.H) {
 	require.Nil(t, err)
 	begin := func() {
 		t.Helper()
-		res, err := first.C().AuthenticateAuthenticatorBegin(ctx, &authv1.AuthenticateAuthenticatorBeginRequest{AuthenticatorRef: ref})
+		res, err := first.C().AuthenticateAuthenticatorBegin(ctx, &authv1.AuthenticateAuthenticatorBeginRequest{
+			AuthenticatorRef: ref, IsStepUp: true,
+		})
 		require.Nil(t, err)
 		require.NotNil(t, res.ChallengeRequest.GetTotp())
 	}
@@ -325,35 +329,39 @@ func testRiskReauthentication(t *testing.T, ch *harness.H) {
 
 	begin()
 	session := umetav1.GetObjectReference(first.Session(t))
-	det := h.manual(t, session, riskv1.Severity_HIGH, 65, nil)
-	action := h.action(t, session, riskReauthenticate(), det)
-	h.waitAction(t, action.Metadata.Uid, riskv1.ResponseAction_Status_COMPLETED)
-	pending := first.Session(t).Status
-	require.Equal(t, corev1.Session_Status_AUTHENTICATION_REQUIRED, pending.AuthenticatorAction)
-	require.Equal(t, action.Metadata.Uid, pending.AuthenticatorRequirement.GetOwnerRef().GetUid())
-	require.Nil(t, second.Session(t).Status.AuthenticatorRequirement)
-	h.WaitDenied(t, before)
-	h.WaitAllowed(t, control)
-	_, err = finish()
-	require.True(t, grpcerr.IsPermissionDenied(err), "%+v", err)
-	require.Equal(t, action.Metadata.Uid, first.Session(t).Status.AuthenticatorRequirement.GetOwnerRef().GetUid())
-	h.WaitDenied(t, before)
+	_, err = h.risk.CreateResponseAction(t.Context(), &riskv1.ResponseAction{
+		Metadata: &metav1.Metadata{Name: h.Name()},
+		Spec:     &riskv1.ResponseAction_Spec{EntityRef: session, Effect: riskRequireStepUp(svc)},
+	})
+	require.True(t, grpcerr.IsInvalidArg(err), "%+v", err)
 
-	begin()
+	user := umetav1.GetObjectReference(first.User)
+	det := h.manual(t, user, riskv1.Severity_HIGH, 65, nil)
+	action := h.action(t, user, riskRequireStepUp(svc), det)
+	applied := h.waitAction(t, action.Metadata.Uid, riskv1.ResponseAction_Status_APPLIED)
+	require.NotNil(t, applied.Status.ExpiresAt)
+	h.WaitDenied(t, before)
+	h.WaitDenied(t, control)
+	require.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, first.Session(t).Status.AuthenticatorAction)
+
 	token, err := finish()
 	require.Nil(t, err)
-	first.SetToken(token)
-	after := first.Session(t)
-	require.Equal(t, session.Uid, after.Metadata.Uid)
-	require.Equal(t, corev1.Session_Status_AUTHENTICATOR_ACTION_UNSET, after.Status.AuthenticatorAction)
-	require.Nil(t, after.Status.AuthenticatorRequirement)
-	require.Equal(t, ref.Uid, after.Status.Authentication.GetInfo().GetAuthenticator().GetAuthenticatorRef().GetUid())
-	h.published(t, session, 65, corev1.RiskState_HIGH)
-	h.WaitAllowed(t, h.ServiceClient(svc, token.AccessToken))
-	h.WaitStatus(t, before, "/", http.StatusUnauthorized)
+	require.Empty(t, token.AccessToken, "a step-up must not issue tokens")
+	h.WaitAllowed(t, before)
+	h.WaitDenied(t, control)
+	third := h.NewAuthSession(t, harness.AuthSessionOpts{User: first.User, SessionType: corev1.Session_Status_CLIENT})
+	h.WaitDenied(t, h.ServiceClient(svc, third.Token().AccessToken))
+	h.published(t, user, 65, corev1.RiskState_HIGH)
+
+	_, err = h.risk.RevertResponseAction(t.Context(), &riskv1.RevertResponseActionRequest{
+		ResponseActionRef: umetav1.GetObjectReference(applied),
+	})
+	require.Nil(t, err)
+	h.waitAction(t, action.Metadata.Uid, riskv1.ResponseAction_Status_REVERTED)
+	h.WaitAllowed(t, before)
 	h.WaitAllowed(t, control)
 	h.closeDetections(t, det)
-	h.clear(t, session)
+	h.clear(t, user)
 }
 
 func testRiskAutomaticRevocation(t *testing.T, ch *harness.H) {

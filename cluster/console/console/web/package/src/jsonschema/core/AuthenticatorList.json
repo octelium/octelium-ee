@@ -198,6 +198,10 @@
                     "type": "string",
                     "description": "CompletedAt is the timestamp at which the attempt was completed",
                     "format": "date-time"
+                },
+                "isStepUp": {
+                    "type": "boolean",
+                    "description": "IsStepUp means that the attempt is only used for the User to verify themselves. It does not renew the Session."
                 }
             },
             "additionalProperties": false,

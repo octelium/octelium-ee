@@ -83,11 +83,11 @@ const DoSummary = ({ resp }: { resp: GetResponsePolicySummaryResponse }) => (
       {EFFECT_META.revokeSessions.label}
     </SummaryItemCount>
     <SummaryItemCount
-      count={resp.totalRequireReauthentication}
-      to="/risk/responsepolicies?effectType=REQUIRE_REAUTHENTICATION"
-      icon={EFFECT_META.requireReauthentication.icon}
+      count={resp.totalRequireStepUp}
+      to="/risk/responsepolicies?effectType=REQUIRE_STEP_UP"
+      icon={EFFECT_META.requireStepUp.icon}
     >
-      {EFFECT_META.requireReauthentication.label}
+      {EFFECT_META.requireStepUp.label}
     </SummaryItemCount>
   </SummaryItemCountWrap>
 );

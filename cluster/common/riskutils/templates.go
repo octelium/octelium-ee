@@ -136,11 +136,11 @@ func matchDeniedByPolicy() *riskv1.DetectionRule_Spec_Condition {
 		matchKind(riskv1.Event_ACCESS),
 		matchOutcome(riskv1.Event_DENIED),
 		matchNot(matchFlag(riskv1.Event_RESPONSE_DENIED)),
-		matchNot(matchFlag(riskv1.Event_STEP_UP_REQUIRED)),
 		matchAny(
 			matchReason(corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH),
 			matchReason(corev1.AccessLog_Entry_Common_Reason_NO_POLICY_MATCH),
 			matchReason(corev1.AccessLog_Entry_Common_Reason_SCOPE_UNAUTHORIZED),
+			matchReason(corev1.AccessLog_Entry_Common_Reason_STEP_UP_UNSUPPORTED),
 		),
 	)
 }

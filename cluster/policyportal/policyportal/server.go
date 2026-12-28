@@ -301,10 +301,16 @@ func (s *Server) IsAuthorized(ctx context.Context,
 			reqCtx.Groups = append(reqCtx.Groups, grp)
 		}
 
-		sess, err := sessionc.NewSession(ctx, &sessionc.CreateSessionOpts{
+		sessOpts := &sessionc.CreateSessionOpts{
 			Usr:           usr,
 			ClusterConfig: cc,
-		})
+		}
+		if usr.Spec.Type == corev1.User_Spec_HUMAN {
+			sessOpts.SessType = corev1.Session_Status_CLIENTLESS
+			sessOpts.IsBrowser = true
+		}
+
+		sess, err := sessionc.NewSession(ctx, sessOpts)
 		if err != nil {
 			return nil, err
 		}
@@ -421,6 +427,12 @@ func validateAdditional(req *enterprisev1.IsAuthorizedRequest) error {
 	for _, pol := range req.Additional.InlinePolicies {
 		if pol == nil || pol.Spec == nil {
 			return grpcutils.InvalidArg("Invalid inline Policy")
+		}
+
+		for _, rule := range pol.Spec.Rules {
+			if err := apivalidation.ValidatePolicyRule(rule); err != nil {
+				return err
+			}
 		}
 	}
 

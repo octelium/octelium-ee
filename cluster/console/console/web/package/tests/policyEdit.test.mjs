@@ -47,9 +47,17 @@ const STEP_UP_SPEC = {
     { name: "allow-sre", condition: { match: '"sre" in ctx.user.spec.groups' }, effect: "ALLOW" },
     {
       name: "step-up-writes",
-      condition: { match: 'ctx.request.http.method in ["POST", "DELETE"]' },
-      effect: "DENY",
-      action: { stepUp: { authenticatorTypes: ["FIDO"], maxAge: { minutes: 15 } } },
+      condition: {
+        all: {
+          of: [
+            { match: 'ctx.user.spec.type == "HUMAN"' },
+            { match: 'ctx.request.http.method in ["POST", "DELETE"]' },
+          ],
+        },
+      },
+      effect: "REQUIRE",
+      priority: -4,
+      requirement: { stepUp: { authenticatorTypes: ["FIDO"], maxAge: { minutes: 15 } } },
     },
   ],
 };
@@ -334,14 +342,14 @@ describe("Core Policy editor", () => {
     assert.equal(call.request.additional.inlinePolicies[0].spec.rules.length, 3);
   });
 
-  it("keeps the step-up of an existing Deny rule", async () => {
+  it("keeps the step-up of an existing Require rule", async () => {
     await load({ policy: "step-up" });
-    assert.match(await card(1).innerText(), /unless authenticated via\s+FIDO within the last 15m/);
-    assert.equal(await card(0).getByText("Step-up", { exact: true }).count(), 0);
+    assert.match(await card(1).innerText(), /require\s+FIDO within the last 15m/);
+    assert.equal(await card(1).getByText("Require", { exact: true }).count(), 1);
     assert.deepEqual((await save()).spec, STEP_UP_SPEC);
   });
 
-  it("edits the step-up of a Deny rule", async () => {
+  it("edits the step-up of a Require rule", async () => {
     await load({ policy: "step-up" });
     const rule = card(1);
     const chip = (name) => rule.getByRole("checkbox", { name, exact: true });
@@ -349,42 +357,71 @@ describe("Core Policy editor", () => {
     await rule.getByText("The octelium CLI cannot use FIDO").waitFor();
     await chip("TOTP").click();
     assert.equal(await rule.getByText("The octelium CLI cannot use FIDO").count(), 0);
-
-    assert.equal(await chip("Human").getAttribute("aria-checked"), "true");
-    await chip("Workload").click();
-    await rule.getByText("Workload Users can only use TPM").waitFor();
-    await chip("TPM").click();
-    assert.equal(await rule.getByText("Workload Users can only use TPM").count(), 0);
-
     await rule.getByRole("button", { name: /^15 Minutes/ }).click();
     await page.getByRole("button", { name: "1 Hour", exact: true }).click();
-    assert.deepEqual((await save()).spec.rules[1].action, {
-      stepUp: {
-        authenticatorTypes: ["FIDO", "TOTP", "TPM"],
-        maxAge: { hours: 1 },
-        userTypes: ["HUMAN", "WORKLOAD"],
-      },
+    assert.deepEqual((await save()).spec.rules[1].requirement, {
+      stepUp: { authenticatorTypes: ["FIDO", "TOTP"], maxAge: { hours: 1 } },
     });
+
+    const verification = rule.getByRole("switch", { name: /^Require a PIN or biometrics/ });
+    await verification.check();
+    assert.deepEqual((await save()).spec.rules[1].requirement, {
+      stepUp: { authenticatorTypes: ["FIDO"], maxAge: { hours: 1 }, requireUserVerification: true },
+    });
+    await chip("TOTP").click();
+    await footer().getByText("Rule “step-up-writes”: TOTP cannot check a PIN or biometrics. Only use FIDO").waitFor();
+    assert.equal(await page.getByRole("button", { name: "Save" }).isDisabled(), true);
   });
 
-  it("requires an Authenticator type and drops the step-up of an Allow rule", async () => {
+  it("changes who a step-up applies to", async () => {
+    await load({ policy: "step-up" });
+    const rule = card(1);
+    const applies = rule.getByRole("radiogroup", { name: "Applies to" });
+    await rule.getByRole("button", { name: "Expand rule" }).click();
+    assert.equal(await applies.getByRole("radio", { name: "People" }).isChecked(), true);
+    assert.equal(await rule.getByText("Workload Users are always denied").count(), 0);
+
+    await applies.getByText("Everyone", { exact: true }).click();
+    await rule.getByText("Workload Users are always denied").waitFor();
+    assert.deepEqual((await save()).spec.rules[1].condition, STEP_UP_SPEC.rules[1].condition.all.of[1]);
+
+    await applies.getByText("People", { exact: true }).click();
+    assert.equal(await rule.getByText("Workload Users are always denied").count(), 0);
+    assert.deepEqual((await save()).spec.rules[1].condition, STEP_UP_SPEC.rules[1].condition);
+  });
+
+  it("switches a rule to a step-up and back without changing its condition", async () => {
+    await load({ policy: "step-up" });
+    const rule = card(0);
+    const effect = (name) => rule.getByRole("radio", { name });
+    await rule.getByRole("button", { name: "Expand rule" }).click();
+    assert.equal(await rule.getByText("Step-up authentication").count(), 0);
+
+    await effect(/^Require/).click();
+    await rule.getByText("A stronger Allow rule skips the step-up").waitFor();
+    assert.deepEqual((await save()).spec.rules[0], {
+      name: "allow-sre",
+      condition: {
+        all: { of: [{ match: 'ctx.user.spec.type == "HUMAN"' }, STEP_UP_SPEC.rules[0].condition] },
+      },
+      effect: "REQUIRE",
+      requirement: { stepUp: { maxAge: { minutes: 15 } } },
+    });
+
+    await effect(/^Deny/).click();
+    assert.deepEqual((await save()).spec.rules[0], { ...STEP_UP_SPEC.rules[0], effect: "DENY" });
+  });
+
+  it("keeps the people condition that a rule already had", async () => {
     await load({ policy: "step-up" });
     const rule = card(1);
     await rule.getByRole("button", { name: "Expand rule" }).click();
-    await rule.getByRole("checkbox", { name: "FIDO", exact: true }).click();
-    await footer().getByText("Rule “step-up-writes”: Choose at least one Authenticator type for the step-up").waitFor();
-    assert.equal(await page.getByRole("button", { name: "Save" }).isDisabled(), true);
-
-    await rule.getByRole("radio", { name: /^Allow/ }).click();
-    assert.equal(await rule.getByText("Step-up authentication").count(), 0);
-    assert.deepEqual((await save()).spec.rules[1], {
-      name: "step-up-writes",
-      condition: STEP_UP_SPEC.rules[1].condition,
-      effect: "ALLOW",
-    });
+    await rule.getByRole("radio", { name: /^Deny/ }).click();
+    const { requirement: _, ...expected } = STEP_UP_SPEC.rules[1];
+    assert.deepEqual((await save()).spec.rules[1], { ...expected, effect: "DENY" });
   });
 
-  it("adds a step-up from a template and removes it", async () => {
+  it("adds a step-up from a template", async () => {
     await load({ policy: "new" });
     await page.getByRole("textbox", { name: /^Name/ }).fill("step-up");
     await page.getByRole("button", { name: /Step-up for HTTP writes/ }).click();
@@ -392,13 +429,20 @@ describe("Core Policy editor", () => {
     assert.deepEqual(submitted.spec.rules, [
       {
         name: "step-up-writes",
-        condition: { match: 'ctx.request.http.method in ["POST", "PUT", "PATCH", "DELETE"]' },
-        effect: "DENY",
-        action: { stepUp: { authenticatorTypes: ["FIDO", "TOTP"], maxAge: { minutes: 15 } } },
+        condition: {
+          all: {
+            of: [
+              { match: 'ctx.user.spec.type == "HUMAN"' },
+              { match: 'ctx.request.http.method in ["POST", "PUT", "PATCH", "DELETE"]' },
+            ],
+          },
+        },
+        effect: "REQUIRE",
+        priority: -4,
+        requirement: { stepUp: { maxAge: { minutes: 15 } } },
       },
     ]);
-    await card(0).getByRole("switch", { name: /^Ask for a recent authentication/ }).uncheck();
-    assert.equal((await save()).spec.rules[0].action, undefined);
+    assert.equal(await card(0).getByText("A stronger Allow rule skips the step-up").count(), 0);
   });
 
   it("shows that a step-up is enough in the Policy tester", async () => {
@@ -410,7 +454,7 @@ describe("Core Policy editor", () => {
     await page.getByRole("option", { name: /billing\.production/ }).click();
     await page.getByRole("button", { name: "Evaluate the draft" }).click();
     const status = page.getByRole("status").filter({ hasText: "Denied" });
-    await status.getByText(/allowed once the Session authenticates via FIDO/).waitFor();
+    await status.getByText(/allowed once the User verifies themselves via FIDO/).waitFor();
   });
 
   for (const theme of ["light", "dark"]) {

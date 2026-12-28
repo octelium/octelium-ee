@@ -259,9 +259,7 @@ const TryPolicy = (props: { policy: CoreP.Policy; blocked?: string }) => {
                 </span>
               </span>
             )}
-            {match?.stepUp && (
-              <StepUpNote stepUp={match.stepUp} className="mt-1" />
-            )}
+            <StepUpNote reason={resp.reason} className="mt-1" />
           </div>
         </div>
       )}

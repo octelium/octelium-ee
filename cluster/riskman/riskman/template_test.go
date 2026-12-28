@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/riskutils"
+	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -421,6 +422,8 @@ func TestTemplateKubernetesExecStream(t *testing.T) {
 func TestTemplateStepUpRequired(t *testing.T) {
 	const (
 		policyMatch            = corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH
+		stepUpRequired         = corev1.AccessLog_Entry_Common_Reason_STEP_UP_REQUIRED
+		stepUpUnsupported      = corev1.AccessLog_Entry_Common_Reason_STEP_UP_UNSUPPORTED
 		tokenExpired           = corev1.AccessLog_Entry_Common_Reason_ACCESS_TOKEN_EXPIRED
 		authenticationRequired = corev1.AccessLog_Entry_Common_Reason_AUTHENTICATOR_AUTHENTICATION_REQUIRED
 	)
@@ -428,23 +431,6 @@ func TestTemplateStepUpRequired(t *testing.T) {
 	specs := make(map[string]*riskv1.DetectionRule_Spec)
 	for _, tmpl := range riskutils.GetTemplates() {
 		specs[tmpl.Name] = tmpl.Spec
-	}
-
-	newPolicyMatch := func(log *templateLog, stepUp *corev1.Policy_Spec_Rule_Action_StepUp) *templateLog {
-		log.denied(policyMatch)
-		log.access.Common.Reason.Details = &corev1.AccessLog_Entry_Common_Reason_Details{
-			Type: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch_{
-				PolicyMatch: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch{
-					RuleName: "rule",
-					StepUp:   stepUp,
-				},
-			},
-		}
-		return log
-	}
-
-	stepUp := &corev1.Policy_Spec_Rule_Action_StepUp{
-		AuthenticatorTypes: []corev1.Authenticator_Status_Type{corev1.Authenticator_Status_FIDO},
 	}
 
 	for name, tc := range map[string]struct {
@@ -475,34 +461,41 @@ func TestTemplateStepUpRequired(t *testing.T) {
 				return newTestServer(t).countTemplateDetections(t, specs[name], logs)
 			}
 
-			assert.Equal(t, 1, getCount(repeatLog(tc.count, tc.step, func(i int) *templateLog {
-				return newPolicyMatch(tc.log(i), nil)
-			})))
-			assert.Equal(t, 0, getCount(repeatLog(2*tc.count, tc.step, func(i int) *templateLog {
-				return newPolicyMatch(tc.log(i), stepUp)
-			})))
-			assert.Equal(t, 1, getCount(append(repeatLog(tc.count, tc.step, func(i int) *templateLog {
-				return newPolicyMatch(tc.log(i), stepUp)
-			}), repeatLog(tc.count, tc.step, func(i int) *templateLog {
-				return newPolicyMatch(tc.log(i), nil)
-			})...)))
-
-			for _, reason := range []corev1.AccessLog_Entry_Common_Reason_Type{tokenExpired, authenticationRequired} {
-				assert.Equal(t, 0, getCount(repeatLog(2*tc.count, tc.step, func(i int) *templateLog {
+			denied := func(count int, reason corev1.AccessLog_Entry_Common_Reason_Type) []*templateLog {
+				return repeatLog(count, tc.step, func(i int) *templateLog {
 					return tc.log(i).denied(reason)
-				})), "%s", reason)
+				})
+			}
+
+			for _, reason := range []corev1.AccessLog_Entry_Common_Reason_Type{policyMatch, stepUpUnsupported} {
+				assert.Equal(t, 1, getCount(denied(tc.count, reason)), "%s", reason)
+				assert.Equal(t, 1, getCount(append(denied(tc.count, stepUpRequired), denied(tc.count, reason)...)),
+					"%s", reason)
+			}
+
+			for _, reason := range []corev1.AccessLog_Entry_Common_Reason_Type{
+				stepUpRequired, tokenExpired, authenticationRequired,
+			} {
+				assert.Equal(t, 0, getCount(denied(2*tc.count, reason)), "%s", reason)
 			}
 		})
 	}
 }
 
-func TestEventStepUpRequired(t *testing.T) {
-	getFlags := func(status corev1.AccessLog_Entry_Common_Status, stepUp *corev1.Policy_Spec_Rule_Action_StepUp) []riskv1.Event_Flag {
-		log := newAccessLog("alice", "svc", corev1.Service_Spec_HTTP).denied(corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH)
+func TestEventResponseDenied(t *testing.T) {
+	getFlags := func(status corev1.AccessLog_Entry_Common_Status,
+		reason corev1.AccessLog_Entry_Common_Reason_Type, kind string) []riskv1.Event_Flag {
+		log := newAccessLog("alice", "svc", corev1.Service_Spec_HTTP).denied(reason)
 		log.access.Common.Status = status
 		log.access.Common.Reason.Details = &corev1.AccessLog_Entry_Common_Reason_Details{
 			Type: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch_{
-				PolicyMatch: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch{StepUp: stepUp},
+				PolicyMatch: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch{
+					Type: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch_InlinePolicy_{
+						InlinePolicy: &corev1.AccessLog_Entry_Common_Reason_Details_PolicyMatch_InlinePolicy{
+							ResourceRef: &metav1.ObjectReference{ApiVersion: uriskv1.APIVersion, Kind: kind},
+						},
+					},
+				},
 			},
 		}
 		record := getEventRecord(log.toItem(1))
@@ -510,12 +503,23 @@ func TestEventStepUpRequired(t *testing.T) {
 		return record.ev.Flags
 	}
 
-	stepUp := &corev1.Policy_Spec_Rule_Action_StepUp{}
-	flags := getFlags(corev1.AccessLog_Entry_Common_DENIED, stepUp)
-	assert.Equal(t, []riskv1.Event_Flag{riskv1.Event_STEP_UP_REQUIRED}, flags)
-	assert.Equal(t, flags, getFlagsFromMask(getFlagsMask(flags)))
-	assert.Empty(t, getFlags(corev1.AccessLog_Entry_Common_DENIED, nil))
-	assert.Empty(t, getFlags(corev1.AccessLog_Entry_Common_ALLOWED, stepUp))
+	const (
+		allowed = corev1.AccessLog_Entry_Common_ALLOWED
+		denied  = corev1.AccessLog_Entry_Common_DENIED
+	)
+
+	for _, reason := range []corev1.AccessLog_Entry_Common_Reason_Type{
+		corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH,
+		corev1.AccessLog_Entry_Common_Reason_STEP_UP_REQUIRED,
+		corev1.AccessLog_Entry_Common_Reason_STEP_UP_UNSUPPORTED,
+	} {
+		flags := getFlags(denied, reason, uriskv1.KindResponseAction)
+		assert.Equal(t, []riskv1.Event_Flag{riskv1.Event_RESPONSE_DENIED}, flags, "%s", reason)
+		assert.Equal(t, flags, getFlagsFromMask(getFlagsMask(flags)))
+		assert.Empty(t, getFlags(denied, reason, "User"), "%s", reason)
+		assert.Empty(t, getFlags(allowed, reason, uriskv1.KindResponseAction), "%s", reason)
+	}
+	assert.Empty(t, getFlags(denied, corev1.AccessLog_Entry_Common_Reason_SESSION_EXPIRED, uriskv1.KindResponseAction))
 }
 
 func TestTemplates(t *testing.T) {

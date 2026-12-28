@@ -108,9 +108,7 @@ const RuleRow = (props: {
     </code>
     {props.stepUp && (
       <span className="text-xs leading-5 text-slate-600">
-        <span className="font-semibold text-slate-500">
-          Unless authenticated via{" "}
-        </span>
+        <span className="font-semibold text-slate-500">Requires </span>
         {stepUpSummary(props.stepUp)}
       </span>
     )}
@@ -128,6 +126,9 @@ export const MainInfo = (props: { item: CoreC.Policy }): ResourceMainInfo => {
   ).length;
   const deny = rules.filter(
     (rule) => rule.effect === CoreC.Policy_Spec_Rule_Effect.DENY,
+  ).length;
+  const require = rules.filter(
+    (rule) => rule.effect === CoreC.Policy_Spec_Rule_Effect.REQUIRE,
   ).length;
 
   return {
@@ -168,6 +169,20 @@ export const MainInfo = (props: { item: CoreC.Policy }): ResourceMainInfo => {
           <span className="font-semibold tabular-nums text-red-700">{deny}</span>
         ),
       },
+      ...(require > 0
+        ? [
+            {
+              label: "Require",
+              primary: true,
+              icon: Fingerprint,
+              value: (
+                <span className="font-semibold tabular-nums text-amber-700">
+                  {require}
+                </span>
+              ),
+            },
+          ]
+        : []),
       {
         label: "Enforcement rules",
         primary: true,
@@ -193,9 +208,9 @@ export const MainInfo = (props: { item: CoreC.Policy }): ResourceMainInfo => {
                   condition={rule.condition}
                   stepUp={ruleStepUp(rule)}
                   effect={
-                    ruleStepUp(rule) ? (
+                    rule.effect === CoreC.Policy_Spec_Rule_Effect.REQUIRE ? (
                       <TonePill tone="warning" icon={Fingerprint}>
-                        Deny with step-up
+                        Require
                       </TonePill>
                     ) : rule.effect === CoreC.Policy_Spec_Rule_Effect.DENY ? (
                       <TonePill tone="danger" icon={ShieldX}>

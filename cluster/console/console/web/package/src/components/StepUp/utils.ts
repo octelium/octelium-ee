@@ -5,65 +5,70 @@ import {
   formatDuration,
 } from "@/components/ResourceLayout/overview";
 
-export type StepUp = CoreP.Policy_Spec_Rule_Action_StepUp;
+export type StepUp = CoreP.Policy_Spec_Rule_Requirement_StepUp;
 
 const AuthenticatorType = CoreP.Authenticator_Status_Type;
-const UserType = CoreP.User_Spec_Type;
+
+const MIN_MAX_AGE = 60;
+const MAX_MAX_AGE = 7 * 24 * 3600;
 
 export const STEP_UP_AUTHENTICATORS = [
   { value: AuthenticatorType.FIDO, label: "FIDO" },
   { value: AuthenticatorType.TOTP, label: "TOTP" },
-  { value: AuthenticatorType.TPM, label: "TPM" },
-];
-
-export const STEP_UP_USER_TYPES = [
-  { value: UserType.HUMAN, label: "Human" },
-  { value: UserType.WORKLOAD, label: "Workload" },
 ];
 
 export const newStepUp = (): StepUp =>
-  CoreP.Policy_Spec_Rule_Action_StepUp.create({
-    authenticatorTypes: [AuthenticatorType.FIDO, AuthenticatorType.TOTP],
+  CoreP.Policy_Spec_Rule_Requirement_StepUp.create({
     maxAge: Duration.create({ type: { oneofKind: "minutes", minutes: 15 } }),
   });
 
+export const stepUpRequirement = (stepUp: StepUp) =>
+  CoreP.Policy_Spec_Rule_Requirement.create({
+    type: { oneofKind: "stepUp", stepUp },
+  });
+
 export const ruleStepUp = (rule?: CoreP.Policy_Spec_Rule) =>
-  rule?.action?.type.oneofKind === "stepUp"
-    ? rule.action.type.stepUp
+  rule?.requirement?.type.oneofKind === "stepUp"
+    ? rule.requirement.type.stepUp
     : undefined;
 
-export const stepUpUserTypes = (stepUp: StepUp) =>
-  stepUp.userTypes.length > 0 ? stepUp.userTypes : [UserType.HUMAN];
+export const stepUpTypes = (stepUp?: StepUp) =>
+  stepUp?.authenticatorTypes.length
+    ? stepUp.authenticatorTypes
+    : stepUp?.requireUserVerification
+      ? [AuthenticatorType.FIDO]
+      : [AuthenticatorType.FIDO, AuthenticatorType.TOTP];
 
-export const authenticatorNames = (stepUp: StepUp) => {
-  const names = stepUp.authenticatorTypes.map(
-    (type) => AuthenticatorType[type] ?? "Unknown",
-  );
-  return names.length > 1
-    ? `${names.slice(0, -1).join(", ")} or ${names.at(-1)}`
-    : (names[0] ?? "no Authenticator");
+export const stepUpMethod = (stepUp?: StepUp) => {
+  const names = stepUpTypes(stepUp)
+    .map((type) => AuthenticatorType[type] ?? "Unknown")
+    .join(" or ");
+  return stepUp?.requireUserVerification
+    ? `${names} with a PIN or biometrics`
+    : names;
 };
 
-export const stepUpSummary = (stepUp: StepUp) => {
-  const age = stepUp.maxAge
-    ? ` within the last ${formatDuration(stepUp.maxAge, "0s")}`
-    : "";
-  const users = stepUpUserTypes(stepUp).includes(UserType.WORKLOAD)
-    ? stepUpUserTypes(stepUp).includes(UserType.HUMAN)
-      ? ", Workload Users included"
-      : ", Workload Users only"
-    : "";
-  return `${authenticatorNames(stepUp)}${age}${users}`;
-};
+export const stepUpSummary = (stepUp: StepUp) =>
+  stepUp.maxAge || !stepUp.notBefore
+    ? `${stepUpMethod(stepUp)} within the last ${formatDuration(stepUp.maxAge, "1h")}`
+    : stepUpMethod(stepUp);
 
 export const stepUpIssues = (stepUp?: StepUp) => {
   const ret: string[] = [];
   if (!stepUp) return ret;
-  if (stepUp.authenticatorTypes.length === 0) {
-    ret.push("Choose at least one Authenticator type for the step-up");
+  if (stepUp.maxAge) {
+    const seconds = durationSeconds(stepUp.maxAge);
+    if (seconds < MIN_MAX_AGE || seconds > MAX_MAX_AGE) {
+      ret.push(
+        "The maximum age of the step-up must be between 1 minute and 7 days",
+      );
+    }
   }
-  if (stepUp.maxAge && durationSeconds(stepUp.maxAge) < 60) {
-    ret.push("The maximum age of the step-up must be at least 1 minute");
+  if (
+    stepUp.requireUserVerification &&
+    stepUpTypes(stepUp).includes(AuthenticatorType.TOTP)
+  ) {
+    ret.push("TOTP cannot check a PIN or biometrics. Only use FIDO");
   }
   return ret;
 };

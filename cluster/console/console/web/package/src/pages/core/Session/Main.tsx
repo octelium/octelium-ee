@@ -19,7 +19,6 @@ import {
 } from "@/components/ResourceLayout/overview";
 import {
   authorizationItems,
-  hasRef,
   RefLabel,
 } from "@/components/ResourceLayout/overviewItems";
 import { ResourceListLabel } from "@/components/ResourceList";
@@ -138,11 +137,6 @@ const SessionHero = (props: { item: CoreC.Session }) => {
   const connection = isClient && status?.isConnected ? status.connection : undefined;
   const expiry = getExpiry(item, now);
   const action = getAuthenticatorAction(item);
-  const requirement =
-    status?.authenticatorAction ===
-    CoreP.Session_Status_AuthenticatorAction.AUTHENTICATION_REQUIRED
-      ? status.authenticatorRequirement
-      : undefined;
   const signIn = getSignIn(item);
   const source = getAuthenticationSource(signIn);
   const info = status?.authentication?.info;
@@ -275,20 +269,6 @@ const SessionHero = (props: { item: CoreC.Session }) => {
                 <RefLabel itemRef={status.requiredAuthenticatorRef} />
               </span>
             )}
-          {requirement && (
-            <span className="mt-1 flex flex-wrap items-center gap-1.5">
-              Required
-              {hasRef(requirement.ownerRef) && (
-                <>
-                  {" "}
-                  by <RefLabel itemRef={requirement.ownerRef} />
-                </>
-              )}
-              {requirement.createdAt && (
-                <TimeAgo rfc3339={requirement.createdAt} />
-              )}
-            </span>
-          )}
         </OverviewNotice>
       )}
     </OverviewHero>

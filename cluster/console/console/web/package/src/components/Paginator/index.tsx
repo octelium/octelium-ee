@@ -73,7 +73,7 @@ const TYPE_LABEL_MAP: Record<string, string> = {
   AUTOMATIC: "Automatic",
   RESTRICT_ACCESS: "Restrict access",
   REVOKE_SESSIONS: "Revoke Sessions",
-  REQUIRE_REAUTHENTICATION: "Require re-authentication",
+  REQUIRE_STEP_UP: "Require step-up",
   RESPONSE_POLICY: "Response Policy",
   IDENTITY_RESOLUTION: "Identity resolution",
   PRESENTATION_UPDATE: "Presentation update",

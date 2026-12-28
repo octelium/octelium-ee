@@ -11,6 +11,7 @@ import {
   remainingPercent,
   toDate,
 } from "@/components/ResourceLayout/overview";
+import { stepUpMethod } from "@/components/StepUp/utils";
 import TimeAgo from "@/components/TimeAgo";
 import { ResourceMainInfo } from "@/pages/utils/types";
 import {
@@ -25,6 +26,7 @@ import {
   ACTION_STATE_META,
   Chips,
   EFFECT_META,
+  effectScope,
   refValue,
   withKind,
 } from "../common";
@@ -184,8 +186,7 @@ export const MainInfo = (props: {
   const status = item.status;
   const state = actionStateMeta(item);
   const effect = spec?.effect?.type;
-  const restrict =
-    effect?.oneofKind === "restrictAccess" ? effect.restrictAccess : undefined;
+  const scope = effectScope(spec?.effect);
 
   return {
     header: <ActionHero item={item} />,
@@ -229,24 +230,41 @@ export const MainInfo = (props: {
       {
         label: "Duration",
         group: "Effect",
-        value: restrict
-          ? formatDuration(restrict.duration, "1h (default)")
+        value: scope
+          ? formatDuration(
+              scope.duration,
+              effect?.oneofKind === "requireStepUp"
+                ? "1d (default)"
+                : "1h (default)",
+            )
           : undefined,
+      },
+      {
+        label: "Via",
+        group: "Effect",
+        value:
+          effect?.oneofKind === "requireStepUp"
+            ? `${stepUpMethod(effect.requireStepUp.stepUp)}${
+                effect.requireStepUp.stepUp?.maxAge
+                  ? ` within the last ${formatDuration(effect.requireStepUp.stepUp.maxAge)}`
+                  : ""
+              }`
+            : undefined,
       },
       {
         label: "Services",
         group: "Effect",
-        value: restrict?.allServices
+        value: scope?.allServices
           ? "Every Service"
-          : restrict?.serviceRefs.length
-            ? refList(restrict.serviceRefs, "core/v1", "Service")
+          : scope?.serviceRefs.length
+            ? refList(scope.serviceRefs, "core/v1", "Service")
             : undefined,
       },
       {
         label: "Namespaces",
         group: "Effect",
-        value: restrict?.namespaceRefs.length
-          ? refList(restrict.namespaceRefs, "core/v1", "Namespace")
+        value: scope?.namespaceRefs.length
+          ? refList(scope.namespaceRefs, "core/v1", "Namespace")
           : undefined,
       },
       {

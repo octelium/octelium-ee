@@ -557,9 +557,9 @@ export interface GetResponsePolicySummaryResponse {
      */
     totalRevokeSessions: number;
     /**
-     * @generated from protobuf field: uint64 totalRequireReauthentication = 11
+     * @generated from protobuf field: uint64 totalRequireStepUp = 11
      */
-    totalRequireReauthentication: number;
+    totalRequireStepUp: number;
     /**
      * Previous is the summary of the comparison window set by the
      * request's `compareFrom` and `compareTo` options.
@@ -633,9 +633,9 @@ export interface GetResponseActionSummaryResponse {
      */
     totalRevokeSessions: number;
     /**
-     * @generated from protobuf field: uint64 totalRequireReauthentication = 16
+     * @generated from protobuf field: uint64 totalRequireStepUp = 16
      */
-    totalRequireReauthentication: number;
+    totalRequireStepUp: number;
     /**
      * @generated from protobuf field: uint64 totalTargetUser = 17
      */
@@ -2050,9 +2050,9 @@ export enum EffectType {
      */
     REVOKE_SESSIONS = 2,
     /**
-     * @generated from protobuf enum value: REQUIRE_REAUTHENTICATION = 3;
+     * @generated from protobuf enum value: REQUIRE_STEP_UP = 3;
      */
-    REQUIRE_REAUTHENTICATION = 3
+    REQUIRE_STEP_UP = 3
 }
 // @generated message type with reflection information, may provide speed optimized methods
 class GetDetectionRuleSummaryRequest$Type extends MessageType<GetDetectionRuleSummaryRequest> {
@@ -3088,7 +3088,7 @@ class GetResponsePolicySummaryResponse$Type extends MessageType<GetResponsePolic
             { no: 8, name: "totalTargetSession", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 9, name: "totalRestrictAccess", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 10, name: "totalRevokeSessions", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 11, name: "totalRequireReauthentication", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 11, name: "totalRequireStepUp", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 12, name: "previous", kind: "message", T: () => GetResponsePolicySummaryResponse }
         ]);
     }
@@ -3104,7 +3104,7 @@ class GetResponsePolicySummaryResponse$Type extends MessageType<GetResponsePolic
         message.totalTargetSession = 0;
         message.totalRestrictAccess = 0;
         message.totalRevokeSessions = 0;
-        message.totalRequireReauthentication = 0;
+        message.totalRequireStepUp = 0;
         if (value !== undefined)
             reflectionMergePartial<GetResponsePolicySummaryResponse>(this, message, value);
         return message;
@@ -3144,8 +3144,8 @@ class GetResponsePolicySummaryResponse$Type extends MessageType<GetResponsePolic
                 case /* uint64 totalRevokeSessions */ 10:
                     message.totalRevokeSessions = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalRequireReauthentication */ 11:
-                    message.totalRequireReauthentication = reader.uint64().toNumber();
+                case /* uint64 totalRequireStepUp */ 11:
+                    message.totalRequireStepUp = reader.uint64().toNumber();
                     break;
                 case /* octelium.api.main.visibility.risk.v1.GetResponsePolicySummaryResponse previous */ 12:
                     message.previous = GetResponsePolicySummaryResponse.internalBinaryRead(reader, reader.uint32(), options, message.previous);
@@ -3192,9 +3192,9 @@ class GetResponsePolicySummaryResponse$Type extends MessageType<GetResponsePolic
         /* uint64 totalRevokeSessions = 10; */
         if (message.totalRevokeSessions !== 0)
             writer.tag(10, WireType.Varint).uint64(message.totalRevokeSessions);
-        /* uint64 totalRequireReauthentication = 11; */
-        if (message.totalRequireReauthentication !== 0)
-            writer.tag(11, WireType.Varint).uint64(message.totalRequireReauthentication);
+        /* uint64 totalRequireStepUp = 11; */
+        if (message.totalRequireStepUp !== 0)
+            writer.tag(11, WireType.Varint).uint64(message.totalRequireStepUp);
         /* octelium.api.main.visibility.risk.v1.GetResponsePolicySummaryResponse previous = 12; */
         if (message.previous)
             GetResponsePolicySummaryResponse.internalBinaryWrite(message.previous, writer.tag(12, WireType.LengthDelimited).fork(), options).join();
@@ -3227,7 +3227,7 @@ class GetResponseActionSummaryResponse$Type extends MessageType<GetResponseActio
             { no: 13, name: "totalCancelled", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 14, name: "totalRestrictAccess", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 15, name: "totalRevokeSessions", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 16, name: "totalRequireReauthentication", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
+            { no: 16, name: "totalRequireStepUp", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 17, name: "totalTargetUser", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 18, name: "totalTargetSession", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
             { no: 19, name: "totalFromPolicy", kind: "scalar", T: 4 /*ScalarType.UINT64*/, L: 2 /*LongType.NUMBER*/ },
@@ -3261,7 +3261,7 @@ class GetResponseActionSummaryResponse$Type extends MessageType<GetResponseActio
         message.totalCancelled = 0;
         message.totalRestrictAccess = 0;
         message.totalRevokeSessions = 0;
-        message.totalRequireReauthentication = 0;
+        message.totalRequireStepUp = 0;
         message.totalTargetUser = 0;
         message.totalTargetSession = 0;
         message.totalFromPolicy = 0;
@@ -3326,8 +3326,8 @@ class GetResponseActionSummaryResponse$Type extends MessageType<GetResponseActio
                 case /* uint64 totalRevokeSessions */ 15:
                     message.totalRevokeSessions = reader.uint64().toNumber();
                     break;
-                case /* uint64 totalRequireReauthentication */ 16:
-                    message.totalRequireReauthentication = reader.uint64().toNumber();
+                case /* uint64 totalRequireStepUp */ 16:
+                    message.totalRequireStepUp = reader.uint64().toNumber();
                     break;
                 case /* uint64 totalTargetUser */ 17:
                     message.totalTargetUser = reader.uint64().toNumber();
@@ -3428,9 +3428,9 @@ class GetResponseActionSummaryResponse$Type extends MessageType<GetResponseActio
         /* uint64 totalRevokeSessions = 15; */
         if (message.totalRevokeSessions !== 0)
             writer.tag(15, WireType.Varint).uint64(message.totalRevokeSessions);
-        /* uint64 totalRequireReauthentication = 16; */
-        if (message.totalRequireReauthentication !== 0)
-            writer.tag(16, WireType.Varint).uint64(message.totalRequireReauthentication);
+        /* uint64 totalRequireStepUp = 16; */
+        if (message.totalRequireStepUp !== 0)
+            writer.tag(16, WireType.Varint).uint64(message.totalRequireStepUp);
         /* uint64 totalTargetUser = 17; */
         if (message.totalTargetUser !== 0)
             writer.tag(17, WireType.Varint).uint64(message.totalTargetUser);

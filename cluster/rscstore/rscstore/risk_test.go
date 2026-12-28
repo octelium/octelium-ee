@@ -126,10 +126,10 @@ func newTstResponseEffect(typ vriskv1.EffectType) *riskv1.ResponseAction_Spec_Ef
 				RevokeSessions: &riskv1.ResponseAction_Spec_Effect_RevokeSessions{},
 			},
 		}
-	case vriskv1.EffectType_REQUIRE_REAUTHENTICATION:
+	case vriskv1.EffectType_REQUIRE_STEP_UP:
 		return &riskv1.ResponseAction_Spec_Effect{
-			Type: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication_{
-				RequireReauthentication: &riskv1.ResponseAction_Spec_Effect_RequireReauthentication{},
+			Type: &riskv1.ResponseAction_Spec_Effect_RequireStepUp_{
+				RequireStepUp: &riskv1.ResponseAction_Spec_Effect_RequireStepUp{AllServices: true},
 			},
 		}
 	default:
@@ -235,7 +235,7 @@ func insertTstResponseActions(t *testing.T, env *rscStoreTestEnv) *tstRisk {
 			name:      "manual-completed",
 			createdAt: ret.now.Add(-26 * time.Hour),
 			spec: &riskv1.ResponseAction_Spec{
-				EntityRef: ret.bob, Effect: newTstResponseEffect(vriskv1.EffectType_REQUIRE_REAUTHENTICATION),
+				EntityRef: ret.bob, Effect: newTstResponseEffect(vriskv1.EffectType_REQUIRE_STEP_UP),
 			},
 			status: &riskv1.ResponseAction_Status{
 				State: riskv1.ResponseAction_Status_COMPLETED, UserRef: ret.bob, CreatorRef: ret.admin,
@@ -299,7 +299,7 @@ func insertTstResponsePolicies(t *testing.T, env *rscStoreTestEnv, ruleA, ruleB 
 					},
 				},
 			},
-			Effects: []*riskv1.ResponseAction_Spec_Effect{newTstResponseEffect(vriskv1.EffectType_REQUIRE_REAUTHENTICATION)},
+			Effects: []*riskv1.ResponseAction_Spec_Effect{newTstResponseEffect(vriskv1.EffectType_REQUIRE_STEP_UP)},
 		},
 	} {
 		insertRscStoreObject(t, env, &riskv1.ResponsePolicy{
@@ -475,17 +475,17 @@ func TestRiskResponsePolicySummaryAndList(t *testing.T) {
 	resp, err := srv.GetResponsePolicySummary(env.ctx, &vriskv1.GetResponsePolicySummaryRequest{})
 	require.Nil(t, err, "%+v", err)
 	assert.True(t, pbutils.IsEqual(&vriskv1.GetResponsePolicySummaryResponse{
-		TotalNumber:                  3,
-		TotalDisabled:                1,
-		TotalReportOnly:              1,
-		TotalRequireApproval:         1,
-		TotalAutomatic:               1,
-		TotalEnforced:                1,
-		TotalTargetUser:              2,
-		TotalTargetSession:           1,
-		TotalRestrictAccess:          1,
-		TotalRevokeSessions:          2,
-		TotalRequireReauthentication: 1,
+		TotalNumber:          3,
+		TotalDisabled:        1,
+		TotalReportOnly:      1,
+		TotalRequireApproval: 1,
+		TotalAutomatic:       1,
+		TotalEnforced:        1,
+		TotalTargetUser:      2,
+		TotalTargetSession:   1,
+		TotalRestrictAccess:  1,
+		TotalRevokeSessions:  2,
+		TotalRequireStepUp:   1,
 	}, resp), "%+v", resp)
 
 	for _, tt := range []struct {
@@ -538,25 +538,25 @@ func TestRiskResponseActionSummary(t *testing.T) {
 		resp, err := srv.GetResponseActionSummary(env.ctx, &vriskv1.GetResponseActionSummaryRequest{})
 		require.Nil(t, err, "%+v", err)
 		assert.True(t, pbutils.IsEqual(&vriskv1.GetResponseActionSummaryResponse{
-			TotalNumber:                  5,
-			TotalPendingApproval:         2,
-			TotalApplied:                 1,
-			TotalCompleted:               1,
-			TotalRejected:                1,
-			TotalRestrictAccess:          2,
-			TotalRevokeSessions:          2,
-			TotalRequireReauthentication: 1,
-			TotalTargetUser:              4,
-			TotalTargetSession:           1,
-			TotalFromPolicy:              4,
-			TotalFromUser:                1,
-			TotalUser:                    2,
-			TotalResponsePolicy:          2,
-			TotalDetectionRule:           2,
-			TotalDetection:               2,
-			TotalWasApplied:              2,
-			TotalApprovalExpiringSoon:    1,
-			OldestPendingApprovalAt:      pbutils.Timestamp(r.now.Add(-30 * time.Minute)),
+			TotalNumber:               5,
+			TotalPendingApproval:      2,
+			TotalApplied:              1,
+			TotalCompleted:            1,
+			TotalRejected:             1,
+			TotalRestrictAccess:       2,
+			TotalRevokeSessions:       2,
+			TotalRequireStepUp:        1,
+			TotalTargetUser:           4,
+			TotalTargetSession:        1,
+			TotalFromPolicy:           4,
+			TotalFromUser:             1,
+			TotalUser:                 2,
+			TotalResponsePolicy:       2,
+			TotalDetectionRule:        2,
+			TotalDetection:            2,
+			TotalWasApplied:           2,
+			TotalApprovalExpiringSoon: 1,
+			OldestPendingApprovalAt:   pbutils.Timestamp(r.now.Add(-30 * time.Minute)),
 			ApprovalTime: &vriskv1.TimeDistribution{
 				Count:          2,
 				AverageSeconds: 900,
@@ -735,7 +735,7 @@ func TestRiskResponseActionDataPoint(t *testing.T) {
 		{name: "state", groupBy: vriskv1.GetResponseActionDataPointRequest_STATE, total: 5,
 			want: map[string]int64{"PENDING_APPROVAL": 2, "APPLIED": 1, "REJECTED": 1, "COMPLETED": 1}},
 		{name: "effect", groupBy: vriskv1.GetResponseActionDataPointRequest_EFFECT_TYPE, total: 5,
-			want: map[string]int64{"RESTRICT_ACCESS": 2, "REVOKE_SESSIONS": 2, "REQUIRE_REAUTHENTICATION": 1}},
+			want: map[string]int64{"RESTRICT_ACCESS": 2, "REVOKE_SESSIONS": 2, "REQUIRE_STEP_UP": 1}},
 		{name: "policy", groupBy: vriskv1.GetResponseActionDataPointRequest_RESPONSE_POLICY, total: 5,
 			want: map[string]int64{r.policyA.Uid: 3, r.policyB.Uid: 1}},
 		{name: "rule", groupBy: vriskv1.GetResponseActionDataPointRequest_DETECTION_RULE, total: 5,

@@ -612,10 +612,10 @@ describe("Resource overview details", () => {
       "ctx.service.metadata.labels.env == 'production'",
       "ctx.user.spec.groups.exists(g, g == 'engineering')",
     ]);
-    const stepUp = page.locator("li").filter({ hasText: "Deny with step-up" });
+    const stepUp = page.locator("li").filter({ hasText: "verify-production" });
     assert.match(
       await stepUp.innerText(),
-      /Unless authenticated via\s+FIDO or TPM within the last 1h/,
+      /Require\s+[\s\S]*Requires\s+FIDO with a PIN or biometrics within the last 1h/,
     );
   });
 
@@ -631,8 +631,7 @@ describe("Resource overview details", () => {
     const notice = page
       .getByRole("status")
       .filter({ hasText: "Authenticator authentication required." });
-    await notice.getByText("isolate-high-risk").waitFor();
-    assert.match(await notice.innerText(), /Required\s+by/);
+    await notice.getByText("must authenticate with an Authenticator").waitFor();
   });
 
   it("explains that Secret values are write-only", async () => {

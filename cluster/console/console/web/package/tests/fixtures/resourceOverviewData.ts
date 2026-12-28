@@ -119,10 +119,6 @@ const sources: Record<string, () => Resource> = {
         userRef: ref("core/v1", "User", "alice"),
         authentication: browserAuthentication(-25 * 60),
         authenticatorAction: "AUTHENTICATION_REQUIRED",
-        authenticatorRequirement: {
-          ownerRef: ref("risk/v1", "ResponseAction", "isolate-high-risk"),
-          createdAt: at(-300),
-        },
       },
     }),
   "core/sessions/bob-client-q7m2": () =>
@@ -538,13 +534,11 @@ const sources: Record<string, () => Resource> = {
             condition: { match: "ctx.user.spec.groups.exists(g, g == 'engineering')" },
           },
           {
-            name: "deny-production",
-            effect: "DENY",
+            name: "verify-production",
+            effect: "REQUIRE",
             priority: 0,
             condition: { match: "ctx.service.metadata.labels.env == 'production'" },
-            action: {
-              stepUp: { authenticatorTypes: ["FIDO", "TPM"], maxAge: { hours: 1 } },
-            },
+            requirement: { stepUp: { requireUserVerification: true } },
           },
         ],
         enforcementRules: [{ effect: "ENFORCE", condition: { match: "true" } }],

@@ -237,7 +237,7 @@ func tstLLMDimensionKeys(dimension vllmv1.Dimension) []string {
 	case vllmv1.Dimension_STATUS:
 		return enumKeys([]string{"ALLOWED", "DENIED"})
 	case vllmv1.Dimension_DENY_REASON:
-		return enumKeys([]string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_EXPIRED", "DEVICE_NOT_ACTIVE"})
+		return enumKeys([]string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_EXPIRED", "DEVICE_NOT_ACTIVE", "STEP_UP_REQUIRED"})
 	case vllmv1.Dimension_HTTP_STATUS_CODE:
 		return enumKeys([]string{"200", "400", "403", "429", "500", "502"})
 	case vllmv1.Dimension_HTTP_STATUS_CLASS:

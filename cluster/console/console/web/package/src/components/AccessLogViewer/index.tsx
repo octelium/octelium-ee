@@ -127,6 +127,14 @@ export const getPolicyReason = (arg?: AccessLog_Entry_Common_Reason_Type) =>
       () => "Session locked",
     )
     .with(AccessLog_Entry_Common_Reason_Type.USER_LOCKED, () => "User locked")
+    .with(
+      AccessLog_Entry_Common_Reason_Type.STEP_UP_REQUIRED,
+      () => "Step-up required",
+    )
+    .with(
+      AccessLog_Entry_Common_Reason_Type.STEP_UP_UNSUPPORTED,
+      () => "Step-up not possible",
+    )
     .otherwise((t) => (t ? AccessLog_Entry_Common_Reason_Type[t] : ""));
 
 const getProtoLabel = (mode?: Service_Spec_Mode): string =>
@@ -396,12 +404,7 @@ const AccessLogDetails = ({ accessLog }: { accessLog: AccessLog }) => {
                 }
               />
             )}
-            {common.reason.details.type.policyMatch.stepUp && (
-              <StepUpNote
-                stepUp={common.reason.details.type.policyMatch.stepUp}
-                className="mt-2"
-              />
-            )}
+            <StepUpNote reason={common.reason} className="mt-2" />
           </div>
         )}
 

@@ -366,6 +366,21 @@ export interface AuthenticateAuthenticatorBeginRequest {
      * @generated from protobuf field: octelium.api.main.meta.v1.ObjectReference authenticatorRef = 1
      */
     authenticatorRef?: ObjectReference;
+    /**
+     * IsStepUp only records that the User verified themselves. The tokens, the
+     * expiry and the required Authenticator of the Session do not change. It can
+     * only be used with FIDO and TOTP.
+     *
+     * @generated from protobuf field: bool isStepUp = 2
+     */
+    isStepUp: boolean;
+    /**
+     * RequireUserVerification requires a FIDO Authenticator to verify the User
+     * via a PIN or biometrics
+     *
+     * @generated from protobuf field: bool requireUserVerification = 3
+     */
+    requireUserVerification: boolean;
 }
 /**
  * @generated from protobuf message octelium.api.main.auth.v1.AuthenticateAuthenticatorBeginResponse
@@ -845,6 +860,12 @@ export interface AuthenticateWithAuthenticatorRequest {
  * @generated from protobuf message octelium.api.main.auth.v1.GetAvailableAuthenticatorRequest
  */
 export interface GetAvailableAuthenticatorRequest {
+    /**
+     * IsStepUp only returns the Authenticators that can be used for a step-up
+     *
+     * @generated from protobuf field: bool isStepUp = 1
+     */
+    isStepUp: boolean;
 }
 /**
  * @generated from protobuf message octelium.api.main.auth.v1.GetAvailableAuthenticatorResponse
@@ -2067,11 +2088,15 @@ export const TokenT0_Content = new TokenT0_Content$Type();
 class AuthenticateAuthenticatorBeginRequest$Type extends MessageType<AuthenticateAuthenticatorBeginRequest> {
     constructor() {
         super("octelium.api.main.auth.v1.AuthenticateAuthenticatorBeginRequest", [
-            { no: 1, name: "authenticatorRef", kind: "message", T: () => ObjectReference }
+            { no: 1, name: "authenticatorRef", kind: "message", T: () => ObjectReference },
+            { no: 2, name: "isStepUp", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 3, name: "requireUserVerification", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<AuthenticateAuthenticatorBeginRequest>): AuthenticateAuthenticatorBeginRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.isStepUp = false;
+        message.requireUserVerification = false;
         if (value !== undefined)
             reflectionMergePartial<AuthenticateAuthenticatorBeginRequest>(this, message, value);
         return message;
@@ -2083,6 +2108,12 @@ class AuthenticateAuthenticatorBeginRequest$Type extends MessageType<Authenticat
             switch (fieldNo) {
                 case /* octelium.api.main.meta.v1.ObjectReference authenticatorRef */ 1:
                     message.authenticatorRef = ObjectReference.internalBinaryRead(reader, reader.uint32(), options, message.authenticatorRef);
+                    break;
+                case /* bool isStepUp */ 2:
+                    message.isStepUp = reader.bool();
+                    break;
+                case /* bool requireUserVerification */ 3:
+                    message.requireUserVerification = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -2099,6 +2130,12 @@ class AuthenticateAuthenticatorBeginRequest$Type extends MessageType<Authenticat
         /* octelium.api.main.meta.v1.ObjectReference authenticatorRef = 1; */
         if (message.authenticatorRef)
             ObjectReference.internalBinaryWrite(message.authenticatorRef, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* bool isStepUp = 2; */
+        if (message.isStepUp !== false)
+            writer.tag(2, WireType.Varint).bool(message.isStepUp);
+        /* bool requireUserVerification = 3; */
+        if (message.requireUserVerification !== false)
+            writer.tag(3, WireType.Varint).bool(message.requireUserVerification);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -3719,10 +3756,13 @@ export const AuthenticateWithAuthenticatorRequest = new AuthenticateWithAuthenti
 // @generated message type with reflection information, may provide speed optimized methods
 class GetAvailableAuthenticatorRequest$Type extends MessageType<GetAvailableAuthenticatorRequest> {
     constructor() {
-        super("octelium.api.main.auth.v1.GetAvailableAuthenticatorRequest", []);
+        super("octelium.api.main.auth.v1.GetAvailableAuthenticatorRequest", [
+            { no: 1, name: "isStepUp", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+        ]);
     }
     create(value?: PartialMessage<GetAvailableAuthenticatorRequest>): GetAvailableAuthenticatorRequest {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.isStepUp = false;
         if (value !== undefined)
             reflectionMergePartial<GetAvailableAuthenticatorRequest>(this, message, value);
         return message;
@@ -3732,6 +3772,9 @@ class GetAvailableAuthenticatorRequest$Type extends MessageType<GetAvailableAuth
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
+                case /* bool isStepUp */ 1:
+                    message.isStepUp = reader.bool();
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -3744,6 +3787,9 @@ class GetAvailableAuthenticatorRequest$Type extends MessageType<GetAvailableAuth
         return message;
     }
     internalBinaryWrite(message: GetAvailableAuthenticatorRequest, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* bool isStepUp = 1; */
+        if (message.isStepUp !== false)
+            writer.tag(1, WireType.Varint).bool(message.isStepUp);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

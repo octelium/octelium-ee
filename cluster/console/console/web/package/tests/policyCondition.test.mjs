@@ -34,6 +34,7 @@ describe("Policy conditions", () => {
   let recipes;
   let core;
   let ai;
+  let people;
 
   const match = (text) => core.Condition.create({ type: { oneofKind: "match", match: text } });
   const not = (text) => core.Condition.create({ type: { oneofKind: "not", not: text } });
@@ -41,13 +42,14 @@ describe("Policy conditions", () => {
 
   before(async () => {
     modules = await createConsoleModules();
-    [cel, blocks, model, recipes, core, ai] = await Promise.all([
+    [cel, blocks, model, recipes, core, ai, people] = await Promise.all([
       modules.load("components/Condition/cel.ts"),
       modules.load("components/Condition/blocks.ts"),
       modules.load("components/Condition/model.ts"),
       modules.load("components/Condition/recipes.ts"),
       modules.load("apis/corev1/corev1.ts"),
       modules.load("pages/core/Policy/edit/ai.ts"),
+      modules.load("pages/core/Policy/edit/people.ts"),
     ]);
   });
   after(async () => modules?.close());
@@ -99,6 +101,49 @@ describe("Policy conditions", () => {
       assert.deepEqual(cel.parseStringList('["a", \'b\' ,"c",]'), ["a", "b", "c"]);
       assert.deepEqual(cel.parseStringList("[]"), []);
       assert.equal(cel.parseStringList('["a", b]'), undefined);
+    });
+  });
+
+  describe("People", () => {
+    const { block, group } = {
+      block: (values, negate) => model.blockNode("identity.userType", { values }, negate),
+      group: (op, ...children) => model.groupNode(op, children),
+    };
+    const cel = (node) => (node ? model.nodeCEL(node) : undefined);
+    const HUMAN = 'ctx.user.spec.type == "HUMAN"';
+
+    it("adds and removes the people condition", () => {
+      const rule = model.celNode("a");
+      assert.equal(cel(people.withPeople()), HUMAN);
+      assert.equal(cel(people.withPeople(model.everyNode())), HUMAN);
+      assert.equal(cel(people.withPeople(rule)), `${HUMAN} && a`);
+      assert.equal(cel(people.withPeople(group("all", rule, model.celNode("b")))), `${HUMAN} && a && b`);
+      assert.equal(cel(people.withPeople(group("any", rule, model.celNode("b")))), `${HUMAN} && (a || b)`);
+      for (const node of [rule, group("all", rule, model.celNode("b")), group("any", rule, model.celNode("b"))]) {
+        const added = people.withPeople(node);
+        assert.equal(people.withPeople(added), added);
+        assert.equal(cel(people.withoutPeople(added)), cel(node));
+        assert.equal(people.withoutPeople(node), node);
+      }
+      assert.equal(people.withoutPeople(people.withPeople()), undefined);
+      assert.equal(people.withoutPeople(), undefined);
+    });
+
+    it("only recognizes a condition that requires a Human User", () => {
+      assert.equal(people.onlyPeople(block(["HUMAN"])), true);
+      assert.equal(people.onlyPeople(group("all", block(["HUMAN"]), model.celNode("a"))), true);
+      for (const node of [
+        undefined,
+        model.everyNode(),
+        block(["WORKLOAD"]),
+        block(["HUMAN", "WORKLOAD"]),
+        block(["HUMAN"], "condition"),
+        block(["HUMAN"], "expression"),
+        group("any", block(["HUMAN"]), model.celNode("a")),
+        group("none", block(["HUMAN"])),
+      ]) {
+        assert.equal(people.onlyPeople(node), false);
+      }
     });
   });
 
@@ -420,12 +465,15 @@ describe("Policy conditions", () => {
     });
 
     it("keeps the step-up of a proposed Policy and describes it in the prompts", () => {
-      const parsed = ai.parseSpec("rules:\n  - effect: DENY\n    condition:\n      matchAny: true\n    action:\n      stepUp:\n        authenticatorTypes: [FIDO]\n        maxAge:\n          minutes: 15\n");
-      const { stepUp } = parsed.spec.rules[0].action.type;
+      const spec = (effect, requirement) =>
+        ai.parseSpec(`rules:\n  - effect: ${effect}\n    condition:\n      matchAny: true\n${requirement ? "    requirement:\n      stepUp:\n        authenticatorTypes: [FIDO]\n        maxAge:\n          minutes: 15\n" : ""}`);
+      const { stepUp } = spec("REQUIRE", true).spec.rules[0].requirement.type;
       assert.deepEqual(stepUp.authenticatorTypes, [core.Authenticator_Status_Type.FIDO]);
       assert.equal(stepUp.maxAge.type.minutes, 15);
-      const prompt = ai.rulePrompt({ action: "review", text: "", kind: "rule", name: "a", index: 0, effect: "DENY", stepUp: "FIDO within the last 15m" });
-      assert.match(prompt, /effect DENY with a step-up via FIDO within the last 15m, priority 0/);
+      assert.match(spec("REQUIRE", false).error, /Rule #1 must have a step-up only with the REQUIRE effect/);
+      assert.match(spec("DENY", true).error, /Rule #1 must have a step-up only with the REQUIRE effect/);
+      const prompt = ai.rulePrompt({ action: "review", text: "", kind: "rule", name: "a", index: 0, effect: "REQUIRE", stepUp: "FIDO within the last 15m" });
+      assert.match(prompt, /effect REQUIRE with a step-up via FIDO within the last 15m, priority 0/);
     });
 
     it("only applies complete CEL expressions", () => {
@@ -460,7 +508,7 @@ rules:
       const rule = ai.rulePrompt({ action: "write", text: "sre on weekdays", kind: "rule", name: "r", index: 0, effect: "ALLOW", priority: -1, cel: "true" });
       assert.match(rule, /^Write the condition of the rule "r" of the Policy draft in the console context \(effect ALLOW, priority -1\)\. It must match: sre on weekdays/);
       assert.match(rule, /exactly one ```cel code block/);
-      assert.match(rule, /DENY before ALLOW at equal priority/);
+      assert.match(rule, /DENY before REQUIRE and REQUIRE before ALLOW at equal priority/);
       const review = ai.policyPrompt({ action: "review", text: "", name: "p", yaml: "rules: []\n", empty: false });
       assert.match(review, /IsAuthorized method/);
       assert.match(review, /```yaml\nrules: \[\]\n```/);

@@ -812,7 +812,7 @@ const SEVERITY_COUNTS: Record<string, (index: number) => number> = {
 const EFFECT_COUNTS: Record<string, (index: number) => number> = {
   RESTRICT_ACCESS: (index) => (index % 6 === 0 ? 2 : 0),
   REVOKE_SESSIONS: (index) => (index % 8 === 3 ? 1 : 0),
-  REQUIRE_REAUTHENTICATION: (index) => (index === 20 ? 3 : 0),
+  REQUIRE_STEP_UP: (index) => (index === 20 ? 3 : 0),
 };
 
 const dataPointResponse = (

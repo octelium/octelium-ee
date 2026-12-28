@@ -507,9 +507,7 @@ func isActionCurrent(action *riskv1.ResponseAction, now time.Time) bool {
 		riskv1.ResponseAction_Status_REVERTING:
 		return true
 	case riskv1.ResponseAction_Status_SIMULATED:
-		restrict := action.Spec.Effect.GetRestrictAccess()
-		return restrict != nil &&
-			now.Before(action.Metadata.CreatedAt.AsTime().Add(riskutils.GetRestrictDuration(restrict)))
+		return now.Before(action.Metadata.CreatedAt.AsTime().Add(riskutils.GetEffectDuration(action.Spec.Effect)))
 	default:
 		return false
 	}

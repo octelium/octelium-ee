@@ -30,6 +30,7 @@ import { WireType } from "@protobuf-ts/runtime";
 import type { PartialMessage } from "@protobuf-ts/runtime";
 import { reflectionMergePartial } from "@protobuf-ts/runtime";
 import { MessageType } from "@protobuf-ts/runtime";
+import { Policy_Spec_Rule_Requirement_StepUp } from "../corev1/corev1";
 import { GeoIP_Coordinates } from "../corev1/corev1";
 import { RiskState_Level } from "../corev1/corev1";
 import { CommonListOptions } from "../metav1/metav1";
@@ -355,19 +356,12 @@ export enum Event_Flag {
      */
     TOOL_ERROR = 7,
     /**
-     * RESPONSE_DENIED means that a RestrictAccess ResponseAction denied the
-     * access.
+     * RESPONSE_DENIED means that a ResponseAction denied the access, including
+     * when it is waiting for a StepUp.
      *
      * @generated from protobuf enum value: RESPONSE_DENIED = 8;
      */
-    RESPONSE_DENIED = 8,
-    /**
-     * STEP_UP_REQUIRED means that the Policies allow the access once the
-     * Session authenticates with an Authenticator.
-     *
-     * @generated from protobuf enum value: STEP_UP_REQUIRED = 9;
-     */
-    STEP_UP_REQUIRED = 9
+    RESPONSE_DENIED = 8
 }
 /**
  * Field is a field of an Event that the DetectionRules can group by, count
@@ -3526,14 +3520,14 @@ export interface ResponseAction_Spec_Effect {
          */
         revokeSessions: ResponseAction_Spec_Effect_RevokeSessions;
     } | {
-        oneofKind: "requireReauthentication";
+        oneofKind: "requireStepUp";
         /**
-         * RequireReauthentication requires an authentication with an
-         * Authenticator.
+         * RequireStepUp requires the User to verify themselves via one of their
+         * Authenticators.
          *
-         * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication requireReauthentication = 3
+         * @generated from protobuf field: octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp requireStepUp = 3
          */
-        requireReauthentication: ResponseAction_Spec_Effect_RequireReauthentication;
+        requireStepUp: ResponseAction_Spec_Effect_RequireStepUp;
     } | {
         oneofKind: undefined;
     };
@@ -3586,15 +3580,59 @@ export interface ResponseAction_Spec_Effect_RestrictAccess {
 export interface ResponseAction_Spec_Effect_RevokeSessions {
 }
 /**
- * RequireReauthentication requires the Session, or all the Sessions of
- * the User that were created before the effect started to be applied, to
- * authenticate again with an Authenticator before any further access. It
- * only applies to the HUMAN Users that have at least one Authenticator.
- * It cannot be reverted.
+ * RequireStepUp denies the access of every Session of the User to the
+ * Services until the User verifies themselves via one of their
+ * Authenticators on that Session after the effect started to be applied.
+ * It also applies to the Sessions that are created later. The Sessions
+ * that cannot perform a StepUp (e.g. the ones that are used by SDKs or by
+ * the workspaces) are denied until it ends. It takes precedence over the
+ * Policies. It only applies to the HUMAN Users that have an active FIDO
+ * or TOTP Authenticator and it cannot be applied to a single Session.
  *
- * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication
+ * @generated from protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp
  */
-export interface ResponseAction_Spec_Effect_RequireReauthentication {
+export interface ResponseAction_Spec_Effect_RequireStepUp {
+    /**
+     * Duration is how long the StepUp is required, starting when the effect
+     * starts to be applied. It defaults to 24 hours and it cannot be longer
+     * than 7 days. A Session whose User never verified themselves regains
+     * its access once it ends, so it should be longer than the duration of
+     * the Sessions.
+     *
+     * @generated from protobuf field: octelium.api.main.meta.v1.Duration duration = 1
+     */
+    duration?: Duration;
+    /**
+     * ServiceRefs is the list of the references of the Services that
+     * require the StepUp. Either ServiceRefs or NamespaceRefs must be set
+     * unless AllServices is set.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference serviceRefs = 2
+     */
+    serviceRefs: ObjectReference[];
+    /**
+     * NamespaceRefs is the list of the references of the Namespaces whose
+     * Services require the StepUp.
+     *
+     * @generated from protobuf field: repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs = 3
+     */
+    namespaceRefs: ObjectReference[];
+    /**
+     * AllServices requires the StepUp for all the Services of the Cluster
+     * except its DNS server. It cannot be used with ServiceRefs or
+     * NamespaceRefs.
+     *
+     * @generated from protobuf field: bool allServices = 4
+     */
+    allServices: boolean;
+    /**
+     * StepUp is what the User has to satisfy. Its NotBefore cannot be set
+     * since it is always the time at which the effect started to be
+     * applied. If its MaxAge is not set, then verifying once is enough.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp stepUp = 5
+     */
+    stepUp?: Policy_Spec_Rule_Requirement_StepUp;
 }
 /**
  * Status is the current status of the ResponseAction
@@ -3652,8 +3690,8 @@ export interface ResponseAction_Status {
     approval?: ResponseAction_Status_Decision;
     /**
      * StartedAt is the time at which the effect started to be applied. The
-     * Sessions that are created after it are not affected and the Duration of
-     * a RestrictAccess starts from it.
+     * Sessions that are created after it are not affected by a RevokeSessions.
+     * The Duration of a RestrictAccess and of a RequireStepUp starts from it.
      *
      * @generated from protobuf field: google.protobuf.Timestamp startedAt = 8
      */
@@ -9712,7 +9750,7 @@ class ResponseAction_Spec_Effect$Type extends MessageType<ResponseAction_Spec_Ef
         super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect", [
             { no: 1, name: "restrictAccess", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RestrictAccess },
             { no: 2, name: "revokeSessions", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RevokeSessions },
-            { no: 3, name: "requireReauthentication", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RequireReauthentication }
+            { no: 3, name: "requireStepUp", kind: "message", oneof: "type", T: () => ResponseAction_Spec_Effect_RequireStepUp }
         ]);
     }
     create(value?: PartialMessage<ResponseAction_Spec_Effect>): ResponseAction_Spec_Effect {
@@ -9739,10 +9777,10 @@ class ResponseAction_Spec_Effect$Type extends MessageType<ResponseAction_Spec_Ef
                         revokeSessions: ResponseAction_Spec_Effect_RevokeSessions.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).revokeSessions)
                     };
                     break;
-                case /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication requireReauthentication */ 3:
+                case /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp requireStepUp */ 3:
                     message.type = {
-                        oneofKind: "requireReauthentication",
-                        requireReauthentication: ResponseAction_Spec_Effect_RequireReauthentication.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).requireReauthentication)
+                        oneofKind: "requireStepUp",
+                        requireStepUp: ResponseAction_Spec_Effect_RequireStepUp.internalBinaryRead(reader, reader.uint32(), options, (message.type as any).requireStepUp)
                     };
                     break;
                 default:
@@ -9763,9 +9801,9 @@ class ResponseAction_Spec_Effect$Type extends MessageType<ResponseAction_Spec_Ef
         /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RevokeSessions revokeSessions = 2; */
         if (message.type.oneofKind === "revokeSessions")
             ResponseAction_Spec_Effect_RevokeSessions.internalBinaryWrite(message.type.revokeSessions, writer.tag(2, WireType.LengthDelimited).fork(), options).join();
-        /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication requireReauthentication = 3; */
-        if (message.type.oneofKind === "requireReauthentication")
-            ResponseAction_Spec_Effect_RequireReauthentication.internalBinaryWrite(message.type.requireReauthentication, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp requireStepUp = 3; */
+        if (message.type.oneofKind === "requireStepUp")
+            ResponseAction_Spec_Effect_RequireStepUp.internalBinaryWrite(message.type.requireStepUp, writer.tag(3, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9885,21 +9923,45 @@ class ResponseAction_Spec_Effect_RevokeSessions$Type extends MessageType<Respons
  */
 export const ResponseAction_Spec_Effect_RevokeSessions = new ResponseAction_Spec_Effect_RevokeSessions$Type();
 // @generated message type with reflection information, may provide speed optimized methods
-class ResponseAction_Spec_Effect_RequireReauthentication$Type extends MessageType<ResponseAction_Spec_Effect_RequireReauthentication> {
+class ResponseAction_Spec_Effect_RequireStepUp$Type extends MessageType<ResponseAction_Spec_Effect_RequireStepUp> {
     constructor() {
-        super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication", []);
+        super("octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp", [
+            { no: 1, name: "duration", kind: "message", T: () => Duration },
+            { no: 2, name: "serviceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 3, name: "namespaceRefs", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ObjectReference },
+            { no: 4, name: "allServices", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 5, name: "stepUp", kind: "message", T: () => Policy_Spec_Rule_Requirement_StepUp }
+        ]);
     }
-    create(value?: PartialMessage<ResponseAction_Spec_Effect_RequireReauthentication>): ResponseAction_Spec_Effect_RequireReauthentication {
+    create(value?: PartialMessage<ResponseAction_Spec_Effect_RequireStepUp>): ResponseAction_Spec_Effect_RequireStepUp {
         const message = globalThis.Object.create((this.messagePrototype!));
+        message.serviceRefs = [];
+        message.namespaceRefs = [];
+        message.allServices = false;
         if (value !== undefined)
-            reflectionMergePartial<ResponseAction_Spec_Effect_RequireReauthentication>(this, message, value);
+            reflectionMergePartial<ResponseAction_Spec_Effect_RequireStepUp>(this, message, value);
         return message;
     }
-    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec_Effect_RequireReauthentication): ResponseAction_Spec_Effect_RequireReauthentication {
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ResponseAction_Spec_Effect_RequireStepUp): ResponseAction_Spec_Effect_RequireStepUp {
         let message = target ?? this.create(), end = reader.pos + length;
         while (reader.pos < end) {
             let [fieldNo, wireType] = reader.tag();
             switch (fieldNo) {
+                case /* octelium.api.main.meta.v1.Duration duration */ 1:
+                    message.duration = Duration.internalBinaryRead(reader, reader.uint32(), options, message.duration);
+                    break;
+                case /* repeated octelium.api.main.meta.v1.ObjectReference serviceRefs */ 2:
+                    message.serviceRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs */ 3:
+                    message.namespaceRefs.push(ObjectReference.internalBinaryRead(reader, reader.uint32(), options));
+                    break;
+                case /* bool allServices */ 4:
+                    message.allServices = reader.bool();
+                    break;
+                case /* octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp stepUp */ 5:
+                    message.stepUp = Policy_Spec_Rule_Requirement_StepUp.internalBinaryRead(reader, reader.uint32(), options, message.stepUp);
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -9911,7 +9973,22 @@ class ResponseAction_Spec_Effect_RequireReauthentication$Type extends MessageTyp
         }
         return message;
     }
-    internalBinaryWrite(message: ResponseAction_Spec_Effect_RequireReauthentication, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+    internalBinaryWrite(message: ResponseAction_Spec_Effect_RequireStepUp, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.meta.v1.Duration duration = 1; */
+        if (message.duration)
+            Duration.internalBinaryWrite(message.duration, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.meta.v1.ObjectReference serviceRefs = 2; */
+        for (let i = 0; i < message.serviceRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.serviceRefs[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
+        /* repeated octelium.api.main.meta.v1.ObjectReference namespaceRefs = 3; */
+        for (let i = 0; i < message.namespaceRefs.length; i++)
+            ObjectReference.internalBinaryWrite(message.namespaceRefs[i], writer.tag(3, WireType.LengthDelimited).fork(), options).join();
+        /* bool allServices = 4; */
+        if (message.allServices !== false)
+            writer.tag(4, WireType.Varint).bool(message.allServices);
+        /* octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp stepUp = 5; */
+        if (message.stepUp)
+            Policy_Spec_Rule_Requirement_StepUp.internalBinaryWrite(message.stepUp, writer.tag(5, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -9919,9 +9996,9 @@ class ResponseAction_Spec_Effect_RequireReauthentication$Type extends MessageTyp
     }
 }
 /**
- * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication
+ * @generated MessageType for protobuf message octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp
  */
-export const ResponseAction_Spec_Effect_RequireReauthentication = new ResponseAction_Spec_Effect_RequireReauthentication$Type();
+export const ResponseAction_Spec_Effect_RequireStepUp = new ResponseAction_Spec_Effect_RequireStepUp$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ResponseAction_Status$Type extends MessageType<ResponseAction_Status> {
     constructor() {

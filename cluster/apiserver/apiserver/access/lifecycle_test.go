@@ -1035,23 +1035,24 @@ func TestMainCatalogInlinePolicyStepUp(t *testing.T) {
 	l := newLifecycleTest(t)
 
 	const (
-		allow = corev1.Policy_Spec_Rule_ALLOW
-		deny  = corev1.Policy_Spec_Rule_DENY
-		fido  = corev1.Authenticator_Status_FIDO
+		allow         = corev1.Policy_Spec_Rule_ALLOW
+		deny          = corev1.Policy_Spec_Rule_DENY
+		requireEffect = corev1.Policy_Spec_Rule_REQUIRE
+		fido          = corev1.Authenticator_Status_FIDO
 	)
 
-	rule := func(effect corev1.Policy_Spec_Rule_Effect, action *corev1.Policy_Spec_Rule_Action) *corev1.Policy_Spec_Rule {
+	rule := func(effect corev1.Policy_Spec_Rule_Effect, requirement *corev1.Policy_Spec_Rule_Requirement) *corev1.Policy_Spec_Rule {
 		return &corev1.Policy_Spec_Rule{
-			Effect:    effect,
-			Condition: &corev1.Condition{Type: &corev1.Condition_MatchAny{MatchAny: true}},
-			Action:    action,
+			Effect:      effect,
+			Condition:   &corev1.Condition{Type: &corev1.Condition_MatchAny{MatchAny: true}},
+			Requirement: requirement,
 		}
 	}
 
-	stepUp := func(maxAge *metav1.Duration, types ...corev1.Authenticator_Status_Type) *corev1.Policy_Spec_Rule_Action {
-		return &corev1.Policy_Spec_Rule_Action{
-			Type: &corev1.Policy_Spec_Rule_Action_StepUp_{
-				StepUp: &corev1.Policy_Spec_Rule_Action_StepUp{AuthenticatorTypes: types, MaxAge: maxAge},
+	stepUp := func(maxAge *metav1.Duration, types ...corev1.Authenticator_Status_Type) *corev1.Policy_Spec_Rule_Requirement {
+		return &corev1.Policy_Spec_Rule_Requirement{
+			Type: &corev1.Policy_Spec_Rule_Requirement_StepUp_{
+				StepUp: &corev1.Policy_Spec_Rule_Requirement_StepUp{AuthenticatorTypes: types, MaxAge: maxAge},
 			},
 		}
 	}
@@ -1086,10 +1087,13 @@ func TestMainCatalogInlinePolicyStepUp(t *testing.T) {
 	}
 
 	for name, invalid := range map[string]*corev1.Policy_Spec_Rule{
-		"allow":          rule(allow, stepUp(nil, fido)),
-		"no action type": rule(deny, &corev1.Policy_Spec_Rule_Action{}),
-		"no types":       rule(deny, stepUp(nil)),
-		"short max age":  rule(deny, stepUp(seconds(30), fido)),
+		"allow":               rule(allow, stepUp(nil, fido)),
+		"deny":                rule(deny, stepUp(nil, fido)),
+		"no requirement":      rule(requireEffect, nil),
+		"no requirement type": rule(requireEffect, &corev1.Policy_Spec_Rule_Requirement{}),
+		"TPM":                 rule(requireEffect, stepUp(nil, corev1.Authenticator_Status_TPM)),
+		"short max age":       rule(requireEffect, stepUp(seconds(30), fido)),
+		"no effect":           rule(corev1.Policy_Spec_Rule_EFFECT_UNKNOWN, nil),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := create(rule(allow, nil), invalid)
@@ -1097,12 +1101,12 @@ func TestMainCatalogInlinePolicyStepUp(t *testing.T) {
 		})
 	}
 
-	catalog, err := create(rule(allow, nil), rule(deny, stepUp(seconds(900), fido)))
+	catalog, err := create(rule(allow, nil), rule(requireEffect, stepUp(seconds(900), fido)))
 	require.NoError(t, err)
 
 	rules := catalog.Spec.AccessLevels[0].GetRestricted().InlinePolicies[0].Spec.Rules
 	require.Len(t, rules, 2)
-	assert.Equal(t, []corev1.Authenticator_Status_Type{fido}, rules[1].Action.GetStepUp().AuthenticatorTypes)
+	assert.Equal(t, []corev1.Authenticator_Status_Type{fido}, rules[1].Requirement.GetStepUp().AuthenticatorTypes)
 
 	rules[1].Effect = allow
 	_, err = l.mainSrv.UpdateCatalog(l.ctx, catalog)

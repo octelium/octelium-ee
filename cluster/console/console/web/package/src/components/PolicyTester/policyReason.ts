@@ -53,5 +53,13 @@ export const getPolicyReason = (arg?: AccessLog_Entry_Common_Reason_Type) => {
       () => "Locked Session",
     )
     .with(AccessLog_Entry_Common_Reason_Type.USER_LOCKED, () => "Locked User")
+    .with(
+      AccessLog_Entry_Common_Reason_Type.STEP_UP_REQUIRED,
+      () => "Step-up Required",
+    )
+    .with(
+      AccessLog_Entry_Common_Reason_Type.STEP_UP_UNSUPPORTED,
+      () => "Step-up not Possible",
+    )
     .otherwise((typ) => (typ ? AccessLog_Entry_Common_Reason_Type[typ] : ""));
 };

@@ -299,17 +299,46 @@ if (params.get("logs") === "details") {
   const denied = {
     status: "DENIED",
     reason: {
-      type: "POLICY_MATCH",
+      type: "STEP_UP_REQUIRED",
       details: {
         policyMatch: {
           policy: { policyRef: { name: "production", uid: "policy-1" } },
-          stepUp: { authenticatorTypes: ["FIDO", "TOTP"] },
         },
+        stepUp: { requirement: { authenticatorTypes: ["FIDO", "TOTP"] } },
       },
     },
   };
+  const getStepUp = (status: string, type: string, stepUp: object) => ({
+    status,
+    reason: {
+      type,
+      details: { policyMatch: denied.reason.details.policyMatch, stepUp },
+    },
+  });
   const entries: [string, object, object][] = [
     ["http", { mode: "HTTP", ...denied }, { http: { request: { method: "DELETE", path: "/orders" } } }],
+    [
+      "grpc",
+      {
+        mode: "GRPC",
+        ...getStepUp("DENIED", "STEP_UP_UNSUPPORTED", {
+          requirement: { requireUserVerification: true },
+        }),
+      },
+      { http: { request: { method: "POST", path: "/orders" } } },
+    ],
+    [
+      "web",
+      {
+        mode: "WEB",
+        ...getStepUp("ALLOWED", "POLICY_MATCH", {
+          requirement: { authenticatorTypes: ["TOTP"] },
+          authenticatorType: "TOTP",
+          authenticatedAt: new Date(Date.now() - 300_000).toISOString(),
+        }),
+      },
+      { http: { request: { method: "POST", path: "/orders" } } },
+    ],
     [
       "postgres",
       { mode: "POSTGRES" },

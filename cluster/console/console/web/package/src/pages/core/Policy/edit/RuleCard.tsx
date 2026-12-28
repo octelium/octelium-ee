@@ -4,7 +4,14 @@ import type { Recipe } from "@/components/Condition/recipes";
 import PriorityPicker from "@/components/PriorityPicker";
 import { stepUpSummary, type StepUp } from "@/components/StepUp/utils";
 import { twMerge } from "@/lib/utils";
-import { ActionIcon, Collapse, TextInput, Tooltip } from "@mantine/core";
+import { Callout } from "@/pages/enterprise/CollectorExporter/fields";
+import {
+  ActionIcon,
+  Collapse,
+  SegmentedControl,
+  TextInput,
+  Tooltip,
+} from "@mantine/core";
 import {
   AlertTriangle,
   ChevronDown,
@@ -50,6 +57,14 @@ const EFFECTS: Record<RuleKind, Record<string, EffectMeta>> = {
       icon: ShieldX,
       active: "border-red-300 bg-red-50 text-red-800 ring-1 ring-red-200",
       badge: "border-red-200 bg-red-50 text-red-700",
+    },
+    REQUIRE: {
+      label: "Require",
+      description: "Block them until the User verifies themselves",
+      icon: Fingerprint,
+      active:
+        "border-amber-300 bg-amber-50 text-amber-800 ring-1 ring-amber-200",
+      badge: "border-amber-200 bg-amber-50 text-amber-700",
     },
   },
   enforcement: {
@@ -128,7 +143,10 @@ const EffectCards = (props: {
   <div
     role="radiogroup"
     aria-label="Effect"
-    className="grid grid-cols-1 gap-2 @xl:grid-cols-2"
+    className={twMerge(
+      "grid grid-cols-1 gap-2 @xl:grid-cols-2",
+      props.kind === "rule" && "@3xl:grid-cols-3",
+    )}
   >
     {Object.entries(EFFECTS[props.kind]).map(([effect, meta]) => {
       const active = props.value === effect;
@@ -185,6 +203,8 @@ export const RuleCard = (props: {
   effect: string;
   priority?: number;
   stepUp?: StepUp;
+  people?: boolean;
+  strongerAllows?: string[];
   node?: ConditionNode;
   issues: string[];
   open: boolean;
@@ -193,7 +213,8 @@ export const RuleCard = (props: {
   onEffect: (effect: string) => void;
   onName?: (name: string) => void;
   onPriority?: (priority: number) => void;
-  onStepUp?: (stepUp?: StepUp) => void;
+  onStepUp?: (stepUp: StepUp) => void;
+  onPeople?: (people: boolean) => void;
   onNode: (node?: ConditionNode) => void;
   onRecipe?: (recipe: Recipe) => void;
   onAskAI?: () => void;
@@ -240,12 +261,6 @@ export const RuleCard = (props: {
                 {title}
               </span>
               <EffectBadge kind={props.kind} effect={props.effect} />
-              {props.stepUp && (
-                <span className="inline-flex items-center gap-1 rounded-md border border-amber-200 bg-amber-50 px-1.5 py-px text-micro font-semibold text-amber-700">
-                  <Fingerprint size={10} strokeWidth={2.5} />
-                  Step-up
-                </span>
-              )}
               {rule && (
                 <span className="rounded-md border border-slate-200 px-1.5 py-px text-micro font-semibold tabular-nums text-slate-500">
                   priority{" "}
@@ -271,7 +286,7 @@ export const RuleCard = (props: {
                   <>
                     <span className="font-semibold text-slate-500">
                       {" "}
-                      unless authenticated via{" "}
+                      require{" "}
                     </span>
                     {stepUpSummary(props.stepUp)}
                   </>
@@ -382,13 +397,54 @@ export const RuleCard = (props: {
             />
           </Section>
 
-          {rule && props.effect === "DENY" && props.onStepUp && (
+          {props.effect === "REQUIRE" && props.onStepUp && (
             <Section
               icon={Fingerprint}
               title="Step-up authentication"
-              hint="Ignore this rule for the Sessions that recently authenticated via an Authenticator. The other rules then decide, so it never allows a request by itself."
+              hint="The User verifies themselves via one of their Authenticators on the Session they use. It never allows a request by itself: an Allow rule must still match."
             >
-              <StepUpFields value={props.stepUp} onChange={props.onStepUp} />
+              <StepUpFields
+                value={props.stepUp}
+                agePlaceholder="Default: 1 hour"
+                onChange={props.onStepUp}
+              />
+              <div className="flex flex-col gap-1.5">
+                <span className="text-xs font-semibold text-slate-800">
+                  Applies to
+                </span>
+                <SegmentedControl
+                  className="w-fit"
+                  size="xs"
+                  aria-label="Applies to"
+                  value={props.people ? "people" : "everyone"}
+                  data={[
+                    { value: "people", label: "People" },
+                    { value: "everyone", label: "Everyone" },
+                  ]}
+                  onChange={(value) => props.onPeople?.(value === "people")}
+                />
+                <span className="text-micro leading-4 text-slate-500">
+                  {props.people
+                    ? "The condition only matches Human Users. Their Sessions that cannot ask them, such as workspaces and SDKs, are denied."
+                    : "The Sessions that cannot ask a person are denied."}
+                </span>
+              </div>
+              {!props.people && (
+                <Callout title="Workload Users are always denied">
+                  They cannot perform a step-up. Choose People to let the other
+                  rules decide for them.
+                </Callout>
+              )}
+              {(props.priority ?? 0) > -4 && (
+                <Callout title="A stronger Allow rule skips the step-up">
+                  {props.strongerAllows?.length
+                    ? `${props.strongerAllows.join(", ")} of this Policy is checked first. `
+                    : ""}
+                  An Allow rule of any Policy with a priority lower than{" "}
+                  {props.priority ?? 0} decides before this rule. Use priority
+                  −4 to prevent it.
+                </Callout>
+              )}
             </Section>
           )}
 

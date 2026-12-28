@@ -43,8 +43,8 @@ const effectType: ResourceListFilter = {
       label: EFFECT_META.revokeSessions.label,
     },
     {
-      value: EffectType[EffectType.REQUIRE_REAUTHENTICATION],
-      label: EFFECT_META.requireReauthentication.label,
+      value: EffectType[EffectType.REQUIRE_STEP_UP],
+      label: EFFECT_META.requireStepUp.label,
     },
   ],
 };

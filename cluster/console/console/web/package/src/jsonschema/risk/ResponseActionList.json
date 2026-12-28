@@ -31,6 +31,41 @@
             "title": "Response Action List",
             "description": "ResponseActionList is the list of ResponseActions returned by the ListResponseAction method."
         },
+        "octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp": {
+            "properties": {
+                "authenticatorTypes": {
+                    "items": {
+                        "enum": [
+                            "TYPE_UNKNOWN",
+                            "FIDO",
+                            "TOTP",
+                            "TPM"
+                        ]
+                    },
+                    "type": "array",
+                    "title": "Type",
+                    "description": "Type is the type of the Authenticator"
+                },
+                "maxAge": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "MaxAge is the maximum duration since the User verified themselves. It must be between 1 minute and 7 days. If not set, then it defaults to 1 hour unless NotBefore is set."
+                },
+                "requireUserVerification": {
+                    "type": "boolean",
+                    "description": "RequireUserVerification only accepts the Authenticators that verified the User via a PIN or biometrics (i.e. FIDO/WebAuthn user verification). It cannot be used with TOTP."
+                },
+                "notBefore": {
+                    "type": "string",
+                    "description": "NotBefore only accepts the authentications that were done after this timestamp (e.g. the time of an incident)",
+                    "format": "date-time"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Step Up",
+            "description": "StepUp requires the User of the Session to have recently verified themselves via one of their Authenticators. It can only be satisfied by the authentications of the Session itself, including a Passkey login and MFA right after an IdentityProvider login, but never by the ones of another Session. Note that only the HUMAN Users can satisfy it, via their browser-based Sessions using FIDO or TOTP and via their CLIENT Sessions using TOTP."
+        },
         "octelium.api.main.meta.v1.Duration": {
             "properties": {
                 "milliseconds": {
@@ -373,10 +408,10 @@
                     "additionalProperties": false,
                     "description": "RevokeSessions deletes the Session, or all the Sessions of the User."
                 },
-                "requireReauthentication": {
-                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication",
+                "requireStepUp": {
+                    "$ref": "#/definitions/octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp",
                     "additionalProperties": false,
-                    "description": "RequireReauthentication requires an authentication with an Authenticator."
+                    "description": "RequireStepUp requires the User to verify themselves via one of their Authenticators."
                 }
             },
             "additionalProperties": false,
@@ -399,7 +434,7 @@
                                     },
                                     {
                                         "required": [
-                                            "requireReauthentication"
+                                            "requireStepUp"
                                         ]
                                     }
                                 ]
@@ -417,7 +452,7 @@
                         },
                         {
                             "required": [
-                                "requireReauthentication"
+                                "requireStepUp"
                             ]
                         }
                     ]
@@ -426,11 +461,43 @@
             "title": "Effect",
             "description": "Effect is what is done to the User or the Session"
         },
-        "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireReauthentication": {
+        "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RequireStepUp": {
+            "properties": {
+                "duration": {
+                    "$ref": "#/definitions/octelium.api.main.meta.v1.Duration",
+                    "additionalProperties": false,
+                    "description": "Duration is how long the StepUp is required, starting when the effect starts to be applied. It defaults to 24 hours and it cannot be longer than 7 days. A Session whose User never verified themselves regains its access once it ends, so it should be longer than the duration of the Sessions."
+                },
+                "serviceRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "ServiceRefs is the list of the references of the Services that require the StepUp. Either ServiceRefs or NamespaceRefs must be set unless AllServices is set."
+                },
+                "namespaceRefs": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.meta.v1.ObjectReference"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "NamespaceRefs is the list of the references of the Namespaces whose Services require the StepUp."
+                },
+                "allServices": {
+                    "type": "boolean",
+                    "description": "AllServices requires the StepUp for all the Services of the Cluster except its DNS server. It cannot be used with ServiceRefs or NamespaceRefs."
+                },
+                "stepUp": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Policy.Spec.Rule.Requirement.StepUp",
+                    "additionalProperties": false,
+                    "description": "StepUp is what the User has to satisfy. Its NotBefore cannot be set since it is always the time at which the effect started to be applied. If its MaxAge is not set, then verifying once is enough."
+                }
+            },
             "additionalProperties": false,
             "type": "object",
-            "title": "Require Reauthentication",
-            "description": "RequireReauthentication requires the Session, or all the Sessions of the User that were created before the effect started to be applied, to authenticate again with an Authenticator before any further access. It only applies to the HUMAN Users that have at least one Authenticator. It cannot be reverted."
+            "title": "Require Step Up",
+            "description": "RequireStepUp denies the access of every Session of the User to the Services until the User verifies themselves via one of their Authenticators on that Session after the effect started to be applied. It also applies to the Sessions that are created later. The Sessions that cannot perform a StepUp (e.g. the ones that are used by SDKs or by the workspaces) are denied until it ends. It takes precedence over the Policies. It only applies to the HUMAN Users that have an active FIDO or TOTP Authenticator and it cannot be applied to a single Session."
         },
         "octelium.api.main.risk.v1.ResponseAction.Spec.Effect.RestrictAccess": {
             "properties": {
@@ -524,7 +591,7 @@
                 },
                 "startedAt": {
                     "type": "string",
-                    "description": "StartedAt is the time at which the effect started to be applied. The Sessions that are created after it are not affected and the Duration of a RestrictAccess starts from it.",
+                    "description": "StartedAt is the time at which the effect started to be applied. The Sessions that are created after it are not affected by a RevokeSessions. The Duration of a RestrictAccess and of a RequireStepUp starts from it.",
                     "format": "date-time"
                 },
                 "appliedAt": {

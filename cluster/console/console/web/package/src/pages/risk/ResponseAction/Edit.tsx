@@ -39,8 +39,8 @@ const Edit = (props: {
     <div className="@container flex w-full min-w-0 flex-col gap-4">
       <InfoCallout>
         A manual Response Action is applied as soon as it is created. You can
-        revert an access restriction while it is in effect. Revoking Sessions
-        and requiring re-authentication are irreversible.
+        revert an access restriction and a required step-up while they are in
+        effect. Revoking Sessions is irreversible.
       </InfoCallout>
 
       <EditSection

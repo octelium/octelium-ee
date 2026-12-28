@@ -611,16 +611,11 @@ const PolicyTester = () => {
                               }
                             />
                           )}
-                          {details.policyMatch.stepUp && (
-                            <StepUpNote
-                              stepUp={details.policyMatch.stepUp}
-                              className="mt-2"
-                            />
-                          )}
                         </div>
                       ),
                     )
                     .otherwise(() => null)}
+                  <StepUpNote reason={resp.reason} className="mt-3" />
                 </div>
               )}
             </div>

@@ -12,6 +12,7 @@ import { useMutation } from "@tanstack/react-query";
 import { Check, Undo2, X } from "lucide-react";
 import * as React from "react";
 import { notifyDone, ReasonField, reasonBlocked } from "../actions";
+import { STEP_UP_DENIED_TEXT } from "../common";
 import { invalidateRisk } from "../queries";
 import { describeAction } from "../ResponsePolicy/rules";
 
@@ -148,6 +149,9 @@ const Decide = (props: { item: RiskP.ResponseAction }) => {
               {describeAction(item.spec)}
             </span>
             {target ? ` for ${target}` : ""}. {meta.text}
+            {decision === "approve" &&
+              item.spec?.effect?.type.oneofKind === "requireStepUp" &&
+              ` ${STEP_UP_DENIED_TEXT}`}
           </p>
           <ReasonField value={reason} onChange={setReason} />
         </ActionConfirmModal>
