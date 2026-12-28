@@ -316,7 +316,7 @@ func testRiskStepUp(t *testing.T, ch *harness.H) {
 	begin := func() {
 		t.Helper()
 		res, err := first.C().AuthenticateAuthenticatorBegin(ctx, &authv1.AuthenticateAuthenticatorBeginRequest{
-			AuthenticatorRef: ref, IsStepUp: true,
+			AuthenticatorRef: ref,
 		})
 		require.Nil(t, err)
 		require.NotNil(t, res.ChallengeRequest.GetTotp())
@@ -346,8 +346,11 @@ func testRiskStepUp(t *testing.T, ch *harness.H) {
 
 	token, err := finish()
 	require.Nil(t, err)
-	require.Empty(t, token.AccessToken, "a step-up must not issue tokens")
-	h.WaitAllowed(t, before)
+	require.NotEmpty(t, token.AccessToken)
+	first.SetToken(token)
+	after := h.ServiceClient(svc, token.AccessToken)
+	h.WaitAllowed(t, after)
+	h.WaitStatus(t, before, "/", http.StatusUnauthorized)
 	h.WaitDenied(t, control)
 	third := h.NewAuthSession(t, harness.AuthSessionOpts{User: first.User, SessionType: corev1.Session_Status_CLIENT})
 	h.WaitDenied(t, h.ServiceClient(svc, third.Token().AccessToken))
@@ -358,7 +361,7 @@ func testRiskStepUp(t *testing.T, ch *harness.H) {
 	})
 	require.Nil(t, err)
 	h.waitAction(t, action.Metadata.Uid, riskv1.ResponseAction_Status_REVERTED)
-	h.WaitAllowed(t, before)
+	h.WaitAllowed(t, after)
 	h.WaitAllowed(t, control)
 	h.closeDetections(t, det)
 	h.clear(t, user)

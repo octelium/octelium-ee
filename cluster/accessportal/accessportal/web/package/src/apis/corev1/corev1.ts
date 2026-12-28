@@ -9606,14 +9606,7 @@ export enum Session_Status_Authentication_Info_Authenticator_Mode {
      *
      * @generated from protobuf enum value: MFA = 3;
      */
-    MFA = 3,
-    /**
-     * STEP_UP means that the Authenticator was only used for the User
-     * to verify themselves. It does not renew the Session.
-     *
-     * @generated from protobuf enum value: STEP_UP = 4;
-     */
-    STEP_UP = 4
+    MFA = 3
 }
 /**
  * Downstream is the information of the client that performed the
@@ -20893,13 +20886,6 @@ export interface Authenticator_Status_AuthenticationAttempt {
      * @generated from protobuf field: google.protobuf.Timestamp completedAt = 6
      */
     completedAt?: Timestamp;
-    /**
-     * IsStepUp means that the attempt is only used for the User to verify
-     * themselves. It does not renew the Session.
-     *
-     * @generated from protobuf field: bool isStepUp = 7
-     */
-    isStepUp: boolean;
 }
 /**
  * Type is the type of the Authenticator
@@ -51648,15 +51634,13 @@ class Authenticator_Status_AuthenticationAttempt$Type extends MessageType<Authen
             { no: 3, name: "encryptedDataMap", kind: "map", K: 9 /*ScalarType.STRING*/, V: { kind: "message", T: () => Authenticator_Status_EncryptedData } },
             { no: 4, name: "dataMap", kind: "map", K: 9 /*ScalarType.STRING*/, V: { kind: "scalar", T: 12 /*ScalarType.BYTES*/ } },
             { no: 5, name: "sessionRef", kind: "message", T: () => ObjectReference },
-            { no: 6, name: "completedAt", kind: "message", T: () => Timestamp },
-            { no: 7, name: "isStepUp", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
+            { no: 6, name: "completedAt", kind: "message", T: () => Timestamp }
         ]);
     }
     create(value?: PartialMessage<Authenticator_Status_AuthenticationAttempt>): Authenticator_Status_AuthenticationAttempt {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.encryptedDataMap = {};
         message.dataMap = {};
-        message.isStepUp = false;
         if (value !== undefined)
             reflectionMergePartial<Authenticator_Status_AuthenticationAttempt>(this, message, value);
         return message;
@@ -51683,9 +51667,6 @@ class Authenticator_Status_AuthenticationAttempt$Type extends MessageType<Authen
                     break;
                 case /* google.protobuf.Timestamp completedAt */ 6:
                     message.completedAt = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.completedAt);
-                    break;
-                case /* bool isStepUp */ 7:
-                    message.isStepUp = reader.bool();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -51753,9 +51734,6 @@ class Authenticator_Status_AuthenticationAttempt$Type extends MessageType<Authen
         /* google.protobuf.Timestamp completedAt = 6; */
         if (message.completedAt)
             Timestamp.internalBinaryWrite(message.completedAt, writer.tag(6, WireType.LengthDelimited).fork(), options).join();
-        /* bool isStepUp = 7; */
-        if (message.isStepUp !== false)
-            writer.tag(7, WireType.Varint).bool(message.isStepUp);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

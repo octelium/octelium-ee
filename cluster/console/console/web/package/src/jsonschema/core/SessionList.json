@@ -1228,8 +1228,7 @@
                         "MODE_UNSET",
                         "DEFAULT",
                         "PASSKEY",
-                        "MFA",
-                        "STEP_UP"
+                        "MFA"
                     ],
                     "type": "string",
                     "title": "Mode",
