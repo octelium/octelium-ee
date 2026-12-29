@@ -356,6 +356,7 @@ export const StatTile = (props: {
   badge?: string;
   footer: React.ReactNode;
   trend?: { cur: number; prev: number; upIsGood: boolean; rangeLabel: string };
+  isTrendBelow?: boolean;
   points?: Point[];
   bar?: { value: number; total: number; label: string };
   color: string;
@@ -366,6 +367,14 @@ export const StatTile = (props: {
 }) => {
   const unavailable = props.isError && !props.hasData;
   const Wrap = props.to ? Link : "div";
+  const trend = !unavailable && props.trend && (
+    <Trend
+      cur={props.trend.cur}
+      prev={props.trend.prev}
+      upIsGood={props.trend.upIsGood}
+      rangeLabel={props.trend.rangeLabel}
+    />
+  );
 
   return (
     <Wrap
@@ -391,14 +400,7 @@ export const StatTile = (props: {
         <span className="min-w-0 break-words text-micro font-semibold uppercase tracking-[0.08em] text-slate-500">
           {props.label}
         </span>
-        {!unavailable && props.trend && (
-          <Trend
-            cur={props.trend.cur}
-            prev={props.trend.prev}
-            upIsGood={props.trend.upIsGood}
-            rangeLabel={props.trend.rangeLabel}
-          />
-        )}
+        {!props.isTrendBelow && trend}
       </div>
 
       <div className="flex items-baseline gap-2">
@@ -444,6 +446,7 @@ export const StatTile = (props: {
       <span className="break-words text-micro font-normal text-slate-500">
         {unavailable ? "Currently unavailable" : props.footer}
       </span>
+      {props.isTrendBelow && trend && <span className="mt-auto">{trend}</span>}
 
       {props.to && (
         <ArrowUpRight
@@ -802,6 +805,8 @@ export const InventoryRail = (props: {
 export const DashboardControls = (props: {
   periodMinutes: number;
   onPeriodChange: (value: number) => void;
+  maxMinutes?: number;
+  isInline?: boolean;
   autoRefresh: boolean;
   onAutoRefreshChange: (value: boolean) => void;
   onCustomize?: () => void;
@@ -810,11 +815,12 @@ export const DashboardControls = (props: {
   const fetching = useIsFetching(dashboardQueryFilters);
   usePageDetails({ "Time range": `last ${periodLabel(props.periodMinutes)}` });
 
-  return (
-    <PageActions>
+  const controls = (
+    <>
       <PeriodSelector
         value={props.periodMinutes}
         onChange={props.onPeriodChange}
+        maxMinutes={props.maxMinutes}
       />
 
       <Switch
@@ -845,6 +851,12 @@ export const DashboardControls = (props: {
           </ActionIcon>
         </Tooltip>
       )}
-    </PageActions>
+    </>
+  );
+
+  return props.isInline ? (
+    <div className="flex flex-wrap items-center gap-2">{controls}</div>
+  ) : (
+    <PageActions>{controls}</PageActions>
   );
 };

@@ -435,7 +435,7 @@ export interface ListMetricDescriptorsRequest {
      *
      *   type      -> resource attribute: octelium.component.type
      *   namespace -> resource attribute: octelium.component.namespace
-     *   name      -> resource attribute: octelium.component.name
+     *   name      -> resource attribute: service.instance.id
      *
      * @generated from protobuf field: octelium.api.main.visibility.metrics.v1.ComponentSelector component = 2
      */
@@ -469,7 +469,8 @@ export interface QueryMetricsRequest {
      */
     timeRange?: TimeRange;
     /**
-     * Required for bucketed range queries.
+     * Length of a time bucket. When it is unset, the whole time range is one
+     * bucket and every returned series has at most one point.
      *
      * Counter RAW queries return stored observations and do not use step.
      *
@@ -556,6 +557,18 @@ export interface QueryMetricsRequest {
      * @generated from protobuf field: uint32 limitTotalPoints = 13
      */
     limitTotalPoints: number;
+    /**
+     * Keep the source series that do not have all the groupBy attributes. The
+     * labels of their returned series omit the missing attributes. Otherwise,
+     * such source series are left out of the result.
+     *
+     * @generated from protobuf field: bool keepMissingGroupBy = 15
+     */
+    keepMissingGroupBy: boolean;
+    /**
+     * @generated from protobuf field: octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesOrder seriesOrder = 16
+     */
+    seriesOrder: QueryMetricsRequest_SeriesOrder;
 }
 /**
  * @generated from protobuf enum octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesAggregation
@@ -632,6 +645,27 @@ export enum QueryMetricsRequest_LimitBehavior {
     TRUNCATE = 2
 }
 /**
+ * @generated from protobuf enum octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesOrder
+ */
+export enum QueryMetricsRequest_SeriesOrder {
+    /**
+     * The ascending order of TimeSeries.id.
+     *
+     * @generated from protobuf enum value: SERIES_ORDER_UNSET = 0;
+     */
+    SERIES_ORDER_UNSET = 0,
+    /**
+     * Series with the largest value over the whole time range come first. With
+     * LimitBehavior.TRUNCATE, the largest series are kept.
+     *
+     * It can only be used by operations that return NumberPointSeries. Counter
+     * RAW queries do not support it.
+     *
+     * @generated from protobuf enum value: LARGEST_FIRST = 1;
+     */
+    LARGEST_FIRST = 1
+}
+/**
  * @generated from protobuf message octelium.api.main.visibility.metrics.v1.MetricSelector
  */
 export interface MetricSelector {
@@ -645,7 +679,8 @@ export interface MetricSelector {
          *
          * A name selector must resolve to exactly one compatible descriptor within
          * the requested component and time range. Otherwise, the server returns
-         * FailedPrecondition and the caller should use descriptorID.
+         * FailedPrecondition unless latest is set. The caller can also narrow the
+         * selector with kind and unit or use descriptorID.
          *
          * @generated from protobuf field: string name = 1
          */
@@ -662,12 +697,30 @@ export interface MetricSelector {
         oneofKind: undefined;
     };
     /**
-     * Optional guard. When set, the server returns InvalidArgument if it does not
-     * match the resolved descriptor.
+     * Optional guard. When set, only the descriptors of this kind are considered.
+     * The server returns InvalidArgument if the metric only exists with other
+     * kinds.
      *
      * @generated from protobuf field: octelium.api.main.visibility.metrics.v1.MetricDescriptor.Kind kind = 3
      */
     kind: MetricDescriptor_Kind;
+    /**
+     * Optional guard. When set, only the descriptors with this unit are
+     * considered. The server returns InvalidArgument if the metric only exists
+     * with other units.
+     *
+     * @generated from protobuf field: string unit = 4
+     */
+    unit: string;
+    /**
+     * When several descriptors still match within the time range, use the one with
+     * the newest observation instead of returning FailedPrecondition. That is the
+     * case when an upgrade changes the definition of a metric, for example its
+     * histogram bounds.
+     *
+     * @generated from protobuf field: bool latest = 5
+     */
+    latest: boolean;
 }
 /**
  * @generated from protobuf message octelium.api.main.visibility.metrics.v1.TimeRange
@@ -703,7 +756,7 @@ export interface ComponentSelector {
      */
     namespace: string;
     /**
-     * Maps to resource attribute: octelium.component.name.
+     * Maps to resource attribute: service.instance.id.
      *
      * @generated from protobuf field: string name = 3
      */
@@ -728,7 +781,7 @@ export interface AttributeFilter {
      */
     value?: AttributeValue;
     /**
-     * Used only by IN.
+     * Used only by IN and NOT_IN.
      *
      * @generated from protobuf field: repeated octelium.api.main.visibility.metrics.v1.AttributeValue values = 4
      */
@@ -768,7 +821,13 @@ export enum AttributeFilter_Operator {
      *
      * @generated from protobuf enum value: IN = 5;
      */
-    IN = 5
+    IN = 5,
+    /**
+     * Matches when the attribute does not exist or equals none of values.
+     *
+     * @generated from protobuf enum value: NOT_IN = 6;
+     */
+    NOT_IN = 6
 }
 /**
  * @generated from protobuf message octelium.api.main.visibility.metrics.v1.QueryOperation
@@ -824,7 +883,8 @@ export enum CounterOperation_Function {
      */
     RAW = 1,
     /**
-     * Return per-second rate over each step window.
+     * Return per-second rate over each step window. Use INCREASE for rare
+     * events.
      *
      * For cumulative counters, the server computes deltas with reset detection
      * and reads the latest preceding sample for every selected source series
@@ -988,9 +1048,10 @@ export interface QueryMetricsResponse {
      */
     step?: Duration;
     /**
-     * Series are ordered by TimeSeries.id in ascending bytewise order. IDs are
-     * stable content-derived values, so output limiting is deterministic for
-     * identical requests against the same query snapshot.
+     * Series are ordered by TimeSeries.id in ascending bytewise order unless
+     * QueryMetricsRequest.seriesOrder is set. IDs are stable content-derived
+     * values, so output limiting is deterministic for identical requests against
+     * the same query snapshot.
      *
      * @generated from protobuf field: repeated octelium.api.main.visibility.metrics.v1.TimeSeries series = 4
      */
@@ -1219,6 +1280,13 @@ export interface NumberPoint {
      * @generated from protobuf field: google.protobuf.Timestamp startTimestamp = 4
      */
     startTimestamp?: Timestamp;
+    /**
+     * The real value is at least this value. It is set for a quantile above the
+     * last explicit bound of a histogram.
+     *
+     * @generated from protobuf field: bool isLowerBound = 5
+     */
+    isLowerBound: boolean;
 }
 /**
  * @generated from protobuf message octelium.api.main.visibility.metrics.v1.HistogramPointSeries
@@ -1520,7 +1588,8 @@ export interface QueryLimits {
      */
     maximumSourceSeries: number;
     /**
-     * Hard cap on raw histogram rows inspected by one query.
+     * Hard cap on the histogram points used by one query. A cumulative histogram
+     * only needs the last point of every source series in every step window.
      *
      * @generated from protobuf field: uint32 maximumRawHistogramRows = 10
      */
@@ -2368,7 +2437,9 @@ class QueryMetricsRequest$Type extends MessageType<QueryMetricsRequest> {
             { no: 10, name: "seriesAggregation", kind: "enum", T: () => ["octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesAggregation", QueryMetricsRequest_SeriesAggregation] },
             { no: 11, name: "limitBehavior", kind: "enum", T: () => ["octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.LimitBehavior", QueryMetricsRequest_LimitBehavior] },
             { no: 12, name: "includeTotalSeries", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
-            { no: 13, name: "limitTotalPoints", kind: "scalar", T: 13 /*ScalarType.UINT32*/ }
+            { no: 13, name: "limitTotalPoints", kind: "scalar", T: 13 /*ScalarType.UINT32*/ },
+            { no: 15, name: "keepMissingGroupBy", kind: "scalar", T: 8 /*ScalarType.BOOL*/ },
+            { no: 16, name: "seriesOrder", kind: "enum", T: () => ["octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesOrder", QueryMetricsRequest_SeriesOrder] }
         ]);
     }
     create(value?: PartialMessage<QueryMetricsRequest>): QueryMetricsRequest {
@@ -2381,6 +2452,8 @@ class QueryMetricsRequest$Type extends MessageType<QueryMetricsRequest> {
         message.limitBehavior = 0;
         message.includeTotalSeries = false;
         message.limitTotalPoints = 0;
+        message.keepMissingGroupBy = false;
+        message.seriesOrder = 0;
         if (value !== undefined)
             reflectionMergePartial<QueryMetricsRequest>(this, message, value);
         return message;
@@ -2428,6 +2501,12 @@ class QueryMetricsRequest$Type extends MessageType<QueryMetricsRequest> {
                     break;
                 case /* uint32 limitTotalPoints */ 13:
                     message.limitTotalPoints = reader.uint32();
+                    break;
+                case /* bool keepMissingGroupBy */ 15:
+                    message.keepMissingGroupBy = reader.bool();
+                    break;
+                case /* octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesOrder seriesOrder */ 16:
+                    message.seriesOrder = reader.int32();
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -2480,6 +2559,12 @@ class QueryMetricsRequest$Type extends MessageType<QueryMetricsRequest> {
         /* uint32 limitTotalPoints = 13; */
         if (message.limitTotalPoints !== 0)
             writer.tag(13, WireType.Varint).uint32(message.limitTotalPoints);
+        /* bool keepMissingGroupBy = 15; */
+        if (message.keepMissingGroupBy !== false)
+            writer.tag(15, WireType.Varint).bool(message.keepMissingGroupBy);
+        /* octelium.api.main.visibility.metrics.v1.QueryMetricsRequest.SeriesOrder seriesOrder = 16; */
+        if (message.seriesOrder !== 0)
+            writer.tag(16, WireType.Varint).int32(message.seriesOrder);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -2496,13 +2581,17 @@ class MetricSelector$Type extends MessageType<MetricSelector> {
         super("octelium.api.main.visibility.metrics.v1.MetricSelector", [
             { no: 1, name: "name", kind: "scalar", oneof: "selector", T: 9 /*ScalarType.STRING*/ },
             { no: 2, name: "descriptorID", kind: "scalar", oneof: "selector", T: 9 /*ScalarType.STRING*/ },
-            { no: 3, name: "kind", kind: "enum", T: () => ["octelium.api.main.visibility.metrics.v1.MetricDescriptor.Kind", MetricDescriptor_Kind] }
+            { no: 3, name: "kind", kind: "enum", T: () => ["octelium.api.main.visibility.metrics.v1.MetricDescriptor.Kind", MetricDescriptor_Kind] },
+            { no: 4, name: "unit", kind: "scalar", T: 9 /*ScalarType.STRING*/ },
+            { no: 5, name: "latest", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<MetricSelector>): MetricSelector {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.selector = { oneofKind: undefined };
         message.kind = 0;
+        message.unit = "";
+        message.latest = false;
         if (value !== undefined)
             reflectionMergePartial<MetricSelector>(this, message, value);
         return message;
@@ -2527,6 +2616,12 @@ class MetricSelector$Type extends MessageType<MetricSelector> {
                 case /* octelium.api.main.visibility.metrics.v1.MetricDescriptor.Kind kind */ 3:
                     message.kind = reader.int32();
                     break;
+                case /* string unit */ 4:
+                    message.unit = reader.string();
+                    break;
+                case /* bool latest */ 5:
+                    message.latest = reader.bool();
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -2548,6 +2643,12 @@ class MetricSelector$Type extends MessageType<MetricSelector> {
         /* octelium.api.main.visibility.metrics.v1.MetricDescriptor.Kind kind = 3; */
         if (message.kind !== 0)
             writer.tag(3, WireType.Varint).int32(message.kind);
+        /* string unit = 4; */
+        if (message.unit !== "")
+            writer.tag(4, WireType.LengthDelimited).string(message.unit);
+        /* bool latest = 5; */
+        if (message.latest !== false)
+            writer.tag(5, WireType.Varint).bool(message.latest);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -3364,12 +3465,14 @@ class NumberPoint$Type extends MessageType<NumberPoint> {
             { no: 1, name: "timestamp", kind: "message", T: () => Timestamp },
             { no: 2, name: "asDouble", kind: "scalar", oneof: "value", T: 1 /*ScalarType.DOUBLE*/ },
             { no: 3, name: "asInt", kind: "scalar", oneof: "value", T: 3 /*ScalarType.INT64*/, L: 2 /*LongType.NUMBER*/ },
-            { no: 4, name: "startTimestamp", kind: "message", T: () => Timestamp }
+            { no: 4, name: "startTimestamp", kind: "message", T: () => Timestamp },
+            { no: 5, name: "isLowerBound", kind: "scalar", T: 8 /*ScalarType.BOOL*/ }
         ]);
     }
     create(value?: PartialMessage<NumberPoint>): NumberPoint {
         const message = globalThis.Object.create((this.messagePrototype!));
         message.value = { oneofKind: undefined };
+        message.isLowerBound = false;
         if (value !== undefined)
             reflectionMergePartial<NumberPoint>(this, message, value);
         return message;
@@ -3397,6 +3500,9 @@ class NumberPoint$Type extends MessageType<NumberPoint> {
                 case /* google.protobuf.Timestamp startTimestamp */ 4:
                     message.startTimestamp = Timestamp.internalBinaryRead(reader, reader.uint32(), options, message.startTimestamp);
                     break;
+                case /* bool isLowerBound */ 5:
+                    message.isLowerBound = reader.bool();
+                    break;
                 default:
                     let u = options.readUnknownField;
                     if (u === "throw")
@@ -3421,6 +3527,9 @@ class NumberPoint$Type extends MessageType<NumberPoint> {
         /* google.protobuf.Timestamp startTimestamp = 4; */
         if (message.startTimestamp)
             Timestamp.internalBinaryWrite(message.startTimestamp, writer.tag(4, WireType.LengthDelimited).fork(), options).join();
+        /* bool isLowerBound = 5; */
+        if (message.isLowerBound !== false)
+            writer.tag(5, WireType.Varint).bool(message.isLowerBound);
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);

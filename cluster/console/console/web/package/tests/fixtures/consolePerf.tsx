@@ -4,7 +4,7 @@ import { Secret, SecretList, InlinePolicy } from "@/apis/corev1/corev1";
 import { SSHSession } from "@/apis/visibilityv1/visibilityv1";
 import { GetSecretSummaryResponse } from "@/apis/visibilityv1/core/vcorev1";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
-import { GaugeOperation_Function } from "@/apis/visibilityv1/metrics/vmetricsv1";
+import { MetricDescriptor_Kind } from "@/apis/visibilityv1/metrics/vmetricsv1";
 import { MantineProvider } from "@mantine/core";
 import { QueryClientProvider } from "@tanstack/react-query";
 import * as echarts from "echarts/core";
@@ -201,15 +201,22 @@ const Content = React.lazy(async () => {
       };
     }
     case "MetricChart": {
-      const { default: Chart, gaugeOp } =
-        await import("@/components/Charts/MetricChart");
+      const [{ default: Chart }, { useMetric }] = await Promise.all([
+        import("@/components/Metrics/MetricChart"),
+        import("@/components/Metrics/query"),
+      ]);
       return {
-        default: () => (
-          <Chart
-            metric="example"
-            operation={gaugeOp(GaugeOperation_Function.AVG)}
-          />
-        ),
+        default: () => {
+          const result = useMetric({
+            metric: {
+              name: "example",
+              kind: MetricDescriptor_Kind.GAUGE,
+              isService: false,
+            },
+            operation: "average",
+          });
+          return <Chart title="Example" result={result} />;
+        },
       };
     }
     case "PieChart": {

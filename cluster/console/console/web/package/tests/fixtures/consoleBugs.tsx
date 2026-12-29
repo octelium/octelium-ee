@@ -56,8 +56,6 @@ import { metricAccessor } from "@/components/LLMVisibility/utils";
 import { Metric } from "@/apis/visibilityv1/llm/vllmv1";
 import LineChart from "@/components/Charts/LineChart";
 import SeriesChart from "@/components/Charts/SeriesChart";
-import MetricChart, { gaugeOp } from "@/components/Charts/MetricChart";
-import { GaugeOperation_Function } from "@/apis/visibilityv1/metrics/vmetricsv1";
 import * as echarts from "echarts";
 import { setStatus } from "@/features/settings/slice";
 import store from "@/store";
@@ -446,13 +444,6 @@ const Fixture = () => (
               <>
                 <LineChart points={points} />
                 <SeriesChart series={[{ name: "Requests", points }]} />
-                <MetricChart
-                  metric="test"
-                  operation={gaugeOp(GaugeOperation_Function.AVG)}
-                  from={points[0].ts}
-                  to={points[1].ts}
-                  autoRefresh={false}
-                />
               </>
             ) : scenario === "shared" || scenario === "shadow" ? (
               <>

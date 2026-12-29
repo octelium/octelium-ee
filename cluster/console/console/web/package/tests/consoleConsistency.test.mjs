@@ -89,8 +89,29 @@ describe("Console time-range consistency", () => {
       () => window.consistency.queryClient.isFetching() === 0,
     );
   const metricWindow = (call) =>
-    (call.request.timeRange.to.seconds - call.request.timeRange.from.seconds) /
-    60;
+    Math.round(
+      (call.request.timeRange.to.seconds -
+        call.request.timeRange.from.seconds) /
+        60,
+    );
+  const metricCalls = async (minutes, step) => {
+    const calls = await requests("queryMetrics");
+    const windows = new Set([5, minutes, Math.min(minutes, 2879 - minutes)]);
+    assert.ok(calls.some((call) => metricWindow(call) === minutes));
+    for (const call of calls) {
+      assert.ok(windows.has(metricWindow(call)), String(metricWindow(call)));
+    }
+    if (step === undefined) return calls;
+    const charts = calls.filter(
+      (call) => metricWindow(call) === minutes && call.request.step,
+    );
+    assert.ok(charts.length > 0);
+    for (const { request } of charts) {
+      assert.equal(request.step.type.minutes, step);
+      assert.ok(minutes / step <= request.limitPointsPerSeries);
+    }
+    return calls;
+  };
 
   it("preserves dashboard presets and displays the selected menu range", async () => {
     await load();
@@ -106,19 +127,18 @@ describe("Console time-range consistency", () => {
   for (const [range, minutes, step] of [
     ["15m", 15, 1],
     ["1h", 60, 1],
+    ["3h", 180, 2],
     ["6h", 360, 5],
+    ["12h", 720, 10],
     ["24h", 1440, 15],
   ]) {
     it(`preserves legacy metrics links and resolution for ${range}`, async () => {
       await load("metrics", { "metrics.range": range, keep: "value" });
       await selected(range);
       await settled();
-      const calls = await requests("queryMetrics");
-      assert.ok(calls.length > 0);
-      assert.ok(calls.every((call) => metricWindow(call) === minutes));
-      assert.ok(calls.every((call) => call.request.step.type.minutes === step));
-      await choose("3h");
-      await page.waitForURL((url) => url.searchParams.get("range") === "180");
+      await metricCalls(minutes, step);
+      await choose("30m");
+      await page.waitForURL((url) => url.searchParams.get("range") === "30");
       assert.equal(params().has("metrics.range"), false);
       assert.equal(params().get("keep"), "value");
     });
@@ -128,11 +148,7 @@ describe("Console time-range consistency", () => {
     await load("metrics", { range: "1440", "metrics.range": "1h" });
     await selected("24h");
     await settled();
-    assert.ok(
-      (await requests("queryMetrics")).every(
-        (call) => metricWindow(call) === 1440,
-      ),
-    );
+    await metricCalls(1440);
   });
 
   it("keeps the six-hour metrics default for missing or invalid ranges", async () => {
@@ -140,9 +156,7 @@ describe("Console time-range consistency", () => {
       await load("metrics", range ? { range, "metrics.range": "1h" } : {});
       await selected("6h");
       await settled();
-      const calls = await requests("queryMetrics");
-      assert.ok(calls.length > 0);
-      assert.ok(calls.every((call) => metricWindow(call) === 360));
+      await metricCalls(360);
     }
   });
 
@@ -157,7 +171,7 @@ describe("Console time-range consistency", () => {
     await selected("5m");
     await settled();
     const short = (await requests("queryMetrics")).filter(
-      (call) => metricWindow(call) === 5,
+      (call) => metricWindow(call) === 5 && call.request.step,
     );
     assert.ok(short.length > 0);
     assert.ok(short.every((call) => call.request.step.type.minutes === 1));
@@ -185,7 +199,7 @@ describe("Console time-range consistency", () => {
     );
     await settled();
     const long = (await requests("queryMetrics")).filter(
-      (call) => metricWindow(call) === 1440,
+      (call) => metricWindow(call) === 1440 && call.request.step,
     );
     assert.ok(long.length > 0);
     assert.ok(
@@ -198,62 +212,44 @@ describe("Console time-range consistency", () => {
     assert.equal(params().get("keep"), "value");
   });
 
-  it("scopes the ingress metrics view to the ingress controller", async () => {
-    await page.setViewportSize({ width: 1440, height: 3000 });
-    await load("metrics", { keep: "value" });
-    await choose("Ingress");
-    await page.waitForURL(
-      (url) => url.searchParams.get("metrics.view") === "ingress",
-    );
-    await page.reload();
-    await selected("Ingress");
-    assert.equal(params().get("keep"), "value");
-    await page.waitForFunction(
-      () =>
-        window.consistency.calls.filter((call) => call.name === "queryMetrics")
-          .length === 12,
-    );
-    await settled();
-    const calls = (await requests("queryMetrics")).map((call) => call.request);
-    assert.ok(
-      calls.every(
-        ({ component }) =>
-          component.type === "ingress" && component.namespace === "octelium",
-      ),
-    );
-    const { QueryMetricsRequest_SeriesAggregation: aggregation } =
-      await page.evaluate(async () => {
-        const { QueryMetricsRequest_SeriesAggregation } =
-          await import("/src/apis/visibilityv1/metrics/vmetricsv1.ts");
-        return { QueryMetricsRequest_SeriesAggregation };
+  for (const [view, path, label] of [
+    ["overview", "/visibility/metrics", "Access"],
+    ["octovigil", "/visibility/metrics/enforcement", "Enforcement"],
+    ["rscserver", "/visibility/metrics/platform", "Platform"],
+    ["ingress", "/visibility/metrics/platform", "Platform"],
+    ["components", "/visibility/metrics/components", "Components"],
+  ]) {
+    it(`opens the page that replaced the ${view} metrics view`, async () => {
+      await load("metrics", {
+        "metrics.view": view,
+        "metrics.componentType": "vigil",
+        range: "60",
+        keep: "value",
       });
-    assert.deepEqual(
-      calls
-        .map(({ metric, operation, seriesAggregation, groupBy, filters }) =>
-          [
-            metric.selector.name,
-            operation.type.oneofKind,
-            aggregation[seriesAggregation],
-            ...groupBy,
-            ...filters.map((f) => `${f.key}=${f.value.value.boolValue}`),
-          ].join(" "),
-        )
-        .sort(),
-      [
-        "cert.unusable gauge MAX",
-        "cert.unusable gauge MAX",
-        "snapshot.age gauge MAX",
-        "snapshot.age gauge MAX octelium.component.uid",
-        "snapshot.duration histogram MERGE",
-        "snapshot.total counter SUM error",
-        "xds.response.total counter SUM error=true",
-        "xds.response.total counter SUM type",
-        "xds.response.total counter SUM type error=true",
-        "xds.stream.active gauge SUM",
-        "xds.stream.active gauge SUM octelium.component.uid",
-        "xds.stream.active gauge SUM type",
-      ],
+      await page.waitForURL((url) => url.pathname === path);
+      await selected(label);
+      await selected("1h");
+      assert.equal(params().get("range"), "60");
+      assert.equal(params().get("keep"), "value");
+      assert.equal(params().has("metrics.view"), false);
+      assert.equal(params().has("metrics.componentType"), false);
+    });
+  }
+
+  it("keeps the time range when the metrics page changes", async () => {
+    await load("metrics", { range: "60" });
+    await selected("Access");
+    await choose("Sign-in");
+    await page.waitForURL(
+      (url) =>
+        url.pathname === "/visibility/metrics/identity" &&
+        url.searchParams.get("range") === "60",
     );
+    await selected("Sign-in");
+    await selected("1h");
+    await page.goBack();
+    await selected("Access");
+    await selected("1h");
   });
 
   for (const scenario of ["service", "namespace"]) {
@@ -261,35 +257,32 @@ describe("Console time-range consistency", () => {
       await load(scenario, { range: "720", keep: "value" });
       await selected("12h");
       await settled();
-      let calls = await requests("queryMetrics");
-      assert.ok(calls.length > 0);
-      assert.ok(calls.every((call) => metricWindow(call) === 720));
-      assert.ok(
-        calls.every((call) =>
-          call.request.filters.some(
-            (filter) =>
-              filter.key === "octelium.vigil.svc.namespace.name" &&
-              filter.value.value.stringValue === "production",
-          ),
-        ),
-      );
+      const calls = await metricCalls(720, 10);
+      for (const { request } of calls) {
+        const scope = Object.fromEntries(
+          request.filters
+            .filter((filter) => filter.value)
+            .map((filter) => [filter.key, filter.value.value.stringValue]),
+        );
+        assert.equal(scope["octelium.namespace.name"], "production");
+        assert.equal(
+          scope["octelium.service.name"],
+          scenario === "service" ? "web" : undefined,
+        );
+      }
       await choose("30m");
       await page.waitForURL((url) => url.searchParams.get("range") === "30");
       await page.reload();
       await selected("30m");
       await settled();
-      calls = await requests("queryMetrics");
-      assert.ok(calls.length > 0);
-      assert.ok(calls.every((call) => metricWindow(call) === 30));
+      await metricCalls(30, 1);
       await choose("6h");
       await page.waitForURL((url) => !url.searchParams.has("range"));
       assert.equal(params().get("keep"), "value");
       await load(scenario, { range: "20160" });
       await selected("6h");
       await settled();
-      calls = await requests("queryMetrics");
-      assert.ok(calls.length > 0);
-      assert.ok(calls.every((call) => metricWindow(call) === 360));
+      await metricCalls(360, 5);
     });
   }
 

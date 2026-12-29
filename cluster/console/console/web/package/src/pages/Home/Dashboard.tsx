@@ -114,7 +114,7 @@ const Dashboard = () => {
     {
       id: "runtime",
       title: "Runtime & platform",
-      description: "Request rate, latency, CPU and component logs",
+      description: "Latency, access decisions, CPU and component logs",
       icon: ServerCog,
       height: 760,
       render: () => <Runtime periodMinutes={periodMinutes} />,

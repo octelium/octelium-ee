@@ -43,7 +43,7 @@ export default (): RouteObject => {
         ),
       },
       {
-        path: "metrics",
+        path: "metrics/:view?",
         element: (
           <LazyPage>
             <MetricsPage />

@@ -561,9 +561,49 @@ const pageSuggestions = (range: string): Record<string, Suggestion[]> => ({
   ],
   "/visibility/metrics": [
     s(
+      ShieldAlert,
+      "Denied access",
+      `Why was access denied in the ${range}, and which Services denied it most?`,
+    ),
+    s(
       ChartColumn,
       "Anomalies",
       "Explain any anomalies in the Cluster traffic and latency",
+    ),
+  ],
+  "/visibility/metrics/identity": [
+    s(
+      ShieldAlert,
+      "Refused sign-ins",
+      `Why were sign-ins refused in the ${range}, and for whom?`,
+    ),
+  ],
+  "/visibility/metrics/connectivity": [
+    s(
+      Waypoints,
+      "Client connections",
+      `Why did clients fail to connect or disconnect in the ${range}?`,
+    ),
+  ],
+  "/visibility/metrics/enforcement": [
+    s(
+      ShieldCheck,
+      "Policy failures",
+      `Did a Policy condition or an authorization fail in the ${range}, and what is the effect?`,
+    ),
+  ],
+  "/visibility/metrics/platform": [
+    s(
+      ScanSearch,
+      "Platform problems",
+      `Which platform problems need attention in the ${range}?`,
+    ),
+  ],
+  "/visibility/metrics/components": [
+    s(
+      Gauge,
+      "Resource usage",
+      "Which components use the most CPU and memory, and is that normal?",
     ),
   ],
   "/visibility/llm": [

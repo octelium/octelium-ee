@@ -204,58 +204,44 @@ describe("Console runtime regressions", () => {
     assert.equal(await count(), 1);
   });
 
-  for (const scenario of ["metric", "metrics", "service"]) {
+  for (const [scenario, interval] of [
+    ["metric", 15_100],
+    ["metrics", 60_100],
+    ["service", 60_100],
+  ]) {
     it(`pauses ${scenario} polling off-screen and resumes it on return`, async () => {
+      const settled = () =>
+        page.waitForFunction(() => window.queryClient.isFetching() === 0);
       await page.clock.install();
       await load(scenario);
       await page.waitForFunction(() => window.observerCount() > 0);
-      assert.equal(await count(), 0);
+      if (scenario === "metric") assert.equal(await count(), 0);
       await visible("*", true);
       await page.waitForFunction(() => window.calls.length > 0);
       await page.locator("canvas").first().waitFor();
+      await settled();
       const initial = await count();
-      await page.clock.fastForward(15_100);
+      await page.clock.fastForward(interval);
       await page.waitForFunction(
         (previous) => window.calls.length > previous,
         initial,
       );
       await visible("*", false);
       await page.clock.runFor(50);
+      await settled();
       const paused = await count();
       const canvases = await page.locator("canvas").count();
-      await page.clock.fastForward(30_100);
+      await page.clock.fastForward(interval * 2);
       assert.equal(await count(), paused);
       assert.equal(await page.locator("canvas").count(), canvases);
       await visible("*", true);
-      await page.clock.fastForward(15_100);
+      await page.clock.fastForward(interval);
       await page.waitForFunction(
         (previous) => window.calls.length > previous,
         paused,
       );
     });
   }
-
-  it("renders the ingress controller metrics", async () => {
-    await load("metrics");
-    await page.getByText("Ingress", { exact: true }).click();
-    await page.getByRole("region", { name: "Envoy snapshots" }).waitFor();
-    await visible("*", true);
-    await page.getByText("5 s", { exact: true }).waitFor();
-    await page.waitForFunction(
-      () => document.querySelectorAll("canvas").length === 8,
-    );
-    assert.deepEqual(
-      [...new Set(await page.evaluate(() => window.calls))].sort(),
-      [
-        "cert.unusable",
-        "snapshot.age",
-        "snapshot.duration",
-        "snapshot.total",
-        "xds.response.total",
-        "xds.stream.active",
-      ],
-    );
-  });
 
   it("keeps explicitly disabled metric queries disabled in view", async () => {
     await page.clock.install();
@@ -282,7 +268,7 @@ describe("Console runtime regressions", () => {
     await page.clock.fastForward(15_100);
     assert.equal(await count(), 1);
     await page
-      .getByRole("region", { name: "Test metric" })
+      .getByRole("figure", { name: "Test metric" })
       .scrollIntoViewIfNeeded();
     await page.clock.runFor(200);
     await page.waitForFunction(() => window.calls.length > 1);

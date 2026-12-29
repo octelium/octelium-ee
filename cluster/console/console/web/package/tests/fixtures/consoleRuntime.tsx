@@ -16,12 +16,11 @@ import {
 } from "@/apis/corev1/corev1";
 import { AuditLog, AuthenticationLog } from "@/apis/enterprisev1/enterprisev1";
 import { Timestamp } from "@/apis/google/protobuf/timestamp";
-import { GaugeOperation_Function } from "@/apis/visibilityv1/metrics/vmetricsv1";
+import { MetricDescriptor_Kind } from "@/apis/visibilityv1/metrics/vmetricsv1";
 import { AccessLogC } from "@/components/AccessLogViewer";
 import { AuditLogC } from "@/components/AuditLogViewer";
 import { AuthenticationLogC } from "@/components/AuthenticationLogViewer";
 import { ComponentLogC } from "@/components/ComponentLogViewer";
-import MetricChart, { gaugeOp } from "@/components/Charts/MetricChart";
 import CopyText from "@/components/CopyText";
 import {
   Deferred,
@@ -33,6 +32,8 @@ import {
   useDashboardQuery,
 } from "@/components/Dashboard/utils";
 import { ListLoading, PageLoading } from "@/components/Loading";
+import MetricChart from "@/components/Metrics/MetricChart";
+import { useMetric } from "@/components/Metrics/query";
 import { ServiceMetrics } from "@/components/ResourceLayout/ServiceMetricsPage";
 import { useInView } from "@/hooks/use-in-view";
 import { LabelComponent } from "@/pages/core/Session/List";
@@ -47,6 +48,7 @@ const calls: string[] = [];
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } },
 });
+(window as any).queryClient = queryClient;
 const points = [
   { ts: Timestamp.fromDate(new Date("2026-10-13T10:00:00Z")), value: 10 },
   { ts: Timestamp.fromDate(new Date("2026-10-13T11:00:00Z")), value: 20 },
@@ -204,6 +206,21 @@ const AuditLogs = () => (
   </>
 );
 
+const MetricFixture = () => {
+  const result = useMetric(
+    {
+      metric: {
+        name: "test",
+        kind: MetricDescriptor_Kind.GAUGE,
+        isService: false,
+      },
+      operation: "average",
+    },
+    { enabled: params.get("enabled") !== "false", refetchMillis: 15_000 },
+  );
+  return <MetricChart title="Test metric" result={result} />;
+};
+
 const Fixture = () => (
   <Provider store={store}>
     <MotionConfig reducedMotion="user">
@@ -215,12 +232,9 @@ const Fixture = () => (
             ) : scenario === "once" ? (
               <OneShot />
             ) : scenario === "metric" ? (
-              <MetricChart
-                metric="test"
-                title="Test metric"
-                operation={gaugeOp(GaugeOperation_Function.AVG)}
-                enabled={params.get("enabled") !== "false"}
-              />
+              <Deferred>
+                <MetricFixture />
+              </Deferred>
             ) : scenario === "metrics" ? (
               <Metrics />
             ) : scenario === "service" ? (

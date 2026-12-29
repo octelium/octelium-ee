@@ -9,6 +9,10 @@ import { ResourceAccessLogs } from "@/components/ResourceLayout/ResourceAccessLo
 import { ResourceAuthenticationLogs } from "@/components/ResourceLayout/ResourceAuthenticationLogs";
 import { ResourceAuditLogs } from "@/components/ResourceLayout/ResourceAuditLogs";
 import { ResourceMetrics } from "@/components/ResourceLayout/ServiceMetricsPage";
+import {
+  PageHeaderProvider,
+  usePageHeaderSetters,
+} from "@/components/PageHeader/context";
 import Metrics from "@/pages/visibility/Metrics";
 import store from "@/store";
 import {
@@ -22,7 +26,13 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import React from "react";
 import { createRoot } from "react-dom/client";
 import { Provider } from "react-redux";
-import { BrowserRouter, useLocation, useNavigate } from "react-router";
+import {
+  BrowserRouter,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+} from "react-router";
 
 const params = new URLSearchParams(window.location.search);
 const scenario = params.get("scenario") ?? "period";
@@ -109,15 +119,24 @@ const user = User.create({
   metadata: { name: "alice", uid: "user-uid" },
 });
 
+const Header = () => {
+  const { setActions } = usePageHeaderSetters();
+  return <header ref={setActions} className="flex flex-wrap gap-2" />;
+};
+
 const Fixture = () => {
   const location = useLocation();
   const navigate = useNavigate();
   (window as any).consistency.navigate = navigate;
   return (
     <>
-      <output data-route>{location.search}</output>
+      <output data-route>{`${location.pathname}${location.search}`}</output>
+      <Header />
       {scenario === "metrics" ? (
-        <Metrics />
+        <Routes>
+          <Route path="/visibility/metrics/:view?" element={<Metrics />} />
+          <Route path="*" element={<Metrics />} />
+        </Routes>
       ) : scenario === "service" || scenario === "namespace" ? (
         <ResourceMetrics
           resource={scenario === "service" ? service : namespace}
@@ -142,7 +161,9 @@ createRoot(document.getElementById("root")!).render(
     <MantineProvider>
       <QueryClientProvider client={queryClient}>
         <BrowserRouter>
-          <Fixture />
+          <PageHeaderProvider>
+            <Fixture />
+          </PageHeaderProvider>
         </BrowserRouter>
       </QueryClientProvider>
     </MantineProvider>

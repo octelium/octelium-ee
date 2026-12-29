@@ -26,7 +26,9 @@ const pages = [
   ...sectionItems,
   ...navSections.flatMap((section) =>
     [
-      ...section.items.filter((item) => item.url !== section.defaultPath),
+      ...section.items
+        .filter((item) => item.url !== section.defaultPath)
+        .flatMap((item) => [item, ...(item.pages ?? [])]),
       ...(section.views ?? []),
     ].map((item) => ({ ...item, subtitle: section.label })),
   ),

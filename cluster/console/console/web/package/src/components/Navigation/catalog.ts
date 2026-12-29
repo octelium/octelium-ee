@@ -6,6 +6,7 @@ import {
   Boxes,
   BrainCircuit,
   Building2,
+  Cable,
   CalendarClock,
   ChartNoAxesCombined,
   CirclePlay,
@@ -40,6 +41,7 @@ import {
   Plug,
   Radar,
   Scroll,
+  Server,
   Settings,
   Settings2,
   Shield,
@@ -69,6 +71,7 @@ export interface NavItem {
   url: string;
   icon: LucideIcon;
   keywords?: string[];
+  pages?: NavItem[];
 }
 
 export interface NavSection {
@@ -358,7 +361,39 @@ export const itemsVisibility: NavItem[] = [
     title: "Metrics",
     url: "/visibility/metrics",
     icon: ChartNoAxesCombined,
-    keywords: ["charts", "latency", "throughput"],
+    keywords: ["charts", "latency", "throughput", "access", "denied"],
+    pages: [
+      {
+        title: "Sign-in metrics",
+        url: "/visibility/metrics/identity",
+        icon: ShieldUser,
+        keywords: ["authentication", "sessions", "devices"],
+      },
+      {
+        title: "Connectivity metrics",
+        url: "/visibility/metrics/connectivity",
+        icon: Cable,
+        keywords: ["clients", "tunnels", "gateways", "wireguard", "quic"],
+      },
+      {
+        title: "Enforcement metrics",
+        url: "/visibility/metrics/enforcement",
+        icon: ShieldCheck,
+        keywords: ["authorization", "policies", "octovigil"],
+      },
+      {
+        title: "Platform metrics",
+        url: "/visibility/metrics/platform",
+        icon: Server,
+        keywords: ["database", "ingress", "certificates", "nocturne"],
+      },
+      {
+        title: "Component metrics",
+        url: "/visibility/metrics/components",
+        icon: Boxes,
+        keywords: ["cpu", "memory", "goroutines"],
+      },
+    ],
   },
   {
     title: "LLM",
@@ -655,6 +690,11 @@ export const resolveTrail = (rawPathname: string): Crumb[] => {
   }
 
   const resourcePath = `${listPath}/${rest[1]}`;
+  const page = item?.pages?.find((itm) => itm.url === resourcePath);
+  if (page) {
+    trail.push({ label: page.title, path: page.url, icon: page.icon });
+    return trail;
+  }
   if (rest[1] === "create") {
     trail.push({ label: "Create", path: resourcePath });
     return trail;

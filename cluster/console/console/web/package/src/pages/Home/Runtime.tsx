@@ -1,42 +1,4 @@
-import { Timestamp } from "@/apis/google/protobuf/timestamp";
-import { Duration } from "@/apis/metav1/metav1";
-import {
-  ComponentSelector,
-  CounterOperation_Function,
-  GaugeOperation_Function,
-  HistogramOperation_Function,
-  MetricSelector,
-  QueryMetricsRequest,
-  QueryMetricsRequest_LimitBehavior,
-  QueryMetricsRequest_SeriesAggregation,
-  QueryOperation,
-  TimeRange,
-} from "@/apis/visibilityv1/metrics/vmetricsv1";
 import SeriesChart from "@/components/Charts/SeriesChart";
-import MetricChart, {
-  counterOp,
-  gaugeOp,
-  histogramOp,
-  latestMetricValue,
-  POINTS_PER_SERIES_LIMIT,
-  retryMetricQuery,
-  TOTAL_POINTS_LIMIT,
-} from "@/components/Charts/MetricChart";
-import { CompositionBar } from "@/components/ResourceInventory/InventoryTable";
-import { getClientVisibilityMetrics } from "@/utils/client";
-import { STATUS_COLORS, useChartColorScheme } from "@/utils/charts/palette";
-import { n, periodLabel } from "@/utils/visibility";
-import { QUERY_PRIORITY } from "@/utils/visibility/queue";
-import {
-  Activity,
-  Cpu,
-  Gauge,
-  ScrollText,
-  ServerCog,
-  ShieldCheck,
-} from "lucide-react";
-import * as React from "react";
-import { Link } from "react-router";
 import { MiniStat, Panel, toPoints } from "@/components/Dashboard/components";
 import {
   useComponentDataPoint,
@@ -44,129 +6,146 @@ import {
   useTopComponents,
 } from "@/components/Dashboard/queries";
 import {
-  dashboardKeys,
-  useAutoRefresh,
-  useDashboardQuery,
-} from "@/components/Dashboard/utils";
+  isAllowed,
+  isDenied,
+  useDecisions,
+} from "@/components/Metrics/decisions";
+import { formatMetric, humanizeValue } from "@/components/Metrics/format";
+import MetricChart from "@/components/Metrics/MetricChart";
+import { ATTR, METRICS } from "@/components/Metrics/metrics";
+import MetricTile from "@/components/Metrics/MetricTile";
+import {
+  latestValue,
+  MAXIMUM_PERIOD_MINUTES,
+  mergeSeries,
+  sumBy,
+  useMetric,
+  type MetricSeries,
+} from "@/components/Metrics/query";
+import { MetricsScopeProvider } from "@/components/Metrics/scope";
+import { CompositionBar } from "@/components/ResourceInventory/InventoryTable";
+import { STATUS_COLORS, useChartColorScheme } from "@/utils/charts/palette";
+import { n, periodLabel } from "@/utils/visibility";
+import { QUERY_PRIORITY } from "@/utils/visibility/queue";
+import { ScrollText, ServerCog } from "lucide-react";
+import * as React from "react";
+import { Link } from "react-router";
 
-const OCTOVIGIL = ComponentSelector.create({
-  type: "octovigil",
-  namespace: "octelium",
-});
+const isFailure = (labels: Record<string, string>) =>
+  labels[ATTR.outcome] === "FAILURE";
 
-const metricStep = (periodMinutes: number): Duration =>
-  Duration.create({
-    type: {
-      oneofKind: "minutes",
-      minutes: periodMinutes <= 60 ? 1 : periodMinutes <= 360 ? 5 : 15,
+const decision = (series: MetricSeries) =>
+  isAllowed(series.labels)
+    ? "ALLOWED"
+    : isDenied(series.labels)
+      ? "DENIED"
+      : "";
+
+const decisionName = (key: string) =>
+  key === "" ? "Without a decision" : humanizeValue(key);
+
+const LiveMetrics = () => {
+  useChartColorScheme();
+  const priority = QUERY_PRIORITY.low;
+  const decisions = useDecisions();
+  const requests = useMetric(
+    {
+      metric: METRICS.httpRequestDuration,
+      operation: "observations",
+      window: "total",
     },
-  });
-
-const formatValue = (value: number | undefined, unit: string): string => {
-  if (value === undefined || !Number.isFinite(value)) return "—";
-  if (unit === "us")
-    return value >= 1000
-      ? `${(value / 1000).toFixed(1)} ms`
-      : `${value.toFixed(value < 10 ? 1 : 0)} µs`;
-  if (unit === "cores") return `${value.toFixed(2)}`;
-  if (unit.endsWith("/s")) return `${value.toFixed(value < 10 ? 2 : 1)}`;
-  return Math.round(value).toLocaleString();
-};
-
-const MetricStat = (props: {
-  label: string;
-  suffix: string;
-  metric: string;
-  operation: QueryOperation;
-  unit: string;
-  icon: React.ElementType<{ size?: number; strokeWidth?: number }>;
-  component?: ComponentSelector;
-  periodMinutes: number;
-}) => {
-  const Icon = props.icon;
-  const step = metricStep(props.periodMinutes);
-
-  const query = useDashboardQuery({
-    queryKey: [
-      ...dashboardKeys.metricStat(
-        props.metric,
-        props.periodMinutes,
-        props.unit,
-      ),
-    ],
-    priority: QUERY_PRIORITY.low,
-    retry: retryMetricQuery,
-    fetch: async (signal) => {
-      const now = new Date();
-      const request = QueryMetricsRequest.create({
-        metric: MetricSelector.create({
-          selector: { oneofKind: "name", name: props.metric },
-        }),
-        timeRange: TimeRange.create({
-          from: Timestamp.fromDate(
-            new Date(now.getTime() - props.periodMinutes * 60_000),
-          ),
-          to: Timestamp.fromDate(now),
-        }),
-        step,
-        component: props.component,
-        operation: props.operation,
-        seriesAggregation:
-          props.operation.type.oneofKind === "histogram"
-            ? QueryMetricsRequest_SeriesAggregation.MERGE
-            : props.operation.type.oneofKind === "gauge"
-              ? QueryMetricsRequest_SeriesAggregation.SUM
-              : QueryMetricsRequest_SeriesAggregation.SUM,
-        limitSeries: 1,
-        limitPointsPerSeries: POINTS_PER_SERIES_LIMIT,
-        limitTotalPoints: TOTAL_POINTS_LIMIT,
-        limitBehavior: QueryMetricsRequest_LimitBehavior.TRUNCATE,
-      });
-      return (
-        await getClientVisibilityMetrics().queryMetrics(request, {
-          abort: signal,
-        })
-      ).response;
-    },
-  });
-
-  const value = React.useMemo(
-    () => latestMetricValue(query.data, props.operation, step),
-    [query.data, props.operation, step],
+    { priority },
   );
+  const latency = useMetric(
+    {
+      metric: METRICS.httpRequestDuration,
+      operation: { quantiles: [0.95] },
+      window: "total",
+    },
+    { priority },
+  );
+  const active = useMetric(
+    { metric: METRICS.accessRequestActive, operation: "last", window: "now" },
+    { priority },
+  );
+  const sessions = useMetric(
+    { metric: METRICS.accessSessionActive, operation: "last", window: "now" },
+    { priority },
+  );
+  const authorization = useMetric(
+    {
+      metric: METRICS.authorizationDuration,
+      operation: { quantiles: [0.95] },
+      window: "total",
+    },
+    { priority },
+  );
+  const checks = useMetric(
+    {
+      metric: METRICS.authorizationDuration,
+      operation: "observations",
+      window: "total",
+      groupBy: [ATTR.outcome],
+    },
+    { priority },
+  );
+  const cpu = useMetric(
+    { metric: METRICS.cpuTime, operation: "rate" },
+    { priority },
+  );
+  const cpuNow = useMetric(
+    { metric: METRICS.cpuTime, operation: "rate", window: "now" },
+    { priority },
+  );
+  const p95 = latency.data?.series[0]?.points[0];
+  const authorizationP95 = authorization.data?.series[0]?.points[0];
 
   return (
-    <div className="flex min-w-0 flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3.5">
-      <div className="flex items-center justify-between gap-2">
-        <span className="truncate text-micro font-semibold uppercase tracking-[0.07em] text-slate-500">
-          {props.label}
-        </span>
-        <span className="shrink-0 text-slate-400">
-          <Icon size={14} strokeWidth={2.2} />
-        </span>
+    <>
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <MetricTile
+          label="HTTP latency p95"
+          value={p95?.value}
+          isLowerBound={p95?.isLowerBound}
+          format="seconds"
+          footer={`${formatMetric(sumBy(requests.data), "count")} HTTP requests`}
+          results={[latency]}
+        />
+        <MetricTile
+          label="Open sessions"
+          value={latestValue(sessions.data)}
+          footer={`${formatMetric(latestValue(active.data) ?? 0, "count")} HTTP requests in progress`}
+          results={[sessions]}
+        />
+        <MetricTile
+          label="Authorization p95"
+          value={authorizationP95?.value}
+          isLowerBound={authorizationP95?.isLowerBound}
+          format="seconds"
+          footer={`${formatMetric(sumBy(checks.data, isFailure), "count")} failed checks`}
+          to="/visibility/metrics/enforcement"
+          results={[authorization]}
+        />
+        <MetricTile
+          label="CPU cores in use"
+          value={latestValue(cpuNow.data)}
+          format="cores"
+          points={mergeSeries(cpu.data)}
+          footer="All components"
+          to="/visibility/metrics/components"
+          results={[cpuNow]}
+        />
       </div>
 
-      <div className="flex items-baseline gap-1.5">
-        {query.isLoading ? (
-          <span className="block h-6 w-20 motion-safe:animate-pulse rounded bg-slate-100" />
-        ) : (
-          <>
-            <span className="text-2xl font-bold leading-none tabular-nums tracking-[-0.03em] text-slate-900">
-              {formatValue(value, props.unit)}
-            </span>
-            <span className="text-micro font-normal text-slate-500">
-              {props.suffix}
-            </span>
-          </>
-        )}
-      </div>
-
-      {query.isError && (
-        <span className="truncate text-micro font-semibold text-amber-700">
-          Metric unavailable
-        </span>
-      )}
-    </div>
+      <MetricChart
+        title="Access decisions"
+        result={decisions}
+        keyOf={decision}
+        nameOf={decisionName}
+        variant="bar"
+        height={240}
+      />
+    </>
   );
 };
 
@@ -174,8 +153,11 @@ const Runtime = (props: { periodMinutes: number }) => {
   const { periodMinutes } = props;
   const rangeLabel = periodLabel(periodMinutes);
   useChartColorScheme();
-  const autoRefresh = useAutoRefresh();
-  const step = metricStep(periodMinutes);
+  const metricsMinutes = Math.min(periodMinutes, MAXIMUM_PERIOD_MINUTES);
+  const scope = React.useMemo(
+    () => ({ periodMinutes: metricsMinutes, filters: [] }),
+    [metricsMinutes],
+  );
 
   const componentSummary = useComponentSummary(
     periodMinutes,
@@ -218,68 +200,18 @@ const Runtime = (props: { periodMinutes: number }) => {
     <Panel
       icon={ServerCog}
       title="Runtime & platform"
-      description={`Live throughput, authorization latency and component logs over the last ${rangeLabel}`}
+      description={
+        metricsMinutes < periodMinutes
+          ? `Latency, access decisions and CPU over the last ${periodLabel(metricsMinutes)}, component logs over the last ${rangeLabel}`
+          : `Latency, access decisions, CPU and component logs over the last ${rangeLabel}`
+      }
       to="/visibility/metrics"
       toLabel="Metrics"
     >
       <div className="flex flex-col gap-5">
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          <MetricStat
-            label="Request rate"
-            suffix="req/s"
-            metric="req.total"
-            operation={counterOp(CounterOperation_Function.RATE)}
-            unit="requests/s"
-            icon={Activity}
-            periodMinutes={periodMinutes}
-          />
-          <MetricStat
-            label="Active requests"
-            suffix="in flight"
-            metric="req.active"
-            operation={gaugeOp(GaugeOperation_Function.LAST)}
-            unit="requests"
-            icon={Gauge}
-            periodMinutes={periodMinutes}
-          />
-          <MetricStat
-            label="Authorization p95"
-            suffix="per decision"
-            metric="authorization.req.duration"
-            operation={histogramOp(
-              HistogramOperation_Function.QUANTILE,
-              [0.95],
-            )}
-            unit="us"
-            icon={ShieldCheck}
-            component={OCTOVIGIL}
-            periodMinutes={periodMinutes}
-          />
-          <MetricStat
-            label="CPU usage"
-            suffix="cores"
-            metric="process.cpu.seconds"
-            operation={counterOp(CounterOperation_Function.RATE)}
-            unit="cores"
-            icon={Cpu}
-            periodMinutes={periodMinutes}
-          />
-        </div>
-
-        <MetricChart
-          title="Request rate by component"
-          unit="requests/s"
-          metric="req.total"
-          operation={counterOp(CounterOperation_Function.RATE)}
-          groupBy={["octelium.component.namespace", "octelium.component.type"]}
-          limitSeries={12}
-          limitPointsPerSeries={POINTS_PER_SERIES_LIMIT}
-          lookbackSeconds={periodMinutes * 60}
-          step={step}
-          height={280}
-          autoRefresh={autoRefresh}
-          hideResolution
-        />
+        <MetricsScopeProvider value={scope}>
+          <LiveMetrics />
+        </MetricsScopeProvider>
 
         <div className="flex flex-col gap-4 lg:flex-row">
           <div className="flex min-w-0 flex-1 flex-col gap-3">

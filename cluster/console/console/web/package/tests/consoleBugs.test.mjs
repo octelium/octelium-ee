@@ -178,13 +178,12 @@ describe("Console bug regressions", () => {
     assert.ok(result[9].endsWith(" YB"));
   });
 
-  it("renders numeric hours on all three time-series axes", async () => {
+  it("renders numeric hours on both time-series axes", async () => {
     await load("charts");
     await page.waitForFunction(
-      () => window.chartLabels?.().filter(Boolean).length === 3,
+      () => window.chartLabels?.().filter(Boolean).length === 2,
     );
     assert.deepEqual(await page.evaluate(() => window.chartLabels()), [
-      "10/12\n13:14",
       "10/12\n13:14",
       "10/12\n13:14",
     ]);
@@ -613,46 +612,6 @@ describe("Console bug regressions", () => {
       ];
     });
     assert.deepEqual(result, [true, true, true, true, false, true, false]);
-  });
-
-  it("treats stale counter samples as idle in metric scalars", async () => {
-    await load();
-    const result = await page.evaluate(async () => {
-      const { latestMetricValue, counterOp, gaugeOp } = await import(
-        "/src/components/Charts/MetricChart.tsx"
-      );
-      const {
-        CounterOperation_Function,
-        GaugeOperation_Function,
-      } = await import("/src/apis/visibilityv1/metrics/vmetricsv1.ts");
-      const step = { type: { oneofKind: "minutes", minutes: 1 } };
-      const data = (snapshot, values) => ({
-        snapshotTime: { seconds: snapshot, nanos: 0 },
-        series: [
-          {
-            points: {
-              oneofKind: "number",
-              number: {
-                points: values.map((value, index) => ({
-                  timestamp: { seconds: index * 60, nanos: 0 },
-                  value: { oneofKind: "asDouble", asDouble: value },
-                })),
-              },
-            },
-          },
-        ],
-      });
-      const rate = counterOp(CounterOperation_Function.RATE);
-      const increase = counterOp(CounterOperation_Function.INCREASE);
-      const last = gaugeOp(GaugeOperation_Function.LAST);
-      return [
-        latestMetricValue(data(120, [1, 2, 3]), rate, step),
-        latestMetricValue(data(600, [1, 2, 3]), rate, step),
-        latestMetricValue(data(600, [1, 2, 3]), last, step) ?? null,
-        latestMetricValue(data(600, [1, 2, 3]), increase, step),
-      ];
-    });
-    assert.deepEqual(result, [3, 0, null, 6]);
   });
 
   for (const path of ["/", "/agent", "/settings"]) {
