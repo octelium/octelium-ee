@@ -124,6 +124,10 @@ func (c *remoteController) rotate(ctx context.Context) (time.Duration, error) {
 	c.sess = sess
 	c.token = tkn
 	c.refreshedAt = time.Now()
+	select {
+	case <-c.refreshCh:
+	default:
+	}
 	c.mu.Unlock()
 
 	if current != nil && current.Metadata.Uid != sess.Metadata.Uid {
@@ -232,10 +236,9 @@ func (c *remoteController) GetAccessToken(ctx context.Context) (string, error) {
 
 func (c *remoteController) Refresh() {
 	c.mu.RLock()
-	refreshedAt := c.refreshedAt
-	c.mu.RUnlock()
+	defer c.mu.RUnlock()
 
-	if time.Since(refreshedAt) < remoteMinRefreshInterval {
+	if time.Since(c.refreshedAt) < remoteMinRefreshInterval {
 		return
 	}
 

@@ -235,6 +235,28 @@ func TestRemoteControllerSessionLifecycle(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestRemoteControllerPendingRefresh(t *testing.T) {
+	tst, err := otests.Initialize(nil)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		tst.Destroy()
+	})
+
+	octeliumC := tst.C.OcteliumC
+	ctx := t.Context()
+	c := newRemoteController(octeliumC)
+	c.Refresh()
+
+	_, err = c.rotate(ctx)
+	require.True(t, grpcerr.IsNotFound(err))
+	require.Len(t, c.refreshCh, 1)
+
+	createTestRemoteUser(ctx, t, octeliumC)
+	_, err = c.rotate(ctx)
+	require.NoError(t, err)
+	assert.Empty(t, c.refreshCh)
+}
+
 func TestRemoteControllerVerifyConnection(t *testing.T) {
 	tst, err := otests.Initialize(nil)
 	require.NoError(t, err)
