@@ -43,26 +43,29 @@ func (s *srvMetric) queryGauge(ctx context.Context, query *querySpec,
 		seriesAggregation := numberSeriesAggregationExpression(query.req.SeriesAggregation)
 
 		querySQL := `
-WITH range_points AS (
-	SELECT p.*
+WITH selected_points AS (
+	SELECT
+		m.rowid AS series_id,
+		m.output_id,
+		p.point_id,
+		p.timestamp,
+		COALESCE(p.number_double, CAST(p.number_int AS DOUBLE)) AS value
 	FROM metric_number_points p
+	JOIN selected_metric_series m ON m.series_id = p.series_id
 	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-	  AND p.series_id IN (SELECT series_id FROM selected_metric_series)
 ), per_source AS (
 	SELECT
-		m.output_id,
-		p.series_id,
+		output_id,
+		series_id,
 		` + bucketIndexExpression() + ` AS bucket_idx,
 		COUNT(*) AS value_count,
-		SUM(COALESCE(p.number_double, CAST(p.number_int AS DOUBLE))) AS value_sum,
-		MIN(COALESCE(p.number_double, CAST(p.number_int AS DOUBLE))) AS value_min,
-		MAX(COALESCE(p.number_double, CAST(p.number_int AS DOUBLE))) AS value_max,
-		arg_max(COALESCE(p.number_double, CAST(p.number_int AS DOUBLE)),
-			printf('%020d:%s', p.timestamp, p.point_id)) AS value_last,
-		MAX(p.timestamp) AS last_timestamp
-	FROM range_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-	GROUP BY m.output_id, p.series_id, bucket_idx
+		SUM(value) AS value_sum,
+		MIN(value) AS value_min,
+		MAX(value) AS value_max,
+		arg_max(value, (timestamp, point_id)) AS value_last,
+		MAX(timestamp) AS last_timestamp
+	FROM selected_points
+	GROUP BY output_id, series_id, bucket_idx
 ), source_values AS (
 	SELECT
 		output_id,
@@ -151,11 +154,13 @@ func (s *srvMetric) queryCounter(ctx context.Context, query *querySpec,
 		} else {
 			querySQL = counterCumulativeSQL(query)
 			args = append(args,
-				metricTimeToDB(query.baselineFrom()), metricTimeToDB(query.from), metricTimeToDB(query.snapshot),
-				metricTimeToDB(query.from), metricTimeToDB(query.to), metricTimeToDB(query.snapshot),
+				metricTimeToDB(query.baselineFrom()), metricTimeToDB(query.to), metricTimeToDB(query.snapshot),
 				metricTimeToDB(query.from), query.step.Nanoseconds(), metricTimeToDB(query.from),
-				metricTimeToDB(query.from), metricTimeToDB(query.from),
+				metricTimeToDB(query.from), metricTimeToDB(query.from), metricTimeToDB(query.from),
 			)
+			if query.req.Operation.GetCounter().Function == vmetricsv1.CounterOperation_RATE {
+				args = append(args, query.step.Nanoseconds())
+			}
 		}
 
 		rows, err := conn.QueryContext(ctx, querySQL, args...)
@@ -363,51 +368,34 @@ func counterCumulativeSQL(query *querySpec) string {
 	aggregation := numberSeriesAggregationExpression(query.req.SeriesAggregation)
 	sourceValue := "increment_sum"
 	if query.req.Operation.GetCounter().Function == vmetricsv1.CounterOperation_RATE {
-		sourceValue = "increment_sum / (covered_nanos / 1000000000.0)"
+		sourceValue = "increment_sum / (CASE WHEN is_started THEN GREATEST(covered_nanos, ?) " +
+			"ELSE covered_nanos END / 1000000000.0)"
 	}
 	return `
-WITH previous_ranked AS (
+WITH selected_points AS (
 	SELECT
-		p.series_id,
-		p.timestamp,
-		p.start_timestamp,
-		COALESCE(p.number_double, CAST(p.number_int AS DOUBLE)) AS value,
-		ROW_NUMBER() OVER (
-			PARTITION BY p.series_id
-			ORDER BY p.timestamp DESC, p.point_id DESC, p.ingested_at ASC
-		) AS row_number
-	FROM metric_number_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-), range_points AS (
-	SELECT p.*
-	FROM metric_number_points p
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-	  AND p.series_id IN (SELECT series_id FROM selected_metric_series)
-), selected_points AS (
-	SELECT series_id, timestamp, start_timestamp, value
-	FROM previous_ranked
-	WHERE row_number = 1
-	UNION ALL
-	SELECT
-		p.series_id,
+		m.rowid AS series_id,
+		m.output_id,
 		p.timestamp,
 		p.start_timestamp,
 		COALESCE(p.number_double, CAST(p.number_int AS DOUBLE)) AS value
-	FROM range_points p
+	FROM metric_number_points p
+	JOIN selected_metric_series m ON m.series_id = p.series_id
+	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
 ), with_previous AS (
 	SELECT
 		*,
-		LAG(value) OVER (PARTITION BY series_id ORDER BY timestamp, start_timestamp NULLS FIRST) AS previous_value,
-		LAG(timestamp) OVER (PARTITION BY series_id ORDER BY timestamp, start_timestamp NULLS FIRST) AS previous_timestamp,
-		LAG(start_timestamp) OVER (
-			PARTITION BY series_id
-			ORDER BY timestamp, start_timestamp NULLS FIRST
-		) AS previous_start_timestamp
+		LAG(value) OVER series_points AS previous_value,
+		LAG(timestamp) OVER series_points AS previous_timestamp,
+		LAG(start_timestamp) OVER series_points AS previous_start_timestamp
 	FROM selected_points
+	WINDOW series_points AS (
+		PARTITION BY series_id
+		ORDER BY timestamp, start_timestamp NULLS FIRST
+	)
 ), increments AS (
 	SELECT
-		m.output_id,
+		p.output_id,
 		p.series_id,
 		` + bucketIndexExpression() + ` AS bucket_idx,
 		CASE
@@ -425,9 +413,12 @@ WITH previous_ranked AS (
 				THEN p.timestamp - COALESCE(p.start_timestamp, p.previous_timestamp)
 			ELSE p.timestamp - p.previous_timestamp
 		END AS covered,
+		CASE
+			WHEN p.previous_value IS NULL THEN p.start_timestamp IS NOT NULL AND p.start_timestamp >= ?
+			ELSE p.start_timestamp IS DISTINCT FROM p.previous_start_timestamp
+		END AS is_started,
 		p.timestamp
 	FROM with_previous p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
 	WHERE p.timestamp >= ?
 ), per_source AS (
 	SELECT
@@ -436,6 +427,7 @@ WITH previous_ranked AS (
 		bucket_idx,
 		SUM(increment) AS increment_sum,
 		SUM(covered) AS covered_nanos,
+		BOOL_OR(is_started) AS is_started,
 		MAX(timestamp) AS last_timestamp
 	FROM increments
 	WHERE increment IS NOT NULL AND increment >= 0 AND covered > 0

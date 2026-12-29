@@ -478,7 +478,7 @@ func TestRetentionRunsAlongsideConcurrentIngestion(t *testing.T) {
 		now := time.Now().UTC()
 		for i := 0; i < 100; i++ {
 			metrics, sm := newVigilReplicaMetrics(fmt.Sprintf("octelium-vigil-%d", i%4))
-			appendTestCounter(sm, "req.total", now.Add(-time.Minute),
+			appendTestCounter(sm, "octelium.access.decisions", now.Add(-time.Minute),
 				now.Add(time.Duration(i)*time.Millisecond), int64(i), map[string]any{"state": "ok"})
 
 			batch, err := buildMetricWriteBatch(metrics)

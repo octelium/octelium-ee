@@ -102,13 +102,15 @@ func TestHistogramIngestQueryRoundTrip(t *testing.T) {
 		snapshot: now.Add(time.Minute),
 	}
 
-	rows, err := loadExplicitHistogramQueryRows(ctx, conn, query, vmetricsv1.MetricDescriptor_DELTA)
+	rows, err := queryHistogramPoints(ctx, conn, "metric_histogram_points", explicitHistogramColumns,
+		query, vmetricsv1.MetricDescriptor_DELTA)
 	require.NoError(t, err)
 	defer rows.Close()
 
 	require.True(t, rows.Next())
-	raw, err := scanExplicitHistogramRawPoint(rows)
+	raw, rowCount, err := scanExplicitHistogramRawPoint(rows)
 	require.NoError(t, err)
+	assert.EqualValues(t, 1, rowCount)
 	assert.Equal(t, []uint64{1, 2, 3}, raw.bucketCounts)
 	assert.Equal(t, uint64(6), raw.count)
 }
@@ -276,13 +278,15 @@ func TestExponentialHistogramIngestQueryRoundTrip(t *testing.T) {
 		snapshot: now.Add(time.Minute),
 	}
 
-	rows, err := loadExponentialHistogramQueryRows(ctx, conn, query, vmetricsv1.MetricDescriptor_DELTA)
+	rows, err := queryHistogramPoints(ctx, conn, "metric_exponential_histogram_points",
+		exponentialHistogramColumns, query, vmetricsv1.MetricDescriptor_DELTA)
 	require.NoError(t, err)
 	defer rows.Close()
 
 	require.True(t, rows.Next())
-	raw, err := scanExponentialHistogramRawPoint(rows)
+	raw, rowCount, err := scanExponentialHistogramRawPoint(rows)
 	require.NoError(t, err)
+	assert.EqualValues(t, 1, rowCount)
 	assert.Equal(t, map[int32]uint64{0: 4, 1: 5}, raw.positive)
 	assert.Equal(t, map[int32]uint64{0: 1}, raw.negative)
 }

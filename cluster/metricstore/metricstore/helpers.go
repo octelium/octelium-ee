@@ -275,9 +275,9 @@ func cumulativeExplicitBuckets(bounds []float64, counts []uint64) []*vmetricsv1.
 	return ret
 }
 
-func explicitHistogramQuantile(quantile float64, bounds []float64, counts []uint64, count uint64) (float64, bool) {
+func explicitHistogramQuantile(quantile float64, bounds []float64, counts []uint64, count uint64) (float64, bool, bool) {
 	if count == 0 || len(counts) == 0 || len(counts) != len(bounds)+1 {
-		return 0, false
+		return 0, false, false
 	}
 
 	target := quantile * float64(count)
@@ -294,7 +294,7 @@ func explicitHistogramQuantile(quantile float64, bounds []float64, counts []uint
 
 	for i, bucketCount := range counts {
 		if math.MaxUint64-cumulative < bucketCount {
-			return 0, false
+			return 0, false, false
 		}
 		cumulative += bucketCount
 		if float64(cumulative) < target {
@@ -307,26 +307,26 @@ func explicitHistogramQuantile(quantile float64, bounds []float64, counts []uint
 
 		if i >= len(bounds) {
 			if math.IsInf(lower, -1) {
-				return 0, false
+				return 0, false, false
 			}
-			return lower, true
+			return lower, true, true
 		}
 
 		upper := bounds[i]
 		if math.IsInf(lower, -1) {
-			return upper, true
+			return upper, false, true
 		}
 
 		inside := cumulative - previousCumulative
 		if inside == 0 {
-			return upper, true
+			return upper, false, true
 		}
 
 		position := (target - float64(previousCumulative)) / float64(inside)
-		return lower + position*(upper-lower), true
+		return lower + position*(upper-lower), false, true
 	}
 
-	return 0, false
+	return 0, false, false
 }
 
 func sortTimeSeries(series []*vmetricsv1.TimeSeries) {

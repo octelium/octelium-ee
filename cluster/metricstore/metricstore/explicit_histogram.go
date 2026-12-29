@@ -73,26 +73,24 @@ func (s *srvMetric) queryExplicitHistogram(ctx context.Context, query *querySpec
 	err := s.withSeriesMapping(ctx, mappings, func(conn *sql.Conn) error {
 		includePrevious := descriptor.Temporality == vmetricsv1.MetricDescriptor_CUMULATIVE
 		if err := ensureRawRowLimit(ctx, conn, "metric_histogram_points", query, includePrevious,
-			maximumRawHistogramRowsPerQuery); err != nil {
+			maximumRawNumberRowsPerQuery); err != nil {
 			return err
 		}
 
-		rows, err := loadExplicitHistogramQueryRows(ctx, conn, query, descriptor.Temporality)
+		rows, err := queryHistogramPoints(ctx, conn, "metric_histogram_points", explicitHistogramColumns,
+			query, descriptor.Temporality)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 
 		previous := map[string]explicitHistogramRawPoint{}
-		rowCount := 0
 		for rows.Next() {
-			rowCount++
-			if rowCount > maximumRawHistogramRowsPerQuery {
-				return status.Error(codes.ResourceExhausted, "histogram query scans too many raw points")
-			}
-
-			point, err := scanExplicitHistogramRawPoint(rows)
+			point, rowCount, err := scanExplicitHistogramRawPoint(rows)
 			if err != nil {
+				return err
+			}
+			if err := checkHistogramPointLimit(rowCount, len(mappings)); err != nil {
 				return err
 			}
 			if len(point.bucketCounts) != len(bounds)+1 {
@@ -155,82 +153,7 @@ func (s *srvMetric) queryExplicitHistogram(ctx context.Context, query *querySpec
 		query.req.Operation.GetHistogram().Function)), nil
 }
 
-func loadExplicitHistogramQueryRows(ctx context.Context, conn *sql.Conn, query *querySpec,
-	temporality vmetricsv1.MetricDescriptor_Temporality) (*sql.Rows, error) {
-	if temporality == vmetricsv1.MetricDescriptor_CUMULATIVE {
-		return conn.QueryContext(ctx, `
-WITH previous_ranked AS (
-	SELECT
-		p.*,
-		ROW_NUMBER() OVER (
-			PARTITION BY p.series_id
-			ORDER BY p.timestamp DESC, p.point_id DESC, p.ingested_at ASC
-		) AS row_number
-	FROM metric_histogram_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-), range_points AS (
-	SELECT p.*
-	FROM metric_histogram_points p
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-	  AND p.series_id IN (SELECT series_id FROM selected_metric_series)
-), selected_points AS (
-	SELECT
-		p.series_id,
-		m.output_id,
-		p.timestamp,
-		p.start_timestamp,
-		p.count,
-		p.has_sum,
-		p.sum,
-		p.min,
-		p.max,
-		p.bucket_counts
-	FROM previous_ranked p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-	WHERE p.row_number = 1
-	UNION ALL
-	SELECT
-		p.series_id,
-		m.output_id,
-		p.timestamp,
-		p.start_timestamp,
-		p.count,
-		p.has_sum,
-		p.sum,
-		p.min,
-		p.max,
-		p.bucket_counts
-	FROM range_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-)
-SELECT
-	series_id,
-	output_id,
-	timestamp,
-	start_timestamp,
-	count,
-	has_sum,
-	sum,
-	min,
-	max,
-	CAST(bucket_counts AS VARCHAR)
-FROM selected_points
-ORDER BY series_id, timestamp
-`, metricTimeToDB(query.baselineFrom()), metricTimeToDB(query.from), metricTimeToDB(query.snapshot),
-			metricTimeToDB(query.from), metricTimeToDB(query.to), metricTimeToDB(query.snapshot))
-	}
-
-	return conn.QueryContext(ctx, `
-WITH range_points AS (
-	SELECT p.*
-	FROM metric_histogram_points p
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-	  AND p.series_id IN (SELECT series_id FROM selected_metric_series)
-)
-SELECT
-	p.series_id,
-	m.output_id,
+const explicitHistogramColumns = `
 	p.timestamp,
 	p.start_timestamp,
 	p.count,
@@ -239,22 +162,18 @@ SELECT
 	p.min,
 	p.max,
 	CAST(p.bucket_counts AS VARCHAR)
-FROM range_points p
-JOIN selected_metric_series m ON m.series_id = p.series_id
-ORDER BY p.series_id, p.timestamp
-`, metricTimeToDB(query.from), metricTimeToDB(query.to), metricTimeToDB(query.snapshot))
-}
+`
 
-func scanExplicitHistogramRawPoint(scanner interface{ Scan(...any) error }) (explicitHistogramRawPoint, error) {
+func scanExplicitHistogramRawPoint(scanner interface{ Scan(...any) error }) (explicitHistogramRawPoint, int64, error) {
 	var ret explicitHistogramRawPoint
-	var timestamp int64
+	var timestamp, rowCount int64
 	var startTimestamp sql.NullInt64
 	var sum, min, max sql.NullFloat64
 	var bucketCountsJSON string
 
-	if err := scanner.Scan(&ret.seriesID, &ret.outputID, &timestamp, &startTimestamp, &ret.count,
+	if err := scanner.Scan(&ret.seriesID, &ret.outputID, &rowCount, &timestamp, &startTimestamp, &ret.count,
 		&ret.hasSum, &sum, &min, &max, &bucketCountsJSON); err != nil {
-		return explicitHistogramRawPoint{}, err
+		return explicitHistogramRawPoint{}, 0, err
 	}
 	ret.timestamp = metricTimeFromDB(timestamp)
 	if startTimestamp.Valid {
@@ -277,9 +196,9 @@ func scanExplicitHistogramRawPoint(scanner interface{ Scan(...any) error }) (exp
 	if err := json.Unmarshal([]byte(bucketCountsJSON), &ret.bucketCounts); err != nil {
 		zap.L().Error("Could not decode stored histogram bucket counts",
 			zap.String("seriesID", ret.seriesID), zap.Error(err))
-		return explicitHistogramRawPoint{}, status.Error(codes.Internal, "stored histogram data is invalid")
+		return explicitHistogramRawPoint{}, 0, status.Error(codes.Internal, "stored histogram data is invalid")
 	}
-	return ret, nil
+	return ret, rowCount, nil
 }
 
 func deltaExplicitHistogramPoint(previous, current explicitHistogramRawPoint) explicitHistogramRawPoint {
@@ -389,11 +308,14 @@ func explicitHistogramResponseSeries(query *querySpec, descriptor *vmetricsv1.Me
 				points := &vmetricsv1.NumberPointSeries{}
 				for _, index := range indices {
 					aggregate := buckets[index]
-					value, ok := explicitHistogramQuantile(*output.quantile, bounds, aggregate.bucketCounts, aggregate.count)
+					value, isLowerBound, ok := explicitHistogramQuantile(*output.quantile, bounds,
+						aggregate.bucketCounts, aggregate.count)
 					if !ok {
 						continue
 					}
-					points.Points = append(points.Points, numberPointDouble(aggregate.timestamp, nil, value))
+					point := numberPointDouble(aggregate.timestamp, nil, value)
+					point.IsLowerBound = isLowerBound
+					points.Points = append(points.Points, point)
 				}
 				if len(points.Points) > 0 {
 					ret = append(ret, &vmetricsv1.TimeSeries{

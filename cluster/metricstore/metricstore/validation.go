@@ -34,17 +34,18 @@ const (
 	minimumQueryStep                = time.Second
 	minimumBaselineLookback         = time.Hour
 	maximumSourceSeries             = 20000
-	maximumRawHistogramRowsPerQuery = 100000
-	maximumRawNumberRowsPerQuery    = 2000000
+	maximumRawHistogramRowsPerQuery = 200000
+	maximumRawNumberRowsPerQuery    = 6000000
 )
 
 type querySpec struct {
 	req *vmetricsv1.QueryMetricsRequest
 
-	from     time.Time
-	to       time.Time
-	step     time.Duration
-	snapshot time.Time
+	from         time.Time
+	to           time.Time
+	step         time.Duration
+	isWholeRange bool
+	snapshot     time.Time
 
 	limitSeries          int
 	limitPointsPerSeries int
@@ -57,10 +58,17 @@ type querySpec struct {
 
 func (q *querySpec) baselineFrom() time.Time {
 	lookback := minimumBaselineLookback
-	if q.step > 0 && 2*q.step > lookback {
+	if !q.isWholeRange && 2*q.step > lookback {
 		lookback = 2 * q.step
 	}
 	return q.from.Add(-lookback)
+}
+
+func (q *querySpec) toWholeRange() *querySpec {
+	ret := *q
+	ret.step = q.to.Sub(q.from)
+	ret.isWholeRange = true
+	return &ret
 }
 
 func (q *querySpec) bucketCount() int64 {
@@ -121,14 +129,18 @@ func (s *srvMetric) validateQueryRequest(ctx context.Context,
 
 	isRaw := req.Operation.GetCounter() != nil && req.Operation.GetCounter().Function == vmetricsv1.CounterOperation_RAW
 	step := time.Duration(0)
-	if isRaw {
+	isWholeRange := false
+	switch {
+	case isRaw:
 		if req.Step != nil {
 			return nil, status.Error(codes.InvalidArgument, "step must be unset for counter RAW queries")
 		}
-	} else {
-		if req.Step == nil {
-			return nil, status.Error(codes.InvalidArgument, "step must be set for bucketed queries")
-		}
+
+	case req.Step == nil:
+		step = to.Sub(from)
+		isWholeRange = true
+
+	default:
 		var err error
 		step, err = metav1DurationToTimeDuration(req.Step)
 		if err != nil {
@@ -185,6 +197,10 @@ func (s *srvMetric) validateQueryRequest(ctx context.Context,
 		return nil, status.Error(codes.InvalidArgument, "invalid limit behavior")
 	}
 
+	if err := validateSeriesOrder(req); err != nil {
+		return nil, err
+	}
+
 	groupBy, err := validateGroupBy(req.GroupBy)
 	if err != nil {
 		return nil, err
@@ -207,6 +223,7 @@ func (s *srvMetric) validateQueryRequest(ctx context.Context,
 		from:                 from,
 		to:                   to,
 		step:                 step,
+		isWholeRange:         isWholeRange,
 		snapshot:             snapshot,
 		limitSeries:          limitSeries,
 		limitPointsPerSeries: limitPoints,
@@ -215,6 +232,25 @@ func (s *srvMetric) validateQueryRequest(ctx context.Context,
 		groupBy:              groupBy,
 		filters:              filters,
 	}, nil
+}
+
+func validateSeriesOrder(req *vmetricsv1.QueryMetricsRequest) error {
+	switch req.SeriesOrder {
+	case vmetricsv1.QueryMetricsRequest_SERIES_ORDER_UNSET:
+		return nil
+
+	case vmetricsv1.QueryMetricsRequest_LARGEST_FIRST:
+		counter := req.Operation.GetCounter()
+		histogram := req.Operation.GetHistogram()
+		if (counter != nil && counter.Function == vmetricsv1.CounterOperation_RAW) ||
+			(histogram != nil && histogram.Function == vmetricsv1.HistogramOperation_BUCKETS) {
+			return status.Error(codes.InvalidArgument, "seriesOrder is not supported by this operation")
+		}
+		return nil
+
+	default:
+		return status.Error(codes.InvalidArgument, "invalid series order")
+	}
 }
 
 func alignMetricTimeDown(value time.Time, step time.Duration) time.Time {
@@ -301,21 +337,23 @@ func validateAttributeFilters(values []*vmetricsv1.AttributeFilter) ([]*vmetrics
 			if err := validateProtoAttributeValue(filter.Value); err != nil {
 				return nil, err
 			}
-		case vmetricsv1.AttributeFilter_IN:
+		case vmetricsv1.AttributeFilter_IN, vmetricsv1.AttributeFilter_NOT_IN:
 			if filter.Value != nil || len(filter.Values) == 0 || len(filter.Values) > maxFilterValues {
-				return nil, status.Error(codes.InvalidArgument, "invalid IN attribute filter")
+				return nil, status.Errorf(codes.InvalidArgument, "invalid %s attribute filter", filter.Operator)
 			}
 			seenValues := map[string]struct{}{}
 			for _, value := range filter.Values {
 				if value == nil || value.Value == nil {
-					return nil, status.Error(codes.InvalidArgument, "invalid IN attribute filter value")
+					return nil, status.Errorf(codes.InvalidArgument,
+						"invalid %s attribute filter value", filter.Operator)
 				}
 				if err := validateProtoAttributeValue(value); err != nil {
 					return nil, err
 				}
 				key := protoAttributeValueKey(value)
 				if _, ok := seenValues[key]; ok {
-					return nil, status.Error(codes.InvalidArgument, "duplicate IN attribute filter value")
+					return nil, status.Errorf(codes.InvalidArgument,
+						"duplicate %s attribute filter value", filter.Operator)
 				}
 				seenValues[key] = struct{}{}
 			}

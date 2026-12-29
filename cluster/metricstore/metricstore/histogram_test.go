@@ -55,9 +55,20 @@ func TestDeltaExplicitHistogramResetIsAtomic(t *testing.T) {
 }
 
 func TestExplicitHistogramQuantile(t *testing.T) {
-	value, ok := explicitHistogramQuantile(0.5, []float64{10, 100}, []uint64{5, 3, 2}, 10)
+	value, isLowerBound, ok := explicitHistogramQuantile(0.5, []float64{10, 100}, []uint64{5, 3, 2}, 10)
 	assert.True(t, ok)
+	assert.False(t, isLowerBound)
 	assert.Equal(t, float64(10), value)
+
+	value, isLowerBound, ok = explicitHistogramQuantile(0.8, []float64{10, 100}, []uint64{5, 3, 2}, 10)
+	assert.True(t, ok)
+	assert.False(t, isLowerBound)
+	assert.Equal(t, float64(100), value)
+
+	value, isLowerBound, ok = explicitHistogramQuantile(0.95, []float64{10, 100}, []uint64{5, 3, 2}, 10)
+	assert.True(t, ok)
+	assert.True(t, isLowerBound)
+	assert.Equal(t, float64(100), value)
 }
 
 func TestDeltaExponentialHistogramResetOnScaleChange(t *testing.T) {
@@ -82,13 +93,13 @@ func TestDeltaExponentialHistogramResetOnScaleChange(t *testing.T) {
 
 func TestExplicitHistogramQuantileBoundaryBuckets(t *testing.T) {
 	for _, tc := range []struct{ quantile, want float64 }{{0, 10}, {0.5, 10}, {1, 100}} {
-		value, ok := explicitHistogramQuantile(tc.quantile, []float64{10, 100}, []uint64{1, 0, 1}, 2)
+		value, _, ok := explicitHistogramQuantile(tc.quantile, []float64{10, 100}, []uint64{1, 0, 1}, 2)
 		assert.True(t, ok)
 		assert.Equal(t, tc.want, value)
 	}
-	_, ok := explicitHistogramQuantile(0.5, []float64{1}, []uint64{0, 0}, 0)
+	_, _, ok := explicitHistogramQuantile(0.5, []float64{1}, []uint64{0, 0}, 0)
 	assert.False(t, ok)
-	_, ok = explicitHistogramQuantile(0.5, []float64{1}, []uint64{1}, 1)
+	_, _, ok = explicitHistogramQuantile(0.5, []float64{1}, []uint64{1}, 1)
 	assert.False(t, ok)
 	buckets := cumulativeExplicitBuckets([]float64{1, 2}, []uint64{1, 2, 3})
 	require.Len(t, buckets, 3)

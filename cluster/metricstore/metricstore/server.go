@@ -216,7 +216,7 @@ func (s *Server) initGRPC(ctx context.Context) error {
 
 	addr := func() string {
 		if ovutils.IsMockMode() {
-			return "localhost:40001"
+			return "localhost:40004"
 		}
 		if ldflags.IsTest() {
 			return tstAddr

@@ -164,6 +164,7 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 				zap.Int64("rejected", rejected), zap.Error(rejectErr))
 			resp.PartialSuccess().SetRejectedDataPoints(rejected)
 			resp.PartialSuccess().SetErrorMessage(status.Convert(rejectErr).Message())
+			addRejectedMetricPoints(rejected, metricPointsReasonInvalid)
 		}
 
 		points, estimatedBytes, err = inspectMetrics(metrics)
@@ -174,11 +175,13 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 	}
 	if err != nil {
 		s.rejectedExports.Add(1)
+		addRejectedMetricPoints(int64(metrics.DataPointCount()), metricPointsReasonInvalid)
 		return pmetricotlp.NewExportResponse(), err
 	}
 
 	if !s.budget.reserve(points, estimatedBytes) {
 		s.rejectedExports.Add(1)
+		addRejectedMetricPoints(points, metricPointsReasonQueueFull)
 		return pmetricotlp.NewExportResponse(), status.Error(codes.Unavailable, "metricstore ingestion queue is full")
 	}
 
@@ -736,6 +739,7 @@ func batchComponentTypes(batch *metricWriteBatch) []string {
 
 func (s *srvMetric) finishPendingExport(item *pendingMetricExport, err error) {
 	s.budget.release(item.dataPoints, item.estimatedBytes)
+	addFinishedMetricPoints(item.dataPoints, err)
 	item.done <- err
 }
 

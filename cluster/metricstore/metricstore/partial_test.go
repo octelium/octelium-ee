@@ -10,15 +10,19 @@ package metricstore
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"testing"
 	"time"
 
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
 	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
+	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 )
@@ -231,4 +235,35 @@ func TestMetricProcessorReturnsRetryableStoreErrors(t *testing.T) {
 	err = toStoreStatusError(context.DeadlineExceeded)
 	assert.Equal(t, codes.Unavailable, status.Code(err))
 	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}
+
+func TestMetricStoreCountsTheReceivedPoints(t *testing.T) {
+	c := metricstest.New(t)
+
+	conn, _ := newMetricStoreRPCConn(t)
+	client := pmetricotlp.NewGRPCClient(conn)
+	req := metricStoreAllKindsExport(time.Now().Add(-time.Minute), 0)
+	metricsSlice := req.Metrics().ResourceMetrics().At(0).ScopeMetrics().At(0).Metrics()
+	metricsSlice.At(3).Histogram().DataPoints().At(0).SetCount(99)
+	_, err := client.Export(t.Context(), req)
+	require.NoError(t, err)
+
+	full := (&Server{db: newTestDuckDB(t)}).newSrvMetric()
+	full.budget.requests = maxQueuedExports
+	_, err = full.Export(t.Context(), metricStoreAllKindsExport(time.Now().Add(-time.Minute), 0))
+	assert.Equal(t, codes.Unavailable, status.Code(err))
+
+	addFinishedMetricPoints(3, toStoreStatusError(fmt.Errorf("disk is full")))
+	addFinishedMetricPoints(2, context.Canceled)
+
+	outcome := func(value string) attribute.KeyValue { return metrics.AttrOutcome.String(value) }
+	reason := func(value string) attribute.KeyValue { return metrics.AttrReason.String(value) }
+	assert.EqualValues(t, 4, c.GetValue(metricPoints.Definition, outcome(metrics.OutcomeSuccess)))
+	assert.EqualValues(t, 1, c.GetValue(metricPoints.Definition,
+		outcome(metrics.OutcomeRejected), reason(metricPointsReasonInvalid)))
+	assert.EqualValues(t, 5, c.GetValue(metricPoints.Definition,
+		outcome(metrics.OutcomeRejected), reason(metricPointsReasonQueueFull)))
+	assert.EqualValues(t, 3, c.GetValue(metricPoints.Definition,
+		outcome(metrics.OutcomeFailure), reason(metricPointsReasonStorage)))
+	assert.EqualValues(t, 2, c.GetValue(metricPoints.Definition, outcome(metrics.OutcomeCancelled)))
 }

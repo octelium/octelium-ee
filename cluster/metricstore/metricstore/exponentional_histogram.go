@@ -73,26 +73,24 @@ func (s *srvMetric) queryExponentialHistogram(ctx context.Context, query *queryS
 	err := s.withSeriesMapping(ctx, mappings, func(conn *sql.Conn) error {
 		includePrevious := descriptor.Temporality == vmetricsv1.MetricDescriptor_CUMULATIVE
 		if err := ensureRawRowLimit(ctx, conn, "metric_exponential_histogram_points", query, includePrevious,
-			maximumRawHistogramRowsPerQuery); err != nil {
+			maximumRawNumberRowsPerQuery); err != nil {
 			return err
 		}
 
-		rows, err := loadExponentialHistogramQueryRows(ctx, conn, query, descriptor.Temporality)
+		rows, err := queryHistogramPoints(ctx, conn, "metric_exponential_histogram_points",
+			exponentialHistogramColumns, query, descriptor.Temporality)
 		if err != nil {
 			return err
 		}
 		defer rows.Close()
 
 		previous := map[string]exponentialHistogramRawPoint{}
-		rowCount := 0
 		for rows.Next() {
-			rowCount++
-			if rowCount > maximumRawHistogramRowsPerQuery {
-				return status.Error(codes.ResourceExhausted, "exponential histogram query scans too many raw points")
-			}
-
-			point, err := scanExponentialHistogramRawPoint(rows)
+			point, rowCount, err := scanExponentialHistogramRawPoint(rows)
 			if err != nil {
+				return err
+			}
+			if err := checkHistogramPointLimit(rowCount, len(mappings)); err != nil {
 				return err
 			}
 			if point.timestamp.Before(query.from) {
@@ -154,122 +152,35 @@ func (s *srvMetric) queryExponentialHistogram(ctx context.Context, query *queryS
 		query.req.Operation.GetHistogram().Function)), nil
 }
 
-func loadExponentialHistogramQueryRows(ctx context.Context, conn *sql.Conn, query *querySpec,
-	temporality vmetricsv1.MetricDescriptor_Temporality) (*sql.Rows, error) {
-	columns := `
-	series_id,
-	output_id,
-	timestamp,
-	start_timestamp,
-	count,
-	has_sum,
-	sum,
-	min,
-	max,
-	scale,
-	zero_count,
-	zero_threshold,
-	positive_offset,
-	CAST(positive_counts AS VARCHAR),
-	negative_offset,
-	CAST(negative_counts AS VARCHAR)
+const exponentialHistogramColumns = `
+	p.timestamp,
+	p.start_timestamp,
+	p.count,
+	p.has_sum,
+	p.sum,
+	p.min,
+	p.max,
+	p.scale,
+	p.zero_count,
+	p.zero_threshold,
+	p.positive_offset,
+	CAST(p.positive_counts AS VARCHAR),
+	p.negative_offset,
+	CAST(p.negative_counts AS VARCHAR)
 `
 
-	if temporality == vmetricsv1.MetricDescriptor_CUMULATIVE {
-		return conn.QueryContext(ctx, `
-WITH previous_ranked AS (
-	SELECT
-		p.*,
-		ROW_NUMBER() OVER (
-			PARTITION BY p.series_id
-			ORDER BY p.timestamp DESC, p.point_id DESC, p.ingested_at ASC
-		) AS row_number
-	FROM metric_exponential_histogram_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-), range_points AS (
-	SELECT p.*
-	FROM metric_exponential_histogram_points p
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-	  AND p.series_id IN (SELECT series_id FROM selected_metric_series)
-), selected_points AS (
-	SELECT
-		p.series_id,
-		m.output_id,
-		p.timestamp,
-		p.start_timestamp,
-		p.count,
-		p.has_sum,
-		p.sum,
-		p.min,
-		p.max,
-		p.scale,
-		p.zero_count,
-		p.zero_threshold,
-		p.positive_offset,
-		p.positive_counts,
-		p.negative_offset,
-		p.negative_counts
-	FROM previous_ranked p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-	WHERE p.row_number = 1
-	UNION ALL
-	SELECT
-		p.series_id,
-		m.output_id,
-		p.timestamp,
-		p.start_timestamp,
-		p.count,
-		p.has_sum,
-		p.sum,
-		p.min,
-		p.max,
-		p.scale,
-		p.zero_count,
-		p.zero_threshold,
-		p.positive_offset,
-		p.positive_counts,
-		p.negative_offset,
-		p.negative_counts
-	FROM range_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-)
-SELECT `+columns+`
-FROM selected_points
-ORDER BY series_id, timestamp
-`, metricTimeToDB(query.baselineFrom()), metricTimeToDB(query.from), metricTimeToDB(query.snapshot),
-			metricTimeToDB(query.from), metricTimeToDB(query.to), metricTimeToDB(query.snapshot))
-	}
-
-	return conn.QueryContext(ctx, `
-WITH range_points AS (
-	SELECT p.*
-	FROM metric_exponential_histogram_points p
-	WHERE p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
-	  AND p.series_id IN (SELECT series_id FROM selected_metric_series)
-), selected_points AS (
-	SELECT p.*, m.output_id
-	FROM range_points p
-	JOIN selected_metric_series m ON m.series_id = p.series_id
-)
-SELECT `+columns+`
-FROM selected_points
-ORDER BY series_id, timestamp
-`, metricTimeToDB(query.from), metricTimeToDB(query.to), metricTimeToDB(query.snapshot))
-}
-
-func scanExponentialHistogramRawPoint(scanner interface{ Scan(...any) error }) (exponentialHistogramRawPoint, error) {
+func scanExponentialHistogramRawPoint(scanner interface{ Scan(...any) error }) (exponentialHistogramRawPoint, int64, error) {
 	var ret exponentialHistogramRawPoint
-	var timestamp int64
+	var timestamp, rowCount int64
 	var startTimestamp sql.NullInt64
 	var sum, min, max sql.NullFloat64
 	var positiveOffset, negativeOffset int32
 	var positiveJSON, negativeJSON string
 
-	if err := scanner.Scan(&ret.seriesID, &ret.outputID, &timestamp, &startTimestamp, &ret.count,
+	if err := scanner.Scan(&ret.seriesID, &ret.outputID, &rowCount, &timestamp, &startTimestamp, &ret.count,
 		&ret.hasSum, &sum, &min, &max, &ret.scale, &ret.zeroCount, &ret.zeroThreshold,
 		&positiveOffset, &positiveJSON, &negativeOffset, &negativeJSON); err != nil {
-		return exponentialHistogramRawPoint{}, err
+		return exponentialHistogramRawPoint{}, 0, err
 	}
 	ret.timestamp = metricTimeFromDB(timestamp)
 	if startTimestamp.Valid {
@@ -294,16 +205,16 @@ func scanExponentialHistogramRawPoint(scanner interface{ Scan(...any) error }) (
 	if err := json.Unmarshal([]byte(positiveJSON), &positiveCounts); err != nil {
 		zap.L().Error("Could not decode stored exponential histogram positive counts",
 			zap.String("seriesID", ret.seriesID), zap.Error(err))
-		return exponentialHistogramRawPoint{}, status.Error(codes.Internal, "stored histogram data is invalid")
+		return exponentialHistogramRawPoint{}, 0, status.Error(codes.Internal, "stored histogram data is invalid")
 	}
 	if err := json.Unmarshal([]byte(negativeJSON), &negativeCounts); err != nil {
 		zap.L().Error("Could not decode stored exponential histogram negative counts",
 			zap.String("seriesID", ret.seriesID), zap.Error(err))
-		return exponentialHistogramRawPoint{}, status.Error(codes.Internal, "stored histogram data is invalid")
+		return exponentialHistogramRawPoint{}, 0, status.Error(codes.Internal, "stored histogram data is invalid")
 	}
 	ret.positive = denseBucketMap(positiveOffset, positiveCounts)
 	ret.negative = denseBucketMap(negativeOffset, negativeCounts)
-	return ret, nil
+	return ret, rowCount, nil
 }
 
 func denseBucketMap(offset int32, counts []uint64) map[int32]uint64 {

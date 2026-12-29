@@ -351,17 +351,29 @@ func (s *srvMetric) resolveDescriptor(ctx context.Context, q *querySpec) (*vmetr
 		return nil, err
 	}
 	if len(descriptors) == 0 {
-		return nil, status.Error(codes.NotFound, "metric descriptor not found")
+		return nil, s.checkDescriptorGuards(ctx, q)
 	}
 
 	if len(descriptors) > 1 {
-		descriptors, err = s.loadDescriptorCandidates(ctx, q, true)
+		active, err := s.loadDescriptorCandidates(ctx, q, true)
 		if err != nil {
 			return nil, err
 		}
-		if len(descriptors) != 1 {
+
+		switch {
+		case len(active) == 1:
+			descriptors = active
+		case !q.req.Metric.Latest:
 			return nil, status.Error(codes.FailedPrecondition,
 				"metric name resolves to multiple incompatible descriptors; query by descriptorID")
+		case len(active) > 1:
+			descriptor, err := s.latestDescriptor(ctx, q, active)
+			if err != nil {
+				return nil, err
+			}
+			descriptors = []*vmetricsv1.MetricDescriptor{descriptor}
+		default:
+			descriptors = descriptors[:1]
 		}
 	}
 
@@ -369,6 +381,59 @@ func (s *srvMetric) resolveDescriptor(ctx context.Context, q *querySpec) (*vmetr
 		return nil, err
 	}
 	return descriptors[0], nil
+}
+
+func (s *srvMetric) checkDescriptorGuards(ctx context.Context, q *querySpec) error {
+	notFoundErr := status.Error(codes.NotFound, "metric descriptor not found")
+	metric := q.req.Metric
+	if metric.Kind == vmetricsv1.MetricDescriptor_KIND_UNSET && metric.Unit == "" {
+		return notFoundErr
+	}
+
+	unguarded := *q
+	unguarded.req = &vmetricsv1.QueryMetricsRequest{
+		Metric:    &vmetricsv1.MetricSelector{Selector: metric.Selector},
+		Component: q.req.Component,
+	}
+	descriptors, err := s.loadDescriptorCandidates(ctx, &unguarded, false)
+	if err != nil {
+		return err
+	}
+	if len(descriptors) == 0 {
+		return notFoundErr
+	}
+
+	return status.Error(codes.InvalidArgument, "metric kind or unit does not match descriptor")
+}
+
+func (s *srvMetric) latestDescriptor(ctx context.Context, q *querySpec,
+	descriptors []*vmetricsv1.MetricDescriptor) (*vmetricsv1.MetricDescriptor, error) {
+	var ret *vmetricsv1.MetricDescriptor
+	var latest int64
+
+	for _, descriptor := range descriptors {
+		componentSQL, componentArgs := componentSeriesSQL(q.req.Component)
+		args := append([]any{descriptor.Id}, componentArgs...)
+		args = append(args, metricTimeToDB(q.from), metricTimeToDB(q.to), metricTimeToDB(q.snapshot))
+
+		var timestamp sql.NullInt64
+		if err := s.s.database().QueryRowContext(ctx, `
+SELECT MAX(p.timestamp)
+FROM `+pointTableForKind(descriptor.Kind)+` p
+JOIN metric_series s ON s.id = p.series_id
+WHERE s.descriptor_id = ?`+componentSQL+`
+  AND p.timestamp >= ? AND p.timestamp < ? AND p.ingested_at <= ?
+`, args...).Scan(&timestamp); err != nil {
+			return nil, err
+		}
+
+		if ret == nil || (timestamp.Valid && timestamp.Int64 > latest) {
+			ret = descriptor
+			latest = timestamp.Int64
+		}
+	}
+
+	return ret, nil
 }
 
 func (s *srvMetric) loadDescriptorCandidates(ctx context.Context, q *querySpec,
@@ -382,6 +447,14 @@ func (s *srvMetric) loadDescriptorCandidates(ctx context.Context, q *querySpec,
 	} else {
 		where = append(where, "d.name = ?")
 		args = append(args, strings.TrimSpace(q.req.Metric.GetName()))
+	}
+	if q.req.Metric.Kind != vmetricsv1.MetricDescriptor_KIND_UNSET {
+		where = append(where, "d.kind = ?")
+		args = append(args, kindToString(q.req.Metric.Kind))
+	}
+	if q.req.Metric.Unit != "" {
+		where = append(where, "d.unit = ?")
+		args = append(args, q.req.Metric.Unit)
 	}
 
 	if activeOnly {
@@ -423,8 +496,7 @@ LIMIT ?
 	return ret, rows.Err()
 }
 
-func descriptorActiveSeriesSQL(alias string, component *vmetricsv1.ComponentSelector,
-	from, to, snapshot time.Time) (string, []any) {
+func componentSeriesSQL(component *vmetricsv1.ComponentSelector) (string, []any) {
 	componentSQL := ""
 	args := []any{}
 	if component != nil {
@@ -441,6 +513,12 @@ func descriptorActiveSeriesSQL(alias string, component *vmetricsv1.ComponentSele
 			args = append(args, component.Name)
 		}
 	}
+	return componentSQL, args
+}
+
+func descriptorActiveSeriesSQL(alias string, component *vmetricsv1.ComponentSelector,
+	from, to, snapshot time.Time) (string, []any) {
+	componentSQL, args := componentSeriesSQL(component)
 
 	query := fmt.Sprintf(`EXISTS (
 	SELECT 1
@@ -465,357 +543,6 @@ func descriptorActiveSeriesSQL(alias string, component *vmetricsv1.ComponentSele
 		metricTimeToDB(from), metricTimeToDB(to), metricTimeToDB(snapshot),
 		metricTimeToDB(from), metricTimeToDB(to), metricTimeToDB(snapshot))
 	return query, args
-}
-
-func (s *srvMetric) ListMetricCatalog(ctx context.Context,
-	req *vmetricsv1.ListMetricCatalogRequest) (*vmetricsv1.ListMetricCatalogResponse, error) {
-	_ = ctx
-	var items []*vmetricsv1.MetricCatalogItem
-
-	items = append(items,
-		&vmetricsv1.MetricCatalogItem{
-			Id:          "process_goroutines",
-			DisplayName: "Goroutines",
-			Description: "Current number of goroutines across selected components",
-			Metric: &vmetricsv1.MetricSelector{
-				Selector: &vmetricsv1.MetricSelector_Name{Name: "process.goroutines"},
-				Kind:     vmetricsv1.MetricDescriptor_GAUGE,
-			},
-			DefaultOperation: &vmetricsv1.QueryOperation{
-				Type: &vmetricsv1.QueryOperation_Gauge{Gauge: &vmetricsv1.GaugeOperation{
-					Function: vmetricsv1.GaugeOperation_LAST,
-				}},
-			},
-			DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-			Unit:                     "goroutines",
-			DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-			DefaultStep:              durationPB(time.Minute),
-		},
-		&vmetricsv1.MetricCatalogItem{
-			Id:          "process_heap_alloc",
-			DisplayName: "Heap allocation",
-			Description: "Current heap allocation across selected components",
-			Metric: &vmetricsv1.MetricSelector{
-				Selector: &vmetricsv1.MetricSelector_Name{Name: "process.mem.heap_alloc"},
-				Kind:     vmetricsv1.MetricDescriptor_GAUGE,
-			},
-			DefaultOperation: &vmetricsv1.QueryOperation{
-				Type: &vmetricsv1.QueryOperation_Gauge{Gauge: &vmetricsv1.GaugeOperation{
-					Function: vmetricsv1.GaugeOperation_LAST,
-				}},
-			},
-			DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-			Unit:                     "bytes",
-			DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-			DefaultStep:              durationPB(time.Minute),
-		},
-	)
-
-	if catalogMatchesComponent(req, "rscserver", "vigil") {
-		items = append(items,
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "requests_rate",
-				DisplayName: "Requests rate",
-				Description: "Per-second request rate",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-				Unit:                     "requests/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "active_requests",
-				DisplayName: "Active requests",
-				Description: "Current active requests",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.active"},
-					Kind:     vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Gauge{Gauge: &vmetricsv1.GaugeOperation{
-						Function: vmetricsv1.GaugeOperation_LAST,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-				Unit:                     "requests",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "request_p95_latency",
-				DisplayName: "Request p95 latency",
-				Description: "p95 request duration",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.duration"},
-					Kind:     vmetricsv1.MetricDescriptor_HISTOGRAM,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Histogram{Histogram: &vmetricsv1.HistogramOperation{
-						Function:  vmetricsv1.HistogramOperation_QUANTILE,
-						Quantiles: []float64{0.95},
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-				Unit:                     requestDurationCatalogUnit(req),
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_MERGE,
-				DefaultStep:              durationPB(time.Minute),
-			},
-		)
-	}
-
-	if catalogMatchesComponent(req, "rscserver") {
-		items = append(items,
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "resource_operations_rate",
-				DisplayName: "Resource operations rate",
-				Description: "Per-second resource operation rate by operation",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy:           []string{"op"},
-				Unit:                     "requests/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "resource_operations_error_rate",
-				DisplayName: "Resource operations error rate",
-				Description: "Per-second failed resource operation rate by operation",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy: []string{"op"},
-				DefaultFilters: []*vmetricsv1.AttributeFilter{
-					{
-						Key:      "error",
-						Operator: vmetricsv1.AttributeFilter_EQ,
-						Value: &vmetricsv1.AttributeValue{
-							Value: &vmetricsv1.AttributeValue_BoolValue{BoolValue: true},
-						},
-					},
-				},
-				Unit:                     "requests/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-		)
-	}
-
-	if catalogMatchesComponent(req, "vigil") {
-		items = append(items,
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "active_sessions",
-				DisplayName: "Active sessions",
-				Description: "Current active sessions by Service mode",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "session.active"},
-					Kind:     vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Gauge{Gauge: &vmetricsv1.GaugeOperation{
-						Function: vmetricsv1.GaugeOperation_LAST,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.vigil.svc.mode"},
-				Unit:                     "sessions",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "session_p95_duration",
-				DisplayName: "Session p95 duration",
-				Description: "p95 session duration by Service mode",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "session.duration"},
-					Kind:     vmetricsv1.MetricDescriptor_HISTOGRAM,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Histogram{Histogram: &vmetricsv1.HistogramOperation{
-						Function:  vmetricsv1.HistogramOperation_QUANTILE,
-						Quantiles: []float64{0.95},
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.vigil.svc.mode"},
-				Unit:                     "ms",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_MERGE,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "rejected_connections_rate",
-				DisplayName: "Rejected connections rate",
-				Description: "Per-second rate of connections rejected before a session is established",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "conn.rejected"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.vigil.svc.mode", "stage"},
-				Unit:                     "connections/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "bytes_sent_rate",
-				DisplayName: "Bytes sent rate",
-				Description: "Per-second bytes sent downstream by Service mode",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.bytes_sent"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.vigil.svc.mode"},
-				Unit:                     "bytes/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "bytes_received_rate",
-				DisplayName: "Bytes received rate",
-				Description: "Per-second bytes received from downstream by Service mode",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.bytes_received"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.vigil.svc.mode"},
-				Unit:                     "bytes/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "request_p95_ttfb",
-				DisplayName: "Request p95 TTFB",
-				Description: "p95 time to first response byte",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "req.ttfb"},
-					Kind:     vmetricsv1.MetricDescriptor_HISTOGRAM,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Histogram{Histogram: &vmetricsv1.HistogramOperation{
-						Function:  vmetricsv1.HistogramOperation_QUANTILE,
-						Quantiles: []float64{0.95},
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.vigil.svc.mode"},
-				Unit:                     "ms",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_MERGE,
-				DefaultStep:              durationPB(time.Minute),
-			},
-		)
-	}
-
-	if catalogMatchesComponent(req, "octovigil") {
-		items = append(items,
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "authorization_requests_rate",
-				DisplayName: "Authorization rate",
-				Description: "Per-second authorization request rate",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "authorization.req.total"},
-					Kind:     vmetricsv1.MetricDescriptor_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-						Function: vmetricsv1.CounterOperation_RATE,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-				Unit:                     "requests/s",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "active_authorization_requests",
-				DisplayName: "Active authorizations",
-				Description: "Current authorization requests",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "authorization.req.active"},
-					Kind:     vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Gauge{Gauge: &vmetricsv1.GaugeOperation{
-						Function: vmetricsv1.GaugeOperation_LAST,
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-				Unit:                     "requests",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-				DefaultStep:              durationPB(time.Minute),
-			},
-			&vmetricsv1.MetricCatalogItem{
-				Id:          "authorization_p95_latency",
-				DisplayName: "Authorization p95 latency",
-				Description: "p95 authorization request duration",
-				Metric: &vmetricsv1.MetricSelector{
-					Selector: &vmetricsv1.MetricSelector_Name{Name: "authorization.req.duration"},
-					Kind:     vmetricsv1.MetricDescriptor_HISTOGRAM,
-				},
-				DefaultOperation: &vmetricsv1.QueryOperation{
-					Type: &vmetricsv1.QueryOperation_Histogram{Histogram: &vmetricsv1.HistogramOperation{
-						Function:  vmetricsv1.HistogramOperation_QUANTILE,
-						Quantiles: []float64{0.95},
-					}},
-				},
-				DefaultGroupBy:           []string{"octelium.component.type", "octelium.component.namespace"},
-				Unit:                     "us",
-				DefaultSeriesAggregation: vmetricsv1.QueryMetricsRequest_MERGE,
-				DefaultStep:              durationPB(time.Minute),
-			},
-		)
-	}
-
-	return &vmetricsv1.ListMetricCatalogResponse{Items: items}, nil
-}
-
-func requestDurationCatalogUnit(req *vmetricsv1.ListMetricCatalogRequest) string {
-	if req != nil && req.Component != nil && req.Component.Type == "rscserver" {
-		return "us"
-	}
-	return "ms"
-}
-
-func catalogMatchesComponent(req *vmetricsv1.ListMetricCatalogRequest, componentTypes ...string) bool {
-	if req == nil || req.Component == nil || req.Component.Type == "" {
-		return true
-	}
-	for _, componentType := range componentTypes {
-		if req.Component.Type == componentType {
-			return true
-		}
-	}
-	return false
 }
 
 func (s *srvMetric) GetMetricsCapabilities(ctx context.Context,

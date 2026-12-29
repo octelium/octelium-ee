@@ -149,21 +149,21 @@ func TestVigilRequestAttributesAreQueryable(t *testing.T) {
 	for idx, at := range []time.Time{now.Add(-3 * time.Minute), now.Add(-time.Minute)} {
 		metrics, sm := newVigilResourceMetrics()
 		for _, status := range []string{"OK", "PERMISSION_DENIED"} {
-			appendTestCounter(sm, "req.total", start, at, int64(idx+1)*10, map[string]any{
-				"octelium.vigil.svc.name":    "svc",
-				"octelium.vigil.svc.mode":    "GRPC",
-				"state":                      "ALLOWED",
-				"req.grpc.status":            status,
-				"req.grpc.service_full_name": "octelium.api.main.core.v1.MainService",
-				"req.grpc.method":            "GetService",
-				"req.authenticated":          true,
+			appendTestCounter(sm, "octelium.access.decisions", start, at, int64(idx+1)*10, map[string]any{
+				"octelium.service.name":      "svc",
+				"octelium.service.mode":      "GRPC",
+				"octelium.decision":          "ALLOWED",
+				"rpc.status_code":            status,
+				"octelium.namespace.name":    "default",
+				"rpc.method":                 "GetService",
+				"octelium.service.anonymous": true,
 			})
 		}
 		storeTestMetrics(t, s, metrics)
 	}
 
 	descriptors, err := s.ListMetricDescriptors(ctx, &vmetricsv1.ListMetricDescriptorsRequest{
-		NamePrefix: "req.total",
+		NamePrefix: "octelium.access.decisions",
 	})
 	require.NoError(t, err)
 	require.Len(t, descriptors.Items, 1)
@@ -174,12 +174,12 @@ func TestVigilRequestAttributesAreQueryable(t *testing.T) {
 	}
 
 	for _, key := range []string{
-		"req.grpc.status",
-		"req.grpc.service_full_name",
-		"req.grpc.method",
-		"req.authenticated",
-		"octelium.vigil.svc.mode",
-		"state",
+		"rpc.status_code",
+		"octelium.namespace.name",
+		"rpc.method",
+		"octelium.service.anonymous",
+		"octelium.service.mode",
+		"octelium.decision",
 	} {
 		attribute := byKey[key]
 		require.NotNil(t, attribute, key)
@@ -189,11 +189,11 @@ func TestVigilRequestAttributesAreQueryable(t *testing.T) {
 		assert.Empty(t, attribute.FilterUnsupportedReason, key)
 	}
 
-	assert.Equal(t, vmetricsv1.AttributeValue_BOOL, byKey["req.authenticated"].ValueKind)
+	assert.Equal(t, vmetricsv1.AttributeValue_BOOL, byKey["octelium.service.anonymous"].ValueKind)
 
 	res, err := s.QueryMetrics(ctx, &vmetricsv1.QueryMetricsRequest{
 		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
+			Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.decisions"},
 			Kind:     vmetricsv1.MetricDescriptor_COUNTER,
 		},
 		TimeRange: testMetricTimeRange(now.Add(-10*time.Minute), now),
@@ -203,7 +203,7 @@ func TestVigilRequestAttributesAreQueryable(t *testing.T) {
 				Function: vmetricsv1.CounterOperation_RATE,
 			}},
 		},
-		GroupBy:           []string{"req.grpc.status"},
+		GroupBy:           []string{"rpc.status_code"},
 		SeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
 	})
 	require.NoError(t, err)
@@ -211,7 +211,7 @@ func TestVigilRequestAttributesAreQueryable(t *testing.T) {
 
 	res, err = s.QueryMetrics(ctx, &vmetricsv1.QueryMetricsRequest{
 		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
+			Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.decisions"},
 			Kind:     vmetricsv1.MetricDescriptor_COUNTER,
 		},
 		TimeRange: testMetricTimeRange(now.Add(-10*time.Minute), now),
@@ -223,21 +223,21 @@ func TestVigilRequestAttributesAreQueryable(t *testing.T) {
 		},
 		Filters: []*vmetricsv1.AttributeFilter{
 			{
-				Key:      "req.authenticated",
+				Key:      "octelium.service.anonymous",
 				Operator: vmetricsv1.AttributeFilter_EQ,
 				Value: &vmetricsv1.AttributeValue{
 					Value: &vmetricsv1.AttributeValue_BoolValue{BoolValue: true},
 				},
 			},
 			{
-				Key:      "req.grpc.status",
+				Key:      "rpc.status_code",
 				Operator: vmetricsv1.AttributeFilter_EQ,
 				Value: &vmetricsv1.AttributeValue{
 					Value: &vmetricsv1.AttributeValue_StringValue{StringValue: "OK"},
 				},
 			},
 		},
-		GroupBy:           []string{"octelium.vigil.svc.mode"},
+		GroupBy:           []string{"octelium.service.mode"},
 		SeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
 	})
 	require.NoError(t, err)
@@ -253,19 +253,19 @@ func TestVigilActiveSessionsAreSummedAcrossServices(t *testing.T) {
 	at := now.Add(-time.Minute)
 
 	metrics, sm := newVigilResourceMetrics()
-	appendTestUpDownCounter(sm, "session.active", start, at, 3, map[string]any{
-		"octelium.vigil.svc.name": "svc-tcp",
-		"octelium.vigil.svc.mode": "TCP",
+	appendTestUpDownCounter(sm, "octelium.access.session.active", start, at, 3, map[string]any{
+		"octelium.service.name": "svc-tcp",
+		"octelium.service.mode": "TCP",
 	})
-	appendTestUpDownCounter(sm, "session.active", start, at, 4, map[string]any{
-		"octelium.vigil.svc.name": "svc-ssh",
-		"octelium.vigil.svc.mode": "SSH",
+	appendTestUpDownCounter(sm, "octelium.access.session.active", start, at, 4, map[string]any{
+		"octelium.service.name": "svc-ssh",
+		"octelium.service.mode": "SSH",
 	})
 	storeTestMetrics(t, s, metrics)
 
 	res, err := s.QueryMetrics(ctx, &vmetricsv1.QueryMetricsRequest{
 		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: "session.active"},
+			Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.session.active"},
 			Kind:     vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
 		},
 		TimeRange: testMetricTimeRange(now.Add(-10*time.Minute), now),
@@ -286,55 +286,11 @@ func TestVigilActiveSessionsAreSummedAcrossServices(t *testing.T) {
 	assert.Equal(t, float64(7), points[0].GetAsDouble())
 }
 
-func TestVigilCatalogItemsResolveTheirGroupByKeys(t *testing.T) {
-	s := newTestSrvMetric(t)
-	ctx := context.Background()
-
-	now := time.Now().UTC().Truncate(time.Minute)
-	start := now.Add(-10 * time.Minute)
-	at := now.Add(-time.Minute)
-
-	metrics, sm := newVigilResourceMetrics()
-	appendTestUpDownCounter(sm, "session.active", start, at, 2, map[string]any{
-		"octelium.vigil.svc.name": "svc",
-		"octelium.vigil.svc.mode": "TCP",
-	})
-	appendTestCounter(sm, "conn.rejected", start, at, 5, map[string]any{
-		"octelium.vigil.svc.name": "svc",
-		"octelium.vigil.svc.mode": "TCP",
-		"stage":                   "UPSTREAM_DIAL",
-	})
-	storeTestMetrics(t, s, metrics)
-
-	catalog, err := s.ListMetricCatalog(ctx, &vmetricsv1.ListMetricCatalogRequest{
-		Component: &vmetricsv1.ComponentSelector{Type: "vigil"},
-	})
-	require.NoError(t, err)
-
-	for _, item := range catalog.Items {
-		if item.Id != "active_sessions" && item.Id != "rejected_connections_rate" {
-			continue
-		}
-
-		res, err := s.QueryMetrics(ctx, &vmetricsv1.QueryMetricsRequest{
-			Metric:            item.Metric,
-			TimeRange:         testMetricTimeRange(now.Add(-10*time.Minute), now),
-			Step:              item.DefaultStep,
-			Operation:         item.DefaultOperation,
-			GroupBy:           item.DefaultGroupBy,
-			Filters:           item.DefaultFilters,
-			SeriesAggregation: item.DefaultSeriesAggregation,
-		})
-		require.NoError(t, err, item.Id)
-		assert.NotEmpty(t, res.Series, item.Id)
-	}
-}
-
 func testTokensQuery(from, to time.Time, component *vmetricsv1.ComponentSelector,
 	filters []*vmetricsv1.AttributeFilter) *vmetricsv1.QueryMetricsRequest {
 	return &vmetricsv1.QueryMetricsRequest{
 		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: "llm.tokens.input"},
+			Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.llm.usage.input_tokens"},
 			Kind:     vmetricsv1.MetricDescriptor_COUNTER,
 		},
 		Component: component,
@@ -358,11 +314,11 @@ func TestQuietTimeRangeReturnsAnEmptyResultInsteadOfNotFound(t *testing.T) {
 	component := &vmetricsv1.ComponentSelector{Type: "vigil", Namespace: "octelium"}
 
 	metrics, sm := newVigilResourceMetrics()
-	appendTestCounter(sm, "llm.tokens.input", now.Add(-3*time.Hour), now.Add(-2*time.Hour), 100,
+	appendTestCounter(sm, "octelium.llm.usage.input_tokens", now.Add(-3*time.Hour), now.Add(-2*time.Hour), 100,
 		map[string]any{
-			"octelium.vigil.svc.name": "svc-llm",
-			"octelium.vigil.svc.mode": "LLM",
-			"req.llm.model":           "claude-opus-5",
+			"octelium.service.name": "svc-llm",
+			"octelium.service.mode": "LLM",
+			"octelium.llm.model":    "claude-opus-5",
 		})
 	storeTestMetrics(t, s, metrics)
 
@@ -378,7 +334,7 @@ func TestQuietTimeRangeReturnsAnEmptyResultInsteadOfNotFound(t *testing.T) {
 	res, err = s.QueryMetrics(ctx, testTokensQuery(now.Add(-4*time.Hour), now, component,
 		[]*vmetricsv1.AttributeFilter{
 			{
-				Key:      "octelium.vigil.svc.name",
+				Key:      "octelium.service.name",
 				Operator: vmetricsv1.AttributeFilter_EQ,
 				Value: &vmetricsv1.AttributeValue{
 					Value: &vmetricsv1.AttributeValue_StringValue{StringValue: "svc-other"},
@@ -396,12 +352,12 @@ func TestUnknownMetricNameStaysNotFound(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Minute)
 
 	metrics, sm := newVigilResourceMetrics()
-	appendTestCounter(sm, "llm.tokens.input", now.Add(-3*time.Hour), now.Add(-2*time.Hour), 100,
-		map[string]any{"octelium.vigil.svc.name": "svc-llm"})
+	appendTestCounter(sm, "octelium.llm.usage.input_tokens", now.Add(-3*time.Hour), now.Add(-2*time.Hour), 100,
+		map[string]any{"octelium.service.name": "svc-llm"})
 	storeTestMetrics(t, s, metrics)
 
 	req := testTokensQuery(now.Add(-4*time.Hour), now, nil, nil)
-	req.Metric.Selector = &vmetricsv1.MetricSelector_Name{Name: "llm.tokens.nonexistent"}
+	req.Metric.Selector = &vmetricsv1.MetricSelector_Name{Name: "octelium.llm.usage.nonexistent"}
 
 	_, err := s.QueryMetrics(ctx, req)
 	require.Error(t, err)
@@ -472,7 +428,7 @@ func testRefetchPoints(t *testing.T, s *srvMetric, from, to time.Time) []string 
 
 	res, err := s.QueryMetrics(context.Background(), &vmetricsv1.QueryMetricsRequest{
 		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
+			Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.decisions"},
 			Kind:     vmetricsv1.MetricDescriptor_COUNTER,
 		},
 		TimeRange: testMetricTimeRange(from, to),
@@ -506,8 +462,8 @@ func TestQueryBucketsAreStableAcrossRefetches(t *testing.T) {
 	for at := base.Add(-5 * time.Minute); at.Before(base); at = at.Add(10 * time.Second) {
 		value += 5
 		metrics, sm := newVigilResourceMetrics()
-		appendTestCounter(sm, "req.total", start, at, value,
-			map[string]any{"octelium.vigil.svc.name": "svc"})
+		appendTestCounter(sm, "octelium.access.decisions", start, at, value,
+			map[string]any{"octelium.service.name": "svc"})
 		storeTestMetrics(t, s, metrics)
 	}
 
@@ -548,8 +504,8 @@ func seedTestVigilCounter(t *testing.T, s *srvMetric, uid string, procStart time
 	value := int64(0)
 	for i := 0; i < samples; i++ {
 		value += perSample
-		appendTestCounter(sm, "req.total", procStart, first.Add(time.Duration(i)*period), value,
-			map[string]any{"octelium.vigil.svc.name": "svc"})
+		appendTestCounter(sm, "octelium.access.decisions", procStart, first.Add(time.Duration(i)*period), value,
+			map[string]any{"octelium.service.name": "svc"})
 	}
 	storeTestMetrics(t, s, metrics)
 }
@@ -559,7 +515,7 @@ func testCounterPoints(t *testing.T, s *srvMetric, from, to time.Time, step *met
 	t.Helper()
 
 	res, err := s.QueryMetrics(context.Background(), &vmetricsv1.QueryMetricsRequest{
-		Metric:    &vmetricsv1.MetricSelector{Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"}},
+		Metric:    &vmetricsv1.MetricSelector{Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.decisions"}},
 		TimeRange: testMetricTimeRange(from, to),
 		Step:      step,
 		Operation: &vmetricsv1.QueryOperation{
@@ -686,15 +642,15 @@ func TestGaugeSumIsNotDilutedByAPartialBucket(t *testing.T) {
 		metrics, sm := newVigilReplicaMetrics(replica.uid)
 		for i := 0; i < 20; i++ {
 			at := base.Add(-10 * time.Minute).Add(time.Duration(i)*time.Minute + replica.phase)
-			appendTestUpDownCounter(sm, "req.active", procStart, at, replica.active,
-				map[string]any{"octelium.vigil.svc.name": "svc"})
+			appendTestUpDownCounter(sm, "octelium.access.request.active", procStart, at, replica.active,
+				map[string]any{"octelium.service.name": "svc"})
 		}
 		storeTestMetrics(t, s, metrics)
 	}
 
 	to := base.Add(-5 * time.Minute).Add(30 * time.Second)
 	res, err := s.QueryMetrics(context.Background(), &vmetricsv1.QueryMetricsRequest{
-		Metric:    &vmetricsv1.MetricSelector{Selector: &vmetricsv1.MetricSelector_Name{Name: "req.active"}},
+		Metric:    &vmetricsv1.MetricSelector{Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.request.active"}},
 		TimeRange: testMetricTimeRange(to.Add(-3*time.Minute), to),
 		Step:      testMetricStep(),
 		Operation: &vmetricsv1.QueryOperation{
@@ -726,7 +682,7 @@ func TestQueryRangeShorterThanASingleStepIsRejected(t *testing.T) {
 
 	to := base.Add(-5 * time.Minute).Add(40 * time.Second)
 	_, err := s.QueryMetrics(context.Background(), &vmetricsv1.QueryMetricsRequest{
-		Metric:    &vmetricsv1.MetricSelector{Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"}},
+		Metric:    &vmetricsv1.MetricSelector{Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.decisions"}},
 		TimeRange: testMetricTimeRange(to.Add(-20*time.Second), to),
 		Step:      testMetricStep(),
 		Operation: &vmetricsv1.QueryOperation{

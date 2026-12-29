@@ -9,7 +9,6 @@
 package metricstore
 
 import (
-	"context"
 	"math"
 	"strings"
 	"testing"
@@ -27,16 +26,14 @@ import (
 
 func TestMetricAttributeGroupCapability(t *testing.T) {
 	for _, key := range []string{
-		"octelium.vigil.svc.name",
-		"octelium.vigil.svc.namespace.name",
-		"octelium.vigil.svc.region.name",
-		"octelium.vigil.svc.mode",
-		"reason",
-		"state",
-		"req.http.method",
-		"req.mcp.method",
-		"req.authorized",
-		"op",
+		"octelium.service.name",
+		"octelium.namespace.name",
+		"octelium.service.mode",
+		"octelium.reason",
+		"octelium.decision",
+		"octelium.operation",
+		"http.request.method",
+		"octelium.mcp.method",
 	} {
 		groupable, reason := metricAttributeGroupCapability(key, maxSeriesPerQuery*10)
 		assert.True(t, groupable, key)
@@ -52,83 +49,6 @@ func TestMetricAttributeGroupCapability(t *testing.T) {
 	assert.Empty(t, reason)
 }
 
-func TestMetricCatalogMatchesStoredMetricKinds(t *testing.T) {
-	s := &srvMetric{}
-
-	response, err := s.ListMetricCatalog(context.Background(), &vmetricsv1.ListMetricCatalogRequest{
-		Component: &vmetricsv1.ComponentSelector{Type: "rscserver"},
-	})
-	assert.NoError(t, err)
-	assert.Len(t, response.Items, 7)
-	assert.Equal(t, "us", response.Items[4].Unit)
-	assert.Equal(t, "resource_operations_rate", response.Items[5].Id)
-	assert.Equal(t, []string{"op"}, response.Items[5].DefaultGroupBy)
-	assert.Equal(t, "resource_operations_error_rate", response.Items[6].Id)
-	assert.Equal(t, []string{"op"}, response.Items[6].DefaultGroupBy)
-
-	response, err = s.ListMetricCatalog(context.Background(), &vmetricsv1.ListMetricCatalogRequest{
-		Component: &vmetricsv1.ComponentSelector{Type: "vigil"},
-	})
-	assert.NoError(t, err)
-	assert.Len(t, response.Items, 11)
-	assert.Equal(t, "session.active", response.Items[5].Metric.GetName())
-	assert.Equal(t, "conn.rejected", response.Items[7].Metric.GetName())
-	assert.Equal(t, "req.ttfb", response.Items[10].Metric.GetName())
-
-	response, err = s.ListMetricCatalog(context.Background(), &vmetricsv1.ListMetricCatalogRequest{
-		Component: &vmetricsv1.ComponentSelector{Type: "octovigil"},
-	})
-	assert.NoError(t, err)
-	assert.Len(t, response.Items, 5)
-	assert.Equal(t, "authorization.req.total", response.Items[2].Metric.GetName())
-	assert.Equal(t, "us", response.Items[4].Unit)
-}
-
-func TestMetricCatalogWithoutAComponentSelector(t *testing.T) {
-	s := &srvMetric{}
-
-	response, err := s.ListMetricCatalog(context.Background(), nil)
-	assert.NoError(t, err)
-
-	empty, err := s.ListMetricCatalog(context.Background(), &vmetricsv1.ListMetricCatalogRequest{
-		Component: &vmetricsv1.ComponentSelector{},
-	})
-	assert.NoError(t, err)
-	assert.Len(t, response.Items, len(empty.Items))
-
-	ids := map[string]struct{}{}
-	for _, item := range response.Items {
-		_, ok := ids[item.Id]
-		assert.False(t, ok, item.Id)
-		ids[item.Id] = struct{}{}
-	}
-
-	for _, id := range []string{
-		"process_goroutines",
-		"requests_rate",
-		"resource_operations_rate",
-		"active_sessions",
-		"authorization_requests_rate",
-	} {
-		_, ok := ids[id]
-		assert.True(t, ok, id)
-	}
-}
-
-func TestMetricCatalogGroupByKeysAreEmitted(t *testing.T) {
-	s := &srvMetric{}
-
-	response, err := s.ListMetricCatalog(context.Background(), nil)
-	assert.NoError(t, err)
-	assert.NotEmpty(t, response.Items)
-
-	for _, item := range response.Items {
-		for _, key := range item.DefaultGroupBy {
-			assert.NotEqual(t, "octelium.component.name", key, item.Id)
-		}
-	}
-}
-
 func TestMetricAttributeFilterCapabilityAllowsFutureDimensions(t *testing.T) {
 	filterable, reason := metricAttributeFilterCapability("future.metric.dimension")
 	assert.True(t, filterable)
@@ -139,7 +59,7 @@ func TestUnknownMetricDimensionsAreValidEmptyMatches(t *testing.T) {
 	query := &querySpec{
 		req: &vmetricsv1.QueryMetricsRequest{
 			Metric: &vmetricsv1.MetricSelector{
-				Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
+				Selector: &vmetricsv1.MetricSelector_Name{Name: "octelium.access.decisions"},
 			},
 			GroupBy: []string{"future.group"},
 			Filters: []*vmetricsv1.AttributeFilter{{
@@ -200,7 +120,6 @@ func TestMetricQueryValidationBoundaries(t *testing.T) {
 			r.TimeRange = testMetricTimeRange(time.Now().Add(-rawMetricRetention-time.Hour), base)
 		}},
 		{"NoOperation", func(r *vmetricsv1.QueryMetricsRequest) { r.Operation = nil }},
-		{"NoStep", func(r *vmetricsv1.QueryMetricsRequest) { r.Step = nil }},
 		{"SmallStep", func(r *vmetricsv1.QueryMetricsRequest) {
 			r.Step = &metav1.Duration{Type: &metav1.Duration_Milliseconds{Milliseconds: 1}}
 		}},
@@ -210,6 +129,13 @@ func TestMetricQueryValidationBoundaries(t *testing.T) {
 		{"TooManyBuckets", func(r *vmetricsv1.QueryMetricsRequest) {
 			r.TimeRange = testMetricTimeRange(base.Add(-2*time.Hour), base)
 			r.Step = &metav1.Duration{Type: &metav1.Duration_Seconds{Seconds: 1}}
+		}},
+		{"InvalidSeriesOrder", func(r *vmetricsv1.QueryMetricsRequest) { r.SeriesOrder = 999 }},
+		{"OrderedBuckets", func(r *vmetricsv1.QueryMetricsRequest) {
+			r.SeriesOrder = vmetricsv1.QueryMetricsRequest_LARGEST_FIRST
+			r.Operation = &vmetricsv1.QueryOperation{
+				Type: &vmetricsv1.QueryOperation_Histogram{Histogram: &vmetricsv1.HistogramOperation{Function: vmetricsv1.HistogramOperation_BUCKETS}},
+			}
 		}},
 		{"InvalidLimitBehavior", func(r *vmetricsv1.QueryMetricsRequest) { r.LimitBehavior = 999 }},
 		{"ComponentTooLong", func(r *vmetricsv1.QueryMetricsRequest) {
@@ -239,6 +165,15 @@ func TestMetricQueryValidationBoundaries(t *testing.T) {
 	assert.Equal(t, maxPointsPerSeries, q.limitPointsPerSeries)
 	assert.Equal(t, maxTotalPoints, q.limitTotalPoints)
 	assert.EqualValues(t, 30, q.bucketCount())
+	assert.False(t, q.isWholeRange)
+
+	valid.Step = nil
+	q, err = (&srvMetric{}).validateQueryRequest(t.Context(), valid)
+	require.NoError(t, err)
+	assert.True(t, q.isWholeRange)
+	assert.Equal(t, 30*time.Minute, q.step)
+	assert.EqualValues(t, 1, q.bucketCount())
+	assert.Equal(t, q.from.Add(-minimumBaselineLookback), q.baselineFrom())
 }
 
 func TestMetricAttributeFilterValidationMatrix(t *testing.T) {
@@ -248,6 +183,7 @@ func TestMetricAttributeFilterValidationMatrix(t *testing.T) {
 		{{Key: "a", Operator: 999}}, {{Key: "a", Operator: vmetricsv1.AttributeFilter_EQ}},
 		{{Key: "a", Operator: vmetricsv1.AttributeFilter_EXISTS, Value: value}},
 		{{Key: "a", Operator: vmetricsv1.AttributeFilter_IN}},
+		{{Key: "a", Operator: vmetricsv1.AttributeFilter_NOT_IN}},
 		{{Key: "a", Operator: vmetricsv1.AttributeFilter_IN, Values: []*vmetricsv1.AttributeValue{nil}}},
 		{{
 			Key:      "a",
@@ -259,9 +195,9 @@ func TestMetricAttributeFilterValidationMatrix(t *testing.T) {
 		_, err := validateAttributeFilters(filters)
 		assert.Equal(t, codes.InvalidArgument, status.Code(err))
 	}
-	for _, op := range []vmetricsv1.AttributeFilter_Operator{vmetricsv1.AttributeFilter_EQ, vmetricsv1.AttributeFilter_NOT_EQ, vmetricsv1.AttributeFilter_IN, vmetricsv1.AttributeFilter_EXISTS, vmetricsv1.AttributeFilter_NOT_EXISTS} {
+	for _, op := range []vmetricsv1.AttributeFilter_Operator{vmetricsv1.AttributeFilter_EQ, vmetricsv1.AttributeFilter_NOT_EQ, vmetricsv1.AttributeFilter_IN, vmetricsv1.AttributeFilter_NOT_IN, vmetricsv1.AttributeFilter_EXISTS, vmetricsv1.AttributeFilter_NOT_EXISTS} {
 		f := &vmetricsv1.AttributeFilter{Key: " key ", Operator: op}
-		if op == vmetricsv1.AttributeFilter_IN {
+		if op == vmetricsv1.AttributeFilter_IN || op == vmetricsv1.AttributeFilter_NOT_IN {
 			f.Values = []*vmetricsv1.AttributeValue{value}
 		} else if op == vmetricsv1.AttributeFilter_EQ || op == vmetricsv1.AttributeFilter_NOT_EQ {
 			f.Value = value

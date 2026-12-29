@@ -65,21 +65,27 @@ func (s *srvMetric) QueryMetrics(ctx context.Context,
 		return nil, err
 	}
 
-	var response *vmetricsv1.QueryMetricsResponse
-	switch descriptor.Kind {
-	case vmetricsv1.MetricDescriptor_COUNTER:
-		response, err = s.queryCounter(ctx, query, descriptor, selection)
-	case vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER, vmetricsv1.MetricDescriptor_GAUGE:
-		response, err = s.queryGauge(ctx, query, descriptor, selection)
-	case vmetricsv1.MetricDescriptor_HISTOGRAM:
-		response, err = s.queryExplicitHistogram(ctx, query, descriptor, selection)
-	case vmetricsv1.MetricDescriptor_EXPONENTIAL_HISTOGRAM:
-		response, err = s.queryExponentialHistogram(ctx, query, descriptor, selection)
-	default:
-		err = status.Error(codes.InvalidArgument, "unsupported metric kind")
+	var ranked *vmetricsv1.QueryMetricsResponse
+	if req.SeriesOrder == vmetricsv1.QueryMetricsRequest_LARGEST_FIRST {
+		ranked, err = s.querySeries(ctx, query.toWholeRange(), descriptor, selection)
+		if err != nil {
+			return nil, err
+		}
+		sortSelectionByValue(selection, ranked.Series)
 	}
-	if err != nil {
+
+	if err := limitOutputSeries(selection, query.limitSeries, query.limitBehavior); err != nil {
 		return nil, err
+	}
+
+	var response *vmetricsv1.QueryMetricsResponse
+	if ranked != nil && query.isWholeRange {
+		response = buildResponse(query, selection, ranked.Series, ranked.Result)
+	} else {
+		response, err = s.querySeries(ctx, query, descriptor, selection)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	response.SourceDescriptor = descriptor
@@ -111,6 +117,40 @@ func (s *srvMetric) QueryMetrics(ctx context.Context,
 	return response, nil
 }
 
+func (s *srvMetric) querySeries(ctx context.Context, query *querySpec,
+	descriptor *vmetricsv1.MetricDescriptor, selection *seriesSelection) (*vmetricsv1.QueryMetricsResponse, error) {
+	switch descriptor.Kind {
+	case vmetricsv1.MetricDescriptor_COUNTER:
+		return s.queryCounter(ctx, query, descriptor, selection)
+	case vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER, vmetricsv1.MetricDescriptor_GAUGE:
+		return s.queryGauge(ctx, query, descriptor, selection)
+	case vmetricsv1.MetricDescriptor_HISTOGRAM:
+		return s.queryExplicitHistogram(ctx, query, descriptor, selection)
+	case vmetricsv1.MetricDescriptor_EXPONENTIAL_HISTOGRAM:
+		return s.queryExponentialHistogram(ctx, query, descriptor, selection)
+	default:
+		return nil, status.Error(codes.InvalidArgument, "unsupported metric kind")
+	}
+}
+
+func sortSelectionByValue(selection *seriesSelection, series []*vmetricsv1.TimeSeries) {
+	values := make(map[string]float64, len(series))
+	for _, item := range series {
+		if points := item.GetNumber().GetPoints(); len(points) > 0 {
+			values[item.Id] = points[len(points)-1].GetAsDouble()
+		}
+	}
+
+	sort.SliceStable(selection.items, func(i, j int) bool {
+		left, leftOK := values[selection.items[i].id]
+		right, rightOK := values[selection.items[j].id]
+		if leftOK != rightOK {
+			return leftOK
+		}
+		return left > right
+	})
+}
+
 func (s *srvMetric) selectOutputSeries(ctx context.Context, query *querySpec,
 	descriptor *vmetricsv1.MetricDescriptor) (*seriesSelection, error) {
 	source, err := s.loadSourceSeries(ctx, query, descriptor)
@@ -123,7 +163,7 @@ func (s *srvMetric) selectOutputSeries(ctx context.Context, query *querySpec,
 		labels := item.labels
 		if query.req.SeriesAggregation != vmetricsv1.QueryMetricsRequest_NONE {
 			labels = pickStoredAttributes(item.labels, query.groupBy)
-			if len(labels) != len(query.groupBy) {
+			if len(labels) != len(query.groupBy) && !query.req.KeepMissingGroupBy {
 				continue
 			}
 		}
@@ -168,51 +208,39 @@ func (s *srvMetric) selectOutputSeries(ctx context.Context, query *querySpec,
 		return outputs[i].canonicalKey < outputs[j].canonicalKey
 	})
 
-	total := uint32(len(outputs))
-	outputs, truncated, err := limitOutputSeries(
-		outputs,
-		query.limitSeries,
-		query.limitBehavior,
-	)
-	if err != nil {
-		return nil, err
-	}
-
 	return &seriesSelection{
-		items:           outputs,
-		total:           total,
-		seriesTruncated: truncated,
+		items: outputs,
+		total: uint32(len(outputs)),
 	}, nil
 }
 
-func limitOutputSeries(
-	items []*outputSeriesSpec,
-	limit int,
-	behavior vmetricsv1.QueryMetricsRequest_LimitBehavior,
-) ([]*outputSeriesSpec, bool, error) {
+func limitOutputSeries(selection *seriesSelection, limit int,
+	behavior vmetricsv1.QueryMetricsRequest_LimitBehavior) error {
 	if limit < 0 {
 		limit = 0
 	}
-	if len(items) <= limit {
-		return items, false, nil
+	if len(selection.items) <= limit {
+		return nil
 	}
 
 	if behavior == vmetricsv1.QueryMetricsRequest_ERROR ||
 		behavior == vmetricsv1.QueryMetricsRequest_LIMIT_BEHAVIOR_UNSET {
-		return nil, false, status.Error(
+		return status.Error(
 			codes.ResourceExhausted,
 			"metric query exceeds the output-series limit",
 		)
 	}
 
 	if behavior != vmetricsv1.QueryMetricsRequest_TRUNCATE {
-		return nil, false, status.Error(
+		return status.Error(
 			codes.InvalidArgument,
 			"invalid limit behavior",
 		)
 	}
 
-	return items[:limit], true, nil
+	selection.items = selection.items[:limit]
+	selection.seriesTruncated = true
+	return nil
 }
 
 func (s *srvMetric) loadSourceSeries(ctx context.Context, query *querySpec,
@@ -321,14 +349,18 @@ func appendSeriesFilterSQL(where *[]string, args *[]any, filters []*vmetricsv1.A
 			)`)
 			*args = append(*args, filter.Key)
 
-		case vmetricsv1.AttributeFilter_IN:
+		case vmetricsv1.AttributeFilter_IN, vmetricsv1.AttributeFilter_NOT_IN:
 			placeholders := make([]string, 0, len(filter.Values))
 			*args = append(*args, filter.Key)
 			for _, value := range filter.Values {
 				placeholders = append(placeholders, "?")
 				*args = append(*args, protoAttributeValueKey(value))
 			}
-			*where = append(*where, `EXISTS (
+			exists := "EXISTS"
+			if filter.Operator == vmetricsv1.AttributeFilter_NOT_IN {
+				exists = "NOT EXISTS"
+			}
+			*where = append(*where, exists+` (
 				SELECT 1 FROM metric_series_attributes a
 				WHERE a.series_id = s.id AND a.key = ? AND a.value_key IN (`+strings.Join(placeholders, ",")+`)
 			)`)

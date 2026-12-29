@@ -575,7 +575,7 @@ func componentValues(attrs []storedAttribute) (string, string, string) {
 
 	return getString("octelium.component.type"),
 		getString("octelium.component.namespace"),
-		getString("octelium.component.name")
+		getString("service.instance.id")
 }
 
 func attributeRecordKey(descriptorID, key string) string {
