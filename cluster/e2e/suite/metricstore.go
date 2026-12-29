@@ -149,14 +149,6 @@ func testMetricStoreLimits(t *testing.T, ch *harness.H) {
 		})
 	})
 
-	t.Run("ABucketedQueryRequiresAStep", func(t *testing.T) {
-		refuses(t, &vmetricsv1.QueryMetricsRequest{
-			Metric:    selector,
-			TimeRange: metricTimeRange(time.Now().Add(-time.Hour), time.Now()),
-			Operation: gaugeLast(),
-		})
-	})
-
 	t.Run("AMonthlyStepIsRefused", func(t *testing.T) {
 		refuses(t, &vmetricsv1.QueryMetricsRequest{
 			Metric:    selector,
@@ -261,6 +253,13 @@ func testMetricStoreDescriptorRoundTrip(t *testing.T, ch *harness.H) {
 	assert.Equal(t, descriptor.Id, res.SourceDescriptor.Id)
 	assert.Equal(t, descriptor.Name, res.SourceDescriptor.Name)
 	assert.NotNil(t, res.SnapshotTime)
+	req.Step = nil
+	res, err = h.MetricsC().QueryMetrics(t.Context(), req)
+	require.NoError(t, err)
+	for _, series := range res.Series {
+		assert.Len(t, series.GetNumber().GetPoints(), 1)
+	}
+	req.Step = eeharness.Minutes(1)
 	req.Filters = []*vmetricsv1.AttributeFilter{{
 		Key:      "missing." + h.Name(),
 		Operator: vmetricsv1.AttributeFilter_EQ,

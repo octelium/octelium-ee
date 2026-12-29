@@ -8,6 +8,7 @@ require (
 	github.com/improbable-eng/grpc-web v0.15.0
 	github.com/octelium/octelium-ee/cluster/apiserver v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-20250516172457-ae6f09fa68bf
+	github.com/octelium/octelium-ee/cluster/metricstore v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/cluster/policyportal v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/cluster/rscstore v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium-ee/pkg v0.0.0-00010101000000-000000000000
@@ -18,7 +19,10 @@ require (
 	github.com/octelium/octelium/cluster/rscserver v0.0.0-20261228142241-5f37a5a6bcf5
 	github.com/octelium/octelium/pkg v0.0.0-20261228142241-5f37a5a6bcf5
 	github.com/stretchr/testify v1.12.1
+	go.opentelemetry.io/collector/pdata v1.71.0
+	go.opentelemetry.io/otel v1.47.0
 	go.uber.org/zap v1.28.0
+	golang.org/x/sync v0.25.0
 	google.golang.org/grpc v1.86.0
 	google.golang.org/protobuf v1.36.12
 	k8s.io/api v0.37.2
@@ -139,8 +143,6 @@ require (
 	go.duckdb.org/libduckdb/windows-amd64 v0.20000.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/collector/featuregate v1.71.0 // indirect
-	go.opentelemetry.io/collector/pdata v1.71.0 // indirect
-	go.opentelemetry.io/otel v1.47.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlplog/otlploggrpc v0.23.0 // indirect
 	go.opentelemetry.io/otel/exporters/otlp/otlpmetric/otlpmetricgrpc v1.47.0 // indirect
 	go.opentelemetry.io/otel/log v1.47.0 // indirect
@@ -159,7 +161,6 @@ require (
 	golang.org/x/mod v0.43.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/oauth2 v0.38.0 // indirect
-	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
 	golang.org/x/telemetry v0.0.0-20261116191925-e77a43154acb // indirect
 	golang.org/x/term v0.49.0 // indirect
@@ -199,6 +200,8 @@ replace github.com/octelium/octelium-ee/pkg => ../../pkg
 replace github.com/octelium/octelium-ee/cluster/logstore => ../logstore
 
 replace github.com/octelium/octelium-ee/cluster/rscstore => ../rscstore
+
+replace github.com/octelium/octelium-ee/cluster/metricstore => ../metricstore
 
 replace github.com/octelium/octelium-ee/cluster/genesis => ../genesis
 

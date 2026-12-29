@@ -402,6 +402,21 @@ func genResources(ctx context.Context, octeliumC octeliumc.ClientInterface) erro
 		"My API",
 	}
 
+	modes := []corev1.Service_Spec_Mode{
+		corev1.Service_Spec_TCP,
+		corev1.Service_Spec_UDP,
+		corev1.Service_Spec_HTTP,
+		corev1.Service_Spec_SSH,
+		corev1.Service_Spec_KUBERNETES,
+		corev1.Service_Spec_POSTGRES,
+		corev1.Service_Spec_MYSQL,
+		corev1.Service_Spec_GRPC,
+		corev1.Service_Spec_DNS,
+		corev1.Service_Spec_SOCKS5,
+		corev1.Service_Spec_MCP,
+		corev1.Service_Spec_LLM,
+	}
+
 	nSvc := utilrand.GetRandomRangeMath(50, 140)
 
 	namespaces = append(namespaces, "default")
@@ -413,7 +428,7 @@ func genResources(ctx context.Context, octeliumC octeliumc.ClientInterface) erro
 				DisplayName: displayNames[utilrand.GetRandomRangeMath(0, len(displayNames)-1)],
 			},
 			Spec: &corev1.Service_Spec{
-				Mode: corev1.Service_Spec_Mode(utilrand.GetRandomRangeMath(1, 11)),
+				Mode: modes[utilrand.GetRandomRangeMath(0, len(modes)-1)],
 				Port: uint32(utilrand.GetRandomRangeMath(1024, 10000)),
 				Config: &corev1.Service_Spec_Config{
 					Upstream: &corev1.Service_Spec_Config_Upstream{

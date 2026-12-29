@@ -26,6 +26,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/visibility"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
+	"github.com/octelium/octelium-ee/cluster/metricstore/metricstore"
 	"github.com/octelium/octelium-ee/cluster/policyportal/policyportal"
 	"github.com/octelium/octelium-ee/cluster/rscstore/rscstore"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uaccessv1"
@@ -314,6 +315,11 @@ func Run(ctx context.Context) error {
 		return err
 	}
 
+	visibilityMetricSrv, err := visibility.NewServerMetric(ctx, octeliumC)
+	if err != nil {
+		return err
+	}
+
 	if err := genResources(ctx, octeliumC); err != nil {
 		return err
 	}
@@ -346,7 +352,7 @@ func Run(ctx context.Context) error {
 	visibilityv1.RegisterAccessLogServiceServer(s, vSrv)
 	visibilityv1.RegisterAuthenticationLogServiceServer(s, vSrv)
 
-	vmetricsv1.RegisterMetricsServiceServer(s, &tstMetricsService{})
+	vmetricsv1.RegisterMetricsServiceServer(s, visibilityMetricSrv)
 
 	vllmv1.RegisterLLMServiceServer(s, &tstLLMService{
 		octeliumC: octeliumC,
@@ -432,6 +438,14 @@ func Run(ctx context.Context) error {
 	}()
 
 	if err := rscstore.DoRun(ctx, octeliumC); err != nil {
+		return err
+	}
+
+	if err := metricstore.DoRun(ctx, octeliumC); err != nil {
+		return err
+	}
+
+	if err := runMockMetrics(ctx, octeliumC); err != nil {
 		return err
 	}
 

@@ -9,139 +9,132 @@
 package apiserver
 
 import (
-	"context"
+	"fmt"
+	"os"
+	"regexp"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
-	"github.com/octelium/octelium/apis/main/visibilityv1/vmetricsv1"
-	"github.com/octelium/octelium/pkg/common/pbutils"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-	"google.golang.org/protobuf/proto"
 )
 
-func testMockCounterQuery(from, to time.Time, step *metav1.Duration) *vmetricsv1.QueryMetricsRequest {
-	return &vmetricsv1.QueryMetricsRequest{
-		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: "req.total"},
-		},
-		TimeRange: &vmetricsv1.TimeRange{
-			From: pbutils.Timestamp(from),
-			To:   pbutils.Timestamp(to),
-		},
-		Step: step,
-		Operation: &vmetricsv1.QueryOperation{
-			Type: &vmetricsv1.QueryOperation_Counter{Counter: &vmetricsv1.CounterOperation{
-				Function: vmetricsv1.CounterOperation_RATE,
-			}},
-		},
-		SeriesAggregation: vmetricsv1.QueryMetricsRequest_SUM,
-		LimitBehavior:     vmetricsv1.QueryMetricsRequest_TRUNCATE,
+func getMockMetricGenerator(at time.Time) *mockMetricGenerator {
+	var svcList []*corev1.Service
+	for mode := range corev1.Service_Spec_Mode_name {
+		if mode == 0 {
+			continue
+		}
+		for i := range 3 {
+			svcList = append(svcList, &corev1.Service{
+				Metadata: &metav1.Metadata{
+					Name: fmt.Sprintf("svc-%d-%d.default", mode, i),
+				},
+				Spec: &corev1.Service_Spec{
+					Mode: corev1.Service_Spec_Mode(mode),
+				},
+				Status: &corev1.Service_Status{
+					NamespaceRef: &metav1.ObjectReference{
+						Name: "default",
+					},
+				},
+			})
+		}
+	}
+
+	g := &mockMetricGenerator{
+		lastAt: at,
+	}
+	g.addComponents(svcList)
+
+	return g
+}
+
+func TestMockMetricsMatchTheirDefinitions(t *testing.T) {
+	g := getMockMetricGenerator(time.Now().UTC())
+
+	outcomes := []string{
+		metrics.OutcomeSuccess, metrics.OutcomeRejected, metrics.OutcomeFailure, metrics.OutcomeCancelled,
+	}
+
+	for _, c := range g.components {
+		seen := map[string]bool{}
+		for _, series := range c.series {
+			key := series.def.Name
+			for _, attr := range series.attrs {
+				assert.True(t, slices.Contains(series.def.Attributes, attr.Key), "%s: %s", series.def.Name, attr.Key)
+				key = fmt.Sprintf("%s %s=%s", key, attr.Key, attr.Value.Emit())
+
+				switch attr.Key {
+				case metrics.AttrOutcome:
+					assert.Contains(t, outcomes, attr.Value.AsString(), series.def.Name)
+				case metrics.AttrAuthenticationType:
+					_, ok := corev1.Session_Status_Authentication_Info_Type_value[attr.Value.AsString()]
+					assert.True(t, ok, attr.Value.AsString())
+				}
+			}
+			assert.False(t, seen[key], "%s: %s", c.typ, key)
+			seen[key] = true
+		}
 	}
 }
 
-func TestMockAlignTimeDown(t *testing.T) {
-	step := time.Minute
-	aligned := time.Date(2026, time.August, 22, 10, 30, 0, 0, time.UTC)
+func TestMockMetricsGenerate(t *testing.T) {
+	start := time.Now().UTC().Truncate(time.Minute).Add(-time.Hour)
+	g := getMockMetricGenerator(start)
 
-	assert.Equal(t, aligned, mockAlignTimeDown(aligned, step))
-	assert.Equal(t, aligned, mockAlignTimeDown(aligned.Add(time.Second), step))
-	assert.Equal(t, aligned, mockAlignTimeDown(aligned.Add(59*time.Second), step))
-	assert.Equal(t, aligned.Add(step), mockAlignTimeDown(aligned.Add(step), step))
+	times := []time.Time{start.Add(time.Minute), start.Add(2 * time.Minute)}
+	for _, c := range g.components {
+		data := c.generate(start, times)
 
-	value := aligned.Add(time.Second)
-	assert.Equal(t, value, mockAlignTimeDown(value, 0))
-}
+		assert.Equal(t, 1, data.ResourceMetrics().Len())
+		rm := data.ResourceMetrics().At(0)
+		uid, ok := rm.Resource().Attributes().Get("service.instance.id")
+		assert.True(t, ok)
+		assert.Equal(t, c.uid, uid.Str())
 
-func TestMockPointCountDropsTheIncompleteTrailingBucket(t *testing.T) {
-	from := time.Date(2026, time.August, 22, 10, 0, 0, 0, time.UTC)
-
-	assert.Equal(t, 5, mockPointCount(from, from.Add(5*time.Minute), time.Minute, false))
-	assert.Equal(t, 5, mockPointCount(from, from.Add(5*time.Minute+25*time.Second), time.Minute, false))
-	assert.Equal(t, 1, mockPointCount(from, from.Add(30*time.Second), time.Minute, false))
-}
-
-func TestMockQueryAlignsTheBucketedWindow(t *testing.T) {
-	s := &tstMetricsService{}
-	minute := time.Now().UTC().Truncate(time.Minute)
-	step := &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 1}}
-
-	res, err := s.QueryMetrics(context.Background(),
-		testMockCounterQuery(minute.Add(-10*time.Minute).Add(20*time.Second),
-			minute.Add(-time.Minute).Add(40*time.Second), step))
-	require.NoError(t, err)
-	require.NotEmpty(t, res.Series)
-
-	points := res.Series[0].GetNumber().Points
-	require.Len(t, points, 9)
-	for _, point := range points {
-		at := point.Timestamp.AsTime()
-		assert.Equal(t, at, at.Truncate(time.Minute))
-		assert.False(t, at.After(minute.Add(-time.Minute)))
+		names := map[string]int{}
+		for i := range rm.ScopeMetrics().At(0).Metrics().Len() {
+			names[rm.ScopeMetrics().At(0).Metrics().At(i).Name()]++
+		}
+		for _, series := range c.series {
+			if series.def.Kind == metrics.KindGauge {
+				assert.NotZero(t, names[series.def.Name], series.def.Name)
+			}
+		}
 	}
 }
 
-func TestMockQueryRejectsARangeShorterThanASingleStep(t *testing.T) {
-	s := &tstMetricsService{}
-	minute := time.Now().UTC().Truncate(time.Minute)
-	step := &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 1}}
+func TestConsoleMetricsAreDefined(t *testing.T) {
+	content, err := os.ReadFile("../../console/console/web/package/src/components/Metrics/metrics.ts")
+	assert.Nil(t, err)
 
-	_, err := s.QueryMetrics(context.Background(),
-		testMockCounterQuery(minute.Add(-time.Minute).Add(20*time.Second),
-			minute.Add(-time.Minute).Add(50*time.Second), step))
-	require.Error(t, err)
-	assert.Equal(t, codes.InvalidArgument, status.Code(err))
-}
-
-func TestMockQueryPointLimitsKeepNewestPoints(t *testing.T) {
-	srv := &tstMetricsService{}
-	to := time.Now().UTC().Truncate(time.Minute)
-	req := testMockCounterQuery(to.Add(-10*time.Minute), to, &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 1}})
-	req.LimitPointsPerSeries = 3
-	before := proto.Clone(req)
-	response, err := srv.QueryMetrics(t.Context(), req)
-	require.NoError(t, err)
-	require.Len(t, response.Series, 1)
-	points := response.Series[0].GetNumber().Points
-	require.Len(t, points, 3)
-	for i, point := range points {
-		assert.Equal(t, to.Add(time.Duration(i-2)*time.Minute), point.Timestamp.AsTime())
+	kinds := map[string]metrics.Kind{}
+	for _, def := range metrics.ListDefinitions() {
+		kinds[def.Name] = def.Kind
 	}
-	assert.True(t, response.Truncation.PointsTruncated)
-	assert.False(t, response.Truncation.SeriesTruncated)
-	assert.EqualValues(t, 3, response.Truncation.ReturnedPoints)
-	assert.Equal(t, []vmetricsv1.TruncationInfo_Reason{vmetricsv1.TruncationInfo_POINTS_PER_SERIES_LIMIT}, response.Truncation.Reasons)
-	assert.True(t, proto.Equal(before, req))
-	for _, behavior := range []vmetricsv1.QueryMetricsRequest_LimitBehavior{vmetricsv1.QueryMetricsRequest_ERROR, vmetricsv1.QueryMetricsRequest_LIMIT_BEHAVIOR_UNSET} {
-		req.LimitBehavior = behavior
-		response, err := srv.QueryMetrics(t.Context(), req)
-		require.Error(t, err)
-		assert.Nil(t, response)
-		assert.Equal(t, codes.ResourceExhausted, status.Code(err))
-	}
-}
 
-func TestMockQueryTotalPointBudgetUsesStableSeriesOrder(t *testing.T) {
-	srv := &tstMetricsService{}
-	to := time.Now().UTC().Truncate(time.Minute)
-	req := testMockCounterQuery(to.Add(-5*time.Minute), to, &metav1.Duration{Type: &metav1.Duration_Minutes{Minutes: 1}})
-	req.GroupBy = []string{"octelium.vigil.svc.name"}
-	req.LimitTotalPoints = 7
-	req.IncludeTotalSeries = true
-	response, err := srv.QueryMetrics(t.Context(), req)
-	require.NoError(t, err)
-	require.Len(t, response.Series, 3)
-	assert.EqualValues(t, 3, response.GetTotalSeries())
-	assert.EqualValues(t, 7, response.Truncation.ReturnedPoints)
-	assert.True(t, response.Truncation.PointsTruncated)
-	assert.Contains(t, response.Truncation.Reasons, vmetricsv1.TruncationInfo_TOTAL_POINTS_LIMIT)
-	assert.Less(t, response.Series[0].Id, response.Series[1].Id)
-	assert.Less(t, response.Series[1].Id, response.Series[2].Id)
-	assert.Len(t, response.Series[0].GetNumber().Points, 5)
-	require.Len(t, response.Series[1].GetNumber().Points, 2)
-	assert.Equal(t, to.Add(-time.Minute), response.Series[1].GetNumber().Points[0].Timestamp.AsTime())
-	assert.Empty(t, response.Series[2].GetNumber().Points)
+	consoleKinds := map[string]metrics.Kind{
+		"counter":         metrics.KindCounter,
+		"serviceCounter":  metrics.KindCounter,
+		"gauge":           metrics.KindGauge,
+		"serviceGauge":    metrics.KindGauge,
+		"upDown":          metrics.KindUpDownCounter,
+		"serviceUpDown":   metrics.KindUpDownCounter,
+		"duration":        metrics.KindHistogram,
+		"serviceDuration": metrics.KindHistogram,
+	}
+
+	matches := regexp.MustCompile(`: (\w+)\(\s*"([a-z0-9_.]+)",?\s*\)`).FindAllStringSubmatch(string(content), -1)
+	assert.Greater(t, len(matches), 50)
+	for _, match := range matches {
+		kind, ok := consoleKinds[match[1]]
+		assert.True(t, ok, match[1])
+		definedKind, ok := kinds[match[2]]
+		assert.True(t, ok, match[2])
+		assert.Equal(t, definedKind, kind, match[2])
+	}
 }

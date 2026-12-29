@@ -9,2071 +9,899 @@
 package apiserver
 
 import (
-	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/binary"
-	"encoding/hex"
 	"fmt"
-	"hash/fnv"
 	"math"
-	"sort"
-	"strconv"
-	"strings"
+	"math/rand/v2"
+	"slices"
 	"time"
 
-	"github.com/octelium/octelium/apis/main/metav1"
-	"github.com/octelium/octelium/apis/main/visibilityv1/vmetricsv1"
-	"github.com/octelium/octelium/pkg/common/pbutils"
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
+	"github.com/octelium/octelium-ee/cluster/common/components"
+	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	ccomponents "github.com/octelium/octelium/cluster/common/components"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	oc "github.com/octelium/octelium/cluster/common/octeliumc"
+	"github.com/octelium/octelium/pkg/utils/utilrand"
+	"go.opentelemetry.io/collector/pdata/pcommon"
+	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/collector/pdata/pmetric/pmetricotlp"
+	"go.opentelemetry.io/otel/attribute"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
+	"go.uber.org/zap"
+	"golang.org/x/sync/errgroup"
+	"google.golang.org/grpc"
 )
 
 const (
-	mockRawMetricRetention      = 48 * time.Hour
-	mockMinimumQueryStep        = time.Second
-	mockMaxSeriesPerQuery       = 200
-	mockDefaultSeriesPerQuery   = 50
-	mockMaxPointsPerSeries      = 5000
-	mockDefaultPointsPerSeries  = 1000
-	mockMaxTotalPoints          = 50000
-	mockDefaultTotalPoints      = 10000
-	mockMaxGroupByAttributes    = 8
-	mockMaxFilters              = 32
-	mockMaxFilterValues         = 128
-	mockMaximumSourceSeries     = 20000
-	mockMaximumRawHistogramRows = 100000
-	mockMaximumRawNumberRows    = 2000000
-
-	mockMaxDataPointsPerExport          = 50000
-	mockMaxEffectiveAttributesPerSeries = 64
-	mockMaxAttributeKeyBytes            = 256
-	mockMaxAttributeValueBytes          = 4096
-	mockMaxSeriesLabelsBytes            = 64 << 10
-	mockMaxHistogramBuckets             = 512
-	mockMaxQueuedExports                = 32
-	mockMaxQueuedDataPoints             = 200000
-	mockMaxQueuedEstimatedBytes         = 128 << 20
-	mockMaxGRPCMessageBytes             = 8 << 20
-	mockMaximumFutureSkew               = 10 * time.Minute
-	mockAcceptedPastWindow              = mockRawMetricRetention + time.Hour
+	mockMetricHistory       = 47 * time.Hour
+	mockMetricMediumHistory = 24*time.Hour + 30*time.Minute
+	mockMetricRecentHistory = 3*time.Hour + 30*time.Minute
+	mockMetricCoarseStep    = 15 * time.Minute
+	mockMetricMediumStep    = 5 * time.Minute
+	mockMetricRecentStep    = time.Minute
+	mockMetricStep          = 30 * time.Second
+	mockMetricChunk         = 128
+	mockMetricExports       = 12
 )
 
-type tstMetricsService struct {
-	vmetricsv1.UnimplementedMetricsServiceServer
+type mockMetricFn func(at time.Time) float64
+
+type mockMetricSeries struct {
+	def    *metrics.Definition
+	attrs  []attribute.KeyValue
+	value  mockMetricFn
+	median float64
+
+	startedAt time.Time
+	total     float64
+	counts    []uint64
 }
 
-type mockMetricInfo struct {
-	kind            vmetricsv1.MetricDescriptor_Kind
-	numberValueType vmetricsv1.MetricDescriptor_NumberValueType
-	unit            string
-	description     string
-	temporality     vmetricsv1.MetricDescriptor_Temporality
-	attributeKeys   []string
-	base            float64
-	amp             float64
+type mockMetricComponent struct {
+	typ       string
+	namespace string
+	uid       string
+	startedAt time.Time
+	series    []*mockMetricSeries
 }
 
-type mockSeries struct {
-	id       string
-	labels   []*vmetricsv1.Attribute
-	quantile *float64
-	phase    float64
+type mockMetricGenerator struct {
+	client     pmetricotlp.GRPCClient
+	components []*mockMetricComponent
+	lastAt     time.Time
 }
 
-var mockComponentKeys = []string{
-	"octelium.component.type",
-	"octelium.component.namespace",
-	"octelium.component.name",
-}
-
-var mockRequestKeys = []string{
-	"octelium.component.type",
-	"octelium.component.namespace",
-	"octelium.component.name",
-	"octelium.vigil.svc.name",
-	"octelium.vigil.svc.namespace.name",
-	"octelium.vigil.svc.region.name",
-	"octelium.vigil.svc.mode",
-	"state",
-	"reason",
-	"req.http.method",
-	"req.http.status",
-	"req.mcp.method",
-	"req.mcp.protocol_version",
-	"req.llm.operation",
-	"req.llm.protocol",
-	"req.llm.stream",
-	"qtype",
-	"rcode_class",
-	"error",
-	"api",
-	"version",
-	"kind",
-	"op",
-}
-
-var mockAuthorizationKeys = append(append([]string{}, mockComponentKeys...),
-	"req.authorized", "req.error", "namespace", "service", "reason")
-
-var mockMetricMeta = map[string]mockMetricInfo{
-	"req.total": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "",
-		description:     "Total number of requests",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockRequestKeys,
-		base:            220,
-		amp:             0.6,
-	},
-	"req.active": {
-		kind:            vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "",
-		description:     "Number of active requests",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockRequestKeys,
-		base:            36,
-		amp:             0.5,
-	},
-	"req.duration": {
-		kind:            vmetricsv1.MetricDescriptor_HISTOGRAM,
-		numberValueType: vmetricsv1.MetricDescriptor_DOUBLE,
-		unit:            "ms",
-		description:     "Request duration in milliseconds",
-		temporality:     vmetricsv1.MetricDescriptor_DELTA,
-		attributeKeys:   mockRequestKeys,
-		base:            220,
-		amp:             0.6,
-	},
-	"authorization.req.total": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "",
-		description:     "Total number of authorization requests",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockAuthorizationKeys,
-		base:            180,
-		amp:             0.6,
-	},
-	"authorization.req.active": {
-		kind:            vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "",
-		description:     "Number of active authorization requests",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockAuthorizationKeys,
-		base:            22,
-		amp:             0.5,
-	},
-	"authorization.req.duration": {
-		kind:            vmetricsv1.MetricDescriptor_HISTOGRAM,
-		numberValueType: vmetricsv1.MetricDescriptor_DOUBLE,
-		unit:            "us",
-		description:     "Authorization request duration in microseconds",
-		temporality:     vmetricsv1.MetricDescriptor_DELTA,
-		attributeKeys:   mockAuthorizationKeys,
-		base:            180,
-		amp:             0.55,
-	},
-	"process.goroutines": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "goroutines",
-		description:     "Number of goroutines",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            600,
-		amp:             0.3,
-	},
-	"process.uptime": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "seconds",
-		description:     "Process uptime in seconds",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            1,
-	},
-	"process.gomaxprocs": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		description:     "Current GOMAXPROCS setting",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            8,
-	},
-	"process.mem.heap_alloc": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "bytes",
-		description:     "Bytes of allocated heap objects",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            180e6,
-		amp:             0.3,
-	},
-	"process.mem.total": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "bytes",
-		description:     "Total bytes of memory mapped by the Go runtime",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            320e6,
-		amp:             0.15,
-	},
-	"process.mem.heap_released": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "bytes",
-		description:     "Heap memory returned to the operating system",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            90e6,
-		amp:             0.2,
-	},
-	"process.mem.stacks": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "bytes",
-		description:     "Memory used by goroutine stacks",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            24e6,
-		amp:             0.2,
-	},
-	"process.mem.heap_objects": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		description:     "Number of live heap objects",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            1.2e6,
-		amp:             0.25,
-	},
-	"process.mem.alloc_bytes": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "bytes",
-		description:     "Cumulative bytes allocated for heap objects",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            5e6,
-		amp:             0.5,
-	},
-	"process.mem.alloc_objects": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		description:     "Cumulative count of heap objects allocated",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            60000,
-		amp:             0.5,
-	},
-	"process.gc.cycles": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		description:     "Completed GC cycles",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            0.06,
-		amp:             0.4,
-	},
-	"process.gc.heap_goal": {
-		kind:            vmetricsv1.MetricDescriptor_GAUGE,
-		numberValueType: vmetricsv1.MetricDescriptor_INT64,
-		unit:            "bytes",
-		description:     "Target heap size for the next GC cycle",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            360e6,
-		amp:             0.15,
-	},
-	"process.cpu.gc_seconds": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_DOUBLE,
-		unit:            "seconds",
-		description:     "Cumulative CPU time spent in garbage collection",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            0.02,
-		amp:             0.4,
-	},
-	"process.cpu.seconds": {
-		kind:            vmetricsv1.MetricDescriptor_COUNTER,
-		numberValueType: vmetricsv1.MetricDescriptor_DOUBLE,
-		unit:            "seconds",
-		description:     "Cumulative CPU time consumed by the process",
-		temporality:     vmetricsv1.MetricDescriptor_CUMULATIVE,
-		attributeKeys:   mockComponentKeys,
-		base:            0.45,
-		amp:             0.4,
-	},
-}
-
-var (
-	mockHistBounds = []float64{5, 10, 25, 50, 100, 250, 500, 1000, 2500}
-	mockHistWFast  = []float64{0.10, 0.16, 0.26, 0.24, 0.13, 0.06, 0.03, 0.012, 0.006, 0.002}
-	mockHistWSlow  = []float64{0.05, 0.09, 0.18, 0.22, 0.18, 0.12, 0.08, 0.04, 0.025, 0.015}
-)
-
-func (s *tstMetricsService) QueryMetrics(
-	ctx context.Context,
-	req *vmetricsv1.QueryMetricsRequest,
-) (*vmetricsv1.QueryMetricsResponse, error) {
-	_ = ctx
-
-	if req == nil || req.Metric == nil || req.Metric.Selector == nil {
-		return nil, status.Error(codes.InvalidArgument, "metric selector must be set")
-	}
-	if req.TimeRange == nil || req.TimeRange.From == nil || req.TimeRange.To == nil {
-		return nil, status.Error(codes.InvalidArgument, "timeRange.from and timeRange.to must be set")
-	}
-	if req.Operation == nil || req.Operation.Type == nil {
-		return nil, status.Error(codes.InvalidArgument, "operation must be set")
-	}
-
-	name, info, err := mockResolveMetric(req.Metric)
+func runMockMetrics(ctx context.Context, octeliumC octeliumc.ClientInterface) error {
+	opts, err := oc.DefaultDialOpts(ctx)
 	if err != nil {
-		return nil, err
-	}
-	if req.Metric.Kind != vmetricsv1.MetricDescriptor_KIND_UNSET && req.Metric.Kind != info.kind {
-		return nil, status.Error(codes.InvalidArgument, "metric kind does not match descriptor")
-	}
-	if err := mockValidateOperation(info, req.Operation); err != nil {
-		return nil, err
+		return err
 	}
 
-	from, to := mockTimeRange(req.TimeRange)
-	if !to.After(from) {
-		return nil, status.Error(codes.InvalidArgument, "timeRange.to must be after timeRange.from")
-	}
-	if to.Sub(from) > mockRawMetricRetention {
-		return nil, status.Error(codes.InvalidArgument, "query time range exceeds available raw retention")
+	conn, err := grpc.NewClient("localhost:40004", opts...)
+	if err != nil {
+		return err
 	}
 
-	isRaw := req.Operation.GetCounter() != nil &&
-		req.Operation.GetCounter().Function == vmetricsv1.CounterOperation_RAW
-	step := time.Duration(0)
-	if isRaw {
-		if req.Step != nil {
-			return nil, status.Error(codes.InvalidArgument, "step must be unset for counter RAW queries")
-		}
-	} else {
-		step = mockDurationToTime(req.Step)
-		if step <= 0 {
-			return nil, status.Error(codes.InvalidArgument, "step must be set for bucketed queries")
-		}
-		if step < mockMinimumQueryStep {
-			return nil, status.Error(codes.InvalidArgument, "step is too small")
-		}
-
-		from = mockAlignTimeDown(from, step)
-		to = mockAlignTimeDown(to, step)
-		if !to.After(from) {
-			return nil, status.Error(codes.InvalidArgument, "query time range is shorter than a single step")
-		}
+	svcList, err := octeliumC.CoreC().ListService(ctx, &rmetav1.ListOptions{})
+	if err != nil {
+		return err
 	}
 
-	aggregation := req.SeriesAggregation
-	if aggregation == vmetricsv1.QueryMetricsRequest_SERIES_AGGREGATION_UNSET {
-		switch {
-		case len(req.GroupBy) == 0:
-			aggregation = vmetricsv1.QueryMetricsRequest_NONE
-		case info.kind == vmetricsv1.MetricDescriptor_HISTOGRAM:
-			aggregation = vmetricsv1.QueryMetricsRequest_MERGE
-		default:
-			aggregation = vmetricsv1.QueryMetricsRequest_SUM
-		}
-	}
-	if aggregation == vmetricsv1.QueryMetricsRequest_NONE && len(req.GroupBy) > 0 {
-		return nil, status.Error(codes.InvalidArgument, "groupBy must be empty for SeriesAggregation.NONE")
-	}
-	if info.kind == vmetricsv1.MetricDescriptor_HISTOGRAM {
-		if aggregation != vmetricsv1.QueryMetricsRequest_NONE &&
-			aggregation != vmetricsv1.QueryMetricsRequest_MERGE {
-			return nil, status.Error(codes.InvalidArgument, "histogram queries require NONE or MERGE series aggregation")
-		}
-	} else if aggregation == vmetricsv1.QueryMetricsRequest_MERGE {
-		return nil, status.Error(codes.InvalidArgument, "MERGE is only valid for histogram metrics")
+	g := &mockMetricGenerator{
+		client: pmetricotlp.NewGRPCClient(conn),
 	}
 
-	snapshot := time.Now().UTC()
+	now := time.Now().UTC().Truncate(mockMetricStep)
+	g.lastAt = now.Add(-mockMetricHistory).Truncate(mockMetricCoarseStep).Add(-mockMetricStep)
+	g.addComponents(svcList.Items)
 
-	descriptor := mockDescriptor(name, info)
-	allSeries := mockBuildSeries(req, descriptor, info, aggregation)
-	sort.Slice(allSeries, func(i, j int) bool {
-		return allSeries[i].id < allSeries[j].id
-	})
+	go func() {
+		defer conn.Close()
+		g.run(ctx, now)
+	}()
 
-	totalSeries := uint32(len(allSeries))
-	limitSeries := int(req.LimitSeries)
-	if limitSeries <= 0 {
-		limitSeries = mockDefaultSeriesPerQuery
-	}
-	if limitSeries > mockMaxSeriesPerQuery {
-		limitSeries = mockMaxSeriesPerQuery
-	}
-
-	seriesTruncated := false
-	if len(allSeries) > limitSeries {
-		behavior := req.LimitBehavior
-		if behavior == vmetricsv1.QueryMetricsRequest_LIMIT_BEHAVIOR_UNSET {
-			behavior = vmetricsv1.QueryMetricsRequest_ERROR
-		}
-
-		switch behavior {
-		case vmetricsv1.QueryMetricsRequest_ERROR:
-			return nil, status.Error(
-				codes.ResourceExhausted,
-				"metric query exceeds the output-series limit",
-			)
-
-		case vmetricsv1.QueryMetricsRequest_TRUNCATE:
-			allSeries = allSeries[:limitSeries]
-			seriesTruncated = true
-
-		default:
-			return nil, status.Error(codes.InvalidArgument, "invalid limit behavior")
-		}
-	}
-	page := allSeries
-
-	generationStep := step
-	if isRaw {
-		generationStep = time.Minute
-	}
-	pointCount := mockPointCount(from, to, generationStep, false)
-	if pointCount > mockMaxPointsPerSeries {
-		return nil, status.Error(codes.InvalidArgument, "query produces too many points")
-	}
-
-	limitPoints := int(req.LimitPointsPerSeries)
-	if limitPoints <= 0 {
-		limitPoints = mockDefaultPointsPerSeries
-	}
-	if limitPoints > mockMaxPointsPerSeries {
-		limitPoints = mockMaxPointsPerSeries
-	}
-
-	limitTotal := int(req.LimitTotalPoints)
-	if limitTotal <= 0 {
-		limitTotal = mockDefaultTotalPoints
-	}
-	if limitTotal > mockMaxTotalPoints {
-		limitTotal = mockMaxTotalPoints
-	}
-
-	limitBehavior := req.LimitBehavior
-	if limitBehavior == vmetricsv1.QueryMetricsRequest_LIMIT_BEHAVIOR_UNSET {
-		limitBehavior = vmetricsv1.QueryMetricsRequest_ERROR
-	}
-
-	response := &vmetricsv1.QueryMetricsResponse{
-		SourceDescriptor: descriptor,
-		Operation:        req.Operation,
-		Series:           make([]*vmetricsv1.TimeSeries, 0, len(page)),
-		Result:           mockResultDescriptor(info, req.Operation),
-		Truncation:       &vmetricsv1.TruncationInfo{},
-		SnapshotTime:     pbutils.Timestamp(snapshot),
-	}
-	if !isRaw {
-		response.Step = mockDurationPB(step)
-	}
-	if req.IncludeTotalSeries {
-		response.TotalSeries = &totalSeries
-	}
-	if seriesTruncated {
-		response.Truncation.SeriesTruncated = true
-		response.Truncation.Reasons = append(
-			response.Truncation.Reasons,
-			vmetricsv1.TruncationInfo_SERVER_LIMIT,
-		)
-	}
-
-	for _, item := range page {
-		var output *vmetricsv1.TimeSeries
-
-		histOp := req.Operation.GetHistogram()
-		switch {
-		case histOp != nil && histOp.Function == vmetricsv1.HistogramOperation_BUCKETS:
-			output = &vmetricsv1.TimeSeries{
-				Id:     item.id,
-				Labels: item.labels,
-				Points: &vmetricsv1.TimeSeries_Histogram{
-					Histogram: s.genHistogramSeries(info, item.phase, from, generationStep, pointCount),
-				},
-			}
-
-		case histOp != nil && histOp.Function == vmetricsv1.HistogramOperation_QUANTILE:
-			output = &vmetricsv1.TimeSeries{
-				Id:       item.id,
-				Labels:   item.labels,
-				Quantile: item.quantile,
-				Points: &vmetricsv1.TimeSeries_Number{
-					Number: s.genQuantileSeries(info, item.phase, from, generationStep, pointCount, *item.quantile),
-				},
-			}
-
-		default:
-			output = &vmetricsv1.TimeSeries{
-				Id:     item.id,
-				Labels: item.labels,
-				Points: &vmetricsv1.TimeSeries_Number{
-					Number: s.genNumberSeries(info, req.Operation, item.phase, from, generationStep, pointCount),
-				},
-			}
-		}
-
-		response.Series = append(response.Series, output)
-	}
-
-	if err := mockEnforcePointLimits(response, limitPoints, limitTotal, limitBehavior); err != nil {
-		return nil, err
-	}
-
-	response.Truncation.ReturnedSeries = uint32(len(response.Series))
-	response.Truncation.ReturnedPoints = uint32(mockCountResponsePoints(response.Series))
-	response.Truncation.Reasons = mockUniqueTruncationReasons(response.Truncation.Reasons)
-
-	return response, nil
+	return nil
 }
 
-func (s *tstMetricsService) ListMetricDescriptors(
-	ctx context.Context,
-	req *vmetricsv1.ListMetricDescriptorsRequest,
-) (*vmetricsv1.ListMetricDescriptorsResponse, error) {
-	_ = ctx
-
-	if req == nil {
-		return nil, status.Error(codes.InvalidArgument, "nil request")
+func (g *mockMetricGenerator) run(ctx context.Context, now time.Time) {
+	var times []time.Time
+	for at := g.lastAt; !at.After(now); {
+		times = append(times, at)
+		switch {
+		case at.Before(now.Add(-mockMetricMediumHistory)):
+			at = at.Add(mockMetricCoarseStep)
+		case at.Before(now.Add(-mockMetricRecentHistory)):
+			at = at.Add(mockMetricMediumStep)
+		default:
+			at = at.Add(mockMetricRecentStep)
+		}
 	}
 
-	kindSet := map[vmetricsv1.MetricDescriptor_Kind]struct{}{}
-	for _, kind := range req.Kinds {
-		if kind == vmetricsv1.MetricDescriptor_KIND_UNSET {
-			return nil, status.Error(
-				codes.InvalidArgument,
-				"descriptor kind filter cannot contain KIND_UNSET",
-			)
+	startedAt := time.Now()
+	for chunk := range slices.Chunk(times, mockMetricChunk) {
+		g.export(ctx, chunk)
+	}
+	zap.L().Debug("Generated the mock metrics", zap.Duration("duration", time.Since(startedAt)))
+
+	tickerCh := time.NewTicker(mockMetricStep)
+	defer tickerCh.Stop()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case at := <-tickerCh.C:
+			g.export(ctx, []time.Time{at.UTC()})
 		}
-		if _, ok := kindSet[kind]; ok {
-			return nil, status.Errorf(
-				codes.InvalidArgument,
-				"duplicate descriptor kind filter: %s",
-				kind.String(),
-			)
-		}
-		kindSet[kind] = struct{}{}
+	}
+}
+
+func (g *mockMetricGenerator) export(ctx context.Context, times []time.Time) {
+	var eg errgroup.Group
+	eg.SetLimit(mockMetricExports)
+
+	for _, c := range g.components {
+		eg.Go(func() error {
+			req := pmetricotlp.NewExportRequestFromMetrics(c.generate(g.lastAt, times))
+			if _, err := g.client.Export(ctx, req); err != nil {
+				zap.L().Warn("Could not export the mock metrics",
+					zap.String("component", c.typ), zap.Error(err))
+			}
+			return nil
+		})
+	}
+	_ = eg.Wait()
+
+	g.lastAt = times[len(times)-1]
+}
+
+func (c *mockMetricComponent) generate(lastAt time.Time, times []time.Time) pmetric.Metrics {
+	ret := pmetric.NewMetrics()
+	rm := ret.ResourceMetrics().AppendEmpty()
+	for _, attr := range []attribute.KeyValue{
+		semconv.ServiceNamespace(c.namespace),
+		semconv.ServiceName(c.typ),
+		semconv.ServiceInstanceID(c.uid),
+		semconv.ServiceVersion("v0.56.0"),
+		attribute.String("octelium.component.type", c.typ),
+		attribute.String("octelium.component.uid", c.uid),
+		attribute.String("octelium.component.namespace", c.namespace),
+		attribute.String("octelium.component.version", "v0.56.0"),
+		attribute.String("octelium.region.name", "default"),
+	} {
+		rm.Resource().Attributes().PutStr(string(attr.Key), attr.Value.AsString())
 	}
 
-	items := make([]*vmetricsv1.MetricDescriptor, 0, len(mockMetricMeta))
-	namePrefix := strings.TrimSpace(req.NamePrefix)
-	for name, info := range mockMetricMeta {
-		if namePrefix != "" && !strings.HasPrefix(name, namePrefix) {
-			continue
+	sm := rm.ScopeMetrics().AppendEmpty()
+	sm.Scope().SetName(metrics.ScopeName)
+	for _, series := range c.series {
+		series.generate(sm.Metrics(), c.startedAt, lastAt, times)
+	}
+
+	return ret
+}
+
+func (s *mockMetricSeries) generate(dest pmetric.MetricSlice, componentStartedAt, lastAt time.Time, times []time.Time) {
+	metric := pmetric.NewMetric()
+	metric.SetName(s.def.Name)
+	metric.SetUnit(s.def.Unit)
+	metric.SetDescription(s.def.Description)
+
+	switch s.def.Kind {
+	case metrics.KindCounter:
+		sum := metric.SetEmptySum()
+		sum.SetIsMonotonic(true)
+		sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		for _, at := range times {
+			s.add(lastAt, at)
+			if s.total > 0 {
+				s.setNumber(sum.DataPoints().AppendEmpty(), s.startedAt, at, s.total)
+			}
+			lastAt = at
 		}
-		if len(kindSet) > 0 {
-			if _, ok := kindSet[info.kind]; !ok {
+		if sum.DataPoints().Len() == 0 {
+			return
+		}
+
+	case metrics.KindHistogram:
+		histogram := metric.SetEmptyHistogram()
+		histogram.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		for _, at := range times {
+			s.observe(lastAt, at)
+			if count := mockSum(s.counts); count > 0 {
+				point := histogram.DataPoints().AppendEmpty()
+				s.setPoint(point.Attributes(), point.SetStartTimestamp, point.SetTimestamp, s.startedAt, at)
+				point.ExplicitBounds().FromRaw(s.def.Buckets)
+				point.BucketCounts().FromRaw(s.counts)
+				point.SetCount(count)
+				point.SetSum(s.total)
+			}
+			lastAt = at
+		}
+		if histogram.DataPoints().Len() == 0 {
+			return
+		}
+
+	case metrics.KindUpDownCounter:
+		sum := metric.SetEmptySum()
+		sum.SetAggregationTemporality(pmetric.AggregationTemporalityCumulative)
+		for _, at := range times {
+			s.setNumber(sum.DataPoints().AppendEmpty(), componentStartedAt, at, s.value(at))
+		}
+
+	default:
+		gauge := metric.SetEmptyGauge()
+		for _, at := range times {
+			s.setNumber(gauge.DataPoints().AppendEmpty(), at, at, s.value(at))
+		}
+	}
+
+	metric.MoveTo(dest.AppendEmpty())
+}
+
+func (s *mockMetricSeries) add(from, to time.Time) {
+	val := math.Max(s.value(to), 0) * to.Sub(from).Seconds()
+	if s.def.Unit != "s" {
+		val = float64(mockPoisson(val))
+	}
+	if val > 0 && s.startedAt.IsZero() {
+		s.startedAt = from
+	}
+	s.total += val
+}
+
+func (s *mockMetricSeries) observe(from, to time.Time) {
+	count := mockPoisson(math.Max(s.value(to), 0) * to.Sub(from).Seconds())
+	if s.counts == nil {
+		s.counts = make([]uint64, len(s.def.Buckets)+1)
+	}
+	if count == 0 {
+		return
+	}
+	if s.startedAt.IsZero() {
+		s.startedAt = from
+	}
+
+	samples := min(count, 40)
+	for i := range samples {
+		weight := count / samples
+		if i < count%samples {
+			weight++
+		}
+		val := s.median * math.Exp(rand.NormFloat64()*0.9)
+		idx, _ := slices.BinarySearch(s.def.Buckets, val)
+		s.counts[idx] += uint64(weight)
+		s.total += val * float64(weight)
+	}
+}
+
+func (s *mockMetricSeries) setNumber(point pmetric.NumberDataPoint, startedAt, at time.Time, val float64) {
+	s.setPoint(point.Attributes(), point.SetStartTimestamp, point.SetTimestamp, startedAt, at)
+	if s.def.Unit == "s" {
+		point.SetDoubleValue(val)
+	} else {
+		point.SetIntValue(int64(math.Round(math.Max(val, 0))))
+	}
+}
+
+func (s *mockMetricSeries) setPoint(dest pcommon.Map, setStart, setTimestamp func(pcommon.Timestamp), startedAt, at time.Time) {
+	for _, attr := range s.attrs {
+		if attr.Value.Type() == attribute.BOOL {
+			dest.PutBool(string(attr.Key), attr.Value.AsBool())
+		} else {
+			dest.PutStr(string(attr.Key), attr.Value.AsString())
+		}
+	}
+	if s.def.Kind != metrics.KindGauge {
+		setStart(pcommon.NewTimestampFromTime(startedAt))
+	}
+	setTimestamp(pcommon.NewTimestampFromTime(at))
+}
+
+func (g *mockMetricGenerator) newComponent(typ ccomponents.ComponentType, namespace ccomponents.ComponentNamespace) *mockMetricComponent {
+	c := &mockMetricComponent{
+		typ:       string(typ),
+		namespace: string(namespace),
+		uid:       fmt.Sprintf("%s-%s-%s", namespace, typ, utilrand.GetRandomStringCanonical(6)),
+		startedAt: g.lastAt,
+	}
+	g.components = append(g.components, c)
+	c.addRuntime()
+
+	return c
+}
+
+func (c *mockMetricComponent) add(def *metrics.Definition, value mockMetricFn, attrs ...attribute.KeyValue) {
+	c.series = append(c.series, &mockMetricSeries{
+		def:   def,
+		attrs: attrs,
+		value: value,
+	})
+}
+
+func (c *mockMetricComponent) addDuration(def *metrics.Definition, median float64, value mockMetricFn, attrs ...attribute.KeyValue) {
+	c.series = append(c.series, &mockMetricSeries{
+		def:    def,
+		attrs:  attrs,
+		value:  value,
+		median: median,
+	})
+}
+
+func (c *mockMetricComponent) addRuntime() {
+	memory := float64(utilrand.GetRandomRangeMath(40, 260)) * (1 << 20)
+	cpu := rand.Float64() * 0.12
+
+	c.add(metrics.ProcessCPUTime.Definition, mockWave(cpu, 0.5), metrics.AttrCPUMode.String("user"))
+	c.add(metrics.ProcessCPUTime.Definition, mockWave(cpu/4, 0.5), metrics.AttrCPUMode.String("system"))
+	c.add(metrics.ProcessMemoryUsage.Definition, mockWave(memory, 0.1))
+	c.add(metrics.ProcessUptime.Definition, mockAge(c.startedAt.Add(-72*time.Hour)))
+	c.add(metrics.GoMemoryUsed.Definition, mockWave(memory*0.7, 0.2), metrics.AttrGoMemoryType.String("other"))
+	c.add(metrics.GoMemoryUsed.Definition, mockWave(memory*0.05, 0.1), metrics.AttrGoMemoryType.String("stack"))
+	c.add(metrics.GoMemoryGCGoal.Definition, mockWave(memory*1.2, 0.1))
+	c.add(metrics.GoMemoryGCCycles.Definition, mockWave(0.03, 0.4))
+	c.add(metrics.GoGoroutineCount.Definition, mockWave(float64(utilrand.GetRandomRangeMath(60, 700)), 0.1))
+	c.add(metrics.GoProcessorLimit.Definition, mockConst(4))
+	c.add(metrics.LogRecords.Definition, mockWave(0.02, 0.5),
+		metrics.AttrLogType.String(metrics.LogTypeComponent), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+}
+
+func (c *mockMetricComponent) addWatches(kinds ...string) {
+	c.add(metrics.WatchLag.Definition, mockWave(2.5, 0.9))
+	for _, kind := range kinds {
+		c.add(metrics.WatchReconnects.Definition, mockConst(1.0/40000),
+			metrics.AttrResourceAPIVersion.String("core/v1"), metrics.AttrResourceKind.String(kind),
+			metrics.AttrReason.String(metrics.WatchReconnectReasonUnavailable))
+	}
+}
+
+func (c *mockMetricComponent) addRPC(service string, rate, median float64, methods ...string) {
+	for i, method := range methods {
+		attrs := []attribute.KeyValue{
+			metrics.AttrRPCSystemName.String("grpc"),
+			metrics.AttrRPCMethod.String(service + "/" + method),
+		}
+		c.addDuration(metrics.RPCServerCallDuration.Definition, median, mockWave(rate/float64(i+1), 0.6),
+			append(slices.Clone(attrs), metrics.AttrRPCStatusCode.String("OK"))...)
+		c.addDuration(metrics.RPCServerCallDuration.Definition, median, mockWave(rate/float64(i+1)/400, 0.6),
+			append(slices.Clone(attrs), metrics.AttrRPCStatusCode.String("UNAVAILABLE"),
+				metrics.AttrErrorType.String("UNAVAILABLE"))...)
+	}
+}
+
+func (g *mockMetricGenerator) addComponents(svcs []*corev1.Service) {
+	for i, svc := range svcs {
+		g.addVigil(i, svc)
+	}
+
+	g.addOctovigil()
+	g.addAuthServer()
+	g.addAPIServer()
+	g.addRscServer()
+	g.addIngress()
+	g.addNocturne()
+	g.addGatewayAgent()
+
+	for _, typ := range []ccomponents.ComponentType{
+		components.APIServer, components.RscServer, components.Nocturne, components.DirSync,
+		components.SecretMan, components.CloudMan, components.Collector, components.PublicServer,
+		components.LogStore, components.RscStore, components.MetricStore, components.PolicyPortal,
+		components.AccessPortal, components.AccessMCP, components.RiskMan, components.NotificationMan,
+	} {
+		g.newComponent(typ, components.ComponentNamespaceOcteliumEE)
+	}
+}
+
+func (g *mockMetricGenerator) addVigil(i int, svc *corev1.Service) {
+	c := g.newComponent(ccomponents.Vigil, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Service")
+
+	mode := svc.Spec.Mode
+	rate := math.Exp(rand.NormFloat64()*1.4) * 0.4
+	svcAttrs := []attribute.KeyValue{
+		metrics.AttrServiceName.String(svc.Metadata.Name),
+		metrics.AttrNamespaceName.String(svc.Status.NamespaceRef.Name),
+		metrics.AttrServiceMode.String(mode.String()),
+	}
+	with := func(attrs ...attribute.KeyValue) []attribute.KeyValue {
+		return append(slices.Clone(svcAttrs), attrs...)
+	}
+
+	isHTTP := slices.Contains([]corev1.Service_Spec_Mode{
+		corev1.Service_Spec_HTTP, corev1.Service_Spec_WEB, corev1.Service_Spec_GRPC,
+		corev1.Service_Spec_KUBERNETES, corev1.Service_Spec_LLM, corev1.Service_Spec_MCP,
+	}, mode)
+	stage := metrics.AccessStageRequest
+	if !isHTTP && mode != corev1.Service_Spec_DNS {
+		stage = metrics.AccessStageConnection
+		rate /= 20
+	}
+
+	decide := func(value mockMetricFn, decision, reason string) {
+		c.add(metrics.AccessDecisions.Definition, value, with(
+			metrics.AttrServiceAnonymous.Bool(svc.Spec.IsAnonymous),
+			metrics.AttrDecision.String(decision),
+			metrics.AttrReason.String(reason),
+			metrics.AttrAccessStage.String(stage))...)
+	}
+	allowed := mockWave(rate, 0.7)
+	c.add(metrics.LogRecords.Definition, allowed,
+		metrics.AttrLogType.String(metrics.LogTypeAccess), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	denied := rate / 40
+	if i%23 == 3 {
+		denied = rate / 3
+	}
+	decide(allowed, metrics.DecisionAllowed, corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH.String())
+	decide(mockWave(denied, 0.9), metrics.DecisionDenied, corev1.AccessLog_Entry_Common_Reason_NO_POLICY_MATCH.String())
+	decide(mockWave(denied/3, 0.9), metrics.DecisionDenied, corev1.AccessLog_Entry_Common_Reason_POLICY_MATCH.String())
+	decide(mockConst(denied/8), metrics.DecisionDenied, corev1.AccessLog_Entry_Common_Reason_DEVICE_NOT_ACTIVE.String())
+	decide(mockConst(denied/20), metrics.DecisionDenied, corev1.AccessLog_Entry_Common_Reason_STEP_UP_REQUIRED.String())
+	decide(mockConst(1.0/90000), metrics.DecisionDenied, metrics.DecisionReasonAuthorizationUnavailable)
+	if mode == corev1.Service_Spec_WEB {
+		decide(mockWave(rate/15, 0.8), metrics.DecisionDenied, metrics.DecisionReasonUnauthenticated)
+	}
+
+	c.add(metrics.AccessIO.Definition, mockWave(rate*4e3, 0.8),
+		with(metrics.AttrNetworkIODirection.String(metrics.NetworkIODirectionReceive))...)
+	c.add(metrics.AccessIO.Definition, mockWave(rate*4e4, 0.8),
+		with(metrics.AttrNetworkIODirection.String(metrics.NetworkIODirectionTransmit))...)
+	c.add(metrics.AccessRejections.Definition, mockConst(1.0/60000),
+		with(metrics.AttrReason.String(metrics.AccessRejectionReasonHandshake))...)
+
+	failing := rate / 500
+	if i%17 == 5 {
+		failing = rate / 12
+	}
+	upstream := func(value mockMetricFn, outcome, reason string) {
+		attrs := with(metrics.AttrOutcome.String(outcome))
+		if reason != "" {
+			attrs = append(attrs, metrics.AttrReason.String(reason))
+		}
+		c.add(metrics.UpstreamOperations.Definition, value, attrs...)
+	}
+	upstream(allowed, metrics.OutcomeSuccess, "")
+	upstream(mockWave(failing, 0.9), metrics.OutcomeFailure, metrics.UpstreamReasonDial)
+	upstream(mockWave(failing/2, 0.9), metrics.OutcomeFailure, metrics.UpstreamReasonTimeout)
+	upstream(mockConst(failing/8), metrics.OutcomeFailure, metrics.UpstreamReasonTLS)
+	c.addDuration(metrics.UpstreamOperationDuration.Definition, 0.03, allowed,
+		with(metrics.AttrOutcome.String(metrics.OutcomeSuccess))...)
+	c.add(metrics.UpstreamEndpointUnhealthyCount.Definition, func(at time.Time) float64 {
+		if i%17 == 5 {
+			return 1
+		}
+		return 0
+	}, svcAttrs...)
+	if i%17 == 5 {
+		c.add(metrics.UpstreamFailovers.Definition, mockConst(1.0/7000), with(
+			metrics.AttrServiceConfig.String("default"), metrics.AttrReason.String(metrics.UpstreamReasonDial))...)
+	}
+
+	switch {
+	case isHTTP:
+		c.add(metrics.AccessRequestActive.Definition, mockWave(rate*3, 0.8), svcAttrs...)
+		c.addHTTP(mode, rate, with)
+	case mode == corev1.Service_Spec_DNS:
+		for _, typ := range []string{"A", "AAAA", "PTR"} {
+			for _, code := range []string{"NOERROR", "NXDOMAIN", "SERVFAIL"} {
+				share := map[string]float64{"NOERROR": 0.9, "NXDOMAIN": 0.09, "SERVFAIL": 0.01}[code]
+				outcome := metrics.OutcomeSuccess
+				if code == "SERVFAIL" {
+					outcome = metrics.OutcomeFailure
+				}
+				c.add(metrics.DNSQueries.Definition, mockWave(rate*share/3, 0.7), with(
+					metrics.AttrDNSQuestionType.String(typ), metrics.AttrDNSResponseCode.String(code),
+					metrics.AttrOutcome.String(outcome))...)
+			}
+		}
+	case mode == corev1.Service_Spec_UDP:
+		c.add(metrics.AccessPackets.Definition, mockWave(rate*400, 0.8),
+			with(metrics.AttrNetworkIODirection.String(metrics.NetworkIODirectionReceive))...)
+		c.add(metrics.AccessPackets.Definition, mockWave(rate*600, 0.8),
+			with(metrics.AttrNetworkIODirection.String(metrics.NetworkIODirectionTransmit))...)
+		fallthrough
+	default:
+		c.add(metrics.AccessSessionActive.Definition, mockWave(rate*400, 0.6), svcAttrs...)
+		c.addDuration(metrics.AccessSessionDuration.Definition, 700, allowed, svcAttrs...)
+	}
+
+	switch mode {
+	case corev1.Service_Spec_SSH:
+		for typ, share := range map[string]float64{"session": 1, "direct-tcpip": 0.2} {
+			c.add(metrics.SSHChannels.Definition, mockWave(rate*share, 0.8), with(
+				metrics.AttrSSHChannelType.String(typ), metrics.AttrOutcome.String(metrics.OutcomeSuccess))...)
+			c.add(metrics.SSHChannels.Definition, mockConst(rate*share/60), with(
+				metrics.AttrSSHChannelType.String(typ), metrics.AttrOutcome.String(metrics.OutcomeRejected))...)
+		}
+		for typ, share := range map[string]float64{"shell": 0.6, "exec": 0.9, "subsystem": 0.1, "pty-req": 0.6} {
+			c.add(metrics.SSHChannelRequests.Definition, mockWave(rate*share, 0.8), with(
+				metrics.AttrSSHRequestType.String(typ), metrics.AttrOutcome.String(metrics.OutcomeSuccess))...)
+		}
+	case corev1.Service_Spec_POSTGRES, corev1.Service_Spec_MYSQL:
+		for command, share := range map[string]float64{"QUERY": 40, "PARSE": 12, "EXECUTE": 20} {
+			c.add(metrics.DBCommands.Definition, mockWave(rate*share, 0.8), with(
+				metrics.AttrDBCommand.String(command), metrics.AttrDecision.String(metrics.DecisionAllowed))...)
+			c.add(metrics.DBCommands.Definition, mockConst(rate*share/300), with(
+				metrics.AttrDBCommand.String(command), metrics.AttrDecision.String(metrics.DecisionDenied))...)
+		}
+	}
+}
+
+func (c *mockMetricComponent) addHTTP(mode corev1.Service_Spec_Mode, rate float64,
+	with func(attrs ...attribute.KeyValue) []attribute.KeyValue) {
+	median := 0.045
+	if mode == corev1.Service_Spec_LLM {
+		median = 4
+	}
+
+	for _, method := range []string{"GET", "POST", "DELETE"} {
+		for code, share := range map[string]float64{"200": 0.9, "304": 0.03, "403": 0.04, "404": 0.02, "502": 0.004} {
+			weight := map[string]float64{"GET": 0.7, "POST": 0.27, "DELETE": 0.03}[method]
+			if share*weight < 0.001 {
 				continue
 			}
+			c.addDuration(metrics.HTTPServerRequestDuration.Definition, median, mockWave(rate*share*weight, 0.7), with(
+				metrics.AttrHTTPRequestMethod.String(method), metrics.AttrHTTPResponseStatusCode.String(code),
+				metrics.AttrURLScheme.String("https"))...)
 		}
-		if !mockMetricMatchesComponent(name, req.Component) {
-			continue
+	}
+
+	switch mode {
+	case corev1.Service_Spec_GRPC:
+		for method, share := range map[string]float64{"shop.v1.Orders/Create": 0.3, "shop.v1.Orders/List": 0.7} {
+			c.add(metrics.GRPCCalls.Definition, mockWave(rate*share, 0.7), with(
+				metrics.AttrRPCMethod.String(method), metrics.AttrRPCStatusCode.String("OK"))...)
+			c.add(metrics.GRPCCalls.Definition, mockWave(rate*share/50, 0.7), with(
+				metrics.AttrRPCMethod.String(method), metrics.AttrRPCStatusCode.String("UNAVAILABLE"))...)
 		}
-
-		items = append(items, mockDescriptor(name, info))
-	}
-
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].Name == items[j].Name {
-			return items[i].Id < items[j].Id
-		}
-		return items[i].Name < items[j].Name
-	})
-
-	return &vmetricsv1.ListMetricDescriptorsResponse{
-		Items: items,
-	}, nil
-}
-
-func (s *tstMetricsService) ListMetricCatalog(
-	ctx context.Context,
-	req *vmetricsv1.ListMetricCatalogRequest,
-) (*vmetricsv1.ListMetricCatalogResponse, error) {
-	_ = ctx
-
-	var component *vmetricsv1.ComponentSelector
-	if req != nil {
-		component = req.Component
-	}
-
-	groupByType := []string{"octelium.component.type", "octelium.component.namespace"}
-
-	items := []*vmetricsv1.MetricCatalogItem{
-		mockCatalogItem(
-			"memory_total",
-			"Memory usage",
-			"Total memory used by the component",
-			"process.mem.total",
-			mockGaugeOp(vmetricsv1.GaugeOperation_LAST),
-			groupByType,
-			"bytes",
-			vmetricsv1.QueryMetricsRequest_SUM,
-		),
-		mockCatalogItem(
-			"heap_alloc",
-			"Heap allocated",
-			"Bytes of live heap objects",
-			"process.mem.heap_alloc",
-			mockGaugeOp(vmetricsv1.GaugeOperation_LAST),
-			groupByType,
-			"bytes",
-			vmetricsv1.QueryMetricsRequest_SUM,
-		),
-		mockCatalogItem(
-			"goroutines",
-			"Goroutines",
-			"Number of goroutines",
-			"process.goroutines",
-			mockGaugeOp(vmetricsv1.GaugeOperation_LAST),
-			groupByType,
-			"goroutines",
-			vmetricsv1.QueryMetricsRequest_SUM,
-		),
-		mockCatalogItem(
-			"cpu_usage",
-			"CPU usage",
-			"CPU cores consumed",
-			"process.cpu.seconds",
-			mockCounterOp(vmetricsv1.CounterOperation_RATE),
-			groupByType,
-			"cores",
-			vmetricsv1.QueryMetricsRequest_SUM,
-		),
-		mockCatalogItem(
-			"gc_rate",
-			"GC rate",
-			"Completed GC cycles per second",
-			"process.gc.cycles",
-			mockCounterOp(vmetricsv1.CounterOperation_RATE),
-			groupByType,
-			"cycles/s",
-			vmetricsv1.QueryMetricsRequest_SUM,
-		),
-	}
-
-	if component != nil && mockComponentMatches(component, "vigil", "rscserver") {
-		latencyUnit := "ms"
-		if component.Type == "rscserver" {
-			latencyUnit = "us"
-		}
-		items = append(items,
-			mockCatalogItem(
-				"requests_rate",
-				"Requests rate",
-				"Per-second request rate",
-				"req.total",
-				mockCounterOp(vmetricsv1.CounterOperation_RATE),
-				groupByType,
-				"requests/s",
-				vmetricsv1.QueryMetricsRequest_SUM,
-			),
-			mockCatalogItem(
-				"active_requests",
-				"Active requests",
-				"Current active requests",
-				"req.active",
-				mockGaugeOp(vmetricsv1.GaugeOperation_LAST),
-				groupByType,
-				"requests",
-				vmetricsv1.QueryMetricsRequest_SUM,
-			),
-			mockCatalogItem(
-				"request_p95_latency",
-				"Request p95 latency",
-				"p95 request duration",
-				"req.duration",
-				mockHistogramOp(vmetricsv1.HistogramOperation_QUANTILE, 0.95),
-				groupByType,
-				latencyUnit,
-				vmetricsv1.QueryMetricsRequest_MERGE,
-			),
-		)
-	}
-
-	if component != nil && mockComponentMatches(component, "octovigil") {
-		items = append(items,
-			mockCatalogItem(
-				"authorization_requests_rate",
-				"Authorization rate",
-				"Per-second authorization request rate",
-				"authorization.req.total",
-				mockCounterOp(vmetricsv1.CounterOperation_RATE),
-				groupByType,
-				"requests/s",
-				vmetricsv1.QueryMetricsRequest_SUM,
-			),
-			mockCatalogItem(
-				"active_authorization_requests",
-				"Active authorizations",
-				"Current authorization requests",
-				"authorization.req.active",
-				mockGaugeOp(vmetricsv1.GaugeOperation_LAST),
-				groupByType,
-				"requests",
-				vmetricsv1.QueryMetricsRequest_SUM,
-			),
-			mockCatalogItem(
-				"authorization_p95_latency",
-				"Authorization p95 latency",
-				"p95 authorization request duration",
-				"authorization.req.duration",
-				mockHistogramOp(vmetricsv1.HistogramOperation_QUANTILE, 0.95),
-				groupByType,
-				"us",
-				vmetricsv1.QueryMetricsRequest_MERGE,
-			),
-		)
-	}
-
-	return &vmetricsv1.ListMetricCatalogResponse{Items: items}, nil
-}
-
-func (s *tstMetricsService) GetMetricsCapabilities(
-	ctx context.Context,
-	req *vmetricsv1.GetMetricsCapabilitiesRequest,
-) (*vmetricsv1.GetMetricsCapabilitiesResponse, error) {
-	_ = ctx
-	_ = req
-
-	return &vmetricsv1.GetMetricsCapabilitiesResponse{
-		QueryLimits: &vmetricsv1.QueryLimits{
-			MaximumTimeRange:         mockDurationPB(mockRawMetricRetention),
-			MinimumStep:              mockDurationPB(mockMinimumQueryStep),
-			MaximumSeries:            mockMaxSeriesPerQuery,
-			MaximumPointsPerSeries:   mockMaxPointsPerSeries,
-			MaximumTotalPoints:       mockMaxTotalPoints,
-			MaximumGroupByAttributes: mockMaxGroupByAttributes,
-			MaximumFilters:           mockMaxFilters,
-			MaximumFilterValues:      mockMaxFilterValues,
-			MaximumSourceSeries:      mockMaximumSourceSeries,
-			MaximumRawHistogramRows:  mockMaximumRawHistogramRows,
-			MaximumRawNumberRows:     mockMaximumRawNumberRows,
-		},
-		RetentionTiers: []*vmetricsv1.MetricRetentionTier{
-			{
-				Name:      "raw",
-				Retention: mockDurationPB(mockRawMetricRetention),
-				Raw:       true,
-			},
-		},
-		ServerTime: pbutils.Now(),
-		MetricKinds: []*vmetricsv1.MetricKindCapability{
-			{
-				Kind: vmetricsv1.MetricDescriptor_COUNTER,
-				CounterFunctions: []vmetricsv1.CounterOperation_Function{
-					vmetricsv1.CounterOperation_RAW,
-					vmetricsv1.CounterOperation_RATE,
-					vmetricsv1.CounterOperation_INCREASE,
-				},
-				SeriesAggregations: mockNumberSeriesAggregations(),
-			},
-			{
-				Kind:               vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER,
-				GaugeFunctions:     mockGaugeFunctions(),
-				SeriesAggregations: mockNumberSeriesAggregations(),
-			},
-			{
-				Kind:               vmetricsv1.MetricDescriptor_GAUGE,
-				GaugeFunctions:     mockGaugeFunctions(),
-				SeriesAggregations: mockNumberSeriesAggregations(),
-			},
-			{
-				Kind:               vmetricsv1.MetricDescriptor_HISTOGRAM,
-				HistogramFunctions: mockHistogramFunctions(),
-				SeriesAggregations: []vmetricsv1.QueryMetricsRequest_SeriesAggregation{
-					vmetricsv1.QueryMetricsRequest_NONE,
-					vmetricsv1.QueryMetricsRequest_MERGE,
-				},
-			},
-			{
-				Kind:               vmetricsv1.MetricDescriptor_EXPONENTIAL_HISTOGRAM,
-				HistogramFunctions: mockHistogramFunctions(),
-				SeriesAggregations: []vmetricsv1.QueryMetricsRequest_SeriesAggregation{
-					vmetricsv1.QueryMetricsRequest_NONE,
-					vmetricsv1.QueryMetricsRequest_MERGE,
-				},
-			},
-		},
-		IngestionLimits: &vmetricsv1.MetricIngestionLimits{
-			MaximumDataPointsPerExport:          mockMaxDataPointsPerExport,
-			MaximumEffectiveAttributesPerSeries: mockMaxEffectiveAttributesPerSeries,
-			MaximumAttributeKeyBytes:            mockMaxAttributeKeyBytes,
-			MaximumAttributeValueBytes:          mockMaxAttributeValueBytes,
-			MaximumSeriesLabelsBytes:            mockMaxSeriesLabelsBytes,
-			MaximumHistogramBuckets:             mockMaxHistogramBuckets,
-			MaximumQueuedExports:                mockMaxQueuedExports,
-			MaximumQueuedDataPoints:             mockMaxQueuedDataPoints,
-			MaximumQueuedEstimatedBytes:         mockMaxQueuedEstimatedBytes,
-			MaximumGRPCMessageBytes:             mockMaxGRPCMessageBytes,
-			MaximumFutureSkew:                   mockDurationPB(mockMaximumFutureSkew),
-			AcceptedPastWindow:                  mockDurationPB(mockAcceptedPastWindow),
-		},
-	}, nil
-}
-
-func (s *tstMetricsService) genNumberSeries(
-	info mockMetricInfo,
-	op *vmetricsv1.QueryOperation,
-	phase float64,
-	from time.Time,
-	step time.Duration,
-	n int,
-) *vmetricsv1.NumberPointSeries {
-	stepSec := step.Seconds()
-	if stepSec <= 0 {
-		stepSec = 1
-	}
-
-	points := &vmetricsv1.NumberPointSeries{}
-	rawInt := op.GetCounter() != nil &&
-		op.GetCounter().Function == vmetricsv1.CounterOperation_RAW &&
-		info.numberValueType == vmetricsv1.MetricDescriptor_INT64
-
-	cumulative := info.base * 1000
-
-	for i := 0; i < n; i++ {
-		timestamp := from.Add(time.Duration(i+1) * step)
-		level := mockLevel(info.base, info.amp, phase, timestamp)
-		var value float64
-
-		switch {
-		case op.GetCounter() != nil:
-			switch op.GetCounter().Function {
-			case vmetricsv1.CounterOperation_RATE:
-				value = level
-			case vmetricsv1.CounterOperation_INCREASE:
-				value = level * stepSec
-			case vmetricsv1.CounterOperation_RAW:
-				cumulative += level * stepSec
-				value = cumulative
-			default:
-				value = level
+	case corev1.Service_Spec_KUBERNETES:
+		for resource, share := range map[string]float64{"pods": 0.5, "deployments": 0.2, "secrets": 0.1, "configmaps": 0.2} {
+			for verb, verbShare := range map[string]float64{"get": 0.4, "list": 0.35, "watch": 0.2, "delete": 0.05} {
+				c.add(metrics.KubernetesRequests.Definition, mockWave(rate*share*verbShare, 0.7), with(
+					metrics.AttrKubernetesVerb.String(verb), metrics.AttrKubernetesResource.String(resource))...)
 			}
-
-		case op.GetGauge() != nil:
-			switch op.GetGauge().Function {
-			case vmetricsv1.GaugeOperation_MIN:
-				value = level * 0.82
-			case vmetricsv1.GaugeOperation_MAX:
-				value = level * 1.22
-			case vmetricsv1.GaugeOperation_SUM:
-				value = level * 4
-			default:
-				value = level
+		}
+		c.add(metrics.KubernetesRequests.Definition, mockWave(rate/40, 0.9), with(
+			metrics.AttrKubernetesVerb.String("create"), metrics.AttrKubernetesResource.String("pods"),
+			metrics.AttrKubernetesSubresource.String("exec"))...)
+	case corev1.Service_Spec_MCP:
+		for tool, share := range map[string]float64{"search_web": 0.4, "read_file": 0.3, "run_query": 0.2, "send_email": 0.1} {
+			for result, resultShare := range map[string]float64{
+				metrics.MCPErrorNone: 0.93, metrics.MCPErrorTool: 0.05, metrics.MCPErrorProtocol: 0.02,
+			} {
+				c.add(metrics.MCPOperations.Definition, mockWave(rate*share*resultShare, 0.8), with(
+					metrics.AttrMCPMethod.String("tools/call"), metrics.AttrMCPTool.String(tool),
+					metrics.AttrMCPError.String(result))...)
 			}
-
-		case op.GetHistogram() != nil:
-			bounds, counts, sum := mockHistogram(info, phase, timestamp, stepSec)
-			switch op.GetHistogram().Function {
-			case vmetricsv1.HistogramOperation_COUNT:
-				value = float64(mockSumCounts(counts))
-			case vmetricsv1.HistogramOperation_SUM:
-				value = sum
-			case vmetricsv1.HistogramOperation_AVG:
-				if count := mockSumCounts(counts); count > 0 {
-					value = sum / float64(count)
-				}
-			case vmetricsv1.HistogramOperation_MIN:
-				value = bounds[0] * 0.5
-			case vmetricsv1.HistogramOperation_MAX:
-				value = bounds[len(bounds)-1] * 1.3
-			default:
-				value = mockQuantile(bounds, counts, 0.5)
+		}
+		c.add(metrics.MCPOperations.Definition, mockWave(rate/8, 0.8), with(
+			metrics.AttrMCPMethod.String("tools/list"), metrics.AttrMCPError.String(metrics.MCPErrorNone))...)
+		c.addPlugins(rate, "OPA", with)
+	case corev1.Service_Spec_LLM:
+		for idx, model := range tstLLMModels[:4] {
+			share := rate / float64(idx+2)
+			modelAttr := metrics.AttrLLMModel.String(model)
+			operation := metrics.AttrLLMOperation.String("CHAT")
+			for reason, reasonShare := range map[string]float64{"stop": 0.8, "tool_calls": 0.17, "length": 0.03} {
+				c.add(metrics.LLMRequests.Definition, mockWave(share*reasonShare, 0.7), with(modelAttr, operation,
+					metrics.AttrLLMProtocol.String("OPENAI"), metrics.AttrLLMFinishReason.String(reason))...)
 			}
-
-		default:
-			value = level
+			c.addDuration(metrics.LLMTimeToFirstToken.Definition, 0.6, mockWave(share, 0.7), with(modelAttr)...)
+			c.add(metrics.LLMUsageInputTokens.Definition, mockWave(share*2400, 0.7), with(modelAttr, operation)...)
+			c.add(metrics.LLMUsageOutputTokens.Definition, mockWave(share*500, 0.7), with(modelAttr, operation)...)
+			c.add(metrics.LLMUsageCacheReadInputTokens.Definition, mockWave(share*1100, 0.7), with(modelAttr, operation)...)
 		}
-
-		points.Points = append(points.Points, mockNumberPoint(timestamp, value, rawInt))
+		c.addPlugins(rate, "GUARDRAIL", with)
 	}
-
-	return points
 }
 
-func (s *tstMetricsService) genQuantileSeries(
-	info mockMetricInfo,
-	phase float64,
-	from time.Time,
-	step time.Duration,
-	n int,
-	quantile float64,
-) *vmetricsv1.NumberPointSeries {
-	stepSec := step.Seconds()
-	points := &vmetricsv1.NumberPointSeries{}
-
-	for i := 0; i < n; i++ {
-		timestamp := from.Add(time.Duration(i+1) * step)
-		bounds, counts, _ := mockHistogram(info, phase, timestamp, stepSec)
-		points.Points = append(points.Points,
-			mockNumberPoint(timestamp, mockQuantile(bounds, counts, quantile), false))
+func (c *mockMetricComponent) addPlugins(rate float64, typ string,
+	with func(attrs ...attribute.KeyValue) []attribute.KeyValue) {
+	for result, share := range map[string]float64{
+		metrics.PluginResultPassed: 0.95, metrics.PluginResultDenied: 0.03,
+		metrics.PluginResultModified: 0.019, metrics.PluginResultErrorDenied: 0.001,
+	} {
+		c.add(metrics.PluginResults.Definition, mockWave(rate*share, 0.8), with(
+			metrics.AttrPluginType.String(typ), metrics.AttrPluginLeg.String(metrics.PluginLegRequest),
+			metrics.AttrPluginResult.String(result))...)
 	}
-
-	return points
 }
 
-func (s *tstMetricsService) genHistogramSeries(
-	info mockMetricInfo,
-	phase float64,
-	from time.Time,
-	step time.Duration,
-	n int,
-) *vmetricsv1.HistogramPointSeries {
-	stepSec := step.Seconds()
-	points := &vmetricsv1.HistogramPointSeries{}
+func (g *mockMetricGenerator) addOctovigil() {
+	c := g.newComponent(ccomponents.Octovigil, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Service", "Session", "Policy", "User")
+	c.addDuration(metrics.AuthorizationDecisionDuration.Definition, 0.0008, mockWave(60, 0.6),
+		metrics.AttrDecision.String(metrics.DecisionAllowed), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	c.addDuration(metrics.AuthorizationDecisionDuration.Definition, 0.0011, mockWave(4, 0.8),
+		metrics.AttrDecision.String(metrics.DecisionDenied), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	c.addDuration(metrics.AuthorizationDecisionDuration.Definition, 0.4, mockConst(1.0/9000),
+		metrics.AttrOutcome.String(metrics.OutcomeFailure))
 
-	for i := 0; i < n; i++ {
-		timestamp := from.Add(time.Duration(i+1) * step)
-		bounds, counts, sum := mockHistogram(info, phase, timestamp, stepSec)
-		minimum := bounds[0] * 0.5
-		maximum := bounds[len(bounds)-1] * 1.3
-		sumValue := sum
-
-		points.Points = append(points.Points, &vmetricsv1.HistogramPoint{
-			Timestamp: pbutils.Timestamp(timestamp),
-			Sum:       &sumValue,
-			Count:     mockSumCounts(counts),
-			Min:       &minimum,
-			Max:       &maximum,
-			Buckets:   mockCumulativeBuckets(bounds, counts),
-		})
+	for reason, rate := range map[string]float64{
+		metrics.SessionValidationFailureReasonAccessTokenExpired: 0.03,
+		metrics.SessionValidationFailureReasonAccessTokenInvalid: 0.004,
+		metrics.SessionValidationFailureReasonSessionNotFound:    0.002,
+		metrics.SessionValidationFailureReasonAccessTokenMissing: 0.05,
+	} {
+		c.add(metrics.AuthorizationSessionValidationFailures.Definition, mockWave(rate, 0.8), metrics.AttrReason.String(reason))
 	}
-
-	return points
+	c.add(metrics.AuthorizationEvaluationFailures.Definition, mockConst(1.0/6000),
+		metrics.AttrEvaluationStage.String(metrics.EvaluationStageRule),
+		metrics.AttrReason.String(metrics.EvaluationFailureReasonError))
+	c.add(metrics.AuthorizationEvaluationFailures.Definition, mockConst(1.0/20000),
+		metrics.AttrEvaluationStage.String(metrics.EvaluationStageDynamicConfig),
+		metrics.AttrReason.String(metrics.EvaluationFailureReasonTimeout))
+	c.addRPC("octelium.api.cluster.coctovigil.v1.InternalService", 64, 0.001, "AuthenticateAndAuthorize", "Authorize")
 }
 
-func mockResolveMetric(selector *vmetricsv1.MetricSelector) (string, mockMetricInfo, error) {
-	name := strings.TrimSpace(selector.GetName())
-	if name != "" {
-		info, ok := mockMetricMeta[name]
-		if !ok {
-			return "", mockMetricInfo{}, status.Errorf(codes.NotFound, "metric not found: %s", name)
-		}
-		return name, info, nil
-	}
+func (g *mockMetricGenerator) addAuthServer() {
+	c := g.newComponent(ccomponents.AuthServer, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Session", "IdentityProvider")
 
-	descriptorID := strings.TrimSpace(selector.GetDescriptorID())
-	for metricName, info := range mockMetricMeta {
-		if mockDescriptorID(metricName, info) == descriptorID {
-			return metricName, info, nil
+	add := func(rate float64, typ, method, outcome, reason string) {
+		attrs := []attribute.KeyValue{
+			metrics.AttrAuthenticationType.String(typ), metrics.AttrOutcome.String(outcome),
+		}
+		if method != "" {
+			attrs = append(attrs, metrics.AttrAuthenticationMethod.String(method))
+		}
+		if reason != "" {
+			attrs = append(attrs, metrics.AttrReason.String(reason))
+		}
+		c.add(metrics.AuthenticationAttempts.Definition, mockWave(rate, 0.8), attrs...)
+	}
+	add(0.03, "IDENTITY_PROVIDER", "OIDC", metrics.OutcomeSuccess, "")
+	add(0.012, "IDENTITY_PROVIDER", "GITHUB", metrics.OutcomeSuccess, "")
+	add(0.004, "IDENTITY_PROVIDER", "OIDC", metrics.OutcomeRejected, "NOT_ALLOWED")
+	add(0.016, "CREDENTIAL", "AUTH_TOKEN", metrics.OutcomeSuccess, "")
+	add(0.005, "CREDENTIAL", "OAUTH2", metrics.OutcomeSuccess, "")
+	add(0.006, "CREDENTIAL", "AUTH_TOKEN", metrics.OutcomeRejected, "INVALID_CREDENTIAL")
+	add(0.002, "CREDENTIAL", "AUTH_TOKEN", metrics.OutcomeRejected, "EXPIRED_CREDENTIAL")
+	add(0.0004, "IDENTITY_PROVIDER", "OIDC", metrics.OutcomeFailure, "IDENTITY_PROVIDER_ERROR")
+	add(0.3, "REFRESH_TOKEN", "", metrics.OutcomeSuccess, "")
+	add(0.003, "REFRESH_TOKEN", "", metrics.OutcomeRejected, "REVOKED_CREDENTIAL")
+	add(0.015, "AUTHENTICATOR", "FIDO", metrics.OutcomeSuccess, "")
+	add(0.006, "AUTHENTICATOR", "TOTP", metrics.OutcomeSuccess, "")
+	add(0.0015, "AUTHENTICATOR", "TOTP", metrics.OutcomeRejected, "INVALID_CREDENTIAL")
+
+	for typ, median := range map[string]float64{"OIDC": 0.3, "GITHUB": 0.45} {
+		for _, operation := range []string{
+			metrics.AuthenticationProviderOperationCodeExchange, metrics.AuthenticationProviderOperationUserInfo,
+		} {
+			c.addDuration(metrics.AuthenticationProviderOperationDuration.Definition, median, mockWave(0.03, 0.8),
+				metrics.AttrAuthenticationProviderType.String(typ), metrics.AttrOperation.String(operation),
+				metrics.AttrOutcome.String(metrics.OutcomeSuccess))
 		}
 	}
-
-	return "", mockMetricInfo{}, status.Error(codes.NotFound, "metric descriptor not found")
+	c.addDuration(metrics.AuthenticationProviderOperationDuration.Definition, 6, mockConst(1.0/2500),
+		metrics.AttrAuthenticationProviderType.String("OIDC"),
+		metrics.AttrOperation.String(metrics.AuthenticationProviderOperationCodeExchange),
+		metrics.AttrOutcome.String(metrics.OutcomeFailure))
+	c.add(metrics.AuthenticationProviderFailingCount.Definition, mockConst(1))
+	c.add(metrics.AuthenticationRegistrations.Definition, mockWave(0.002, 0.8),
+		metrics.AttrAuthenticationRegistrationType.String(metrics.AuthenticationRegistrationTypeDevice),
+		metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	c.addRPC("octelium.api.main.auth.v1.MainService", 0.4, 0.02, "AuthenticateWithRefreshToken", "AuthenticateWithAuthenticationToken")
 }
 
-func mockValidateOperation(info mockMetricInfo, operation *vmetricsv1.QueryOperation) error {
-	switch info.kind {
-	case vmetricsv1.MetricDescriptor_COUNTER:
-		if operation.GetCounter() == nil {
-			return status.Error(codes.InvalidArgument, "counter metric requires counter operation")
-		}
-	case vmetricsv1.MetricDescriptor_UP_DOWN_COUNTER, vmetricsv1.MetricDescriptor_GAUGE:
-		if operation.GetGauge() == nil {
-			return status.Error(codes.InvalidArgument, "gauge metric requires gauge operation")
-		}
-	case vmetricsv1.MetricDescriptor_HISTOGRAM:
-		if operation.GetHistogram() == nil {
-			return status.Error(codes.InvalidArgument, "histogram metric requires histogram operation")
-		}
-	default:
-		return status.Error(codes.InvalidArgument, "unsupported metric kind")
-	}
+func (g *mockMetricGenerator) addAPIServer() {
+	c := g.newComponent(ccomponents.APIServer, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Session", "Service")
 
-	return nil
+	tunnelTypes := map[string]float64{
+		corev1.Session_Status_Connection_WIREGUARD.String(): 1,
+		corev1.Session_Status_Connection_QUICV0.String():    0.3,
+	}
+	for typ, share := range tunnelTypes {
+		tunnelAttr := metrics.AttrTunnelType.String(typ)
+		c.add(metrics.ClientConnectionActive.Definition, mockWave(140*share, 0.4),
+			tunnelAttr, metrics.AttrUserType.String("HUMAN"))
+		c.add(metrics.ClientConnectionActive.Definition, mockWave(60*share, 0.05),
+			tunnelAttr, metrics.AttrUserType.String("WORKLOAD"))
+		c.add(metrics.ClientConnectionSetups.Definition, mockWave(0.02*share, 0.8),
+			tunnelAttr, metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+		c.add(metrics.ClientConnectionSetups.Definition, mockConst(0.0003*share), tunnelAttr,
+			metrics.AttrOutcome.String(metrics.OutcomeFailure),
+			metrics.AttrReason.String(metrics.ClientConnectionSetupReasonQueueTimeout))
+	}
+	c.addDuration(metrics.ClientConnectionSetupDuration.Definition, 0.2, mockWave(0.026, 0.8),
+		metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	for reason, rate := range map[string]float64{
+		metrics.ClientConnectionClosureReasonClient:       0.02,
+		metrics.ClientConnectionClosureReasonDisplaced:    0.001,
+		metrics.ClientConnectionClosureReasonUnresponsive: 0.0015,
+		metrics.ClientConnectionClosureReasonDisconnected: 0.0005,
+	} {
+		c.add(metrics.ClientConnectionClosures.Definition, mockWave(rate, 0.8), metrics.AttrReason.String(reason))
+	}
+	c.addRPC("octelium.api.main.core.v1.MainService", 2, 0.012, "ListService", "GetClusterConfig", "ListSession")
+	c.addRPC("octelium.api.main.user.v1.MainService", 1, 0.008, "GetStatus", "ListService")
 }
 
-func mockBuildSeries(
-	req *vmetricsv1.QueryMetricsRequest,
-	descriptor *vmetricsv1.MetricDescriptor,
-	info mockMetricInfo,
-	aggregation vmetricsv1.QueryMetricsRequest_SeriesAggregation,
-) []mockSeries {
-	labelSets := mockOutputLabelSets(req, info, aggregation)
-	histogramOperation := req.Operation.GetHistogram()
-
-	var ret []mockSeries
-	for _, labels := range labelSets {
-		if histogramOperation != nil &&
-			histogramOperation.Function == vmetricsv1.HistogramOperation_QUANTILE {
-			quantiles := append([]float64(nil), histogramOperation.Quantiles...)
-			if len(quantiles) == 0 {
-				quantiles = []float64{0.5, 0.9, 0.99}
+func (g *mockMetricGenerator) addRscServer() {
+	c := g.newComponent(ccomponents.RscServer, ccomponents.ComponentNamespaceOctelium)
+	for kind, share := range map[string]float64{"Session": 6, "Service": 2, "User": 1.5, "Device": 1, "Policy": 0.4} {
+		for operation, opShare := range map[string]float64{"GET": 1, "LIST": 0.3, "UPDATE": 0.1, "CREATE": 0.02} {
+			attrs := []attribute.KeyValue{
+				metrics.AttrResourceAPIVersion.String("core/v1"), metrics.AttrResourceKind.String(kind),
+				metrics.AttrOperation.String(operation),
 			}
-			sort.Float64s(quantiles)
-
-			for _, quantile := range quantiles {
-				q := quantile
-				id := mockOutputSeriesID(descriptor.Id, labels, &q)
-				ret = append(ret, mockSeries{
-					id:       id,
-					labels:   labels,
-					quantile: &q,
-					phase:    mockPhase(id),
-				})
+			c.add(metrics.ResourceOperations.Definition, mockWave(share*opShare, 0.6),
+				append(slices.Clone(attrs), metrics.AttrOutcome.String(metrics.OutcomeSuccess))...)
+			if operation == "GET" {
+				c.add(metrics.ResourceOperations.Definition, mockConst(share/200),
+					append(slices.Clone(attrs), metrics.AttrOutcome.String(metrics.OutcomeRejected))...)
 			}
-			continue
 		}
+	}
+	c.add(metrics.ResourceOperations.Definition, mockConst(1.0/9000),
+		metrics.AttrResourceAPIVersion.String("core/v1"), metrics.AttrResourceKind.String("Session"),
+		metrics.AttrOperation.String("UPDATE"), metrics.AttrOutcome.String(metrics.OutcomeFailure))
+	for operation, median := range map[string]float64{"GET": 0.0012, "LIST": 0.006, "UPDATE": 0.009, "CREATE": 0.01} {
+		c.addDuration(metrics.ResourceOperationDuration.Definition, median, mockWave(3, 0.6),
+			metrics.AttrOperation.String(operation))
+	}
+	c.add(metrics.StorageConnectionActive.Definition, mockWave(7, 0.7))
+	c.add(metrics.StorageConnectionLimit.Definition, mockConst(32))
+	c.addDuration(metrics.StorageConnectionWaitDuration.Definition, 0.0004, mockWave(1, 0.6),
+		metrics.AttrOperation.String("GET"))
+	for operation, median := range map[string]float64{"SELECT": 0.001, "UPDATE": 0.004, "INSERT": 0.004} {
+		c.addDuration(metrics.DBClientOperationDuration.Definition, median, mockWave(4, 0.6),
+			metrics.AttrDBSystemName.String("postgresql"), metrics.AttrDBOperationName.String(operation))
+	}
+	c.add(metrics.ResourceEventSubscriberActive.Definition, mockWave(120, 0.05))
+	c.add(metrics.ResourceEventSubscriberClosures.Definition, mockConst(1.0/15000),
+		metrics.AttrResourceAPIVersion.String("core/v1"), metrics.AttrResourceKind.String("Session"),
+		metrics.AttrReason.String(metrics.ResourceEventSubscriberClosureReasonQueueFull))
+	c.add(metrics.SecretManagerEnabled.Definition, mockConst(1))
+}
 
-		id := mockOutputSeriesID(descriptor.Id, labels, nil)
-		ret = append(ret, mockSeries{
-			id:     id,
-			labels: labels,
-			phase:  mockPhase(id),
-		})
+func (g *mockMetricGenerator) addIngress() {
+	c := g.newComponent(ccomponents.Ingress, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Service", "Secret")
+	c.add(metrics.IngressSnapshotUpdates.Definition, mockWave(0.01, 0.8), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	c.addDuration(metrics.IngressSnapshotDuration.Definition, 0.04, mockWave(0.01, 0.8))
+	c.add(metrics.IngressSnapshotAge.Definition, mockWave(150, 0.9))
+	for _, typ := range []string{"CLUSTER", "LISTENER", "ROUTE", "SECRET"} {
+		c.add(metrics.IngressXDSStreamActive.Definition, mockConst(2), metrics.AttrIngressXDSType.String(typ))
+		c.add(metrics.IngressXDSResponses.Definition, mockWave(0.02, 0.8),
+			metrics.AttrIngressXDSType.String(typ), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	}
+	c.add(metrics.IngressXDSResponses.Definition, mockConst(1.0/30000),
+		metrics.AttrIngressXDSType.String("LISTENER"), metrics.AttrOutcome.String(metrics.OutcomeRejected))
+	for name, days := range map[string]float64{"cluster": 61, "ns-default": 9, "ns-production": 44} {
+		c.add(metrics.CertificateValidityRemaining.Definition, mockConst(days*86400), metrics.AttrCertificateName.String(name))
+	}
+	c.add(metrics.CertificateUnusableCount.Definition, mockConst(0))
+}
+
+func (g *mockMetricGenerator) addNocturne() {
+	c := g.newComponent(ccomponents.Nocturne, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Service", "Session", "Gateway")
+	for kind, rate := range map[string]float64{"Service": 0.05, "Session": 0.2, "Gateway": 0.004} {
+		kindAttrs := []attribute.KeyValue{
+			metrics.AttrResourceAPIVersion.String("core/v1"), metrics.AttrResourceKind.String(kind),
+		}
+		c.add(metrics.ReconcileOperations.Definition, mockWave(rate, 0.7),
+			append(slices.Clone(kindAttrs), metrics.AttrOutcome.String(metrics.OutcomeSuccess))...)
+		c.add(metrics.ReconcileOperations.Definition, mockConst(rate/200),
+			append(slices.Clone(kindAttrs), metrics.AttrOutcome.String(metrics.OutcomeFailure))...)
+		c.addDuration(metrics.ReconcileDuration.Definition, 0.08, mockWave(rate, 0.7), kindAttrs...)
+		c.add(metrics.ReconcileQueueSize.Definition, mockWave(rate*4, 1), kindAttrs...)
+		failing := 0.0
+		if kind == "Service" {
+			failing = 2
+		}
+		c.add(metrics.ReconcileFailingCount.Definition, mockConst(failing), kindAttrs...)
+	}
+
+	for _, typ := range []string{
+		metrics.SweepTypeExpiredSession, metrics.SweepTypeExpiredCredential, metrics.SweepTypeStaleConnection,
+	} {
+		c.add(metrics.SweepItems.Definition, mockWave(0.003, 0.8),
+			metrics.AttrSweepType.String(typ), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+		c.add(metrics.SweepAge.Definition, mockWave(130, 0.8), metrics.AttrSweepType.String(typ))
+	}
+
+	c.add(metrics.UserCount.Definition, mockConst(312), metrics.AttrUserType.String("HUMAN"))
+	c.add(metrics.UserCount.Definition, mockConst(58), metrics.AttrUserType.String("WORKLOAD"))
+	for state, share := range map[string]float64{"ACTIVE": 1, "PENDING": 0.02, "REJECTED": 0.01} {
+		c.add(metrics.SessionCount.Definition, mockWave(420*share, 0.1),
+			metrics.AttrSessionType.String("CLIENT"), metrics.AttrSessionState.String(state))
+		c.add(metrics.SessionCount.Definition, mockWave(260*share, 0.3),
+			metrics.AttrSessionType.String("CLIENTLESS"), metrics.AttrSessionState.String(state))
+		c.add(metrics.DeviceCount.Definition, mockWave(380*share, 0.02), metrics.AttrDeviceState.String(state))
+	}
+	c.add(metrics.SigningKeyAge.Definition, mockAge(g.lastAt.Add(-5*24*time.Hour)),
+		metrics.AttrSigningKeyType.String(metrics.SigningKeyTypeAccessToken))
+	c.add(metrics.SigningKeyAge.Definition, mockAge(g.lastAt.Add(-12*24*time.Hour)),
+		metrics.AttrSigningKeyType.String(metrics.SigningKeyTypeIdentityAssertion))
+}
+
+func (g *mockMetricGenerator) addGatewayAgent() {
+	for range 2 {
+		c := g.newComponent(ccomponents.GWAgent, ccomponents.ComponentNamespaceOctelium)
+		c.addWatches("Session", "Gateway")
+		for typ, share := range map[string]float64{
+			corev1.Session_Status_Connection_WIREGUARD.String(): 1,
+			corev1.Session_Status_Connection_QUICV0.String():    0.3,
+		} {
+			tunnelAttr := metrics.AttrTunnelType.String(typ)
+			c.add(metrics.TunnelRunning.Definition, mockConst(1), tunnelAttr)
+			c.add(metrics.TunnelPeerCount.Definition, mockWave(90*share, 0.4), tunnelAttr,
+				metrics.AttrTunnelPeerState.String(metrics.TunnelPeerStateActive))
+			c.add(metrics.TunnelPeerCount.Definition, mockWave(12*share, 0.4), tunnelAttr,
+				metrics.AttrTunnelPeerState.String(metrics.TunnelPeerStateInactive))
+			for direction, rate := range map[string]float64{
+				metrics.NetworkIODirectionReceive: 4e5, metrics.NetworkIODirectionTransmit: 3e6,
+			} {
+				directionAttr := metrics.AttrNetworkIODirection.String(direction)
+				c.add(metrics.TunnelIO.Definition, mockWave(rate*share, 0.7), tunnelAttr, directionAttr)
+				c.add(metrics.TunnelPackets.Definition, mockWave(rate*share/900, 0.7), tunnelAttr, directionAttr)
+			}
+			c.add(metrics.TunnelPacketDrops.Definition, mockWave(0.01, 0.9), tunnelAttr,
+				metrics.AttrNetworkIODirection.String(metrics.NetworkIODirectionReceive),
+				metrics.AttrReason.String(metrics.TunnelPacketDropReasonInvalidDestination))
+			c.add(metrics.TunnelSetups.Definition, mockWave(0.01*share, 0.8), tunnelAttr,
+				metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+			c.add(metrics.TunnelOperations.Definition, mockWave(0.02*share, 0.8), tunnelAttr,
+				metrics.AttrOperation.String(metrics.TunnelOperationAdd), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+			c.add(metrics.TunnelOperations.Definition, mockConst(1.0/20000), tunnelAttr,
+				metrics.AttrOperation.String(metrics.TunnelOperationUpdate), metrics.AttrOutcome.String(metrics.OutcomeFailure))
+		}
+		c.add(metrics.TunnelSetups.Definition, mockConst(0.0004),
+			metrics.AttrTunnelType.String(corev1.Session_Status_Connection_QUICV0.String()),
+			metrics.AttrOutcome.String(metrics.OutcomeRejected),
+			metrics.AttrReason.String(metrics.TunnelSetupReasonAccessTokenExpired))
+		c.add(metrics.TunnelKeyAge.Definition, mockAge(g.lastAt.Add(-30*time.Hour)))
+	}
+}
+
+func mockConst(val float64) mockMetricFn {
+	return func(time.Time) float64 {
+		return val
+	}
+}
+
+func mockAge(startedAt time.Time) mockMetricFn {
+	return func(at time.Time) float64 {
+		return at.Sub(startedAt).Seconds()
+	}
+}
+
+func mockWave(base, amplitude float64) mockMetricFn {
+	phase := rand.Float64()
+
+	return func(at time.Time) float64 {
+		day := float64(at.Unix()%86400)/86400 - 0.6
+		slow := math.Cos(2 * math.Pi * day)
+		fast := math.Sin(2 * math.Pi * (float64(at.Unix())/2700 + phase))
+		return base * math.Max(0, 1+amplitude*(0.6*slow+0.25*fast+0.15*(rand.Float64()*2-1)))
+	}
+}
+
+func mockPoisson(mean float64) int {
+	if mean > 30 {
+		return max(0, int(math.Round(mean+rand.NormFloat64()*math.Sqrt(mean))))
+	}
+
+	limit := math.Exp(-mean)
+	product := rand.Float64()
+	ret := 0
+	for product > limit {
+		ret++
+		product *= rand.Float64()
 	}
 
 	return ret
 }
 
-func mockOutputLabelSets(
-	req *vmetricsv1.QueryMetricsRequest,
-	info mockMetricInfo,
-	aggregation vmetricsv1.QueryMetricsRequest_SeriesAggregation,
-) [][]*vmetricsv1.Attribute {
-	if aggregation == vmetricsv1.QueryMetricsRequest_NONE {
-		return mockSourceLabelSets(req, info)
-	}
-	if len(req.GroupBy) == 0 {
-		return [][]*vmetricsv1.Attribute{nil}
-	}
-
-	keys := append([]string(nil), req.GroupBy...)
-	return mockCartesianLabelSets(req, info, keys, 64)
-}
-
-func mockSourceLabelSets(
-	req *vmetricsv1.QueryMetricsRequest,
-	info mockMetricInfo,
-) [][]*vmetricsv1.Attribute {
-	types := mockValuesForKey(req, info, "octelium.component.type")
-	if len(types) == 0 {
-		return nil
-	}
-
-	ret := make([][]*vmetricsv1.Attribute, 0, len(types))
-	for idx, componentType := range types {
-		name := fmt.Sprintf("%s-%04x", componentType, idx+1)
-		if req.Component != nil && req.Component.Name != "" {
-			name = req.Component.Name
-		}
-
-		labels := []*vmetricsv1.Attribute{
-			mockStringAttribute("octelium.component.type", componentType),
-			mockStringAttribute("octelium.component.namespace", mockComponentNamespace(req)),
-			mockStringAttribute("octelium.component.name", name),
-		}
-		mockSortAttrs(labels)
-		ret = append(ret, labels)
-	}
-
-	return ret
-}
-
-func mockCartesianLabelSets(
-	req *vmetricsv1.QueryMetricsRequest,
-	info mockMetricInfo,
-	keys []string,
-	limit int,
-) [][]*vmetricsv1.Attribute {
-	ret := [][]*vmetricsv1.Attribute{{}}
-
-	for _, key := range keys {
-		values := mockValuesForKey(req, info, key)
-		if len(values) == 0 {
-			return nil
-		}
-
-		next := make([][]*vmetricsv1.Attribute, 0)
-		for _, current := range ret {
-			for _, value := range values {
-				labels := append([]*vmetricsv1.Attribute{}, current...)
-				labels = append(labels, mockAttribute(key, value))
-				next = append(next, labels)
-				if len(next) >= limit {
-					break
-				}
-			}
-			if len(next) >= limit {
-				break
-			}
-		}
-		ret = next
-	}
-
-	for _, labels := range ret {
-		mockSortAttrs(labels)
-	}
-
-	return ret
-}
-
-func mockValuesForKey(
-	req *vmetricsv1.QueryMetricsRequest,
-	info mockMetricInfo,
-	key string,
-) []string {
-	var values []string
-
-	switch key {
-	case "octelium.component.type":
-		if req.Component != nil && req.Component.Type != "" {
-			values = []string{req.Component.Type}
-		} else {
-			values = mockMetricComponentTypes(info)
-		}
-
-	case "octelium.component.namespace":
-		values = []string{mockComponentNamespace(req)}
-
-	case "octelium.component.name":
-		if req.Component != nil && req.Component.Name != "" {
-			values = []string{req.Component.Name}
-		} else {
-			values = []string{"vigil-7d9f", "vigil-4a2b", "octovigil-66c1"}
-		}
-
-	case "octelium.vigil.svc.name":
-		values = []string{"api", "web", "db-proxy"}
-	case "octelium.vigil.svc.namespace.name":
-		values = []string{"default", "production"}
-	case "octelium.vigil.svc.region.name":
-		values = []string{"default", "edge"}
-	case "octelium.vigil.svc.mode":
-		values = []string{"HTTP", "TCP", "SSH", "DNS", "POSTGRES"}
-	case "state":
-		values = []string{"ALLOWED", "DENIED"}
-	case "reason":
-		values = []string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_NOT_ACTIVE", "STEP_UP_REQUIRED"}
-	case "req.http.method":
-		values = []string{"GET", "POST", "PUT", "DELETE"}
-	case "req.http.status":
-		values = []string{"2xx", "4xx", "5xx"}
-	case "req.mcp.method":
-		values = []string{"initialize", "tools/list", "tools/call"}
-	case "req.mcp.protocol_version":
-		values = []string{"2025-03-26", "2025-06-18"}
-	case "req.llm.operation":
-		values = []string{"chat", "responses", "embeddings"}
-	case "req.llm.protocol":
-		values = []string{"openai", "anthropic"}
-	case "req.llm.stream", "req.authorized", "req.error", "error":
-		values = []string{"true", "false"}
-	case "qtype":
-		values = []string{"A", "AAAA", "CNAME"}
-	case "rcode_class":
-		values = []string{"NOERROR", "NXDOMAIN", "SERVFAIL"}
-	case "api":
-		values = []string{"core", "enterprise", "access"}
-	case "version":
-		values = []string{"v1"}
-	case "kind":
-		values = []string{"Service", "User", "Session"}
-	case "op":
-		values = []string{"get", "list", "create", "update", "delete"}
-	case "namespace":
-		values = []string{"default", "production"}
-	case "service":
-		values = []string{"api", "web", "db-proxy"}
-	default:
-		values = []string{"series-a", "series-b", "series-c"}
-	}
-
-	return mockApplyStringFilter(values, key, req.Filters)
-}
-
-func mockApplyStringFilter(
-	values []string,
-	key string,
-	filters []*vmetricsv1.AttributeFilter,
-) []string {
-	for _, filter := range filters {
-		if filter == nil || filter.Key != key {
-			continue
-		}
-
-		switch filter.Operator {
-		case vmetricsv1.AttributeFilter_EQ:
-			target, ok := mockAttributeStringValue(filter.Value)
-			if !ok {
-				return nil
-			}
-			values = mockKeepStrings(values, func(value string) bool {
-				return value == target
-			})
-
-		case vmetricsv1.AttributeFilter_NOT_EQ:
-			target, ok := mockAttributeStringValue(filter.Value)
-			if !ok {
-				return values
-			}
-			values = mockKeepStrings(values, func(value string) bool {
-				return value != target
-			})
-
-		case vmetricsv1.AttributeFilter_IN:
-			allowed := map[string]struct{}{}
-			for _, value := range filter.Values {
-				if stringValue, ok := mockAttributeStringValue(value); ok {
-					allowed[stringValue] = struct{}{}
-				}
-			}
-			values = mockKeepStrings(values, func(value string) bool {
-				_, ok := allowed[value]
-				return ok
-			})
-
-		case vmetricsv1.AttributeFilter_NOT_EXISTS:
-			return nil
-		}
-	}
-
-	return values
-}
-
-func mockKeepStrings(values []string, fn func(string) bool) []string {
-	ret := make([]string, 0, len(values))
-	for _, value := range values {
-		if fn(value) {
-			ret = append(ret, value)
-		}
-	}
-	return ret
-}
-
-func mockLabelsMatchFilters(
-	labels []*vmetricsv1.Attribute,
-	filters []*vmetricsv1.AttributeFilter,
-) bool {
-	byKey := map[string]*vmetricsv1.AttributeValue{}
-	for _, label := range labels {
-		byKey[label.Key] = label.Value
-	}
-
-	for _, filter := range filters {
-		if filter == nil {
-			return false
-		}
-
-		value, exists := byKey[filter.Key]
-		switch filter.Operator {
-		case vmetricsv1.AttributeFilter_EQ:
-			if !exists || mockAttributeValueKey(value) != mockAttributeValueKey(filter.Value) {
-				return false
-			}
-		case vmetricsv1.AttributeFilter_NOT_EQ:
-			if !exists || mockAttributeValueKey(value) == mockAttributeValueKey(filter.Value) {
-				return false
-			}
-		case vmetricsv1.AttributeFilter_EXISTS:
-			if !exists {
-				return false
-			}
-		case vmetricsv1.AttributeFilter_NOT_EXISTS:
-			if exists {
-				return false
-			}
-		case vmetricsv1.AttributeFilter_IN:
-			if !exists {
-				return false
-			}
-			found := false
-			for _, candidate := range filter.Values {
-				if mockAttributeValueKey(value) == mockAttributeValueKey(candidate) {
-					found = true
-					break
-				}
-			}
-			if !found {
-				return false
-			}
-		}
-	}
-
-	return true
-}
-
-func mockMetricComponentTypes(info mockMetricInfo) []string {
-	switch {
-	case strings.Contains(strings.ToLower(info.description), "authorization"):
-		return []string{"octovigil"}
-	case len(info.attributeKeys) == len(mockRequestKeys):
-		return []string{"vigil", "rscserver"}
-	default:
-		return []string{"vigil", "octovigil", "rscserver", "portal", "authserver", "gwagent"}
-	}
-}
-
-func mockComponentNamespace(req *vmetricsv1.QueryMetricsRequest) string {
-	if req.Component != nil && req.Component.Namespace != "" {
-		return req.Component.Namespace
-	}
-	return "octelium"
-}
-
-func mockMetricMatchesComponent(name string, component *vmetricsv1.ComponentSelector) bool {
-	if component == nil || component.Type == "" {
-		return true
-	}
-
-	info, ok := mockMetricMeta[name]
-	if !ok {
-		return false
-	}
-	for _, componentType := range mockMetricComponentTypes(info) {
-		if component.Type == componentType {
-			return true
-		}
-	}
-	return false
-}
-
-func mockDescriptor(name string, info mockMetricInfo) *vmetricsv1.MetricDescriptor {
-	ret := &vmetricsv1.MetricDescriptor{
-		Id:              mockDescriptorID(name, info),
-		Name:            name,
-		Kind:            info.kind,
-		NumberValueType: info.numberValueType,
-		Unit:            info.unit,
-		Description:     info.description,
-		Temporality:     info.temporality,
-		InstrumentationScope: &vmetricsv1.InstrumentationScope{
-			Name:    "octelium.mockapiserver",
-			Version: "1",
-		},
-	}
-
-	for _, key := range info.attributeKeys {
-		ret.Attributes = append(ret.Attributes, mockAttributeDescriptor(key))
-	}
-
-	if info.kind == vmetricsv1.MetricDescriptor_HISTOGRAM {
-		ret.Histogram = &vmetricsv1.MetricDescriptor_ExplicitHistogram{
-			ExplicitHistogram: &vmetricsv1.ExplicitHistogramDescriptor{
-				Bounds:         append([]float64(nil), mockHistBounds...),
-				MergeSupported: true,
-			},
-		}
-	}
-
-	return ret
-}
-
-func mockAttributeDescriptor(key string) *vmetricsv1.MetricAttributeDescriptor {
-	estimate := uint64(len(mockGroupValues(key)))
-	source := vmetricsv1.MetricAttributeDescriptor_DATA_POINT
-	if strings.HasPrefix(key, "octelium.component.") {
-		source = vmetricsv1.MetricAttributeDescriptor_RESOURCE
-	}
-
-	return &vmetricsv1.MetricAttributeDescriptor{
-		Key:                     key,
-		ValueKind:               mockAttributeValueKind(key),
-		Sources:                 []vmetricsv1.MetricAttributeDescriptor_Source{source},
-		Filterable:              true,
-		Groupable:               true,
-		EstimatedDistinctValues: &estimate,
-		EstimateAsOf:            pbutils.Now(),
-		EstimateLookback:        mockDurationPB(mockRawMetricRetention),
-	}
-}
-
-func mockDescriptorID(name string, info mockMetricInfo) string {
-	var input bytes.Buffer
-	mockWriteLengthPrefixedString(&input, name)
-	_ = binary.Write(&input, binary.BigEndian, uint32(info.kind))
-	_ = binary.Write(&input, binary.BigEndian, uint32(info.numberValueType))
-	mockWriteLengthPrefixedString(&input, info.unit)
-	_ = binary.Write(&input, binary.BigEndian, uint32(info.temporality))
-	mockWriteLengthPrefixedString(&input, "octelium.mockapiserver")
-	mockWriteLengthPrefixedString(&input, "1")
-	mockWriteLengthPrefixedString(&input, "")
-
-	bounds := []float64(nil)
-	if info.kind == vmetricsv1.MetricDescriptor_HISTOGRAM {
-		bounds = mockHistBounds
-	}
-	_ = binary.Write(&input, binary.BigEndian, uint32(len(bounds)))
-	for _, bound := range bounds {
-		_ = binary.Write(&input, binary.BigEndian, math.Float64bits(bound))
-	}
-
-	sum := sha256.Sum256(input.Bytes())
-	return "v1:sha256:" + hex.EncodeToString(sum[:])
-}
-
-func mockWriteLengthPrefixedString(buffer *bytes.Buffer, value string) {
-	_ = binary.Write(buffer, binary.BigEndian, uint64(len([]byte(value))))
-	_, _ = buffer.WriteString(value)
-}
-
-func mockOutputSeriesID(
-	descriptorID string,
-	labels []*vmetricsv1.Attribute,
-	quantile *float64,
-) string {
-	var builder strings.Builder
-	builder.WriteString(descriptorID)
-	builder.WriteByte(0)
-	for _, label := range labels {
-		builder.WriteString(label.Key)
-		builder.WriteByte('=')
-		builder.WriteString(mockAttributeValueKey(label.Value))
-		builder.WriteByte(0)
-	}
-	if quantile != nil {
-		builder.WriteString("quantile=")
-		builder.WriteString(strconv.FormatUint(math.Float64bits(*quantile), 16))
-	}
-	return mockContentID(builder.String())
-}
-
-func mockContentID(value string) string {
-	sum := sha256.Sum256([]byte(value))
-	return "v1:sha256:" + hex.EncodeToString(sum[:])
-}
-
-func mockStringAttribute(key, value string) *vmetricsv1.Attribute {
-	return &vmetricsv1.Attribute{
-		Key: key,
-		Value: &vmetricsv1.AttributeValue{
-			Value: &vmetricsv1.AttributeValue_StringValue{StringValue: value},
-		},
-	}
-}
-
-func mockBoolAttribute(key string, value bool) *vmetricsv1.Attribute {
-	return &vmetricsv1.Attribute{
-		Key: key,
-		Value: &vmetricsv1.AttributeValue{
-			Value: &vmetricsv1.AttributeValue_BoolValue{BoolValue: value},
-		},
-	}
-}
-
-func mockAttribute(key, value string) *vmetricsv1.Attribute {
-	if mockAttributeValueKind(key) == vmetricsv1.AttributeValue_BOOL {
-		boolValue, _ := strconv.ParseBool(value)
-		return mockBoolAttribute(key, boolValue)
-	}
-	return mockStringAttribute(key, value)
-}
-
-func mockAttributeValueKind(key string) vmetricsv1.AttributeValue_Kind {
-	switch key {
-	case "req.llm.stream", "req.authorized", "req.error", "error":
-		return vmetricsv1.AttributeValue_BOOL
-	default:
-		return vmetricsv1.AttributeValue_STRING
-	}
-}
-
-func mockAttributeStringValue(value *vmetricsv1.AttributeValue) (string, bool) {
-	if value == nil {
-		return "", false
-	}
-	switch typed := value.Value.(type) {
-	case *vmetricsv1.AttributeValue_StringValue:
-		return typed.StringValue, true
-	case *vmetricsv1.AttributeValue_BoolValue:
-		return strconv.FormatBool(typed.BoolValue), true
-	default:
-		return "", false
-	}
-}
-
-func mockAttributeValueKey(value *vmetricsv1.AttributeValue) string {
-	if value == nil {
-		return ""
-	}
-
-	switch typed := value.Value.(type) {
-	case *vmetricsv1.AttributeValue_StringValue:
-		return "STRING:" + typed.StringValue
-	case *vmetricsv1.AttributeValue_BoolValue:
-		return "BOOL:" + strconv.FormatBool(typed.BoolValue)
-	case *vmetricsv1.AttributeValue_IntValue:
-		return "INT64:" + strconv.FormatInt(typed.IntValue, 10)
-	case *vmetricsv1.AttributeValue_DoubleValue:
-		return "DOUBLE:" + strconv.FormatUint(math.Float64bits(typed.DoubleValue), 16)
-	default:
-		return ""
-	}
-}
-
-func mockResultDescriptor(
-	info mockMetricInfo,
-	operation *vmetricsv1.QueryOperation,
-) *vmetricsv1.QueryResultDescriptor {
-	ret := &vmetricsv1.QueryResultDescriptor{
-		PointKind:       vmetricsv1.QueryResultDescriptor_NUMBER,
-		NumberValueType: vmetricsv1.MetricDescriptor_DOUBLE,
-		Unit:            info.unit,
-	}
-
-	if counter := operation.GetCounter(); counter != nil {
-		if counter.Function == vmetricsv1.CounterOperation_RAW {
-			ret.NumberValueType = info.numberValueType
-		}
-		if counter.Function == vmetricsv1.CounterOperation_RATE {
-			switch info.unit {
-			case "seconds":
-				ret.Unit = "cores"
-			case "":
-				ret.Unit = "1/s"
-			default:
-				ret.Unit = info.unit + "/s"
-			}
-		}
-		return ret
-	}
-
-	if histogram := operation.GetHistogram(); histogram != nil {
-		if histogram.Function == vmetricsv1.HistogramOperation_BUCKETS {
-			ret.PointKind = vmetricsv1.QueryResultDescriptor_HISTOGRAM
-			ret.NumberValueType = vmetricsv1.MetricDescriptor_NUMBER_VALUE_TYPE_UNSET
-		}
-		if histogram.Function == vmetricsv1.HistogramOperation_COUNT {
-			ret.Unit = "observations"
-		}
-	}
-
-	return ret
-}
-
-func mockAlignTimeDown(value time.Time, step time.Duration) time.Time {
-	if step <= 0 {
-		return value
-	}
-
-	nanos := value.UnixNano()
-	remainder := nanos % int64(step)
-	if remainder < 0 {
-		remainder += int64(step)
-	}
-
-	return time.Unix(0, nanos-remainder).UTC()
-}
-
-func mockPointCount(from, to time.Time, step time.Duration, raw bool) int {
-	if raw {
-		step = time.Minute
-	}
-	if step <= 0 {
-		step = time.Minute
-	}
-
-	count := int(to.Sub(from) / step)
-	if count < 1 {
-		return 1
-	}
-	return count
-}
-
-func mockEnforcePointLimits(
-	response *vmetricsv1.QueryMetricsResponse,
-	perSeriesLimit int,
-	totalLimit int,
-	behavior vmetricsv1.QueryMetricsRequest_LimitBehavior,
-) error {
-	pointsWouldTruncate := false
-	for _, series := range response.Series {
-		if mockSeriesPointCount(series) > perSeriesLimit {
-			pointsWouldTruncate = true
-			break
-		}
-	}
-
-	if pointsWouldTruncate && behavior != vmetricsv1.QueryMetricsRequest_TRUNCATE {
-		return status.Error(codes.ResourceExhausted, "metric response exceeds the per-series point limit")
-	}
-
-	if pointsWouldTruncate {
-		for _, series := range response.Series {
-			mockTrimSeriesToNewest(series, perSeriesLimit)
-		}
-		response.Truncation.PointsTruncated = true
-		response.Truncation.Reasons = append(response.Truncation.Reasons,
-			vmetricsv1.TruncationInfo_POINTS_PER_SERIES_LIMIT)
-	}
-
-	total := mockCountResponsePoints(response.Series)
-	if total <= totalLimit {
-		return nil
-	}
-	if behavior != vmetricsv1.QueryMetricsRequest_TRUNCATE {
-		return status.Error(codes.ResourceExhausted, "metric response exceeds the total point limit")
-	}
-
-	remaining := totalLimit
-	for _, series := range response.Series {
-		count := mockSeriesPointCount(series)
-		if remaining <= 0 {
-			mockTrimSeriesToNewest(series, 0)
-			continue
-		}
-		if count > remaining {
-			mockTrimSeriesToNewest(series, remaining)
-			remaining = 0
-			continue
-		}
-		remaining -= count
-	}
-
-	response.Truncation.PointsTruncated = true
-	response.Truncation.Reasons = append(response.Truncation.Reasons,
-		vmetricsv1.TruncationInfo_TOTAL_POINTS_LIMIT)
-
-	return nil
-}
-
-func mockSeriesPointCount(series *vmetricsv1.TimeSeries) int {
-	switch {
-	case series.GetNumber() != nil:
-		return len(series.GetNumber().Points)
-	case series.GetHistogram() != nil:
-		return len(series.GetHistogram().Points)
-	case series.GetExponentialHistogram() != nil:
-		return len(series.GetExponentialHistogram().Points)
-	default:
-		return 0
-	}
-}
-
-func mockCountResponsePoints(series []*vmetricsv1.TimeSeries) int {
-	total := 0
-	for _, item := range series {
-		total += mockSeriesPointCount(item)
-	}
-	return total
-}
-
-func mockTrimSeriesToNewest(series *vmetricsv1.TimeSeries, limit int) {
-	if limit < 0 {
-		limit = 0
-	}
-
-	switch {
-	case series.GetNumber() != nil:
-		points := series.GetNumber().Points
-		if len(points) > limit {
-			series.GetNumber().Points = points[len(points)-limit:]
-			if limit == 0 {
-				series.GetNumber().Points = nil
-			}
-		}
-
-	case series.GetHistogram() != nil:
-		points := series.GetHistogram().Points
-		if len(points) > limit {
-			series.GetHistogram().Points = points[len(points)-limit:]
-			if limit == 0 {
-				series.GetHistogram().Points = nil
-			}
-		}
-
-	case series.GetExponentialHistogram() != nil:
-		points := series.GetExponentialHistogram().Points
-		if len(points) > limit {
-			series.GetExponentialHistogram().Points = points[len(points)-limit:]
-			if limit == 0 {
-				series.GetExponentialHistogram().Points = nil
-			}
-		}
-	}
-}
-
-func mockUniqueTruncationReasons(
-	reasons []vmetricsv1.TruncationInfo_Reason,
-) []vmetricsv1.TruncationInfo_Reason {
-	seen := map[vmetricsv1.TruncationInfo_Reason]struct{}{}
-	ret := make([]vmetricsv1.TruncationInfo_Reason, 0, len(reasons))
-	for _, reason := range reasons {
-		if _, ok := seen[reason]; ok {
-			continue
-		}
-		seen[reason] = struct{}{}
-		ret = append(ret, reason)
-	}
-	return ret
-}
-
-func mockCatalogItem(
-	id string,
-	displayName string,
-	description string,
-	metricName string,
-	operation *vmetricsv1.QueryOperation,
-	groupBy []string,
-	unit string,
-	aggregation vmetricsv1.QueryMetricsRequest_SeriesAggregation,
-) *vmetricsv1.MetricCatalogItem {
-	info := mockMetricMeta[metricName]
-	return &vmetricsv1.MetricCatalogItem{
-		Id:          id,
-		DisplayName: displayName,
-		Description: description,
-		Metric: &vmetricsv1.MetricSelector{
-			Selector: &vmetricsv1.MetricSelector_Name{Name: metricName},
-			Kind:     info.kind,
-		},
-		DefaultOperation:         operation,
-		DefaultGroupBy:           append([]string(nil), groupBy...),
-		Unit:                     unit,
-		DefaultSeriesAggregation: aggregation,
-		DefaultStep:              mockDurationPB(time.Minute),
-	}
-}
-
-func mockComponentMatches(component *vmetricsv1.ComponentSelector, types ...string) bool {
-	if component == nil || component.Type == "" {
-		return true
-	}
-	for _, componentType := range types {
-		if component.Type == componentType {
-			return true
-		}
-	}
-	return false
-}
-
-func mockGaugeOp(fn vmetricsv1.GaugeOperation_Function) *vmetricsv1.QueryOperation {
-	return &vmetricsv1.QueryOperation{
-		Type: &vmetricsv1.QueryOperation_Gauge{
-			Gauge: &vmetricsv1.GaugeOperation{Function: fn},
-		},
-	}
-}
-
-func mockCounterOp(fn vmetricsv1.CounterOperation_Function) *vmetricsv1.QueryOperation {
-	return &vmetricsv1.QueryOperation{
-		Type: &vmetricsv1.QueryOperation_Counter{
-			Counter: &vmetricsv1.CounterOperation{Function: fn},
-		},
-	}
-}
-
-func mockHistogramOp(
-	fn vmetricsv1.HistogramOperation_Function,
-	quantiles ...float64,
-) *vmetricsv1.QueryOperation {
-	return &vmetricsv1.QueryOperation{
-		Type: &vmetricsv1.QueryOperation_Histogram{
-			Histogram: &vmetricsv1.HistogramOperation{
-				Function:  fn,
-				Quantiles: append([]float64(nil), quantiles...),
-			},
-		},
-	}
-}
-
-func mockNumberSeriesAggregations() []vmetricsv1.QueryMetricsRequest_SeriesAggregation {
-	return []vmetricsv1.QueryMetricsRequest_SeriesAggregation{
-		vmetricsv1.QueryMetricsRequest_NONE,
-		vmetricsv1.QueryMetricsRequest_SUM,
-		vmetricsv1.QueryMetricsRequest_AVG,
-		vmetricsv1.QueryMetricsRequest_MIN,
-		vmetricsv1.QueryMetricsRequest_MAX,
-		vmetricsv1.QueryMetricsRequest_LAST,
-	}
-}
-
-func mockGaugeFunctions() []vmetricsv1.GaugeOperation_Function {
-	return []vmetricsv1.GaugeOperation_Function{
-		vmetricsv1.GaugeOperation_LAST,
-		vmetricsv1.GaugeOperation_AVG,
-		vmetricsv1.GaugeOperation_MIN,
-		vmetricsv1.GaugeOperation_MAX,
-		vmetricsv1.GaugeOperation_SUM,
-	}
-}
-
-func mockHistogramFunctions() []vmetricsv1.HistogramOperation_Function {
-	return []vmetricsv1.HistogramOperation_Function{
-		vmetricsv1.HistogramOperation_BUCKETS,
-		vmetricsv1.HistogramOperation_QUANTILE,
-		vmetricsv1.HistogramOperation_AVG,
-		vmetricsv1.HistogramOperation_COUNT,
-		vmetricsv1.HistogramOperation_SUM,
-		vmetricsv1.HistogramOperation_MIN,
-		vmetricsv1.HistogramOperation_MAX,
-	}
-}
-
-func mockNumberPoint(timestamp time.Time, value float64, asInt bool) *vmetricsv1.NumberPoint {
-	if asInt {
-		return &vmetricsv1.NumberPoint{
-			Timestamp: pbutils.Timestamp(timestamp),
-			Value: &vmetricsv1.NumberPoint_AsInt{
-				AsInt: int64(value),
-			},
-		}
-	}
-	return &vmetricsv1.NumberPoint{
-		Timestamp: pbutils.Timestamp(timestamp),
-		Value: &vmetricsv1.NumberPoint_AsDouble{
-			AsDouble: value,
-		},
-	}
-}
-
-func mockTimeRange(timeRange *vmetricsv1.TimeRange) (time.Time, time.Time) {
-	now := time.Now().UTC()
-	if timeRange == nil || timeRange.From == nil || timeRange.To == nil {
-		return now.Add(-6 * time.Hour), now
-	}
-	return timeRange.From.AsTime().UTC(), timeRange.To.AsTime().UTC()
-}
-
-func mockDurationToTime(duration *metav1.Duration) time.Duration {
-	if duration == nil {
-		return 0
-	}
-
-	switch {
-	case duration.GetMilliseconds() > 0:
-		return time.Duration(duration.GetMilliseconds()) * time.Millisecond
-	case duration.GetSeconds() > 0:
-		return time.Duration(duration.GetSeconds()) * time.Second
-	case duration.GetMinutes() > 0:
-		return time.Duration(duration.GetMinutes()) * time.Minute
-	case duration.GetHours() > 0:
-		return time.Duration(duration.GetHours()) * time.Hour
-	case duration.GetDays() > 0:
-		return time.Duration(duration.GetDays()) * 24 * time.Hour
-	case duration.GetWeeks() > 0:
-		return time.Duration(duration.GetWeeks()) * 7 * 24 * time.Hour
-	default:
-		return 0
-	}
-}
-
-func mockDurationPB(duration time.Duration) *metav1.Duration {
-	if duration <= 0 {
-		return nil
-	}
-	if duration%time.Hour == 0 {
-		return &metav1.Duration{
-			Type: &metav1.Duration_Hours{Hours: uint32(duration / time.Hour)},
-		}
-	}
-	if duration%time.Minute == 0 {
-		return &metav1.Duration{
-			Type: &metav1.Duration_Minutes{Minutes: uint32(duration / time.Minute)},
-		}
-	}
-	if duration%time.Second == 0 {
-		return &metav1.Duration{
-			Type: &metav1.Duration_Seconds{Seconds: uint32(duration / time.Second)},
-		}
-	}
-	return &metav1.Duration{
-		Type: &metav1.Duration_Milliseconds{Milliseconds: uint32(duration / time.Millisecond)},
-	}
-}
-
-func mockSortAttrs(attributes []*vmetricsv1.Attribute) {
-	sort.Slice(attributes, func(i, j int) bool {
-		if attributes[i].Key != attributes[j].Key {
-			return attributes[i].Key < attributes[j].Key
-		}
-		return mockAttributeValueKey(attributes[i].Value) <
-			mockAttributeValueKey(attributes[j].Value)
-	})
-}
-
-func mockGroupValues(key string) []string {
-	switch key {
-	case "octelium.component.type":
-		return []string{"vigil", "octovigil", "rscserver", "portal", "authserver", "gwagent"}
-	case "octelium.component.namespace":
-		return []string{"octelium"}
-	case "octelium.component.name":
-		return []string{"vigil-7d9f", "vigil-4a2b", "octovigil-66c1"}
-	case "octelium.vigil.svc.name":
-		return []string{"api", "web", "db-proxy"}
-	case "octelium.vigil.svc.namespace.name":
-		return []string{"default", "production"}
-	case "octelium.vigil.svc.region.name":
-		return []string{"default", "edge"}
-	case "octelium.vigil.svc.mode":
-		return []string{"HTTP", "TCP", "SSH", "DNS", "POSTGRES"}
-	case "state":
-		return []string{"ALLOWED", "DENIED"}
-	case "reason":
-		return []string{"POLICY_MATCH", "NO_POLICY_MATCH", "SESSION_NOT_ACTIVE", "STEP_UP_REQUIRED"}
-	case "req.http.method":
-		return []string{"GET", "POST", "PUT", "DELETE"}
-	case "req.http.status":
-		return []string{"2xx", "4xx", "5xx"}
-	case "req.llm.stream", "req.authorized", "req.error", "error":
-		return []string{"true", "false"}
-	case "qtype":
-		return []string{"A", "AAAA", "CNAME"}
-	case "rcode_class":
-		return []string{"NOERROR", "NXDOMAIN", "SERVFAIL"}
-	case "api":
-		return []string{"core", "enterprise", "access"}
-	case "version":
-		return []string{"v1"}
-	case "kind":
-		return []string{"Service", "User", "Session"}
-	case "op":
-		return []string{"get", "list", "create", "update", "delete"}
-	case "namespace":
-		return []string{"default", "production"}
-	case "service":
-		return []string{"api", "web", "db-proxy"}
-	default:
-		return []string{"series-a", "series-b", "series-c"}
-	}
-}
-
-func mockHistogram(
-	info mockMetricInfo,
-	phase float64,
-	timestamp time.Time,
-	stepSeconds float64,
-) ([]float64, []uint64, float64) {
-	total := int64(mockLevel(info.base, info.amp, phase, timestamp) * stepSeconds)
-	if total < 1 {
-		total = 1
-	}
-
-	distributionFraction := mockLatFraction(timestamp, phase)
-	counts := make([]uint64, len(mockHistBounds)+1)
-	var assigned int64
-
-	for idx := range counts {
-		weight := mockHistWFast[idx]*(1-distributionFraction) +
-			mockHistWSlow[idx]*distributionFraction
-		count := int64(float64(total) * weight)
-		counts[idx] = uint64(count)
-		assigned += count
-	}
-	if assigned < total {
-		counts[3] += uint64(total - assigned)
-	}
-
-	var sum float64
-	for idx, count := range counts {
-		var midpoint float64
-		switch {
-		case idx == 0:
-			midpoint = mockHistBounds[0] / 2
-		case idx < len(mockHistBounds):
-			midpoint = (mockHistBounds[idx-1] + mockHistBounds[idx]) / 2
-		default:
-			midpoint = mockHistBounds[len(mockHistBounds)-1] * 1.4
-		}
-		sum += midpoint * float64(count)
-	}
-
-	return mockHistBounds, counts, sum
-}
-
-func mockQuantile(bounds []float64, counts []uint64, quantile float64) float64 {
-	total := mockSumCounts(counts)
-	if total == 0 {
-		return 0
-	}
-
-	target := quantile * float64(total)
-	var cumulative uint64
-	var previousUpperBound float64
-
-	for idx, count := range counts {
-		cumulative += count
-		if float64(cumulative) >= target {
-			if idx >= len(bounds) {
-				return previousUpperBound
-			}
-			if count == 0 {
-				return bounds[idx]
-			}
-			position := (target - float64(cumulative-count)) / float64(count)
-			return previousUpperBound + position*(bounds[idx]-previousUpperBound)
-		}
-		if idx < len(bounds) {
-			previousUpperBound = bounds[idx]
-		}
-	}
-
-	return previousUpperBound
-}
-
-func mockCumulativeBuckets(
-	bounds []float64,
-	counts []uint64,
-) []*vmetricsv1.HistogramBucket {
-	ret := make([]*vmetricsv1.HistogramBucket, 0, len(counts))
-	var cumulative uint64
-
-	for idx, count := range counts {
-		cumulative += count
-		if idx < len(bounds) {
-			ret = append(ret, &vmetricsv1.HistogramBucket{
-				Le:    bounds[idx],
-				Count: cumulative,
-			})
-		} else {
-			ret = append(ret, &vmetricsv1.HistogramBucket{
-				Count: cumulative,
-				IsInf: true,
-			})
-		}
-	}
-
-	return ret
-}
-
-func mockSumCounts(counts []uint64) uint64 {
-	var total uint64
+func mockSum(counts []uint64) uint64 {
+	var ret uint64
 	for _, count := range counts {
-		total += count
+		ret += count
 	}
-	return total
-}
 
-func mockLevel(base, amplitude, phase float64, timestamp time.Time) float64 {
-	hourFraction := float64(timestamp.Hour()) +
-		float64(timestamp.Minute())/60.0 +
-		float64(timestamp.Second())/3600.0
-
-	diurnal := 1 +
-		amplitude*0.6*math.Sin((hourFraction/24)*2*math.Pi+phase) +
-		amplitude*0.22*math.Sin((hourFraction/6)*2*math.Pi+phase*1.7) +
-		amplitude*0.08*math.Sin((hourFraction/1.5)*2*math.Pi+phase*0.5)
-
-	jitter := 1 + 0.03*math.Sin(float64(timestamp.Unix())/89.0+phase*3)
-	value := base * diurnal * jitter
-	if value < 0 {
-		return 0
-	}
-	return value
-}
-
-func mockLatFraction(timestamp time.Time, phase float64) float64 {
-	hourFraction := float64(timestamp.Hour()) + float64(timestamp.Minute())/60.0
-	return 0.5 + 0.5*math.Sin((hourFraction/24)*2*math.Pi+phase)
-}
-
-func mockPhase(seed string) float64 {
-	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(seed))
-	return float64(hash.Sum32()%1000) / 1000.0 * 2 * math.Pi
+	return ret
 }

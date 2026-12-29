@@ -408,7 +408,9 @@ func NewServerMetric(ctx context.Context, octeliumC octeliumc.ClientInterface) (
 
 	var host string
 
-	if ldflags.IsTest() {
+	if ovutils.IsMockMode() {
+		host = "localhost:40004"
+	} else if ldflags.IsTest() {
 		host = fmt.Sprintf("localhost:%s", os.Getenv("OCTELIUM_TEST_RSCSTORE_PORT"))
 	} else {
 		host = "octeliumee-metricstore.octelium.svc:8080"
