@@ -1,6 +1,10 @@
 import { Duration, ObjectReference } from "@/apis/metav1/metav1";
 import * as RiskP from "@/apis/riskv1/riskv1";
-import { durationSeconds, formatSeconds } from "@/components/ResourceLayout/overview";
+import {
+  durationSeconds,
+  formatDuration,
+  formatSeconds,
+} from "@/components/ResourceLayout/overview";
 import { stepUpIssues, stepUpMethod } from "@/components/StepUp/utils";
 import {
   Effect,
@@ -175,7 +179,9 @@ export const describeEffect = (effect?: Effect, target?: RiskP.EntityRisk_Kind) 
       const seconds = type.requireStepUp.duration
         ? durationSeconds(type.requireStepUp.duration)
         : DEFAULT_STEP_UP_DURATION;
-      return `Require a step-up via ${stepUpMethod(type.requireStepUp.stepUp)} to access ${scopeText(type.requireStepUp)} for ${formatSeconds(seconds)}`;
+      const maxAge = type.requireStepUp.stepUp?.maxAge;
+      const within = maxAge ? ` within the last ${formatDuration(maxAge)}` : "";
+      return `Require a step-up via ${stepUpMethod(type.requireStepUp.stepUp)}${within} to access ${scopeText(type.requireStepUp)} for ${formatSeconds(seconds)}`;
     }
     case "revokeSessions":
       return `Revoke ${sessions}`;

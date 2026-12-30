@@ -62,6 +62,23 @@ const STEP_UP_SPEC = {
   ],
 };
 
+const WORKLOAD_SPEC = {
+  rules: [
+    {
+      name: "deny-workloads",
+      condition: {
+        all: {
+          of: [
+            { match: 'ctx.user.spec.type == "WORKLOAD"' },
+            { match: 'ctx.request.http.method in ["POST", "DELETE"]' },
+          ],
+        },
+      },
+      effect: "DENY",
+    },
+  ],
+};
+
 describe("Core Policy editor", () => {
   let server;
   let browser;
@@ -419,6 +436,34 @@ describe("Core Policy editor", () => {
     await rule.getByRole("radio", { name: /^Deny/ }).click();
     const { requirement: _, ...expected } = STEP_UP_SPEC.rules[1];
     assert.deepEqual((await save()).spec.rules[1], { ...expected, effect: "DENY" });
+  });
+
+  it("keeps the User type of a rule that is switched to a step-up", async () => {
+    await load({ policy: "workloads" });
+    const rule = card(0);
+    await rule.getByRole("radio", { name: /^Require/ }).click();
+    await rule.getByText("Workload Users are always denied").waitFor();
+    assert.deepEqual((await save()).spec.rules[0], {
+      ...WORKLOAD_SPEC.rules[0],
+      effect: "REQUIRE",
+      requirement: { stepUp: { maxAge: { minutes: 15 } } },
+    });
+  });
+
+  it("rejects a drafted Policy that has unknown fields", async () => {
+    await load();
+    const parse = (rule) =>
+      page.evaluate(async (code) => {
+        const { parseSpec } = await import("/src/pages/core/Policy/edit/ai.ts");
+        return parseSpec(code).error;
+      }, JSON.stringify({ rules: [{ condition: { matchAny: true }, ...rule }] }));
+    const stepUp = { authenticatorTypes: ["FIDO"], maxAge: { minutes: 5 } };
+    assert.equal(await parse({ effect: "REQUIRE", requirement: { stepUp } }), undefined);
+    assert.match(
+      await parse({ effect: "REQUIRE", requirement: { stepUp: { ...stepUp, maximumAge: { minutes: 5 } } } }),
+      /^The spec is invalid: .*maximumAge/,
+    );
+    assert.match(await parse({ effect: "ALLOW", priorty: -1 }), /^The spec is invalid: .*priorty/);
   });
 
   it("adds a step-up from a template", async () => {

@@ -399,6 +399,65 @@ func TestSessionEventLoggingAndReplayGuards(t *testing.T) {
 	assert.Len(t, logs.getLogs(), 2)
 }
 
+func TestSessionAuthenticationLogOfLastAuthentication(t *testing.T) {
+	logs := &fakeLogClient{}
+	ctl := &Controller{client: logs}
+	now := time.Now()
+
+	newAuth := func(typ corev1.Session_Status_Authentication_Info_Type, setAt time.Time) *corev1.Session_Status_Authentication {
+		return &corev1.Session_Status_Authentication{
+			SetAt:   pbutils.Timestamp(setAt),
+			TokenID: vutils.UUIDv4(),
+			Info:    &corev1.Session_Status_Authentication_Info{Type: typ},
+		}
+	}
+	update := func(sess *corev1.Session, fn func(status *corev1.Session_Status)) *corev1.Session {
+		ret := pbutils.Clone(sess).(*corev1.Session)
+		fn(ret.Status)
+		require.NoError(t, ctl.OnUpdate(t.Context(), ret, sess))
+		return ret
+	}
+	getLast := func(count int) *enterprisev1.AuthenticationLog_Entry {
+		items := logs.getLogs()
+		require.Len(t, items, count)
+		return items[count-1].Entry
+	}
+
+	sess := &corev1.Session{
+		Metadata: &metav1.Metadata{Uid: vutils.UUIDv4(), Name: "session", CreatedAt: pbutils.Now()},
+		Status: &corev1.Session_Status{
+			TotalAuthentications: 1,
+			Authentication:       newAuth(corev1.Session_Status_Authentication_Info_IDENTITY_PROVIDER, now.Add(-time.Hour)),
+		},
+	}
+
+	stepUp := newAuth(corev1.Session_Status_Authentication_Info_AUTHENTICATOR, now.Add(-time.Minute))
+	stepUp.TokenID = ""
+	sess = update(sess, func(status *corev1.Session_Status) {
+		status.LastAuthentications = []*corev1.Session_Status_Authentication{stepUp}
+		status.Authentication.TokenID = vutils.UUIDv4()
+		status.TotalAuthentications = 2
+	})
+	entry := getLast(1)
+	assert.True(t, pbutils.IsEqual(stepUp, entry.Authentication))
+	assert.EqualValues(t, 1, entry.AuthenticationIndex)
+
+	sess = update(sess, func(status *corev1.Session_Status) {
+		status.IsLocked = true
+	})
+	getLast(1)
+
+	refresh := newAuth(corev1.Session_Status_Authentication_Info_REFRESH_TOKEN, now)
+	sess = update(sess, func(status *corev1.Session_Status) {
+		status.LastAuthentications = append(status.LastAuthentications, status.Authentication)
+		status.Authentication = refresh
+		status.TotalAuthentications = 3
+	})
+	entry = getLast(2)
+	assert.True(t, pbutils.IsEqual(refresh, entry.Authentication))
+	assert.EqualValues(t, 2, entry.AuthenticationIndex)
+}
+
 type ackFailureClient struct {
 	rpubsubv1.MainServiceClient
 	err error

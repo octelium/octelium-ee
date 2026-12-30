@@ -177,12 +177,38 @@ const withStepUp = CoreP.Policy.create({
   },
 });
 
-const policy =
-  params.get("policy") === "new"
-    ? fresh
-    : params.get("policy") === "step-up"
-      ? withStepUp
-      : existing;
+const forWorkloads = CoreP.Policy.create({
+  apiVersion: "core/v1",
+  kind: "Policy",
+  metadata: { name: "workload-writes", uid: "workloads-uid" },
+  spec: {
+    rules: [
+      {
+        name: "deny-workloads",
+        effect: CoreP.Policy_Spec_Rule_Effect.DENY,
+        condition: {
+          type: {
+            oneofKind: "all",
+            all: {
+              of: [
+                match('ctx.user.spec.type == "WORKLOAD"'),
+                match('ctx.request.http.method in ["POST", "DELETE"]'),
+              ],
+            },
+          },
+        },
+      },
+    ],
+  },
+});
+
+const policies: Record<string, CoreP.Policy> = {
+  new: fresh,
+  "step-up": withStepUp,
+  workloads: forWorkloads,
+};
+
+const policy = policies[params.get("policy") ?? ""] ?? existing;
 
 const lists: Record<string, () => unknown> = {
   listUser: () => CoreP.UserList.create({ items: users }),

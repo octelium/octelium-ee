@@ -411,8 +411,9 @@ func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*
 
 		targetRef, isTargetFound := getTarget(policy, in)
 		var curRefs []*metav1.ObjectReference
+		var effects []*riskv1.ResponseAction_Spec_Effect
 		if isTargetFound {
-			curRefs, err = s.getCurrentActionRefs(ctx, policy, targetRef, in.usr, rc.now)
+			curRefs, effects, err = s.getCurrentActionRefs(ctx, policy, targetRef, in.usr, rc.now)
 			if err != nil {
 				return nil, err
 			}
@@ -425,14 +426,14 @@ func (s *Server) decide(ctx context.Context, rc *responseCtx, det *detection) (*
 			response.SkipReason = riskv1.Detection_Status_Response_NO_TARGET
 		case isProtected(rc.cfg, in.usr):
 			response.SkipReason = riskv1.Detection_Status_Response_PROTECTED
-		case len(curRefs) > 0:
+		case len(effects) == 0:
 			response.SkipReason = riskv1.Detection_Status_Response_ALREADY_RESPONDED
 			response.ResponseActionRefs = curRefs
-		case rc.counts[policy.Metadata.Uid]+len(policy.Spec.Effects) > riskutils.GetMaxActionsPerHour(policy.Spec):
+		case rc.counts[policy.Metadata.Uid]+len(effects) > riskutils.GetMaxActionsPerHour(policy.Spec):
 			response.SkipReason = riskv1.Detection_Status_Response_RATE_LIMITED
 		default:
 			state := getActionState(policy, rc.rules[det.item.Status.DetectionRuleRef.GetUid()])
-			for _, effect := range policy.Spec.Effects {
+			for _, effect := range effects {
 				action := newAction(policy, det, effect, state, targetRef, in.usr, rc.now)
 				response.ResponseActionRefs = append(response.ResponseActionRefs, &metav1.ObjectReference{
 					ApiVersion: uriskv1.APIVersion,
@@ -514,7 +515,8 @@ func isActionCurrent(action *riskv1.ResponseAction, now time.Time) bool {
 }
 
 func (s *Server) getCurrentActionRefs(ctx context.Context, policy *riskv1.ResponsePolicy,
-	targetRef *metav1.ObjectReference, usr *corev1.User, now time.Time) ([]*metav1.ObjectReference, error) {
+	targetRef *metav1.ObjectReference, usr *corev1.User,
+	now time.Time) ([]*metav1.ObjectReference, []*riskv1.ResponseAction_Spec_Effect, error) {
 	itemList, err := s.octeliumC.RiskC().ListResponseAction(ctx, &rmetav1.ListOptions{
 		Paginate:     true,
 		ItemsPerPage: maxRecentActions,
@@ -530,22 +532,26 @@ func (s *Server) getCurrentActionRefs(ctx context.Context, policy *riskv1.Respon
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	var ret []*metav1.ObjectReference
+	var effects []*riskv1.ResponseAction_Spec_Effect
 	for _, effect := range policy.Spec.Effects {
 		idx := slices.IndexFunc(itemList.Items, func(action *riskv1.ResponseAction) bool {
 			return isActionCurrent(action, now) && isSameRef(action.Spec.EntityRef, targetRef) &&
 				pbutils.IsEqual(action.Spec.Effect, effect) && !isActionOutdated(action, policy)
 		})
-		if idx >= 0 {
-			md := itemList.Items[idx].Metadata
-			ret = append(ret, getRiskRef(uriskv1.KindResponseAction, md.Uid, md.Name))
+		if idx < 0 {
+			effects = append(effects, effect)
+			continue
 		}
+
+		md := itemList.Items[idx].Metadata
+		ret = append(ret, getRiskRef(uriskv1.KindResponseAction, md.Uid, md.Name))
 	}
 
-	return ret, nil
+	return ret, effects, nil
 }
 
 func isActionOutdated(action *riskv1.ResponseAction, policy *riskv1.ResponsePolicy) bool {

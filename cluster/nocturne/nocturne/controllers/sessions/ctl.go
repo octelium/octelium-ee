@@ -62,7 +62,7 @@ func (c *Controller) OnAdd(ctx context.Context, sess *corev1.Session) error {
 }
 
 func (c *Controller) OnUpdate(ctx context.Context, new, old *corev1.Session) error {
-	if pbutils.IsEqual(new.Status.Authentication, old.Status.Authentication) {
+	if pbutils.IsEqual(getLatestAuthentication(new), getLatestAuthentication(old)) {
 		return nil
 	}
 
@@ -74,8 +74,20 @@ func (c *Controller) OnDelete(ctx context.Context, sess *corev1.Session) error {
 	return nil
 }
 
+func getLatestAuthentication(sess *corev1.Session) *corev1.Session_Status_Authentication {
+	ret := sess.Status.Authentication
+
+	for _, auth := range sess.Status.LastAuthentications {
+		if auth.GetSetAt().AsTime().After(ret.GetSetAt().AsTime()) {
+			ret = auth
+		}
+	}
+
+	return ret
+}
+
 func (c *Controller) doAuthenticationLog(ctx context.Context, sess *corev1.Session) error {
-	auth := sess.Status.Authentication
+	auth := getLatestAuthentication(sess)
 	lg := &enterprisev1.AuthenticationLog{
 		ApiVersion: uenterprisev1.APIVersion,
 		Kind:       uenterprisev1.KindAuthenticationLog,

@@ -267,18 +267,26 @@ func TestRespondShared(t *testing.T) {
 	setStates(uids[1:], riskv1.ResponseAction_Status_COMPLETED)
 	fourth := ts.insertActive(t, rule, usr, nil, now.Add(2*time.Minute))
 	ts.respond(t, now.Add(2*time.Minute))
-	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{skipResponded}, ts.getSkips(t, fourth))
-	assert.Equal(t, uids[:1], getUIDs(fourth, 0))
+	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{skipUnset}, ts.getSkips(t, fourth))
+	fourthUIDs := getUIDs(fourth, 0)
+	require.Len(t, fourthUIDs, 1)
+	assert.NotContains(t, uids, fourthUIDs[0])
+	action, err := ts.srv.octeliumC.RiskC().GetResponseAction(ts.ctx, &rmetav1.GetOptions{Uid: fourthUIDs[0]})
+	require.Nil(t, err)
+	assert.NotNil(t, action.Spec.Effect.GetRevokeSessions())
+	counts, err = ts.srv.getPolicyCounts(ts.ctx, now.Add(-time.Hour))
+	require.Nil(t, err)
+	assert.Equal(t, 5, counts[policy.Metadata.Uid])
 
-	setStates(uids, riskv1.ResponseAction_Status_COMPLETED)
+	setStates(append(uids, fourthUIDs...), riskv1.ResponseAction_Status_COMPLETED)
 	for _, det := range []*detection{second, first, fourth} {
 		ts.matchAgain(t, det, now.Add(62*time.Minute))
 		ts.respond(t, now.Add(62*time.Minute))
 	}
-	assert.Len(t, ts.listActions(t, policy), 6)
+	assert.Len(t, ts.listActions(t, policy), 7)
 	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{skipResponded, skipUnset}, ts.getSkips(t, second))
 	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{skipUnset, skipResponded}, ts.getSkips(t, first))
-	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{skipResponded, skipResponded}, ts.getSkips(t, fourth))
+	assert.Equal(t, []riskv1.Detection_Status_Response_SkipReason{skipUnset, skipResponded}, ts.getSkips(t, fourth))
 	assert.Equal(t, getUIDs(second, 1), getUIDs(first, 1))
 
 	setStates(getUIDs(second, 1), riskv1.ResponseAction_Status_REJECTED)
@@ -286,11 +294,63 @@ func TestRespondShared(t *testing.T) {
 		ts.matchAgain(t, det, now.Add(130*time.Minute))
 	}
 	ts.respond(t, now.Add(130*time.Minute))
-	assert.Len(t, ts.listActions(t, policy), 6)
+	assert.Len(t, ts.listActions(t, policy), 7)
 
 	ts.insertActive(t, rule, usr, nil, now.Add(131*time.Minute))
 	ts.respond(t, now.Add(131*time.Minute))
-	assert.Len(t, ts.listActions(t, policy), 8)
+	assert.Len(t, ts.listActions(t, policy), 9)
+}
+
+func TestRespondEffects(t *testing.T) {
+	ts := newRiskTestServer(t)
+
+	rule := ts.createRule(t, newResponseRuleSpec())
+	stepUp := &riskv1.ResponseAction_Spec_Effect{
+		Type: &riskv1.ResponseAction_Spec_Effect_RequireStepUp_{
+			RequireStepUp: &riskv1.ResponseAction_Spec_Effect_RequireStepUp{AllServices: true},
+		},
+	}
+	spec := newRepeatPolicySpec(rule, riskv1.ResponsePolicy_Spec_REQUIRE_APPROVAL, stepUp, newRevokeEffect())
+	spec.MaxActionsPerHour = 3
+	policy := ts.createPolicy(t, spec)
+
+	usr := ts.createUser(t)
+	now := getTestNow()
+
+	respond := func(usr *corev1.User) *riskv1.Detection_Status_Response {
+		det := ts.insertActive(t, rule, usr, nil, now)
+		ts.respond(t, now)
+		responses := ts.getRow(t, det.item.Metadata.Uid).item.Status.Responses
+		require.Len(t, responses, 1)
+		return responses[0]
+	}
+	getAction := func(ref *metav1.ObjectReference) *riskv1.ResponseAction {
+		ret, err := ts.srv.octeliumC.RiskC().GetResponseAction(ts.ctx, &rmetav1.GetOptions{Uid: ref.Uid})
+		require.Nil(t, err)
+		return ret
+	}
+
+	first := respond(usr)
+	require.Len(t, first.ResponseActionRefs, 2)
+	assert.NotNil(t, getAction(first.ResponseActionRefs[0]).Spec.Effect.GetRequireStepUp())
+	ts.setActionState(t, getAction(first.ResponseActionRefs[0]), riskv1.ResponseAction_Status_APPLIED, now)
+	ts.setActionState(t, getAction(first.ResponseActionRefs[1]), riskv1.ResponseAction_Status_COMPLETED, now)
+
+	second := respond(usr)
+	assert.Equal(t, skipUnset, second.SkipReason)
+	require.Len(t, second.ResponseActionRefs, 1)
+	assert.NotNil(t, getAction(second.ResponseActionRefs[0]).Spec.Effect.GetRevokeSessions())
+	assert.NotEqual(t, first.ResponseActionRefs[1].Uid, second.ResponseActionRefs[0].Uid)
+
+	third := respond(usr)
+	assert.Equal(t, skipResponded, third.SkipReason)
+	assert.Equal(t, []string{first.ResponseActionRefs[0].Uid, second.ResponseActionRefs[0].Uid},
+		[]string{third.ResponseActionRefs[0].Uid, third.ResponseActionRefs[1].Uid})
+
+	ts.setActionState(t, getAction(second.ResponseActionRefs[0]), riskv1.ResponseAction_Status_COMPLETED, now)
+	assert.Equal(t, skipLimited, respond(usr).SkipReason)
+	assert.Equal(t, skipLimited, respond(ts.createUser(t)).SkipReason)
+	assert.Len(t, ts.listActions(t, policy), 3)
 }
 
 func TestRespondSharedBatch(t *testing.T) {

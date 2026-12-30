@@ -14,6 +14,11 @@ const isPeople = (node: ConditionNode) =>
   node.values.values.length === 1 &&
   node.values.values[0] === "HUMAN";
 
+export const hasUserType = (node?: ConditionNode): boolean =>
+  !!node &&
+  ((node.kind === "block" && node.block === USER_TYPE) ||
+    (node.kind === "group" && node.children.some(hasUserType)));
+
 const peopleNode = () => blockNode(USER_TYPE, { values: ["HUMAN"] });
 
 export const onlyPeople = (node?: ConditionNode) =>

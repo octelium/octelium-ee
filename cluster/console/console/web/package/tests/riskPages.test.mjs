@@ -1143,6 +1143,12 @@ describe("Risk Response Policy rules", () => {
       }),
       "Require a step-up via FIDO with a PIN or biometrics to access payments.production for 2h",
     );
+    assert.equal(
+      describe(user, {
+        requireStepUp: { allServices: true, stepUp: { maxAge: { minutes: 15 } } },
+      }),
+      "Require a step-up via FIDO or TOTP within the last 15m to access every Service for 1d",
+    );
     assert.equal(describe(user, { revokeSessions: {} }), "Revoke every Session of the User");
     assert.equal(describe(session, { revokeSessions: {} }), "Revoke the Session");
   });

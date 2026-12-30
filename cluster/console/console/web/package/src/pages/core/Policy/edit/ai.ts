@@ -203,9 +203,7 @@ export const parseSpec = (
   }
   let spec: CoreP.Policy_Spec;
   try {
-    spec = CoreP.Policy_Spec.fromJson(obj as never, {
-      ignoreUnknownFields: true,
-    });
+    spec = CoreP.Policy_Spec.fromJson(obj as never);
   } catch (err) {
     return { error: `The spec is invalid: ${(err as Error).message}` };
   }

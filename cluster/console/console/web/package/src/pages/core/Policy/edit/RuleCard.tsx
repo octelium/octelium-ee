@@ -467,7 +467,7 @@ export const RuleCard = (props: {
                 />
                 <PriorityPicker
                   label="Priority"
-                  description="Rules of every applicable Policy are checked together, from -4 to 4. The first rule that matches decides."
+                  description="Rules of every applicable Policy are checked together, from -4 to 4. The first Allow or Deny rule that matches decides. An Allow rule also needs the Require rules before it to be satisfied."
                   value={props.priority ?? 0}
                   onChange={(value) => props.onPriority?.(value)}
                 />

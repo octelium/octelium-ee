@@ -60,7 +60,12 @@ import {
   type RuleAIAction,
 } from "./edit/ai";
 import AskAIDialog from "./edit/AskAI";
-import { onlyPeople, withoutPeople, withPeople } from "./edit/people";
+import {
+  hasUserType,
+  onlyPeople,
+  withoutPeople,
+  withPeople,
+} from "./edit/people";
 import { RuleCard } from "./edit/RuleCard";
 
 const TryPolicy = React.lazy(() => import("./edit/Try"));
@@ -293,14 +298,17 @@ const setRuleEffectIn = (
   rule: CoreP.Policy_Spec_Rule,
   effect: keyof typeof Effect,
 ) => {
+  const row = draft.rows.rules.find((row) => row.key === key);
   rule.effect = Effect[effect];
   if (rule.effect === Effect.REQUIRE) {
     rule.requirement = stepUpRequirement(newStepUp());
-    setPeopleIn(draft, key, true);
+    if (!hasUserType(row?.node)) {
+      setPeopleIn(draft, key, true);
+    }
     return;
   }
   rule.requirement = undefined;
-  if (draft.rows.rules.find((row) => row.key === key)?.addedPeople) {
+  if (row?.addedPeople) {
     setPeopleIn(draft, key, false);
   }
 };
@@ -955,9 +963,10 @@ const Edit = (props: {
               (attached to the User, its Groups, the Service, its Namespace…)
               are checked together from priority −4 to 4, Deny before Require
               and Require before Allow at the same priority.{" "}
-              <b>The first rule that matches decides</b>; a request that matches
-              no rule is denied. A Require rule denies the request until the
-              User verifies themselves, and it is ignored afterwards.
+              <b>The first Allow or Deny rule that matches decides</b>; a request
+              that matches neither is denied. A Require rule never allows a
+              request by itself. It denies what a later Allow rule allows until
+              the User verifies themselves.
             </span>
           </div>
         </Collapse>
