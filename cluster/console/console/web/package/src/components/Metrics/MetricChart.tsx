@@ -7,7 +7,6 @@ import {
   CHART_TOOLTIP,
   seriesColor,
   splitLineStyle,
-  STATUS_COLORS,
   useChartColorScheme,
   withAlpha,
 } from "@/utils/charts/palette";
@@ -23,6 +22,7 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import { ChartNoAxesColumn, Table2 } from "lucide-react";
 import * as React from "react";
+import { statusColor } from "./colors";
 import {
   axisInterval,
   formatMetric,
@@ -52,29 +52,6 @@ export type ChartSeries = {
   color: string;
   points: [number, number | null][];
   isLowerBound: boolean;
-};
-
-const statusColor = (key: string): string | undefined => {
-  switch (key) {
-    case "ALLOWED":
-    case "SUCCESS":
-      return STATUS_COLORS.good;
-    case "REJECTED":
-      return STATUS_COLORS.warning;
-    case "DENIED":
-    case "FAILURE":
-      return STATUS_COLORS.critical;
-    case "CANCELLED":
-      return CHART_INK.muted;
-    case "p50":
-      return seriesColor(1);
-    case "p95":
-      return seriesColor(0);
-    case "p99":
-      return seriesColor(4);
-    default:
-      return undefined;
-  }
 };
 
 const addGaps = (

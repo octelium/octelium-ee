@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(dirsync.Run, nil)
+	components.RunComponent(dirsync.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

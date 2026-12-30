@@ -109,6 +109,7 @@ func (s *Server) ingestSource(ctx context.Context, src source, now time.Time) (b
 	if err != nil {
 		return false, err
 	}
+	s.setWatermark(src.kind, state.watermark)
 
 	readCtx, cancel := context.WithTimeout(ctx, readTimeout)
 	resp, err := s.tailC.ReadLogs(readCtx, &criskv1.ReadLogsRequest{
@@ -280,7 +281,14 @@ func (s *Server) commitIngest(ctx context.Context, state *sourceState,
 		}
 	}
 
-	return tx.Commit()
+	if err := tx.Commit(); err != nil {
+		return err
+	}
+
+	s.setWatermark(state.kind, state.watermark)
+	addGaps(ctx, gaps)
+
+	return nil
 }
 
 func (s *Server) filterNewRecords(ctx context.Context, tx *sql.Tx, records []*eventRecord) ([]*eventRecord, error) {

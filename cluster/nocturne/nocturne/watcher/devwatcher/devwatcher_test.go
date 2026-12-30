@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/devicemanager/devicemgrcommon"
@@ -25,6 +26,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -164,10 +166,23 @@ func TestSweep(t *testing.T) {
 	assert.Nil(t, err)
 	assert.Equal(t, minSweepInterval, w.interval)
 
+	m := metricstest.New(t)
+	w.observeMetrics()
+	assert.Empty(t, m.ListPoints(metricsee.DeviceBindingCount.Definition))
+
 	w.Nudge()
 	w.Nudge()
 
 	assert.Nil(t, w.doSweep(ctx))
+
+	for validity, expected := range map[string]float64{
+		"VALID":     2,
+		"SUSPENDED": 1,
+		"LOST":      1,
+	} {
+		assert.Equal(t, expected, m.GetValue(metricsee.DeviceBindingCount.Definition,
+			metricsee.AttrDeviceBindingValidity.String(validity)), validity)
+	}
 
 	{
 		expected := []string{

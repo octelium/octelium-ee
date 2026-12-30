@@ -37,6 +37,7 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/venterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -143,6 +144,10 @@ func (s *Server) Run(ctx context.Context) error {
 }
 
 func Run(ctx context.Context) error {
+	if err := commoninit.Run(ctx, &commoninit.Opts{MetricsOnly: true}); err != nil {
+		return err
+	}
+
 	octeliumC, err := octeliumc.NewClient(ctx, nil)
 	if err != nil {
 		return err

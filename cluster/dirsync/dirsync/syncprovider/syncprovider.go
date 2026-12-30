@@ -18,7 +18,9 @@ import (
 	"time"
 
 	"github.com/gosimple/slug"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
+	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/metricutils"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -29,6 +31,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/apivalidation"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/pkg/errors"
 	"go.uber.org/zap"
@@ -267,13 +270,24 @@ func (r *Reconciler) upsertUser(ctx context.Context, u *User) (*corev1.User, err
 		if err != nil {
 			return nil, err
 		}
+		oldUsr := pbutils.Clone(coreUsr).(*corev1.User)
 		r.applyUserSpec(coreUsr, u)
-		return r.coreSrv.UpdateUser(ctx, coreUsr)
+		operation := metricutils.GetUserOperation(coreUsr, oldUsr)
+		coreUsr, err = r.coreSrv.UpdateUser(ctx, coreUsr)
+		metricutils.AddChange(ctx, operation, err)
+		return coreUsr, err
 	}
 	if !grpcerr.IsNotFound(err) {
 		return nil, err
 	}
 
+	coreUsr, err := r.createUser(ctx, name, u)
+	metricutils.AddChange(ctx, metricsee.DirectoryChangeCreate, err)
+	return coreUsr, err
+}
+
+func (r *Reconciler) createUser(ctx context.Context, name string, u *User) (*corev1.User, error) {
+	var err error
 	var coreUsr *corev1.User
 	directoryOwned := false
 	if u.Email != "" {
@@ -381,13 +395,23 @@ func (r *Reconciler) upsertGroup(ctx context.Context, g *Group) (*corev1.Group, 
 		if err != nil {
 			return nil, err
 		}
+		oldGrp := pbutils.Clone(coreGrp).(*corev1.Group)
 		coreGrp.Metadata.DisplayName = g.DisplayName
-		return r.coreSrv.UpdateGroup(ctx, coreGrp)
+		operation := metricutils.GetGroupOperation(coreGrp, oldGrp)
+		coreGrp, err = r.coreSrv.UpdateGroup(ctx, coreGrp)
+		metricutils.AddChange(ctx, operation, err)
+		return coreGrp, err
 	}
 	if !grpcerr.IsNotFound(err) {
 		return nil, err
 	}
 
+	coreGrp, err := r.createGroup(ctx, name, g)
+	metricutils.AddChange(ctx, metricsee.DirectoryChangeCreate, err)
+	return coreGrp, err
+}
+
+func (r *Reconciler) createGroup(ctx context.Context, name string, g *Group) (*corev1.Group, error) {
 	coreGrp, err := r.coreSrv.CreateGroup(ctx, &corev1.Group{
 		Metadata: &metav1.Metadata{
 			Name:        name,
@@ -449,6 +473,7 @@ func (r *Reconciler) reconcileUserGroups(ctx context.Context,
 
 	usr.Spec.Groups = final
 	_, err = r.coreSrv.UpdateUser(ctx, usr)
+	metricutils.AddChange(ctx, metricsee.DirectoryChangeMembership, err)
 	return err
 }
 
@@ -492,7 +517,9 @@ func (r *Reconciler) pruneUsers(ctx context.Context, desired map[string]struct{}
 		if _, ok := desired[dpUsr.Metadata.Name]; ok {
 			continue
 		}
-		if err := r.deleteUser(ctx, dpUsr); err != nil {
+		err := r.deleteUser(ctx, dpUsr)
+		metricutils.AddChange(ctx, metricsee.DirectoryChangeDelete, err)
+		if err != nil {
 			pruneErrors = append(pruneErrors, errors.Wrapf(err, "Could not prune User %s", dpUsr.Metadata.Name))
 		}
 	}
@@ -511,7 +538,9 @@ func (r *Reconciler) pruneGroups(ctx context.Context, desired map[string]struct{
 		if _, ok := desired[dpGrp.Metadata.Name]; ok {
 			continue
 		}
-		if err := r.deleteGroup(ctx, dpGrp); err != nil {
+		err := r.deleteGroup(ctx, dpGrp)
+		metricutils.AddChange(ctx, metricsee.DirectoryChangeDelete, err)
+		if err != nil {
 			pruneErrors = append(pruneErrors, errors.Wrapf(err, "Could not prune Group %s", dpGrp.Metadata.Name))
 		}
 	}

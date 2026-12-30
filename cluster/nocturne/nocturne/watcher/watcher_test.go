@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/integrationbindings"
@@ -28,6 +29,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rcorev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/celengine"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -1098,4 +1100,92 @@ func TestWatcherDoesNotApproveADisabledCatalog(t *testing.T) {
 	req = getRequest(t, ctx, octeliumC, req.Metadata.Uid)
 	assert.Equal(t, accessv1.Request_Status_State_REJECTED, req.Status.State.Status)
 	assert.Equal(t, accessv1.Request_Status_State_NOT_REQUESTABLE, req.Status.State.Reason)
+}
+
+type removalFailureClient struct {
+	octeliumc.ClientInterface
+	coreC   *removalFailureCoreClient
+	accessC *removalFailureAccessClient
+}
+
+func (c *removalFailureClient) CoreC() rcorev1.ResourceServiceClient {
+	return c.coreC
+}
+
+func (c *removalFailureClient) AccessC() raccessv1.ResourceServiceClient {
+	return c.accessC
+}
+
+type removalFailureCoreClient struct {
+	rcorev1.ResourceServiceClient
+	err error
+}
+
+func (c *removalFailureCoreClient) DeletePolicyTrigger(ctx context.Context,
+	req *rmetav1.DeleteOptions, opts ...grpc.CallOption) (*rmetav1.OperationResult, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.ResourceServiceClient.DeletePolicyTrigger(ctx, req, opts...)
+}
+
+type removalFailureAccessClient struct {
+	raccessv1.ResourceServiceClient
+	err error
+}
+
+func (c *removalFailureAccessClient) GetRequest(ctx context.Context,
+	req *rmetav1.GetOptions, opts ...grpc.CallOption) (*accessv1.Request, error) {
+	if c.err != nil {
+		return nil, c.err
+	}
+	return c.ResourceServiceClient.GetRequest(ctx, req, opts...)
+}
+
+func TestPolicyTriggerOverdueRemovalMetrics(t *testing.T) {
+	ctx, w, octeliumC := newWatcherTest(t)
+	m := metricstest.New(t)
+	w.observeMetrics()
+	assert.Empty(t, m.ListPoints(metricsee.AccessRequestGrantOverdueCount.Definition))
+
+	client := &removalFailureClient{
+		ClientInterface: octeliumC,
+		coreC:           &removalFailureCoreClient{ResourceServiceClient: octeliumC.CoreC()},
+		accessC:         &removalFailureAccessClient{ResourceServiceClient: octeliumC.AccessC()},
+	}
+	w.octeliumC = client
+
+	for _, status := range []accessv1.Request_Status_State_Status{
+		accessv1.Request_Status_State_APPROVED,
+		accessv1.Request_Status_State_REVOKED,
+	} {
+		req := createRequest(t, ctx, octeliumC, &accessv1.Request_Status{
+			UserRef: objRef("User"),
+			State: &accessv1.Request_Status_State{
+				CreatedAt: pbutils.Now(),
+				Status:    status,
+			},
+		})
+		createAccessPolicyTrigger(t, ctx, octeliumC, accessRequestPolicyTriggerName(req),
+			umetav1.GetObjectReference(req), nil)
+	}
+
+	getOverdue := func() float64 {
+		return m.GetValue(metricsee.AccessRequestGrantOverdueCount.Definition,
+			metricsee.AttrAccessRequestPhase.String(metricsee.AccessRequestPhaseRemove))
+	}
+
+	client.accessC.err = errors.New("unavailable")
+	assert.Nil(t, w.doRunPolicyTriggers(ctx))
+	assert.Equal(t, float64(0), getOverdue())
+
+	client.accessC.err = nil
+	client.coreC.err = errors.New("unavailable")
+	assert.Nil(t, w.doRunPolicyTriggers(ctx))
+	assert.Equal(t, float64(1), getOverdue())
+
+	client.coreC.err = nil
+	assert.Nil(t, w.doRunPolicyTriggers(ctx))
+	assert.Equal(t, float64(0), getOverdue())
+	assert.Len(t, m.ListPoints(metricsee.AccessRequestGrantOverdueCount.Definition), 1)
 }

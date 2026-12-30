@@ -217,6 +217,15 @@ func (s *server) getKEKByUID(ctx context.Context, uid string) (stores.Store, err
 }
 
 func (s *server) getKEKFromSecretStore(ctx context.Context, ss *enterprisev1.SecretStore) (stores.Store, error) {
+	store, err := s.newStore(ctx, ss)
+	if err != nil {
+		return nil, err
+	}
+
+	return &measuredStore{Store: store}, nil
+}
+
+func (s *server) newStore(ctx context.Context, ss *enterprisev1.SecretStore) (stores.Store, error) {
 
 	opts := &stores.StoreOpts{
 		SecretStore: ss,

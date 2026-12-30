@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(nocturne.Run, nil)
+	components.RunComponent(nocturne.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

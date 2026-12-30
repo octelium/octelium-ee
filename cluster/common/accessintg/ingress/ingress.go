@@ -82,48 +82,57 @@ func (s *Server) Handle(ctx context.Context, integrationID string,
 	in *accessintg.InboundRequest) (*accessintg.InboundResponse, error) {
 	integration, err := s.getIntegration(ctx, integrationID)
 	if err != nil {
+		addCallback(ctx, nil, nil, err)
 		return nil, err
 	}
 
+	resp, res, err := s.doHandle(ctx, integration, in)
+	addCallback(ctx, integration, res, err)
+
+	return resp, err
+}
+
+func (s *Server) doHandle(ctx context.Context, integration *accessv1.Integration,
+	in *accessintg.InboundRequest) (*accessintg.InboundResponse, *accessintg.ActionResult, error) {
 	if integration.Spec.IsDisabled {
-		return nil, authErrf("The Integration %s is disabled", integration.Metadata.Name)
+		return nil, nil, authErrf("The Integration %s is disabled", integration.Metadata.Name)
 	}
 
 	provider, err := s.getProvider(ctx, integration)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	handler, ok := provider.(accessintg.InboundHandler)
 	if !ok {
-		return nil, authErrf("The Integration %s does not accept inbound requests",
+		return nil, nil, authErrf("The Integration %s does not accept inbound requests",
 			integration.Metadata.Name)
 	}
 
 	in, err = stripProviderPath(provider, in)
 	if err != nil {
-		return nil, &authError{err: err}
+		return nil, nil, &authError{err: err}
 	}
 
 	inbound, err := handler.DecodeInbound(ctx, in)
 	if err != nil {
-		return nil, &authError{err: err}
+		return nil, nil, &authError{err: err}
 	}
 
 	if inbound.Response != nil || inbound.Action == nil {
 		if inbound.Response != nil {
-			return inbound.Response, nil
+			return inbound.Response, nil, nil
 		}
 
-		return &accessintg.InboundResponse{}, nil
+		return &accessintg.InboundResponse{}, nil, nil
 	}
 
 	res, err := s.executeAction(ctx, integration, provider, inbound.Action)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
-	return handler.RenderActionResponse(ctx, in, inbound.Action, res), nil
+	return handler.RenderActionResponse(ctx, in, inbound.Action, res), res, nil
 }
 
 func (s *Server) executeAction(ctx context.Context, integration *accessv1.Integration,

@@ -133,7 +133,7 @@ func TestLogConditionPipelines(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"log_condition": map[string]any{"match": `has(ctx.auditLog)`},
 	}, collectorConfigValue(t, cfg, "processors.octelium_filter/"+otherUID))
-	assert.Equal(t, p.getDecoupleProcessorConfig(),
+	assert.Equal(t, p.getDecoupleProcessorConfig([]string{p.getTypeName(filtered)}),
 		collectorConfigValue(t, cfg, "processors.octelium_decouple/logs-mixed/"+filteredUID))
 
 	digest, err := getConfigDigest(cfg)

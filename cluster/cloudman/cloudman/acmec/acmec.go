@@ -14,6 +14,7 @@ import (
 	stderrors "errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-acme/lego/v5/acme"
@@ -151,6 +152,8 @@ type Controller struct {
 	issuerForce map[string]struct{}
 
 	locks *keyedLocker
+
+	overdueRenewals atomic.Pointer[int64]
 }
 
 func NewController(octeliumC octeliumc.ClientInterface) *Controller {
@@ -173,6 +176,7 @@ func NewController(octeliumC octeliumc.ClientInterface) *Controller {
 func (c *Controller) Run(ctx context.Context) {
 	c.runOnce.Do(func() {
 		setDNS01Defaults()
+		c.observeMetrics()
 		go c.doRun(ctx)
 	})
 }
@@ -281,8 +285,13 @@ func (c *Controller) runResync(ctx context.Context) {
 
 func (c *Controller) resync(ctx context.Context) error {
 	now := time.Now()
+	overdueRenewals := int64(0)
 
 	if err := c.listCertificates(ctx, nil, func(crt *enterprisev1.Certificate) error {
+		if isRenewalOverdue(crt, now) {
+			overdueRenewals++
+		}
+
 		if !needsReconcile(crt, now) {
 			return nil
 		}
@@ -296,6 +305,8 @@ func (c *Controller) resync(ctx context.Context) error {
 	}); err != nil {
 		return err
 	}
+
+	c.overdueRenewals.Store(&overdueRenewals)
 
 	seenIssuers := make(map[string]struct{})
 

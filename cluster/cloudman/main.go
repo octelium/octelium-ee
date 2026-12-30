@@ -21,5 +21,7 @@ func init() {
 
 func main() {
 
-	components.RunComponent(cloudman.Run, nil)
+	components.RunComponent(cloudman.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

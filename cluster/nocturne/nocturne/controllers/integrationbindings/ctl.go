@@ -17,10 +17,12 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
 	"github.com/octelium/octelium-ee/cluster/common/accessintg"
 	"github.com/octelium/octelium-ee/cluster/common/accessintg/registry"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/urscsrv"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -140,6 +142,9 @@ func (c *Controller) Reconcile(ctx context.Context, itm *accessv1.IntegrationBin
 	}
 
 	result, deliverErr := c.deliver(ctx, integration, itm, req, presentation, desiredState)
+	if deliverErr != nil || result != nil {
+		addDelivery(ctx, integration, deliverErr)
+	}
 
 	next := pbutils.Clone(itm).(*accessv1.IntegrationBinding)
 	next.Status.DesiredRevision = revision
@@ -224,7 +229,7 @@ func (c *Controller) deliver(ctx context.Context, integration *accessv1.Integrat
 	switch {
 	case itm.Status.ExternalID == "" && isClosing &&
 		itm.Status.Purpose == accessv1.IntegrationBinding_Status_REVIEW_SURFACE:
-		return &accessintg.DeliveryResult{}, nil
+		return nil, nil
 
 	case itm.Status.ExternalID == "":
 		return deliverer.CreatePresentation(ctx, in)
@@ -235,6 +240,17 @@ func (c *Controller) deliver(ctx context.Context, integration *accessv1.Integrat
 	default:
 		return deliverer.UpdatePresentation(ctx, in)
 	}
+}
+
+func addDelivery(ctx context.Context, integration *accessv1.Integration, err error) {
+	outcome := metrics.OutcomeSuccess
+	if err != nil {
+		outcome = metrics.OutcomeFailure
+	}
+
+	metricsee.IntegrationDeliveries.Add(ctx, 1,
+		metricsee.AttrIntegrationType.String(registry.TypeOf(integration).String()),
+		metrics.AttrOutcome.String(outcome))
 }
 
 func (c *Controller) getRecipientID(ctx context.Context, integration *accessv1.Integration,

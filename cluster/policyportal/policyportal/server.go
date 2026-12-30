@@ -25,6 +25,7 @@ import (
 	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/sessionc"
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -132,7 +133,7 @@ func (s *Server) newGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
 		grpc.MaxConcurrentStreams(1024),
 		grpc.MaxRecvMsgSize(4 << 20),
 		grpc.MaxSendMsgSize(16 << 20),
-		grpc.ChainUnaryInterceptor(unaryRecoverInterceptor),
+		grpc.ChainUnaryInterceptor(metrics.UnaryServerInterceptor(), unaryRecoverInterceptor),
 	}, opts...)...)
 
 	enterprisev1.RegisterPolicyPortalServiceServer(ret, s)
@@ -148,6 +149,7 @@ func unaryRecoverInterceptor(ctx context.Context, req any,
 				zap.String("method", info.FullMethod),
 				zap.Any("panic", r),
 				zap.ByteString("stack", debug.Stack()))
+			metrics.PanicRecoveries.Add(context.Background(), 1)
 			resp = nil
 			err = status.Error(codes.Internal, "Internal error")
 		}

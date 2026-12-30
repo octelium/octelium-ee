@@ -13,8 +13,12 @@ import (
 	"testing"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/apis/rsc/rpubsubv1"
 	"github.com/octelium/octelium/cluster/common/authevents"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
+	"github.com/pkg/errors"
 	"github.com/stretchr/testify/assert"
 	"google.golang.org/grpc"
 )
@@ -79,4 +83,50 @@ func TestHandleFailuresStableLogIDs(t *testing.T) {
 	assert.Equal(t, logs[1].Metadata.Id, logs[4].Metadata.Id)
 	assert.NotEmpty(t, logs[2].Metadata.Id)
 	assert.NotEqual(t, logs[2].Metadata.Id, logs[5].Metadata.Id)
+}
+
+func TestExportFailureMetrics(t *testing.T) {
+	m := metricstest.New(t)
+
+	getCount := func(reason string) int {
+		return int(m.GetValue(metricsee.AuthenticationEventExportFailures.Definition, metrics.AttrReason.String(reason)))
+	}
+
+	client := &fakeLogClient{}
+	ctrl := &Controller{
+		octeliumC: &fakeOcteliumC{
+			pubSubC: &fakePubSub{
+				MainServiceClient: &ackOnlyPubSub{},
+			},
+		},
+		client: client,
+	}
+
+	msg := newFailureMessage(t, &authevents.Failure{
+		Reason:    authevents.ReasonInvalidCredential,
+		CreatedAt: time.Now(),
+	})
+	invalid := &rpubsubv1.Message{Type: &rpubsubv1.Message_Data{Data: []byte("invalid")}}
+
+	assert.Nil(t, ctrl.handleFailures(t.Context(), []*rpubsubv1.Message{msg}))
+	assert.Empty(t, m.ListPoints(metricsee.AuthenticationEventExportFailures.Definition))
+
+	assert.Nil(t, ctrl.handleFailures(t.Context(), []*rpubsubv1.Message{msg, invalid}))
+	assert.Equal(t, 1, getCount("DECODE"))
+
+	client.err = errors.New("unavailable")
+	assert.NotNil(t, ctrl.handleFailures(t.Context(), []*rpubsubv1.Message{msg}))
+	assert.Equal(t, 1, getCount("EXPORT"))
+	assert.Equal(t, 0, getCount("ACKNOWLEDGE"))
+
+	client.err = nil
+	ctrl.octeliumC = &fakeOcteliumC{
+		pubSubC: &fakePubSub{
+			MainServiceClient: &ackFailureClient{err: errors.New("unavailable")},
+		},
+	}
+	assert.NotNil(t, ctrl.handleFailures(t.Context(), []*rpubsubv1.Message{msg}))
+	assert.Equal(t, 1, getCount("ACKNOWLEDGE"))
+	assert.Equal(t, 1, getCount("EXPORT"))
+	assert.Equal(t, 1, getCount("DECODE"))
 }

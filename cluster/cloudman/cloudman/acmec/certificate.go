@@ -81,6 +81,7 @@ func (c *Controller) reconcileCertificate(ctx context.Context, uid string) (err 
 	}
 
 	defer func() {
+		addIssuance(ctx, err)
 		if err != nil {
 			c.markAttemptFailed(ctx, uid, attempt, err)
 		}
@@ -272,10 +273,10 @@ func (c *Controller) persistIssuedCertificate(ctx context.Context,
 
 	sec, err := c.upsertCertificateSecret(ctx, crt, certPEM, privateKeyPEM)
 	if err != nil {
-		return err
+		return &storageError{err: err}
 	}
 
-	return c.updateCertificateStatus(ctx, crt.Metadata.Uid, attempt,
+	if err := c.updateCertificateStatus(ctx, crt.Metadata.Uid, attempt,
 		func(crt *enterprisev1.Certificate) {
 			crt.Status.Issuance.State = enterprisev1.Certificate_Status_Issuance_SUCCESS
 			crt.Status.Issuance.IssuanceCompletedAt = pbutils.Now()
@@ -283,7 +284,11 @@ func (c *Controller) persistIssuedCertificate(ctx context.Context,
 			crt.Status.SuccessfulIssuances = crt.Status.SuccessfulIssuances + 1
 			crt.Status.SecretRef = umetav1.GetObjectReference(sec)
 			crt.Status.Info = info
-		})
+		}); err != nil {
+		return &storageError{err: err}
+	}
+
+	return nil
 }
 
 func (c *Controller) updateCertificateStatus(ctx context.Context,

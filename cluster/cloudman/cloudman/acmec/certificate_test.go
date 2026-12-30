@@ -27,12 +27,15 @@ import (
 	"time"
 
 	"github.com/go-acme/lego/v5/acme"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/cluster/common/tests"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
@@ -42,6 +45,7 @@ import (
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/attribute"
 	"go.uber.org/zap"
 )
 
@@ -114,6 +118,7 @@ func TestCertificateIssuance(t *testing.T) {
 	var identifiers []acme.Identifier
 	var certPEM []byte
 	var issued int64
+	var isRateLimited bool
 	csrs := make(chan *x509.CertificateRequest, 2)
 	srv := newTestACMEServer(t, func(w http.ResponseWriter, r *http.Request) {
 		mu.Lock()
@@ -125,6 +130,15 @@ func TestCertificateIssuance(t *testing.T) {
 			w.Header().Set("Location", baseURL+"/account/1")
 			assert.Nil(t, json.NewEncoder(w).Encode(acme.Account{Status: acme.StatusValid}))
 		case "/new-order":
+			if isRateLimited {
+				w.Header().Set("Content-Type", "application/problem+json")
+				w.WriteHeader(http.StatusTooManyRequests)
+				assert.Nil(t, json.NewEncoder(w).Encode(acme.ProblemDetails{
+					Type:   acme.RateLimitedErrorType,
+					Detail: "too many certificates already issued",
+				}))
+				return
+			}
 			var order acme.Order
 			assert.Nil(t, json.Unmarshal(readTestACMEPayload(t, r), &order))
 			identifiers = order.Identifiers
@@ -234,6 +248,11 @@ func TestCertificateIssuance(t *testing.T) {
 	domains, err := c.getCertificateDomains(ctx, crt)
 	require.NoError(t, err)
 
+	m := metricstest.New(t)
+	getIssuances := func(attrs ...attribute.KeyValue) int {
+		return int(m.GetValue(metricsee.CertificateIssuances.Definition, attrs...))
+	}
+
 	var secretUID string
 	var previousKey []byte
 	for i := uint32(1); i <= 2; i++ {
@@ -281,7 +300,31 @@ func TestCertificateIssuance(t *testing.T) {
 
 		require.NoError(t, c.reconcileCertificate(ctx, crt.Metadata.Uid))
 		assert.Empty(t, csrs)
+		assert.Equal(t, int(i), getIssuances(metrics.AttrOutcome.String(metrics.OutcomeSuccess)))
+		assert.Equal(t, int(i), getIssuances())
 	}
+
+	c.observeMetrics()
+	assert.Empty(t, m.ListPoints(metricsee.CertificateRenewalOverdueCount.Definition))
+	require.NoError(t, c.resync(ctx))
+	require.Len(t, m.ListPoints(metricsee.CertificateRenewalOverdueCount.Definition), 1)
+	assert.Equal(t, float64(0), m.GetValue(metricsee.CertificateRenewalOverdueCount.Definition))
+
+	mu.Lock()
+	isRateLimited = true
+	mu.Unlock()
+	crt.Status.Issuance.ExpiresAt = pbutils.Timestamp(time.Now().Add(renewBefore / 2))
+	crt.Status.Info.NotBefore = pbutils.Timestamp(time.Now().Add(-90 * 24 * time.Hour))
+	crt.Status.Info.NotAfter = crt.Status.Issuance.ExpiresAt
+	_, err = c.octeliumC.EnterpriseC().UpdateCertificate(ctx, crt)
+	require.NoError(t, err)
+	require.Error(t, c.reconcileCertificate(ctx, crt.Metadata.Uid))
+	assert.Equal(t, 1, getIssuances(metrics.AttrOutcome.String(metrics.OutcomeFailure),
+		metrics.AttrReason.String(metricsee.CertificateIssuanceReasonRateLimited)))
+	assert.Equal(t, 3, getIssuances())
+
+	require.NoError(t, c.resync(ctx))
+	assert.Equal(t, float64(1), m.GetValue(metricsee.CertificateRenewalOverdueCount.Definition))
 }
 
 func TestCertificate(t *testing.T) {

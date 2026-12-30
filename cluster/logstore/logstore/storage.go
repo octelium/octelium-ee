@@ -12,6 +12,7 @@ import (
 	"context"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"go.uber.org/zap"
 )
@@ -26,7 +27,13 @@ const (
 )
 
 func (s *Server) readStorageUsage(ctx context.Context) (*ovutils.StorageUsage, error) {
-	return ovutils.ReadStorageUsage(ctx, s.db, s.dbPath, s.statfsFn)
+	ret, err := ovutils.ReadStorageUsage(ctx, s.db, s.dbPath, s.statfsFn)
+	if err != nil {
+		return nil, err
+	}
+	s.storageUsage.Store(ret)
+
+	return ret, nil
 }
 
 func (s *Server) startStoragePressureLoop(ctx context.Context) {
@@ -74,6 +81,7 @@ func (s *Server) applyStoragePressureCleanup(ctx context.Context) error {
 					zap.String("table", c.table), zap.String("where", c.where), zap.Error(err))
 				continue
 			}
+			addTrimmedRecords(ctx, c.table, count, metricsee.LogStoreTrimReasonStoragePressure)
 			deleted += count
 		}
 

@@ -11,6 +11,7 @@ package secretman
 import (
 	"context"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/apis/cluster/csecretmanv1"
 	"github.com/octelium/octelium/cluster/common/grpcutils"
 )
@@ -18,6 +19,7 @@ import (
 func (s *server) GetSecret(ctx context.Context, req *csecretmanv1.GetSecretRequest) (*csecretmanv1.GetSecretResponse, error) {
 
 	res, err := s.doGetDataSecret(ctx, req)
+	addOperation(ctx, metricsee.SecretOperationGet, err)
 	if err != nil {
 		return nil, err
 	}
@@ -29,7 +31,9 @@ func (s *server) GetSecret(ctx context.Context, req *csecretmanv1.GetSecretReque
 
 func (s *server) SetSecret(ctx context.Context, req *csecretmanv1.SetSecretRequest) (*csecretmanv1.SetSecretResponse, error) {
 
-	if err := s.doSetDataSecret(ctx, req); err != nil {
+	err := s.doSetDataSecret(ctx, req)
+	addOperation(ctx, metricsee.SecretOperationSet, err)
+	if err != nil {
 		return nil, grpcutils.Internal("Could not update Secret: %+v", err)
 	}
 
@@ -39,6 +43,7 @@ func (s *server) SetSecret(ctx context.Context, req *csecretmanv1.SetSecretReque
 func (s *server) DeleteSecret(ctx context.Context, req *csecretmanv1.DeleteSecretRequest) (*csecretmanv1.DeleteSecretResponse, error) {
 
 	err := s.doDeleteDataSecret(ctx, req)
+	addOperation(ctx, metricsee.SecretOperationDelete, err)
 	if err != nil {
 		return nil, err
 	}
@@ -48,6 +53,8 @@ func (s *server) DeleteSecret(ctx context.Context, req *csecretmanv1.DeleteSecre
 
 func (s *server) ListSecret(ctx context.Context, req *csecretmanv1.ListSecretRequest) (*csecretmanv1.ListSecretResponse, error) {
 
-	return s.doListDataSecret(ctx, req)
+	ret, err := s.doListDataSecret(ctx, req)
+	addOperation(ctx, metricsee.SecretOperationList, err)
 
+	return ret, err
 }

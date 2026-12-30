@@ -8,24 +8,33 @@ import {
   AlertTriangle,
   ArrowUpRight,
   BadgeAlert,
+  BellOff,
   ChartNoAxesColumn,
   CircleCheck,
+  Crown,
   Database,
   FileWarning,
+  HardDrive,
   KeyRound,
+  LaptopMinimal,
   LockKeyhole,
+  LockOpen,
   Network,
+  Plug,
+  Radar,
   RefreshCwOff,
   ScrollText,
   ServerOff,
   ShieldAlert,
   ShieldX,
+  TimerOff,
   Unplug,
   UserRoundX,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router";
-import { formatSeconds } from "./format";
+import { formatSeconds, humanizeValue } from "./format";
 import {
   ATTR,
   component,
@@ -49,7 +58,9 @@ type Area =
   | "identity"
   | "connectivity"
   | "enforcement"
-  | "platform";
+  | "risk"
+  | "platform"
+  | "logs";
 
 type Finding = { count: number; label: string; detail?: string };
 
@@ -449,22 +460,358 @@ const CHECKS: Check[] = [
   },
   {
     area: "platform",
+    severity: "warning",
+    icon: AlertTriangle,
+    to: "/visibility/metrics/components",
+    query: {
+      metric: METRICS.panics,
+      operation: "increase",
+      window: "total",
+    },
+    evaluate: events("Recovered crashes", "The component logs have the cause"),
+  },
+  {
+    area: "platform",
+    severity: "warning",
+    icon: Crown,
+    to: "/visibility/metrics/platform",
+    query: {
+      metric: METRICS.licenseValidity,
+      operation: "minimum",
+      window: "now",
+    },
+    evaluate: (data) => {
+      const [license] = latest(data).filter((item) => item.value < 30 * DAY);
+      return {
+        count: license ? 1 : 0,
+        label: "License that expires within 30 days",
+        detail:
+          license &&
+          (license.value > 0
+            ? `${formatSeconds(license.value)} left`
+            : "It has expired"),
+      };
+    },
+  },
+  {
+    area: "platform",
+    severity: "warning",
+    icon: BadgeAlert,
+    to: "/visibility/metrics/platform",
+    query: {
+      metric: METRICS.certificateRenewalsOverdue,
+      operation: "maximum",
+      window: "now",
+    },
+    evaluate: current(
+      "Certificates that were not renewed in time",
+      "Their CertificateIssuer or DNSProvider can have a problem",
+    ),
+  },
+  {
+    area: "platform",
+    severity: "critical",
+    icon: KeyRound,
+    to: "/visibility/metrics/platform",
+    query: {
+      metric: METRICS.secretOperations,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.outcome, "FAILURE")],
+    },
+    evaluate: events(
+      "Failed Secret operations",
+      "Components that need these Secrets can stop working",
+    ),
+  },
+  {
+    area: "platform",
+    severity: "warning",
+    icon: BellOff,
+    to: "/visibility/metrics/platform",
+    query: {
+      metric: METRICS.notificationDeliveries,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.outcome, "FAILURE")],
+    },
+    evaluate: events("Notifications that were not delivered"),
+  },
+  {
+    area: "platform",
+    severity: "warning",
+    icon: BellOff,
+    to: "/visibility/metrics/platform",
+    query: {
+      metric: METRICS.notificationDrops,
+      operation: "increase",
+      window: "total",
+    },
+    evaluate: events("Events without the Notifications that they needed"),
+  },
+  {
+    area: "platform",
+    severity: "warning",
+    icon: Plug,
+    to: "/visibility/metrics/platform",
+    query: {
+      metric: METRICS.integrationDeliveries,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.outcome, "FAILURE")],
+    },
+    evaluate: events(
+      "Failed messages to Integrations",
+      "They are repeated, but a review can be late",
+    ),
+  },
+  {
+    area: "risk",
+    severity: "critical",
+    icon: TimerOff,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.riskActionsOverdue,
+      operation: "maximum",
+      window: "now",
+      groupBy: [ATTR.riskActionPhase],
+    },
+    evaluate: current(
+      "Risk responses that are late",
+      "They were not applied or reverted in time",
+    ),
+  },
+  {
+    area: "risk",
+    severity: "critical",
+    icon: LockOpen,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.accessGrantsOverdue,
+      operation: "maximum",
+      window: "now",
+      filters: [eq(ATTR.accessRequestPhase, "REMOVE")],
+    },
+    evaluate: current(
+      "Temporary accesses that were not removed",
+      "Their access Requests have already ended",
+    ),
+  },
+  {
+    area: "risk",
+    severity: "critical",
+    icon: Radar,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.riskSourceLag,
+      operation: "maximum",
+      window: "now",
+      groupBy: [ATTR.logType],
+    },
+    evaluate: above(10 * 60, "Log types that the risk engine reads late"),
+  },
+  {
+    area: "risk",
+    severity: "critical",
+    icon: Radar,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.riskSourceGaps,
+      operation: "increase",
+      window: "total",
+    },
+    evaluate: events(
+      "Gaps in the logs of the risk engine",
+      "Detections can be missing",
+    ),
+  },
+  {
+    area: "risk",
+    severity: "warning",
+    icon: Radar,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.riskRulesBehind,
+      operation: "maximum",
+      window: "now",
+    },
+    evaluate: current(
+      "DetectionRules that are behind",
+      "Their last evaluation failed or could not catch up",
+    ),
+  },
+  {
+    area: "risk",
+    severity: "warning",
+    icon: TimerOff,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.accessGrantsOverdue,
+      operation: "maximum",
+      window: "now",
+      filters: [eq(ATTR.accessRequestPhase, "ACTIVATE")],
+    },
+    evaluate: current("Approved access Requests that are not active yet"),
+  },
+  {
+    area: "risk",
+    severity: "warning",
+    icon: LaptopMinimal,
+    to: "/visibility/metrics/risk",
+    query: {
+      metric: METRICS.deviceInventoryAge,
+      operation: "maximum",
+      window: "now",
+      groupBy: [ATTR.deviceManagerType],
+    },
+    evaluate: above(DAY, "DeviceManagers with an old inventory"),
+  },
+  {
+    area: "identity",
+    severity: "critical",
+    icon: UserRoundX,
+    to: "/visibility/metrics/identity",
+    query: {
+      metric: METRICS.directoryChanges,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.outcome, "FAILURE")],
+    },
+    evaluate: events(
+      "Directory changes that were not applied",
+      "A removed User can still have access",
+    ),
+  },
+  {
+    area: "identity",
+    severity: "warning",
+    icon: RefreshCwOff,
+    to: "/visibility/metrics/identity",
+    query: {
+      metric: METRICS.directorySyncAge,
+      operation: "maximum",
+      window: "now",
+    },
+    evaluate: above(DAY, "Old directory synchronizations"),
+  },
+  {
+    area: "logs",
     severity: "critical",
     icon: ScrollText,
-    to: "/visibility/metrics/platform",
+    to: "/visibility/metrics/logs",
     query: {
       metric: METRICS.logRecords,
       operation: "increase",
       window: "total",
       filters: [eq(ATTR.outcome, "FAILURE")],
     },
-    evaluate: events("Lost log records", "The logs are incomplete"),
+    evaluate: events("Lost log records", "A component could not send them"),
   },
   {
-    area: "platform",
+    area: "logs",
+    severity: "critical",
+    icon: ScrollText,
+    to: "/visibility/metrics/logs",
+    query: {
+      metric: METRICS.pipelineRecords,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.outcome, "FAILURE")],
+    },
+    evaluate: events(
+      "Records that the Collector lost",
+      "A destination was slow or could not be reached",
+    ),
+  },
+  {
+    area: "logs",
+    severity: "critical",
+    icon: ScrollText,
+    to: "/visibility/metrics/logs",
+    query: {
+      metric: METRICS.logStoreRecords,
+      operation: "increase",
+      window: "total",
+      filters: [isIn(ATTR.outcome, ["REJECTED", "FAILURE"])],
+    },
+    evaluate: events(
+      "Log records that were not stored",
+      "The logs are incomplete",
+    ),
+  },
+  {
+    area: "logs",
+    severity: "warning",
+    icon: FileWarning,
+    to: "/visibility/metrics/logs",
+    query: {
+      metric: METRICS.auditExportFailures,
+      operation: "increase",
+      window: "total",
+    },
+    evaluate: events(
+      "Failed exports of AuditLogs",
+      "They are kept and sent again",
+    ),
+  },
+  {
+    area: "logs",
+    severity: "warning",
+    icon: FileWarning,
+    to: "/visibility/metrics/logs",
+    query: {
+      metric: METRICS.authenticationExportFailures,
+      operation: "increase",
+      window: "total",
+    },
+    evaluate: events(
+      "Failed exports of AuthenticationLogs",
+      "They are sent again unless they cannot be read",
+    ),
+  },
+  {
+    area: "logs",
+    severity: "warning",
+    icon: HardDrive,
+    to: "/visibility/metrics/logs",
+    query: {
+      metric: METRICS.logStoreTrimmed,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.reason, "STORAGE_PRESSURE")],
+    },
+    evaluate: events(
+      "Log records that were removed early",
+      "The storage of LogStore is full",
+    ),
+  },
+  {
+    area: "logs",
+    severity: "warning",
+    icon: Workflow,
+    to: "/visibility/metrics/logs",
+    query: {
+      metric: METRICS.pipelineDegraded,
+      operation: "maximum",
+      window: "now",
+      groupBy: [ATTR.reason],
+    },
+    evaluate: (data) => {
+      const reasons = latest(data).filter((item) => item.value > 0);
+      return {
+        count: reasons.length,
+        label: "Problems with the Collector configuration",
+        detail: reasons
+          .map((item) => humanizeValue(item.labels[ATTR.reason] ?? ""))
+          .join(", "),
+      };
+    },
+  },
+  {
+    area: "logs",
     severity: "warning",
     icon: ChartNoAxesColumn,
-    to: "/visibility/metrics/platform",
+    to: "/visibility/metrics/logs",
     query: {
       metric: METRICS.metricPoints,
       operation: "increase",
@@ -475,18 +822,6 @@ const CHECKS: Check[] = [
       "Metric values that were not stored",
       "The charts can be incomplete",
     ),
-  },
-  {
-    area: "platform",
-    severity: "warning",
-    icon: AlertTriangle,
-    to: "/visibility/metrics/components",
-    query: {
-      metric: METRICS.panics,
-      operation: "increase",
-      window: "total",
-    },
-    evaluate: events("Recovered crashes", "The component logs have the cause"),
   },
 ];
 
@@ -624,8 +959,8 @@ const Attention = (props: { areas?: Area[] }) => {
               <span className="font-semibold text-slate-800">
                 No problems found.
               </span>{" "}
-              Authorization, sign-in, connectivity, certificates and logs were
-              checked for the last {periodLabel(periodMinutes)}.
+              Authorization, sign-in, connectivity, risk, certificates and logs
+              were checked for the last {periodLabel(periodMinutes)}.
             </>
           ) : (
             "There is no data to check yet."
@@ -642,7 +977,7 @@ const Attention = (props: { areas?: Area[] }) => {
       description={
         items.length === 0
           ? pending > 0
-            ? "Checking authorization, sign-in, connectivity, certificates and logs"
+            ? "Checking authorization, sign-in, connectivity, risk, certificates and logs"
             : "Some checks could not be made"
           : `${items.length} problem${items.length === 1 ? "" : "s"} in the last ${periodLabel(periodMinutes)}`
       }

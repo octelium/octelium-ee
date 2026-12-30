@@ -10,10 +10,13 @@ package octeliumdecoupleprocessor
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -25,6 +28,8 @@ import (
 const (
 	warnInterval       = 10 * time.Second
 	abandonWaitTimeout = time.Second
+
+	memoryLimiterErrorMessage = "data refused due to high memory usage"
 )
 
 type Stats struct {
@@ -75,6 +80,7 @@ type decoupler[T any] struct {
 	cfg    *Config
 	logger *zap.Logger
 	id     string
+	signal string
 	count  func(T) (int, int)
 	next   func(context.Context, T) error
 	stats  *stats
@@ -96,6 +102,7 @@ type decoupler[T any] struct {
 func newDecoupler[T any](
 	set processor.Settings,
 	cfg *Config,
+	signal string,
 	count func(T) (int, int),
 	next func(context.Context, T) error,
 ) *decoupler[T] {
@@ -105,6 +112,7 @@ func newDecoupler[T any](
 		cfg:    cfg,
 		logger: set.Logger,
 		id:     set.ID.String(),
+		signal: signal,
 		count:  count,
 		next:   next,
 		stats:  getStats(set.ID.String()),
@@ -145,14 +153,14 @@ func (d *decoupler[T]) consume(data T) error {
 	defer d.mu.RUnlock()
 
 	if !d.started || d.stopped {
-		d.drop(items, "The processor is not running")
+		d.drop(items, metricsee.TelemetryPipelineReasonShutdown, "The processor is not running")
 		return nil
 	}
 
 	bytes := int64(size)
 	if d.queuedBytes.Add(bytes) > d.cfg.MaxQueuedBytes {
 		d.queuedBytes.Add(-bytes)
-		d.drop(items, "The processor queue is full")
+		d.drop(items, metricsee.TelemetryPipelineReasonQueueFull, "The processor queue is full")
 		return nil
 	}
 
@@ -161,16 +169,24 @@ func (d *decoupler[T]) consume(data T) error {
 		d.stats.accepted.Add(uint64(items))
 	default:
 		d.queuedBytes.Add(-bytes)
-		d.drop(items, "The processor queue is full")
+		d.drop(items, metricsee.TelemetryPipelineReasonQueueFull, "The processor queue is full")
 	}
 
 	return nil
 }
 
-func (d *decoupler[T]) drop(items int, reason string) {
+func (d *decoupler[T]) addLost(items int, reason string) {
+	for _, destination := range d.cfg.Destinations {
+		metricsee.AddTelemetryPipelineRecords(context.Background(), items, d.signal, destination,
+			metrics.OutcomeFailure, reason)
+	}
+}
+
+func (d *decoupler[T]) drop(items int, reason, msg string) {
 	d.stats.dropped.Add(uint64(items))
+	d.addLost(items, reason)
 	d.warn("Dropping telemetry of a CollectorExporter pipeline",
-		zap.String("reason", reason),
+		zap.String("reason", msg),
 		zap.Int("items", items),
 		zap.Uint64("totalDropped", d.stats.dropped.Load()))
 }
@@ -192,12 +208,18 @@ func (d *decoupler[T]) run() {
 		d.queuedBytes.Add(-item.bytes)
 
 		if d.ctx.Err() != nil {
-			d.drop(item.items, "The processor is shutting down")
+			d.drop(item.items, metricsee.TelemetryPipelineReasonShutdown, "The processor is shutting down")
 			continue
 		}
 
 		if err := d.next(d.ctx, item.data); err != nil {
 			d.stats.failed.Add(uint64(item.items))
+			switch {
+			case strings.Contains(err.Error(), memoryLimiterErrorMessage):
+				d.addLost(item.items, metricsee.TelemetryPipelineReasonMemoryLimit)
+			case d.ctx.Err() != nil:
+				d.addLost(item.items, metricsee.TelemetryPipelineReasonShutdown)
+			}
 			d.warn("Could not forward telemetry to a CollectorExporter pipeline",
 				zap.Int("items", item.items),
 				zap.Uint64("totalFailed", d.stats.failed.Load()),

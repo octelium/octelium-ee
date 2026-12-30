@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(rscstore.Run, nil)
+	components.RunComponent(rscstore.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

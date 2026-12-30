@@ -13,12 +13,16 @@ import (
 	"testing"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
+	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
 	"github.com/stretchr/testify/assert"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 func mins(n uint32) *metav1.Duration {
@@ -237,5 +241,58 @@ func TestWatcher(t *testing.T) {
 		assert.Nil(t, err)
 		_, ok = w2.schedule[dp.Metadata.Uid]
 		assert.False(t, ok)
+	}
+}
+
+func TestSyncAgeMetrics(t *testing.T) {
+	m := metricstest.New(t)
+	w := New(nil)
+	w.observeMetrics()
+	w.setOldestSyncAt(nil)
+	assert.Empty(t, m.ListPoints(metricsee.DirectorySyncAge.Definition))
+
+	now := time.Now()
+	ago := func(d time.Duration) *timestamppb.Timestamp {
+		return pbutils.Timestamp(now.Add(-d))
+	}
+	newDP := func(interval *metav1.Duration, history ...*enterprisev1.DirectoryProvider_Status_Synchronization) *enterprisev1.DirectoryProvider {
+		return &enterprisev1.DirectoryProvider{
+			Metadata: &metav1.Metadata{CreatedAt: ago(5 * time.Hour)},
+			Spec: &enterprisev1.DirectoryProvider_Spec{
+				Type: &enterprisev1.DirectoryProvider_Spec_Keycloak_{
+					Keycloak: &enterprisev1.DirectoryProvider_Spec_Keycloak{
+						Polling: &enterprisev1.DirectoryProvider_Spec_Keycloak_Polling{Interval: interval},
+					},
+				},
+			},
+			Status: &enterprisev1.DirectoryProvider_Status{LastSynchronizations: history},
+		}
+	}
+	newSync := func(state enterprisev1.DirectoryProvider_Status_Synchronization_State, d time.Duration) *enterprisev1.DirectoryProvider_Status_Synchronization {
+		return &enterprisev1.DirectoryProvider_Status_Synchronization{State: state, CreatedAt: ago(d), CompletedAt: ago(d)}
+	}
+	success, failed := enterprisev1.DirectoryProvider_Status_Synchronization_SUCCESS,
+		enterprisev1.DirectoryProvider_Status_Synchronization_FAILED
+
+	disabled := newDP(mins(10))
+	disabled.Spec.IsDisabled = true
+	recent := newDP(mins(10), newSync(success, 5*time.Minute), newSync(success, 15*time.Minute))
+	failing := newDP(mins(10), newSync(failed, 5*time.Minute), newSync(failed, 15*time.Minute), newSync(success, time.Hour))
+	neverSynced := newDP(mins(10), newSync(failed, 5*time.Minute), newSync(failed, 2*time.Hour))
+
+	w.setOldestSyncAt([]*enterprisev1.DirectoryProvider{newDP(nil), disabled})
+	assert.Empty(t, m.ListPoints(metricsee.DirectorySyncAge.Definition))
+
+	for _, tc := range []struct {
+		dps      []*enterprisev1.DirectoryProvider
+		expected time.Duration
+	}{
+		{dps: []*enterprisev1.DirectoryProvider{recent, newDP(nil), disabled}, expected: 5 * time.Minute},
+		{dps: []*enterprisev1.DirectoryProvider{recent, failing}, expected: time.Hour},
+		{dps: []*enterprisev1.DirectoryProvider{neverSynced, recent}, expected: 2 * time.Hour},
+		{dps: []*enterprisev1.DirectoryProvider{newDP(mins(10)), recent}, expected: 5 * time.Hour},
+	} {
+		w.setOldestSyncAt(tc.dps)
+		assert.InDelta(t, tc.expected.Seconds(), m.GetValue(metricsee.DirectorySyncAge.Definition), 10)
 	}
 }

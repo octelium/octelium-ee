@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(policyportal.Run, nil)
+	components.RunComponent(policyportal.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

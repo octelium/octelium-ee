@@ -27,5 +27,7 @@ var rootCmd = &cobra.Command{
 
 func main() {
 
-	components.RunComponent(rscserver.Run, nil)
+	components.RunComponent(rscserver.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

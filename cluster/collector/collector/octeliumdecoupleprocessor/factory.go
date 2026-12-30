@@ -12,6 +12,7 @@ import (
 	"context"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
 	"go.opentelemetry.io/collector/pdata/plog"
@@ -50,7 +51,7 @@ func createLogs(
 	next consumer.Logs,
 ) (processor.Logs, error) {
 	return &logsProcessor{
-		decoupler: newDecoupler(set, cfg.(*Config), func(ld plog.Logs) (int, int) {
+		decoupler: newDecoupler(set, cfg.(*Config), metricsee.TelemetrySignalLogs, func(ld plog.Logs) (int, int) {
 			return ld.LogRecordCount(), logsSizer.LogsSize(ld)
 		}, next.ConsumeLogs),
 	}, nil
@@ -63,7 +64,7 @@ func createMetrics(
 	next consumer.Metrics,
 ) (processor.Metrics, error) {
 	return &metricsProcessor{
-		decoupler: newDecoupler(set, cfg.(*Config), func(md pmetric.Metrics) (int, int) {
+		decoupler: newDecoupler(set, cfg.(*Config), metricsee.TelemetrySignalMetrics, func(md pmetric.Metrics) (int, int) {
 			return md.DataPointCount(), metricsSizer.MetricsSize(md)
 		}, next.ConsumeMetrics),
 	}, nil

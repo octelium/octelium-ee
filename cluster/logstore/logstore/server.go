@@ -14,9 +14,11 @@ import (
 	"fmt"
 	"net"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/collectorutils"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
@@ -24,6 +26,7 @@ import (
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/visibilityv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vllmv1"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -63,7 +66,8 @@ type Server struct {
 	querySem        chan struct{}
 	grpcDone        chan struct{}
 
-	statfsFn func(path string) (uint64, uint64, error)
+	statfsFn     func(path string) (uint64, uint64, error)
+	storageUsage atomic.Pointer[ovutils.StorageUsage]
 
 	tailEpoch string
 }
@@ -130,6 +134,8 @@ func (s *Server) Run(ctx context.Context) error {
 		zap.L().Warn("Could not apply the LogStore storage pressure cleanup", zap.Error(err))
 	}
 
+	s.observeMetrics()
+
 	if err := s.initGRPC(ctx); err != nil {
 		return err
 	}
@@ -154,6 +160,10 @@ func DoRun(ctx context.Context, octeliumC octeliumc.ClientInterface) error {
 }
 
 func Run(ctx context.Context) error {
+	if err := commoninit.Run(ctx, &commoninit.Opts{MetricsOnly: true}); err != nil {
+		return err
+	}
+
 	octeliumC, err := octeliumc.NewClient(ctx, nil)
 	if err != nil {
 		return err
@@ -419,9 +429,12 @@ func (s *Server) doCleanup(ctx context.Context) error {
 
 	{
 		for _, table := range getLogTables() {
-			if _, err := s.deleteLogs(ctx, table, fmt.Sprintf(`%s < $1`, colCreatedAt), monthAgo); err != nil {
+			count, err := s.deleteLogs(ctx, table, fmt.Sprintf(`%s < $1`, colCreatedAt), monthAgo)
+			if err != nil {
 				zap.L().Warn("Could not cleanup logs", zap.String("table", table), zap.Error(err))
+				continue
 			}
+			addTrimmedRecords(ctx, table, count, metricsee.LogStoreTrimReasonRetention)
 		}
 	}
 
@@ -432,10 +445,13 @@ func (s *Server) doCleanup(ctx context.Context) error {
 
 	{
 		for _, c := range getCleanupMaxCounts() {
-			if _, err := s.cleanupByMaxCount(ctx, c.table, c.where, c.limit); err != nil {
+			count, err := s.cleanupByMaxCount(ctx, c.table, c.where, c.limit)
+			if err != nil {
 				zap.L().Warn("Could not cleanup by max",
 					zap.String("table", c.table), zap.String("where", c.where), zap.Error(err))
+				continue
 			}
+			addTrimmedRecords(ctx, c.table, count, metricsee.LogStoreTrimReasonCountLimit)
 		}
 	}
 

@@ -316,6 +316,7 @@ func (s *Server) respondBatch(ctx context.Context, rc *responseCtx) (bool, error
 			continue
 		}
 		progress = true
+		dec.addMetrics(ctx)
 
 		for _, action := range dec.actions {
 			rc.counts[action.Status.ResponsePolicyRef.Uid]++

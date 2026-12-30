@@ -382,10 +382,28 @@ export const itemsVisibility: NavItem[] = [
         keywords: ["authorization", "policies", "octovigil"],
       },
       {
+        title: "Risk metrics",
+        url: "/visibility/metrics/risk",
+        icon: Radar,
+        keywords: ["detections", "responses", "requests", "posture"],
+      },
+      {
         title: "Platform metrics",
         url: "/visibility/metrics/platform",
         icon: Server,
-        keywords: ["database", "ingress", "certificates", "nocturne"],
+        keywords: [
+          "database",
+          "ingress",
+          "certificates",
+          "nocturne",
+          "license",
+        ],
+      },
+      {
+        title: "Log metrics",
+        url: "/visibility/metrics/logs",
+        icon: Workflow,
+        keywords: ["collector", "logstore", "lost", "audit", "storage"],
       },
       {
         title: "Component metrics",

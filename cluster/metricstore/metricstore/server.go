@@ -14,12 +14,14 @@ import (
 	"errors"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/collectorutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetricsv1"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/spiffec"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -52,8 +54,9 @@ type Server struct {
 	ingestListener net.Listener
 	metricSrv      *srvMetric
 
-	statfsFn    func(path string) (uint64, uint64, error)
-	retentionMu sync.Mutex
+	statfsFn     func(path string) (uint64, uint64, error)
+	storageUsage atomic.Pointer[ovutils.StorageUsage]
+	retentionMu  sync.Mutex
 
 	metadataMu    sync.Mutex
 	metadataCache *metadataCache
@@ -143,6 +146,8 @@ func (s *Server) Run(ctx context.Context) error {
 	if err := s.applyStoragePressureRetention(ctx); err != nil {
 		zap.L().Warn("Could not apply metricstore storage pressure retention", zap.Error(err))
 	}
+
+	s.observeMetrics()
 
 	if err := s.initGRPC(ctx); err != nil {
 		s.workerCancel()
@@ -351,6 +356,10 @@ func DoRun(ctx context.Context, octeliumC octeliumc.ClientInterface) error {
 }
 
 func Run(ctx context.Context) error {
+	if err := commoninit.Run(ctx, &commoninit.Opts{MetricsOnly: true}); err != nil {
+		return err
+	}
+
 	octeliumC, err := octeliumc.NewClient(ctx, nil)
 	if err != nil {
 		return err

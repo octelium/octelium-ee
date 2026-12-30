@@ -373,6 +373,8 @@ func (s *Server) attemptDelivery(ctx context.Context, n *notification, d *delive
 			s.backlog[n.uid()]--
 		}
 		s.mu.Unlock()
+
+		addDeliveries(ctx, d.state, 1)
 	}
 
 	if st != nil {

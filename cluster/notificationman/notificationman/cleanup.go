@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"time"
 
+	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"go.uber.org/zap"
 )
 
@@ -38,24 +39,36 @@ func (s *Server) cleanup(ctx context.Context) error {
 		uids = append(uids, n.uid())
 	}
 
-	return s.withTx(ctx, func(tx *sql.Tx) error {
+	cancelled := int64(0)
+
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		for _, n := range notifications {
 			if s.isActive(n) && !n.isSuspended() {
 				continue
 			}
-			if err := expirePendingDeliveries(ctx, tx, n.uid(), now.Add(-n.getRetryWindow()), now); err != nil {
+			count, err := expirePendingDeliveries(ctx, tx, n.uid(), now.Add(-n.getRetryWindow()), now)
+			if err != nil {
 				return err
 			}
+			cancelled += count
 		}
 
-		if err := cancelOrphanDeliveries(ctx, tx, uids, now); err != nil {
+		count, err := cancelOrphanDeliveries(ctx, tx, uids, now)
+		if err != nil {
 			return err
 		}
+		cancelled += count
 
 		if err := deleteOrphanNotificationStates(ctx, tx, uids); err != nil {
 			return err
 		}
 
 		return deleteOldDeliveries(ctx, tx, now.Add(-retention))
-	})
+	}); err != nil {
+		return err
+	}
+
+	addDeliveries(ctx, enterprisev1.NotificationDelivery_CANCELLED, cancelled)
+
+	return nil
 }

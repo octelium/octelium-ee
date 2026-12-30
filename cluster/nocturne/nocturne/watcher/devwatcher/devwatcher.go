@@ -10,6 +10,7 @@ package devwatcher
 
 import (
 	"context"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
@@ -53,6 +54,8 @@ type Watcher struct {
 	reconciler Reconciler
 	interval   time.Duration
 	nudgeCh    chan struct{}
+
+	bindingCounts atomic.Pointer[map[corev1.Device_Status_Binding_Validity]int64]
 }
 
 func NewWatcher(opts *Opts) (*Watcher, error) {
@@ -78,6 +81,8 @@ func NewWatcher(opts *Opts) (*Watcher, error) {
 }
 
 func (w *Watcher) Run(ctx context.Context) {
+	w.observeMetrics()
+
 	go w.run(ctx)
 }
 
@@ -143,6 +148,7 @@ func (w *Watcher) doSweep(ctx context.Context) error {
 	if err != nil {
 		return errors.Wrap(err, "Could not list Devices")
 	}
+	w.setBindingCounts(devices)
 
 	dmUIDs, err := w.listDeviceManagerUIDs(ctx)
 	if err != nil {

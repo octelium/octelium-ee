@@ -64,6 +64,7 @@ type ruleRun struct {
 	gaps           []*gapRange
 	matches        []*match
 	evidence       *evidence
+	created        []*riskv1.Detection
 }
 
 type runResult struct {
@@ -75,6 +76,7 @@ type ruleAttempt struct {
 	revision string
 	nextAt   time.Time
 	failures int
+	isBehind bool
 }
 
 func (s *Server) runScheduler(ctx context.Context) {
@@ -140,11 +142,13 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 			continue
 		}
 
+		startedAt := time.Now()
 		res, err := s.prepareAndRunRule(ctx, rule, now)
+		if err != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
+		addRuleRun(ctx, startedAt, err)
 		if err != nil {
-			if ctx.Err() != nil {
-				return ctx.Err()
-			}
 
 			zap.L().Warn("Could not run DetectionRule",
 				zap.String("name", rule.Metadata.Name), zap.Error(err))
@@ -155,7 +159,7 @@ func (s *Server) schedule(ctx context.Context, now time.Time) error {
 			continue
 		}
 
-		s.setRuleSuccess(uid, revision, now.Add(getRunInterval(rule.Spec, res)))
+		s.setRuleSuccess(uid, revision, now.Add(getRunInterval(rule.Spec, res)), res.isBehind)
 	}
 
 	return nil
@@ -182,13 +186,14 @@ func (s *Server) isDue(uid, revision string, now time.Time) bool {
 	return !ok || attempt.revision != revision || !now.Before(attempt.nextAt)
 }
 
-func (s *Server) setRuleSuccess(uid, revision string, nextAt time.Time) {
+func (s *Server) setRuleSuccess(uid, revision string, nextAt time.Time, isBehind bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	s.attempts[uid] = &ruleAttempt{
 		revision: revision,
 		nextAt:   nextAt,
+		isBehind: isBehind,
 	}
 }
 
@@ -206,6 +211,7 @@ func (s *Server) setRuleFailure(uid, revision string, duration time.Duration, no
 		revision: revision,
 		nextAt:   now.Add(max(backoff, runIntervalFactor*duration)),
 		failures: failures,
+		isBehind: true,
 	}
 }
 
@@ -486,9 +492,15 @@ func (s *Server) runRule(ctx context.Context, rule *riskv1.DetectionRule,
 		return ret, err
 	}
 
-	return ret, s.withTx(ctx, func(tx *sql.Tx) error {
+	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		return s.saveRun(ctx, tx, run)
-	})
+	}); err != nil {
+		return ret, err
+	}
+
+	addDetections(ctx, run.created)
+
+	return ret, nil
 }
 
 func newRuleRun(rule *riskv1.DetectionRule, state *ruleState, mc *matchCtx, now time.Time) *ruleRun {
@@ -670,6 +682,9 @@ func (s *Server) saveRun(ctx context.Context, tx *sql.Tx, run *ruleRun) error {
 	items := make([]*savedDetection, 0, len(changed))
 	for _, det := range changed {
 		items = append(items, &savedDetection{det: det})
+		if det.isNew {
+			run.created = append(run.created, det.item)
+		}
 	}
 
 	if err := s.saveDetections(ctx, tx, items, run.now); err != nil {

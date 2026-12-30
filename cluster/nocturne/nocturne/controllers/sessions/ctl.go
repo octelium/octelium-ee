@@ -13,11 +13,13 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/logutils"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -141,5 +143,14 @@ func (c *Controller) exportLogs(ctx context.Context, items []*enterprisev1.Authe
 	ctx, cancel := context.WithTimeout(ctx, exportTimeout)
 	defer cancel()
 
-	return logutils.Export(ctx, c.client, items)
+	if err := logutils.Export(ctx, c.client, items); err != nil {
+		addExportFailure(ctx, metricsee.AuthenticationExportFailureReasonExport)
+		return err
+	}
+
+	return nil
+}
+
+func addExportFailure(ctx context.Context, reason string) {
+	metricsee.AuthenticationEventExportFailures.Add(ctx, 1, metrics.AttrReason.String(reason))
 }

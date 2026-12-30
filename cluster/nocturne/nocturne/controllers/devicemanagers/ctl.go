@@ -28,6 +28,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
@@ -118,6 +119,8 @@ func (c *Controller) OnDelete(ctx context.Context, dm *enterprisev1.DeviceManage
 }
 
 func (c *Controller) Run(ctx context.Context) {
+	c.observeMetrics()
+
 	go c.run(ctx)
 }
 
@@ -713,6 +716,7 @@ func (w *worker) poll() time.Duration {
 			return 0
 		}
 
+		w.addPoll(metrics.OutcomeFailure)
 		zap.L().Warn("Could not collect from DeviceManager",
 			zap.String("name", w.name),
 			zap.Error(err))
@@ -736,6 +740,7 @@ func (w *worker) poll() time.Duration {
 		return 0
 	}
 
+	w.addPoll(metrics.OutcomeSuccess)
 	collectedAt := time.Now()
 
 	w.registry.SetOwner(devicemgrcommon.NewOwner(

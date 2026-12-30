@@ -484,11 +484,21 @@ describe("Metrics pages", () => {
       "platform",
       [
         "Resource server and database",
-        "Certificates and signing keys",
+        "Certificates, License and signing keys",
         "Ingress",
-        "Deployment and logs",
+        "Deployment",
+        "Secrets, Notifications and Integrations",
       ],
     ],
+    [
+      "risk",
+      [
+        "Detections and responses",
+        "Risk engine",
+        "Access Requests and Devices",
+      ],
+    ],
+    ["logs", ["The way to LogStore", "Storage"]],
   ]) {
     it(`renders the ${path} page without data`, async () => {
       await tall();
@@ -519,6 +529,236 @@ describe("Metrics pages", () => {
     assert.equal(await value("Sign-ins"), "50");
     assert.equal(await value("Rejected"), "8");
     assert.equal(await value("Failed"), "2");
+  });
+
+  it("shows the Detections and how the Cluster responded", async () => {
+    const detection = (severity, value) => ({
+      name: "octelium.risk.detections",
+      value,
+      labels: { "octelium.risk.severity": severity },
+    });
+    const action = (state, value) => ({
+      name: "octelium.risk.action.transitions",
+      value,
+      labels: { "octelium.risk.action.state": state },
+    });
+    const binding = (validity, value) => ({
+      name: "octelium.device.binding.count",
+      value,
+      labels: { "octelium.device.binding.validity": validity },
+    });
+    await tall();
+    await load("/visibility/metrics/risk", [
+      detection("LOW", 12),
+      detection("HIGH", 3),
+      detection("CRITICAL", 2),
+      action("APPLIED", 4),
+      action("COMPLETED", 1),
+      {
+        name: "octelium.risk.action.overdue.count",
+        value: 2,
+        labels: { "octelium.risk.action.phase": "REVERT" },
+      },
+      {
+        name: "octelium.risk.action.overdue.count",
+        value: 0,
+        labels: { "octelium.risk.action.phase": "APPLY" },
+      },
+      {
+        name: "octelium.risk.source.lag",
+        value: 70,
+        labels: { "octelium.log.type": "AUDIT" },
+      },
+      {
+        name: "octelium.risk.source.lag",
+        value: 1200,
+        labels: { "octelium.log.type": "ACCESS" },
+      },
+      {
+        name: "octelium.risk.response.decisions",
+        value: 5,
+        labels: { "octelium.reason": "PROTECTED" },
+      },
+      { name: "octelium.access_request.pending.count", value: 6 },
+      {
+        name: "octelium.access_request.grant.overdue.count",
+        value: 1,
+        labels: { "octelium.access_request.phase": "REMOVE" },
+      },
+      {
+        name: "octelium.access_request.grant.overdue.count",
+        value: 3,
+        labels: { "octelium.access_request.phase": "ACTIVATE" },
+      },
+      binding("VALID", 90),
+      binding("SUSPENDED", 7),
+      binding("LOST", 1),
+      {
+        name: "octelium.device_manager.inventory.age",
+        value: 3 * 86_400,
+        labels: { "octelium.device_manager.type": "FLEETDM" },
+      },
+    ]);
+    assert.equal(await value("Detections"), "17");
+    await page.getByText("5 high or critical").waitFor();
+    assert.equal(await value("Applied responses"), "4");
+    assert.equal(await value("Late responses"), "2");
+    assert.equal(await value("Log delay"), "20 min");
+    assert.equal(await value("Pending Requests"), "6");
+    assert.equal(await value("Suspended Devices"), "7");
+    assert.equal(await value("Protected User"), "5");
+    assert.equal(await value("Fleet"), "3 d");
+    for (const [label, count] of [
+      ["Risk responses that are late", "2"],
+      ["Temporary accesses that were not removed", "1"],
+      ["Approved access Requests that are not active yet", "3"],
+      ["Log types that the risk engine reads late", "1"],
+      ["DeviceManagers with an old inventory", "1"],
+    ]) {
+      assert.equal(await value(label), count, label);
+    }
+    const legend = page
+      .getByRole("figure", { name: "Detections, by severity" })
+      .locator("li");
+    assert.deepEqual(await legend.allTextContents(), [
+      "Low12",
+      "High3",
+      "Critical2",
+    ]);
+  });
+
+  it("shows where log records are lost", async () => {
+    const records = (name, outcome, value, labels = {}) => ({
+      name,
+      value,
+      labels: { "octelium.outcome": outcome, ...labels },
+    });
+    await tall();
+    await load("/visibility/metrics/logs", [
+      records("octelium.log_store.records", "SUCCESS", 990),
+      records("octelium.log_store.records", "REJECTED", 7, {
+        "octelium.reason": "TOO_LARGE",
+      }),
+      records("octelium.log_store.records", "FAILURE", 3, {
+        "octelium.reason": "STORAGE",
+      }),
+      records("octelium.telemetry.log.records", "SUCCESS", 1000),
+      records("octelium.telemetry.log.records", "FAILURE", 4, {
+        "octelium.log.type": "ACCESS",
+      }),
+      records("octelium.telemetry.pipeline.records", "SUCCESS", 1000),
+      records("octelium.telemetry.pipeline.records", "FAILURE", 6, {
+        "octelium.telemetry.destination": "SPLUNK",
+        "octelium.reason": "QUEUE_FULL",
+      }),
+      { name: "octelium.audit.pending.count", value: 15 },
+      { name: "octelium.log_store.storage.usage", value: 3 * 1024 ** 3 },
+      { name: "octelium.log_store.storage.limit", value: 12 * 1024 ** 3 },
+      {
+        name: "octelium.log_store.trimmed_records",
+        value: 11,
+        labels: { "octelium.reason": "STORAGE_PRESSURE" },
+      },
+      {
+        name: "octelium.telemetry.pipeline.degraded",
+        value: 1,
+        labels: { "octelium.reason": "MEMORY_QUEUE" },
+      },
+      {
+        name: "octelium.telemetry.pipeline.degraded",
+        value: 0,
+        labels: { "octelium.reason": "INTERNAL_ONLY" },
+      },
+    ]);
+    assert.equal(await value("Stored logs"), "990");
+    assert.equal(await value("Not stored"), "10");
+    assert.equal(await value("Lost in components"), "4");
+    assert.equal(await value("Lost in Collector"), "6");
+    assert.equal(await value("Waiting AuditLogs"), "15");
+    assert.equal(await value("LogStore size"), "3 GiB");
+    await page.getByText("25% of the limit").waitFor();
+    assert.equal(await value("Too large"), "7");
+    assert.equal(await value("Splunk"), "6");
+    assert.equal(await value("Queue full"), "6");
+    assert.equal(await value("Storage is full"), "11");
+    assert.equal(await value("Problems with the Collector configuration"), "1");
+    await page.getByText("Records are queued in memory only").waitFor();
+  });
+
+  it("lists the License with the certificates that expire first", async () => {
+    await tall();
+    await load("/visibility/metrics/platform", [
+      {
+        name: "octelium.certificate.validity.remaining",
+        value: 60 * 86_400,
+        labels: { "octelium.certificate.name": "cluster" },
+      },
+      { name: "octelium.license.validity.remaining", value: 20 * 86_400 },
+      {
+        name: "octelium.certificate.issuances",
+        value: 2,
+        labels: { "octelium.outcome": "SUCCESS" },
+      },
+      {
+        name: "octelium.notification.deliveries",
+        value: 3,
+        labels: { "octelium.outcome": "FAILURE" },
+      },
+    ]);
+    assert.deepEqual(await rows(), [
+      ["License of the Cluster", "20 d"],
+      ["cluster", "60 d"],
+    ]);
+    assert.equal(await value("License that expires within 30 days"), "1");
+    assert.equal(await value("Notifications that were not delivered"), "3");
+    await page
+      .getByRole("heading", { name: "Issued certificates, by result" })
+      .waitFor();
+    await load("/visibility/metrics/platform", [
+      { name: "octelium.license.validity.remaining", value: 0 },
+    ]);
+    assert.deepEqual(await rows(), [["License of the Cluster", "Expired"]]);
+    await page.getByText("It has expired").waitFor();
+  });
+
+  it("shows the directories only when one is used", async () => {
+    await tall();
+    const directories = page.getByRole("heading", {
+      name: "Directories",
+      exact: true,
+    });
+    await load("/visibility/metrics/identity", [
+      { name: "octelium.user.count", value: 1 },
+    ]);
+    assert.equal(await directories.count(), 0);
+    await load("/visibility/metrics/identity", [
+      {
+        name: "octelium.directory.changes",
+        value: 8,
+        labels: {
+          "octelium.operation": "UPDATE",
+          "octelium.outcome": "SUCCESS",
+        },
+      },
+      {
+        name: "octelium.directory.changes",
+        value: 1,
+        labels: {
+          "octelium.operation": "DEACTIVATE",
+          "octelium.outcome": "FAILURE",
+        },
+      },
+    ]);
+    await directories.waitFor();
+    assert.equal(await value("Deactivate"), "1");
+    assert.equal(await value("Directory changes that were not applied"), "1");
+    assert.deepEqual(
+      await page
+        .getByRole("figure", { name: "Applied changes, by type" })
+        .locator("li")
+        .allTextContents(),
+      ["Update8"],
+    );
   });
 
   it("opens one component and returns to the list", async () => {

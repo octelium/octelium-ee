@@ -175,14 +175,21 @@ func (s *Server) deleteNotification(ctx context.Context, uid string) {
 	s.clients.delete(uid)
 	s.sources.trigger()
 
+	var cancelled int64
+
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {
-		if err := cancelPendingDeliveries(ctx, tx, uid, s.now()); err != nil {
+		var err error
+		cancelled, err = cancelPendingDeliveries(ctx, tx, uid, s.now())
+		if err != nil {
 			return err
 		}
 		return deleteNotificationState(ctx, tx, uid)
 	}); err != nil {
 		zap.L().Warn("Could not cancel the deliveries of a deleted Notification", zap.String("uid", uid), zap.Error(err))
+		return
 	}
+
+	addDeliveries(ctx, enterprisev1.NotificationDelivery_CANCELLED, cancelled)
 }
 
 func (s *Server) listNotifications(ctx context.Context) ([]*enterprisev1.Notification, error) {

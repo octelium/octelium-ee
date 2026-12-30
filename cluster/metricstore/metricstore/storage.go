@@ -30,7 +30,13 @@ func (s *Server) readStorageUsage(ctx context.Context) (*ovutils.StorageUsage, e
 		database = s.dbConfig.database
 	}
 
-	return ovutils.ReadStorageUsage(ctx, s.database(), database, s.statfsFn)
+	ret, err := ovutils.ReadStorageUsage(ctx, s.database(), database, s.statfsFn)
+	if err != nil {
+		return nil, err
+	}
+	s.storageUsage.Store(ret)
+
+	return ret, nil
 }
 
 func (s *Server) runStoragePressureLoop(ctx context.Context) {

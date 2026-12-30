@@ -592,6 +592,20 @@ const pageSuggestions = (range: string): Record<string, Suggestion[]> => ({
       `Did a Policy condition or an authorization fail in the ${range}, and what is the effect?`,
     ),
   ],
+  "/visibility/metrics/risk": [
+    s(
+      ShieldAlert,
+      "Detections",
+      `What was detected in the ${range}, and how did the Cluster respond?`,
+    ),
+  ],
+  "/visibility/metrics/logs": [
+    s(
+      FileSearch,
+      "Missing logs",
+      `Are any logs missing for the ${range}, and where were they lost?`,
+    ),
+  ],
   "/visibility/metrics/platform": [
     s(
       ScanSearch,

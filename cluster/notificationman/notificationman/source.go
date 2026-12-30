@@ -323,6 +323,7 @@ func (r *sourceReader) handleOutOfRange(ctx context.Context, err error) error {
 func (r *sourceReader) resetWithGap(ctx context.Context,
 	reason enterprisev1.NotificationEvent_EventsDroppedData_Reason) error {
 	now := r.s.now()
+	drops := 0
 
 	if err := r.s.withTx(ctx, func(tx *sql.Tx) error {
 		for _, n := range r.s.getNotifications() {
@@ -339,12 +340,15 @@ func (r *sourceReader) resetWithGap(ctx context.Context,
 			}, now); err != nil {
 				return err
 			}
+			drops++
 		}
 
 		return deleteCursor(ctx, tx, r.kind.Key())
 	}); err != nil {
 		return errors.Errorf("Could not record the gap of the Notification source %s: %+v", r.kind.Key(), err)
 	}
+
+	addDrops(ctx, reason.String(), drops)
 
 	r.cursor = ""
 	r.isDirty = false

@@ -32,6 +32,10 @@ func (u *StorageUsage) FreeBytes() uint64 {
 	return u.AvailableBytes + u.ReusableBytes
 }
 
+func (u *StorageUsage) UsedBytes() int64 {
+	return int64(u.TotalBytes - min(u.FreeBytes(), u.TotalBytes))
+}
+
 func (u *StorageUsage) UsedRatio() float64 {
 	if u.TotalBytes == 0 {
 		return 0

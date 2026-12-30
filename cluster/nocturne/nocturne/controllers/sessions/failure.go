@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -104,6 +105,7 @@ func (c *Controller) handleFailures(ctx context.Context, msgs []*rpubsubv1.Messa
 		if err != nil {
 			zap.L().Debug("Skipping an invalid authentication failure message",
 				zap.ByteString("id", msg.Id), zap.Error(err))
+			addExportFailure(ctx, metricsee.AuthenticationExportFailureReasonDecode)
 			continue
 		}
 
@@ -121,13 +123,16 @@ func (c *Controller) handleFailures(ctx context.Context, msgs []*rpubsubv1.Messa
 		}
 	}
 
-	_, err := c.octeliumC.PubSubC().Acknowledge(ctx, &rpubsubv1.AcknowledgeRequest{
+	if _, err := c.octeliumC.PubSubC().Acknowledge(ctx, &rpubsubv1.AcknowledgeRequest{
 		Topic: []byte(authevents.TopicFailure),
 		Group: []byte(failureGroup),
 		Ids:   ids,
-	})
+	}); err != nil {
+		addExportFailure(ctx, metricsee.AuthenticationExportFailureReasonAcknowledge)
+		return err
+	}
 
-	return err
+	return nil
 }
 
 func getFailureLogID(msgID []byte) string {

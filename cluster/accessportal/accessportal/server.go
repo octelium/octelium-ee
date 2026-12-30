@@ -23,6 +23,7 @@ import (
 
 	"github.com/PuerkitoBio/goquery"
 	"github.com/octelium/octelium/apis/main/corev1"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/vutils"
@@ -218,6 +219,10 @@ func (s *server) run(ctx context.Context) error {
 }
 
 func Run(ctx context.Context) error {
+	if err := commoninit.Run(ctx, nil); err != nil {
+		return err
+	}
+
 	octeliumC, err := octeliumc.NewClient(ctx)
 	if err != nil {
 		return err

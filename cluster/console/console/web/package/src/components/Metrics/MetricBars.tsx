@@ -23,6 +23,7 @@ const MetricBars = (props: {
   total?: number;
   format?: MetricFormat;
   color?: string;
+  colorOf?: (key: string) => string | undefined;
   limit?: number;
   emptyLabel?: string;
   isLoading?: boolean;
@@ -98,7 +99,10 @@ const MetricBars = (props: {
                       style={{
                         width: `${Math.max((item.value / largest) * 100, 1)}%`,
                         backgroundColor:
-                          item.color ?? props.color ?? seriesColor(0),
+                          item.color ??
+                          props.colorOf?.(item.key) ??
+                          props.color ??
+                          seriesColor(0),
                       }}
                     />
                   </span>

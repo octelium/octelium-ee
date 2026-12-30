@@ -22,6 +22,7 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/watchers"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/open-telemetry/opentelemetry-collector-contrib/exporter/awss3exporter"
@@ -163,7 +164,7 @@ func getFactories(o *octeliumotlpexporter.Opts) (otelcol.Factories, error) {
 	}
 
 	exporters := []exporter.Factory{
-		octeliumotlpexporter.NewFactory(o),
+		newInternalExporterFactory(o),
 	}
 	for _, f := range userExporters {
 		exporters = append(exporters, newGuardedExporterFactory(f))
@@ -196,6 +197,7 @@ func (s *Server) doRun(ctx context.Context) error {
 		storageDir:                  s.storageDir,
 		memoryLimitBytes:            s.memoryLimitBytes,
 	}
+	s.p.observeMetrics()
 
 	s.ccController = &ccController{
 		p: s.p,
@@ -526,6 +528,10 @@ func (s *Server) getConfigProviderSettings() otelcol.ConfigProviderSettings {
 }
 
 func Run(ctx context.Context) error {
+
+	if err := commoninit.Run(ctx, &commoninit.Opts{MetricsOnly: true}); err != nil {
+		return err
+	}
 
 	octeliumC, err := octeliumc.NewClient(ctx, nil)
 	if err != nil {

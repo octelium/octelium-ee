@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(console.Run, nil)
+	components.RunComponent(console.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

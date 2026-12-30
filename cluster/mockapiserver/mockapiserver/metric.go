@@ -16,7 +16,6 @@ import (
 	"slices"
 	"time"
 
-	"github.com/octelium/octelium-ee/cluster/common/components"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -383,15 +382,7 @@ func (g *mockMetricGenerator) addComponents(svcs []*corev1.Service) {
 	g.addIngress()
 	g.addNocturne()
 	g.addGatewayAgent()
-
-	for _, typ := range []ccomponents.ComponentType{
-		components.APIServer, components.RscServer, components.Nocturne, components.DirSync,
-		components.SecretMan, components.CloudMan, components.Collector, components.PublicServer,
-		components.LogStore, components.RscStore, components.MetricStore, components.PolicyPortal,
-		components.AccessPortal, components.AccessMCP, components.RiskMan, components.NotificationMan,
-	} {
-		g.newComponent(typ, components.ComponentNamespaceOcteliumEE)
-	}
+	g.addEnterpriseComponents()
 }
 
 func (g *mockMetricGenerator) addVigil(i int, svc *corev1.Service) {

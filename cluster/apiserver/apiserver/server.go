@@ -35,6 +35,7 @@ import (
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/userctx"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"go.uber.org/zap"
@@ -145,6 +146,7 @@ func Run(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	clusterSrv.ObserveMetrics(ctx)
 
 	agentSrv := agent.NewServer(octeliumC)
 	supportSrv := support.NewServer(octeliumC)
@@ -202,7 +204,7 @@ func Run(ctx context.Context) error {
 
 func newGRPCServer(opts ...grpc.ServerOption) *grpc.Server {
 	return grpc.NewServer(append([]grpc.ServerOption{
-		grpc.ChainUnaryInterceptor(unaryRecoverInterceptor),
+		grpc.ChainUnaryInterceptor(metrics.UnaryServerInterceptor(), unaryRecoverInterceptor),
 		grpc.ChainStreamInterceptor(streamRecoverInterceptor),
 	}, opts...)...)
 }

@@ -65,6 +65,10 @@ type ActionController struct {
 	octeliumC octeliumc.ClientInterface
 	c         riskv1.MainServiceClient
 	mu        sync.Mutex
+	startedAt time.Time
+
+	trackMu sync.Mutex
+	actions map[string]trackedAction
 }
 
 func NewActionController(ctx context.Context, octeliumC octeliumc.ClientInterface) (*ActionController, error) {
@@ -80,22 +84,32 @@ func newActionController(octeliumC octeliumc.ClientInterface, c riskv1.MainServi
 	return &ActionController{
 		octeliumC: octeliumC,
 		c:         c,
+		startedAt: time.Now(),
+		actions:   map[string]trackedAction{},
 	}
 }
 
 func (c *ActionController) OnAdd(ctx context.Context, itm *riskv1.ResponseAction) error {
+	c.trackAction(ctx, itm)
+
 	return c.Reconcile(ctx, itm, time.Now())
 }
 
 func (c *ActionController) OnUpdate(ctx context.Context, new, old *riskv1.ResponseAction) error {
+	c.trackAction(ctx, new)
+
 	return c.Reconcile(ctx, new, time.Now())
 }
 
 func (c *ActionController) OnDelete(ctx context.Context, itm *riskv1.ResponseAction) error {
+	c.untrackAction(itm)
+
 	return c.deletePolicyTrigger(ctx, itm)
 }
 
 func (c *ActionController) RunSweep(ctx context.Context) {
+	c.observeMetrics()
+
 	go func() {
 		ticker := time.NewTicker(actionSweepInterval)
 		defer ticker.Stop()
@@ -164,7 +178,7 @@ func isEnded(itm *riskv1.ResponseAction) bool {
 	}
 }
 
-func getEndedAt(itm *riskv1.ResponseAction) time.Time {
+func getUpdatedAt(itm *riskv1.ResponseAction) time.Time {
 	if itm.Metadata.UpdatedAt != nil {
 		return itm.Metadata.UpdatedAt.AsTime()
 	}
@@ -187,7 +201,7 @@ func (c *ActionController) cleanup(ctx context.Context, now time.Time) error {
 	}
 
 	for _, itm := range itemList.Items {
-		if !isEnded(itm) || now.Sub(getEndedAt(itm)) < actionRetention {
+		if !isEnded(itm) || now.Sub(getUpdatedAt(itm)) < actionRetention {
 			continue
 		}
 

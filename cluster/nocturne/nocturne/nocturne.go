@@ -167,6 +167,7 @@ func runDefaultRegionControllers(ctx context.Context, octeliumC octeliumc.Client
 			ctl.OnAdd, ctl.OnUpdate, ctl.OnDelete); err != nil {
 			return err
 		}
+		ctl.ObserveMetrics()
 		reqCtl = ctl
 	}
 

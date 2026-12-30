@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(accessmcp.Run, nil)
+	components.RunComponent(accessmcp.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

@@ -238,7 +238,8 @@ func (c *provider) isolateInlinePipeline(cfg map[string]any, name string, pipeli
 	}
 
 	decoupleProcessor := fmt.Sprintf("%s/inline-%s", decoupleProcessorType, strings.ReplaceAll(name, "/", "-"))
-	getConfigSection(cfg, "processors")[decoupleProcessor] = c.getDecoupleProcessorConfig()
+	exporters, _ := toStringList(pipeline["exporters"])
+	getConfigSection(cfg, "processors")[decoupleProcessor] = c.getDecoupleProcessorConfig(exporters)
 
 	isolated := []string{decoupleProcessor}
 	if !slices.Contains(processors, exportersMemoryLimiter) {
@@ -402,10 +403,11 @@ func getConfigDigest(cfg map[string]any) (string, error) {
 func (c *provider) retrieveConfig(ctx context.Context) (map[string]any, error) {
 	level := c.getActiveLevel()
 
-	cfg, err := c.getConfigForLevel(ctx, level)
+	cfg, status, err := c.getConfigWithStatus(ctx, level)
 	if err != nil {
 		c.stateMu.Lock()
 		last := c.lastConfigs[level]
+		status = c.lastStatuses[level]
 		c.stateMu.Unlock()
 
 		if last == nil {
@@ -425,8 +427,10 @@ func (c *provider) retrieveConfig(ctx context.Context) (map[string]any, error) {
 		c.stateMu.Lock()
 		if c.lastConfigs == nil {
 			c.lastConfigs = make(map[int32]map[string]any)
+			c.lastStatuses = make(map[int32]*configStatus)
 		}
 		c.lastConfigs[level] = last
+		c.lastStatuses[level] = status
 		c.stateMu.Unlock()
 	}
 
@@ -439,6 +443,7 @@ func (c *provider) retrieveConfig(ctx context.Context) (map[string]any, error) {
 	c.stateMu.Lock()
 	c.servedDigest = digest
 	c.servedLevel = level
+	c.servedStatus = status
 	c.stateMu.Unlock()
 
 	c.retrieveFailed.Store(false)
@@ -451,6 +456,13 @@ func (c *provider) getServed() (string, int32) {
 	defer c.stateMu.Unlock()
 
 	return c.servedDigest, c.servedLevel
+}
+
+func (c *provider) getServedStatus() *configStatus {
+	c.stateMu.Lock()
+	defer c.stateMu.Unlock()
+
+	return c.servedStatus
 }
 
 func (c *provider) setFailedDigest(level int32, digest string) {

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"go.opentelemetry.io/collector/confmap"
 	"go.uber.org/zap"
 )
@@ -167,6 +168,7 @@ func (w *providerWatcher) notify(event *confmap.ChangeEvent) {
 			zap.L().Error("Collector config watcher panicked",
 				zap.Any("panic", recovered),
 			)
+			metrics.PanicRecoveries.Add(context.Background(), 1)
 		}
 
 		w.mu.Lock()

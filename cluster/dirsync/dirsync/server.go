@@ -18,11 +18,13 @@ import (
 	"sync"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/watchers"
 	dpctl "github.com/octelium/octelium-ee/cluster/dirsync/dirsync/controllers/directoryproviders"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/googleworkspace"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/keycloak"
+	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/metricutils"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/middlewares"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/middlewares/auth"
 	dpwatcher "github.com/octelium/octelium-ee/cluster/dirsync/dirsync/watcher"
@@ -600,7 +602,7 @@ func (s *server) serveUser(w http.ResponseWriter, r *http.Request, dp *enterpris
 			s.handleListUser(w, r)
 			return
 		case r.Method == "POST":
-			s.handleCreateUser(w, r)
+			s.serveChange(w, r, metricsee.DirectoryChangeCreate, s.handleCreateUser)
 			return
 		default:
 			s.setError(w, 404, "")
@@ -619,7 +621,7 @@ func (s *server) serveUser(w http.ResponseWriter, r *http.Request, dp *enterpris
 		s.handlePatchUser(w, r)
 		return
 	case r.Method == "DELETE":
-		s.handleDeleteUser(w, r)
+		s.serveChange(w, r, metricsee.DirectoryChangeDelete, s.handleDeleteUser)
 		return
 	}
 
@@ -636,7 +638,7 @@ func (s *server) serveGroup(w http.ResponseWriter, r *http.Request, dp *enterpri
 			s.handleListGroup(w, r)
 			return
 		case r.Method == "POST":
-			s.handleCreateGroup(w, r)
+			s.serveChange(w, r, metricsee.DirectoryChangeCreate, s.handleCreateGroup)
 			return
 		default:
 			s.setError(w, 404, "")
@@ -655,7 +657,7 @@ func (s *server) serveGroup(w http.ResponseWriter, r *http.Request, dp *enterpri
 		s.handlePatchGroup(w, r)
 		return
 	case r.Method == "DELETE":
-		s.handleDeleteGroup(w, r)
+		s.serveChange(w, r, metricsee.DirectoryChangeDelete, s.handleDeleteGroup)
 		return
 	}
 
@@ -681,7 +683,7 @@ func (s *server) getHTTPHandler(ctx context.Context) (http.Handler, error) {
 		return nil, err
 	}
 
-	handler = http.AllowQuerySemicolons(handler)
+	handler = http.AllowQuerySemicolons(withSCIMRejections(handler))
 
 	return handler, nil
 }
@@ -722,12 +724,14 @@ func (s *server) doSynchronize(ctx context.Context, dp *enterprisev1.DirectoryPr
 
 func (s *server) Synchronize(ctx context.Context, dp *enterprisev1.DirectoryProvider) error {
 	if err := s.markSyncStarted(ctx, dp.Metadata.Uid); err != nil {
+		metricutils.AddSync(ctx, err)
 		return err
 	}
 
 	syncCtx, cancel := context.WithTimeout(ctx, 3*time.Minute)
 	defer cancel()
 	syncErr := s.doSynchronize(syncCtx, dp)
+	metricutils.AddSync(ctx, syncErr)
 
 	if err := s.markSyncFinished(ctx, dp.Metadata.Uid, syncErr); err != nil {
 		zap.L().Warn("Could not record directoryProvider sync result",

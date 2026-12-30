@@ -14,10 +14,13 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/logutils"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"go.opentelemetry.io/collector/pdata/plog/plogotlp"
@@ -65,11 +68,23 @@ func InsertAuditLogs(ctx context.Context, tx *sql.Tx, items ...*enterprisev1.Aud
 }
 
 func RunExport(ctx context.Context, o *ExportOpts) {
+	var pendingCount atomic.Int64
+	metricsee.AuditPendingCount.Observe(func(observe metrics.ObserveFn[int64]) {
+		observe(pendingCount.Load())
+	})
+
 	for {
 		wait := exportInterval
 		if err := ExportAuditLogs(ctx, o); err != nil && ctx.Err() == nil {
 			zap.L().Warn("Could not export the AuditLogs", zap.Error(err))
+			metricsee.AuditExportFailures.Add(ctx, 1)
 			wait = exportRetryInterval
+		}
+
+		if count, err := countPendingAuditLogs(ctx, o.DB); err == nil {
+			pendingCount.Store(count)
+		} else if ctx.Err() == nil {
+			zap.L().Debug("Could not count the pending AuditLogs", zap.Error(err))
 		}
 
 		select {
@@ -113,6 +128,15 @@ func doExportAuditLogs(ctx context.Context, o *ExportOpts) (int, error) {
 		_, err := tx.ExecContext(ctx, `DELETE FROM pending_audit_log WHERE uid IN (SELECT unnest(?))`, uids)
 		return err
 	})
+}
+
+func countPendingAuditLogs(ctx context.Context, db *sql.DB) (int64, error) {
+	var ret int64
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM pending_audit_log`).Scan(&ret); err != nil {
+		return 0, err
+	}
+
+	return ret, nil
 }
 
 func listPendingAuditLogs(ctx context.Context, db *sql.DB) ([]string, []*enterprisev1.AuditLog, error) {

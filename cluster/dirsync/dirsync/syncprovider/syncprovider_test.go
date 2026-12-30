@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
@@ -28,6 +29,8 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rlockv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	cocteliumc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"github.com/octelium/octelium/pkg/utils/utilrand"
@@ -684,4 +687,68 @@ func TestSyncConcurrentPruningOfSharedUser(t *testing.T) {
 		require.NoError(t, err)
 		assert.Empty(t, links.Items)
 	}
+}
+
+func TestSyncMetrics(t *testing.T) {
+	var failMethod string
+	r := newDirectorySyncTestReconciler(t, func(method string, req any) error {
+		if method == failMethod {
+			return errors.New("unavailable")
+		}
+		return nil
+	})
+	m := metricstest.New(t)
+
+	getChanges := func() map[string]int {
+		ret := map[string]int{}
+		for _, operation := range []string{"CREATE", "UPDATE", "DEACTIVATE", "DELETE", "MEMBERSHIP"} {
+			for _, outcome := range []string{metrics.OutcomeSuccess, metrics.OutcomeFailure} {
+				if val := int(m.GetValue(metricsee.DirectoryChanges.Definition,
+					metrics.AttrOperation.String(operation), metrics.AttrOutcome.String(outcome))); val > 0 {
+					ret[operation+" "+outcome] = val
+				}
+			}
+		}
+		return ret
+	}
+
+	alice := &User{ExternalID: "alice", Email: "alice@example.com"}
+	bob := &User{ExternalID: "bob", Email: "bob@example.com", FirstName: "Bob"}
+	grp := &Group{ExternalID: "engineering", DisplayName: "Engineering", MemberExternalIDs: []string{"alice"}}
+	src := &testSource{users: []*User{alice, bob}, groups: []*Group{grp}}
+
+	expected := map[string]int{"CREATE SUCCESS": 3, "MEMBERSHIP SUCCESS": 1}
+	for range 2 {
+		require.NoError(t, r.Sync(t.Context(), src))
+		assert.Equal(t, expected, getChanges())
+	}
+
+	bob.IsDisabled = true
+	alice.LastName = "Smith"
+	grp.DisplayName = "Platform"
+	grp.ExternalID = "engineering"
+	require.NoError(t, r.Sync(t.Context(), src))
+	expected["DEACTIVATE SUCCESS"] = 1
+	expected["UPDATE SUCCESS"] = 1
+	expected["CREATE SUCCESS"] = 4
+	expected["DELETE SUCCESS"] = 1
+	expected["MEMBERSHIP SUCCESS"] = 2
+	assert.Equal(t, expected, getChanges())
+
+	src.users = []*User{alice}
+	failMethod = rcorev1.ResourceService_DeleteUser_FullMethodName
+	require.Error(t, r.Sync(t.Context(), src))
+	expected["DELETE FAILURE"] = 1
+	assert.Equal(t, expected, getChanges())
+
+	failMethod = ""
+	require.NoError(t, r.Sync(t.Context(), src))
+	expected["DELETE SUCCESS"] = 2
+	assert.Equal(t, expected, getChanges())
+
+	carol := &User{ExternalID: "carol", Email: "invalid-email"}
+	src.users = append(src.users, carol)
+	require.Error(t, r.Sync(t.Context(), src))
+	expected["CREATE FAILURE"] = 1
+	assert.Equal(t, expected, getChanges())
 }

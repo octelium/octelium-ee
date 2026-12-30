@@ -13,6 +13,8 @@ import (
 	"sync"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/pkg/errors"
 	"go.opentelemetry.io/collector/component"
 	"go.opentelemetry.io/collector/consumer"
@@ -48,7 +50,7 @@ func newGuardedExporterFactory(f exporter.Factory) exporter.Factory {
 			ctx context.Context, set exporter.Settings, cfg component.Config) (exporter.Logs, error) {
 			return &guardedLogs{
 				guardedExporter: newGuardedExporter(set, func(ctx context.Context) (component.Component, error) {
-					return f.CreateLogs(ctx, set, cfg)
+					return f.CreateLogs(ctx, withExporterMetrics(set, false), cfg)
 				}),
 			}, nil
 		}, f.LogsStability()))
@@ -59,7 +61,7 @@ func newGuardedExporterFactory(f exporter.Factory) exporter.Factory {
 			ctx context.Context, set exporter.Settings, cfg component.Config) (exporter.Metrics, error) {
 			return &guardedMetrics{
 				guardedExporter: newGuardedExporter(set, func(ctx context.Context) (component.Component, error) {
-					return f.CreateMetrics(ctx, set, cfg)
+					return f.CreateMetrics(ctx, withExporterMetrics(set, false), cfg)
 				}),
 			}, nil
 		}, f.MetricsStability()))
@@ -232,6 +234,15 @@ func (g *guardedExporter) getCurrent() component.Component {
 	return g.current
 }
 
+func (g *guardedExporter) addNotReady(ctx context.Context, signal string, count int) {
+	if count < 1 {
+		return
+	}
+
+	metricsee.AddTelemetryPipelineRecords(ctx, count, signal, getTelemetryDestination(g.id),
+		metrics.OutcomeFailure, metricsee.TelemetryPipelineReasonNotReady)
+}
+
 func (g *guardedExporter) Capabilities() consumer.Capabilities {
 	return consumer.Capabilities{
 		MutatesData: true,
@@ -245,6 +256,7 @@ type guardedLogs struct {
 func (g *guardedLogs) ConsumeLogs(ctx context.Context, ld plog.Logs) error {
 	c, ok := g.getCurrent().(exporter.Logs)
 	if !ok {
+		g.addNotReady(ctx, metricsee.TelemetrySignalLogs, ld.LogRecordCount())
 		return errGuardedExporterNotReady
 	}
 
@@ -258,6 +270,7 @@ type guardedMetrics struct {
 func (g *guardedMetrics) ConsumeMetrics(ctx context.Context, md pmetric.Metrics) error {
 	c, ok := g.getCurrent().(exporter.Metrics)
 	if !ok {
+		g.addNotReady(ctx, metricsee.TelemetrySignalMetrics, md.DataPointCount())
 		return errGuardedExporterNotReady
 	}
 

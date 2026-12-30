@@ -379,5 +379,7 @@ func (s *Server) createDetection(ctx context.Context,
 		return nil, grpcutils.InternalWithErr(fmt.Errorf("Could not create the Detection: %w", err))
 	}
 
+	addDetections(ctx, []*riskv1.Detection{det.item})
+
 	return det.getProto(now), nil
 }

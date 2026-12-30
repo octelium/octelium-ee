@@ -19,6 +19,7 @@ type Config struct {
 	QueueSize       int           `mapstructure:"queue_size"`
 	MaxQueuedBytes  int64         `mapstructure:"max_queued_bytes"`
 	ShutdownTimeout time.Duration `mapstructure:"shutdown_timeout"`
+	Destinations    []string      `mapstructure:"destinations"`
 
 	_ struct{}
 }

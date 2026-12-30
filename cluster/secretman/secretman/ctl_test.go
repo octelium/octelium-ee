@@ -24,6 +24,7 @@ import (
 	"github.com/doug-martin/goqu/v9"
 	"github.com/doug-martin/goqu/v9/exp"
 	vault "github.com/hashicorp/vault/api"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium-ee/cluster/secretman/secretman/migrations"
@@ -32,6 +33,8 @@ import (
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/cluster/common/postgresutils"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -745,9 +748,10 @@ func TestSecretStoreSyncOnlyInDefaultRegion(t *testing.T) {
 
 func TestSecretStoreSyncVerifiesDecryption(t *testing.T) {
 	for _, tc := range []struct {
-		name    string
-		decrypt func(w http.ResponseWriter, plaintext string)
-		state   enterprisev1.SecretStore_Status_Synchronization_State
+		name        string
+		decrypt     func(w http.ResponseWriter, plaintext string)
+		state       enterprisev1.SecretStore_Status_Synchronization_State
+		failedCalls int
 	}{
 		{
 			name: "denied",
@@ -755,7 +759,8 @@ func TestSecretStoreSyncVerifiesDecryption(t *testing.T) {
 				w.WriteHeader(http.StatusForbidden)
 				json.NewEncoder(w).Encode(map[string]any{"errors": []string{"permission denied"}})
 			},
-			state: enterprisev1.SecretStore_Status_Synchronization_FAILED,
+			state:       enterprisev1.SecretStore_Status_Synchronization_FAILED,
+			failedCalls: 1,
 		},
 		{
 			name: "mismatch",
@@ -820,8 +825,20 @@ func TestSecretStoreSyncVerifiesDecryption(t *testing.T) {
 			ss, err := srv.octeliumC.EnterpriseC().UpdateSecretStore(t.Context(), ss)
 			require.NoError(t, err)
 			before := getSecretStoreSyncTestCiphertexts(t, srv)
+			m := metricstest.New(t)
 
 			require.NoError(t, srv.onSecretManCreate(t.Context(), ss))
+
+			outcome := metrics.OutcomeFailure
+			if tc.state == enterprisev1.SecretStore_Status_Synchronization_SUCCESS {
+				outcome = metrics.OutcomeSuccess
+			}
+			assert.Equal(t, float64(1), m.GetValue(metricsee.SecretOperations.Definition,
+				metrics.AttrOperation.String("SYNC"), metrics.AttrOutcome.String(outcome)))
+			assert.Equal(t, float64(1), m.GetValue(metricsee.SecretOperations.Definition))
+			assert.Equal(t, tc.failedCalls, int(m.GetCount(metricsee.SecretStoreDuration.Definition,
+				metrics.AttrOutcome.String(metrics.OutcomeFailure))))
+			assert.Equal(t, 2, int(m.GetCount(metricsee.SecretStoreDuration.Definition)))
 
 			cur := getSecretStoreSyncTestStore(t, srv)
 			assertSecretStoreSyncTestFinished(t, cur, tc.state, 1)

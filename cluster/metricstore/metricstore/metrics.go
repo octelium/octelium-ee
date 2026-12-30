@@ -12,24 +12,11 @@ import (
 	"context"
 	"errors"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/metrics"
 	"go.opentelemetry.io/otel/attribute"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
-)
-
-var metricPoints = metrics.NewCounter(&metrics.Opts{
-	Name: "octelium.metric_store.points",
-	Unit: "{point}",
-	Description: "Number of metric data points that MetricStore received by their result. " +
-		"The Collector sends the points again when the queue is full or the storage fails.",
-	Attributes: []attribute.Key{metrics.AttrOutcome, metrics.AttrReason},
-})
-
-const (
-	metricPointsReasonInvalid   = "INVALID"
-	metricPointsReasonQueueFull = "QUEUE_FULL"
-	metricPointsReasonStorage   = "STORAGE"
 )
 
 func addMetricPoints(count int64, outcome, reason string) {
@@ -41,7 +28,7 @@ func addMetricPoints(count int64, outcome, reason string) {
 	if reason != "" {
 		attrs = append(attrs, metrics.AttrReason.String(reason))
 	}
-	metricPoints.Add(context.Background(), count, attrs...)
+	metricsee.MetricStorePoints.Add(context.Background(), count, attrs...)
 }
 
 func addRejectedMetricPoints(count int64, reason string) {
@@ -55,8 +42,22 @@ func addFinishedMetricPoints(count int64, err error) {
 	case errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded):
 		addMetricPoints(count, metrics.OutcomeCancelled, "")
 	case status.Code(err) == codes.InvalidArgument:
-		addRejectedMetricPoints(count, metricPointsReasonInvalid)
+		addRejectedMetricPoints(count, metricsee.MetricStorePointReasonInvalid)
 	default:
-		addMetricPoints(count, metrics.OutcomeFailure, metricPointsReasonStorage)
+		addMetricPoints(count, metrics.OutcomeFailure, metricsee.MetricStorePointReasonStorage)
 	}
+}
+
+func (s *Server) observeMetrics() {
+	metricsee.MetricStoreStorageUsage.Observe(func(observe metrics.ObserveFn[int64]) {
+		if usage := s.storageUsage.Load(); usage != nil && usage.TotalBytes > 0 {
+			observe(usage.UsedBytes())
+		}
+	})
+
+	metricsee.MetricStoreStorageLimit.Observe(func(observe metrics.ObserveFn[int64]) {
+		if usage := s.storageUsage.Load(); usage != nil && usage.TotalBytes > 0 {
+			observe(int64(usage.TotalBytes))
+		}
+	})
 }

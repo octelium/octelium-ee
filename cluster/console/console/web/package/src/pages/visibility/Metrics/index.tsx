@@ -11,10 +11,12 @@ import { SegmentedControl } from "@mantine/core";
 import {
   Boxes,
   Cable,
+  Radar,
   Server,
   ShieldCheck,
   ShieldEllipsis,
   ShieldUser,
+  Workflow,
   type LucideIcon,
 } from "lucide-react";
 import * as React from "react";
@@ -29,7 +31,9 @@ import Components from "./Components";
 import Connectivity from "./Connectivity";
 import Enforcement from "./Enforcement";
 import Identity from "./Identity";
+import Logs from "./Logs";
 import Platform from "./Platform";
+import Risk from "./Risk";
 
 const ROOT = "/visibility/metrics";
 
@@ -55,7 +59,9 @@ const VIEWS: View[] = [
     icon: ShieldCheck,
     page: Enforcement,
   },
+  { value: "risk", label: "Risk", icon: Radar, page: Risk },
   { value: "platform", label: "Platform", icon: Server, page: Platform },
+  { value: "logs", label: "Logs", icon: Workflow, page: Logs },
   { value: "components", label: "Components", icon: Boxes, page: Components },
 ];
 

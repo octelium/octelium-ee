@@ -13,6 +13,7 @@ import (
 	"context"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -88,6 +89,13 @@ func (s *server) doSync(ctx context.Context, new *enterprisev1.SecretStore) erro
 		return nil
 	}
 
+	err = s.doRotateDEKs(ctx, ss)
+	addOperation(ctx, metricsee.SecretOperationSync, err)
+
+	return err
+}
+
+func (s *server) doRotateDEKs(ctx context.Context, ss *enterprisev1.SecretStore) error {
 	zap.L().Info("Starting rotating DEKs")
 
 	store, err := s.getKEKFromSecretStore(ctx, ss)

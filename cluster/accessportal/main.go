@@ -20,5 +20,7 @@ func init() {
 }
 
 func main() {
-	components.RunComponent(accessportal.Run, nil)
+	components.RunComponent(accessportal.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

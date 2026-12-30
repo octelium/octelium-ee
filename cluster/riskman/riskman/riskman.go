@@ -24,6 +24,7 @@ import (
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
 	"github.com/octelium/octelium/cluster/common/celengine"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/spiffec"
@@ -76,6 +77,7 @@ type Server struct {
 	responseRunAt time.Time
 	responseError string
 	sweeps        map[riskv1.Event_Kind]*sweep
+	watermarks    map[riskv1.Event_Kind]time.Time
 	feedCh        chan struct{}
 	previewCh     chan struct{}
 
@@ -104,6 +106,7 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		matchErrors:        make(map[string]*riskv1.MatchError),
 		attempts:           make(map[string]*ruleAttempt),
 		sweeps:             make(map[riskv1.Event_Kind]*sweep),
+		watermarks:         make(map[riskv1.Event_Kind]time.Time),
 		exprs:              make(map[string]*matchExpr),
 		feedCh:             make(chan struct{}),
 		previewCh:          make(chan struct{}, 1),
@@ -123,6 +126,10 @@ func getLogStoreHost() string {
 }
 
 func Run(ctx context.Context) error {
+	if err := commoninit.Run(ctx, &commoninit.Opts{MetricsOnly: true}); err != nil {
+		return err
+	}
+
 	octeliumC, err := octeliumc.NewClient(ctx, nil)
 	if err != nil {
 		return err
@@ -167,6 +174,8 @@ func Run(ctx context.Context) error {
 	if err := s.initGRPC(ctx); err != nil {
 		return err
 	}
+
+	s.observeMetrics()
 
 	var wg sync.WaitGroup
 	for _, fn := range []func(ctx context.Context){

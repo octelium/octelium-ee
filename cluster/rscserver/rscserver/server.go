@@ -24,6 +24,7 @@ import (
 	"github.com/octelium/octelium/apis/rsc/renterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/apis/rsc/rriskv1"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/cluster/rscserver/rscserver"
@@ -85,6 +86,10 @@ func (s *Server) GetResource(ctx context.Context, req *rmetav1.GetOptions, api, 
 
 func (s *Server) Run(ctx context.Context) error {
 	return s.inner.Run(ctx)
+}
+
+func (s *Server) Shutdown() {
+	s.inner.Shutdown()
 }
 
 func (s *Server) setInitResources(ctx context.Context) error {
@@ -165,6 +170,10 @@ func Run(ctx context.Context) error {
 
 	zap.S().Debug("Starting Enterprise Resource server")
 
+	if err := commoninit.Run(ctx, nil); err != nil {
+		return err
+	}
+
 	srv, err := NewServer(ctx)
 	if err != nil {
 		return err
@@ -183,6 +192,9 @@ func Run(ctx context.Context) error {
 	zap.S().Info("Enterprise Resource Server is now running...")
 
 	<-ctx.Done()
+
+	zap.L().Debug("Received TERM signal. Shutting down...")
+	srv.Shutdown()
 
 	return nil
 }

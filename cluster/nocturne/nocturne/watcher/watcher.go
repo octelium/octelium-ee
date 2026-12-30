@@ -10,16 +10,21 @@ package watcher
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"os"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/nocturne/nocturne/controllers/requests"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/pkg/common/pbutils"
 	"github.com/octelium/octelium/pkg/grpcerr"
 	"go.uber.org/zap"
@@ -30,6 +35,8 @@ var accessWatchInterval = durationFromEnv(
 
 var integrationBindingWatchInterval = durationFromEnv(
 	"OCTELIUM_NOCTURNE_INTEGRATION_BINDING_WATCH_INTERVAL", time.Minute)
+
+var errRemovePolicyTrigger = errors.New("Could not remove the PolicyTrigger")
 
 type BindingReconciler interface {
 	Reconcile(ctx context.Context, itm *accessv1.IntegrationBinding) error
@@ -55,6 +62,8 @@ type Watcher struct {
 	bindingCtl   BindingReconciler
 	requestCtl   RequestReconciler
 	accessConfig AccessConfigReconciler
+
+	overdueRemovals atomic.Pointer[int64]
 }
 
 func InitWatcher(o *Opts) *Watcher {
@@ -137,21 +146,6 @@ func (w *Watcher) listRequests(ctx context.Context) ([]*accessv1.Request, error)
 func (w *Watcher) runPolicyTriggers(ctx context.Context) {
 	zap.L().Debug("Starting access Request PolicyTrigger watcher")
 
-	doRun := func() error {
-		ptList, err := w.listPolicyTriggers(ctx)
-		if err != nil {
-			return err
-		}
-
-		for _, pt := range ptList {
-			if err := w.doCheckPolicyTrigger(ctx, pt); err != nil {
-				zap.L().Warn("Could not doCheckPolicyTrigger", zap.Error(err), zap.Any("policyTrigger", pt))
-			}
-		}
-
-		return nil
-	}
-
 	tickerCh := time.NewTicker(accessWatchInterval)
 	defer tickerCh.Stop()
 
@@ -160,11 +154,39 @@ func (w *Watcher) runPolicyTriggers(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tickerCh.C:
-			if err := doRun(); err != nil {
+			if err := w.doRunPolicyTriggers(ctx); err != nil {
 				zap.L().Error("Could not run access Request PolicyTrigger watcher doFn", zap.Error(err))
 			}
 		}
 	}
+}
+
+func (w *Watcher) doRunPolicyTriggers(ctx context.Context) error {
+	ptList, err := w.listPolicyTriggers(ctx)
+	if err != nil {
+		return err
+	}
+
+	var overdue int64
+	for _, pt := range ptList {
+		if err := w.doCheckPolicyTrigger(ctx, pt); err != nil {
+			zap.L().Warn("Could not doCheckPolicyTrigger", zap.Error(err), zap.Any("policyTrigger", pt))
+			if errors.Is(err, errRemovePolicyTrigger) {
+				overdue++
+			}
+		}
+	}
+	w.overdueRemovals.Store(&overdue)
+
+	return nil
+}
+
+func (w *Watcher) observeMetrics() {
+	metricsee.AccessRequestGrantOverdueCount.Observe(func(observe metrics.ObserveFn[int64]) {
+		if overdue := w.overdueRemovals.Load(); overdue != nil {
+			observe(*overdue, metricsee.AttrAccessRequestPhase.String(metricsee.AccessRequestPhaseRemove))
+		}
+	})
 }
 
 func (w *Watcher) listPolicyTriggers(ctx context.Context) ([]*corev1.PolicyTrigger, error) {
@@ -214,7 +236,7 @@ func (w *Watcher) doCheckPolicyTrigger(ctx context.Context, pt *corev1.PolicyTri
 		Uid: pt.Metadata.Uid,
 	})
 	if err != nil && !grpcerr.IsNotFound(err) {
-		return err
+		return fmt.Errorf("%w: %w", errRemovePolicyTrigger, err)
 	}
 
 	return nil
@@ -467,6 +489,8 @@ func (w *Watcher) updateRequestIfChanged(ctx context.Context, oldReq, newReq *ac
 }
 
 func (w *Watcher) Run(ctx context.Context) {
+	w.observeMetrics()
+
 	go w.runRequests(ctx)
 	go w.runPolicyTriggers(ctx)
 	go w.runIntegrationBindings(ctx)

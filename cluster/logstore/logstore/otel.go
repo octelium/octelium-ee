@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uenterprisev1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
@@ -37,6 +38,8 @@ const (
 	maxLogRecordSize   = 256 * 1024
 	maxAccessLogSize   = 25000
 )
+
+var errLogQueueFull = status.Error(codes.Unavailable, "LogStore queue is full")
 
 type logTable uint8
 
@@ -91,7 +94,10 @@ func parseLogRecord(lr plog.LogRecord) (*pendingLog, error) {
 	}
 
 	if len(body) > maxLogRecordSize {
-		return nil, errors.Errorf("OTLP log body is too large: %d", len(body))
+		return nil, &rejectedLogError{
+			reason: metricsee.LogStoreRecordReasonTooLarge,
+			err:    errors.Errorf("OTLP log body is too large: %d", len(body)),
+		}
 	}
 
 	var envelope struct {
@@ -113,7 +119,11 @@ func parseLogRecord(lr plog.LogRecord) (*pendingLog, error) {
 	switch envelope.Kind {
 	case ucorev1.KindAccessLog:
 		if len(body) > maxAccessLogSize {
-			return nil, errors.Errorf("AccessLog is too large: %d", len(body))
+			return nil, &rejectedLogError{
+				table:  logTableAccess,
+				reason: metricsee.LogStoreRecordReasonTooLarge,
+				err:    errors.Errorf("AccessLog is too large: %d", len(body)),
+			}
 		}
 		table = logTableAccess
 
@@ -152,8 +162,13 @@ func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogot
 			for k := range logRecords.Len() {
 				if len(items) >= maxLogsPerExport {
 					rejected++
+					err := &rejectedLogError{
+						reason: metricsee.LogStoreRecordReasonTooLarge,
+						err:    errors.Errorf("Too many logs in one export request"),
+					}
+					addRejectedRecord(err)
 					if rejectErr == nil {
-						rejectErr = errors.Errorf("Too many logs in one export request")
+						rejectErr = err
 					}
 					continue
 				}
@@ -161,6 +176,7 @@ func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogot
 				item, err := parseLogRecord(logRecords.At(k))
 				if err != nil {
 					rejected++
+					addRejectedRecord(err)
 					if rejectErr == nil {
 						rejectErr = err
 					}
@@ -195,6 +211,7 @@ func (s *srvLog) Export(ctx context.Context, req plogotlp.ExportRequest) (plogot
 	}
 
 	if err := s.enqueue(ctx, batch); err != nil {
+		batch.onEnqueueError(err)
 		return plogotlp.NewExportResponse(), err
 	}
 
@@ -231,7 +248,7 @@ func (s *srvLog) enqueue(ctx context.Context, batch *pendingLogBatch) error {
 	case <-ctx.Done():
 		return ctx.Err()
 	case <-timer.C:
-		return status.Error(codes.Unavailable, "LogStore queue is full")
+		return errLogQueueFull
 	}
 }
 
@@ -318,7 +335,7 @@ func (s *srvLog) startProcessLoop(ctx context.Context) {
 		batches := make([]*pendingLogBatch, 0, len(pending))
 		for _, batch := range pending {
 			if batch.ctx != nil && batch.ctx.Err() != nil {
-				batch.done <- batch.ctx.Err()
+				batch.finish(batch.ctx.Err())
 				continue
 			}
 			batches = append(batches, batch)
@@ -334,14 +351,14 @@ func (s *srvLog) startProcessLoop(ctx context.Context) {
 		if err != nil && len(batches) > 1 && flushCtx.Err() == nil {
 			zap.L().Warn("Could not insert LogStore batches. Inserting them separately", zap.Error(err))
 			for _, batch := range batches {
-				batch.done <- toInsertStatusError(s.s.insertLogBatches(flushCtx, []*pendingLogBatch{batch}))
+				batch.finish(toInsertStatusError(s.s.insertLogBatches(flushCtx, []*pendingLogBatch{batch})))
 			}
 			return
 		}
 
 		err = toInsertStatusError(err)
 		for _, batch := range batches {
-			batch.done <- err
+			batch.finish(err)
 		}
 	}
 

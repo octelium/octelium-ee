@@ -25,6 +25,7 @@ import (
 
 	"github.com/asaskevich/govalidator"
 	"github.com/gosimple/slug"
+	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/metricutils"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/middlewares"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -241,15 +242,18 @@ func (s *server) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	attrs := dpUsr.Status.Attrs
+	oldUsr := pbutils.Clone(usr).(*corev1.User)
 	if err := s.setUser(ctx, scimUser, dpUsr, usr, reqCtx.DirectoryProvider); err != nil {
 		s.setErrorInternal(w, err)
 		return
 	}
+	operation := metricutils.GetUserOperation(usr, oldUsr)
 
 	_, err = s.updateUser(ctx, usr)
 	if grpcerr.IsInvalidArg(err) && usr.Spec.IsDisabled {
 		err = s.disableUser(ctx, dpUsr, attrs, err)
 	}
+	metricutils.AddChange(ctx, operation, err)
 	if err != nil {
 		s.setErrorFromAPI(w, err)
 		return
@@ -654,10 +658,12 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 	}
 
 	attrs := dpUsr.Status.Attrs
+	oldUsr := pbutils.Clone(usr).(*corev1.User)
 	if err := s.setUser(ctx, scimUsr, dpUsr, usr, reqCtx.DirectoryProvider); err != nil {
 		s.setErrorInternal(w, err)
 		return
 	}
+	operation := metricutils.GetUserOperation(usr, oldUsr)
 
 	_, err = s.updateUser(ctx, usr)
 	if grpcerr.IsInvalidArg(err) && usr.Spec.IsDisabled {
@@ -674,6 +680,7 @@ func (s *server) handlePatchUser(w http.ResponseWriter, r *http.Request) {
 			err = s.disableUser(ctx, dpUsr, attrs, err)
 		}
 	}
+	metricutils.AddChange(ctx, operation, err)
 	if err != nil {
 		s.setErrorFromAPI(w, err)
 		return

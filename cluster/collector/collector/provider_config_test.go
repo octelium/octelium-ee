@@ -85,7 +85,7 @@ service:
 		collectorConfigValue(t, merged, "service.pipelines.logs/extra.processors"))
 	assert.Equal(t, []string{"octelium_decouple/inline-metrics-extra", exportersMemoryLimiter},
 		collectorConfigValue(t, merged, "service.pipelines.metrics/extra.processors"))
-	assert.Equal(t, p.getDecoupleProcessorConfig(),
+	assert.Equal(t, p.getDecoupleProcessorConfig([]string{"otlp/extra"}),
 		collectorConfigValue(t, merged, "processors.octelium_decouple/inline-logs-extra"))
 }
 

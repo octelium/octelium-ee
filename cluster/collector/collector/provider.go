@@ -62,8 +62,10 @@ type provider struct {
 	stateMu       sync.Mutex
 	servedDigest  string
 	servedLevel   int32
+	servedStatus  *configStatus
 	failedDigests map[int32]string
 	lastConfigs   map[int32]map[string]any
+	lastStatuses  map[int32]*configStatus
 }
 
 type mt = map[string]any
@@ -936,24 +938,34 @@ func (c *provider) getConfig(ctx context.Context) (map[string]any, error) {
 }
 
 func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[string]any, error) {
+	ret, _, err := c.getConfigWithStatus(ctx, level)
+	return ret, err
+}
+
+func (c *provider) getConfigWithStatus(ctx context.Context, level int32) (map[string]any, *configStatus, error) {
+	status := &configStatus{
+		isInternalOnly: level >= collectorLevelInternal,
+		isMemoryQueue:  level >= collectorLevelInternalMemoryQueue,
+	}
+
 	ret, err := c.getInitConfigForLevel(level)
 	if err != nil {
-		return nil, errors.Errorf("Could not get init config: %+v", err)
+		return nil, nil, errors.Errorf("Could not get init config: %+v", err)
 	}
 
 	if level >= collectorLevelInternal {
-		return ret, nil
+		return ret, status, nil
 	}
 
 	octeliumC := c.octeliumC
 	cc, err := octeliumC.EnterpriseV1Utils().GetClusterConfig(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	exporterList, err := octeliumC.EnterpriseC().ListCollectorExporter(ctx, &rmetav1.ListOptions{})
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	exportersMap := ret["exporters"].(map[string]any)
@@ -965,7 +977,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 
 	if cc.Spec.Collector == nil {
 		zap.L().Debug("No Collector in the ClusterConfig. Nothing to be done...")
-		return ret, nil
+		return ret, status, nil
 	}
 
 	var exporterInfoList []*exporterInfo
@@ -990,6 +1002,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 				zap.String("name", exp.Metadata.Name),
 				zap.Error(err),
 			)
+			status.isExporterIgnored = true
 			continue
 		}
 
@@ -998,6 +1011,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 				zap.String("name", exp.Metadata.Name),
 				zap.Error(err),
 			)
+			status.isExporterIgnored = true
 			continue
 		}
 
@@ -1006,6 +1020,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 				zap.String("name", exp.Metadata.Name),
 				zap.Error(err),
 			)
+			status.isExporterIgnored = true
 			continue
 		}
 
@@ -1044,7 +1059,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 
 		addPipeline := func(name string, exporters []string, processors ...string) {
 			decoupleProcessor := fmt.Sprintf("%s/%s-%s", decoupleProcessorType, pipelineType, name)
-			processorsMap[decoupleProcessor] = c.getDecoupleProcessorConfig()
+			processorsMap[decoupleProcessor] = c.getDecoupleProcessorConfig(exporters)
 
 			pipelinesMap[fmt.Sprintf("%s/%s", pipelineType, name)] = mt{
 				"receivers":  []string{"octelium_otlp"},
@@ -1081,6 +1096,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 	}
 
 	isValidated := false
+	status.isInlineConfigIgnored = cc.Spec.Collector.AdditionalInlineConfig != ""
 	if level == collectorLevelFull && cc.Spec.Collector.AdditionalInlineConfig != "" {
 		merged, err := c.mergeInlineConfig(ctx, ret, cc.Spec.Collector.AdditionalInlineConfig)
 		if err != nil {
@@ -1088,13 +1104,16 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 		} else {
 			ret = merged
 			isValidated = true
+			status.isInlineConfigIgnored = false
 		}
 	}
 
 	if !isValidated {
 		if err := c.validateConfig(ctx, ret); err != nil {
 			zap.L().Warn("Invalid collector config. Using the internal pipelines only", zap.Error(err))
-			return c.getInitConfigForLevel(collectorLevelInternal)
+			status.isInternalOnly = true
+			ret, err := c.getInitConfigForLevel(collectorLevelInternal)
+			return ret, status, err
 		}
 	}
 
@@ -1103,7 +1122,7 @@ func (c *provider) getConfigForLevel(ctx context.Context, level int32) (map[stri
 		zap.Int("pipelines", len(pipelinesMap)),
 	)
 
-	return ret, nil
+	return ret, status, nil
 }
 
 const (
@@ -1285,11 +1304,12 @@ func (c *provider) getUserBatchProcessorConfig() map[string]any {
 	return mt{}
 }
 
-func (c *provider) getDecoupleProcessorConfig() map[string]any {
+func (c *provider) getDecoupleProcessorConfig(exporters []string) map[string]any {
 	return mt{
 		"queue_size":       decoupleProcessorQueueSize,
 		"max_queued_bytes": decoupleProcessorMaxQueuedBytes,
 		"shutdown_timeout": decoupleProcessorShutdownTimeout,
+		"destinations":     getTelemetryDestinations(exporters),
 	}
 }
 

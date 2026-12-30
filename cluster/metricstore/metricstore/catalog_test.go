@@ -57,7 +57,7 @@ func appendTestDefinition(sm pmetric.ScopeMetrics, definition *metrics.Definitio
 	}
 }
 
-func TestMetricCatalogItemsAnswerWithTheCoreDefinitions(t *testing.T) {
+func TestMetricCatalogItemsAnswerWithTheirDefinitions(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Minute)
 	ids := map[string]struct{}{}
 
@@ -145,6 +145,9 @@ func TestMetricCatalogComponentSelector(t *testing.T) {
 		{"authserver", "authentication_attempts", "tunnel_running"},
 		{"gwagent", "tunnel_running", "authentication_attempts"},
 		{"collector", "process_memory", "access_decisions"},
+		{"collector", "telemetry_pipeline_degraded", "log_store_records"},
+		{"riskman", "risk_detections", "risk_actions_overdue"},
+		{"dirsync", "directory_changes", "secret_operations"},
 	} {
 		res, err := s.ListMetricCatalog(t.Context(), &vmetricsv1.ListMetricCatalogRequest{
 			Component: &vmetricsv1.ComponentSelector{Type: tc.componentType},

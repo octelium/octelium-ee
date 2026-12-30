@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/notificationutils"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
@@ -71,6 +72,7 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 	if err != nil {
 		zap.L().Warn("Could not build Notification event. Skipping it",
 			zap.String("kind", r.kind.Key()), zap.String("id", ev.Id), zap.Error(err))
+		addDrops(ctx, metricsee.NotificationDropReasonInvalidEvent, len(targets))
 		r.setCursor(ev.Id)
 		return nil
 	}
@@ -123,6 +125,8 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 	}
 
 	var inserted []string
+	drops := make(map[string]int)
+	failed := int64(0)
 
 	if err := s.withTx(ctx, func(tx *sql.Tx) error {
 		inserted = nil
@@ -150,6 +154,7 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 				if err := saveNotificationState(ctx, tx, st); err != nil {
 					return err
 				}
+				drops[reason.String()]++
 				continue
 			}
 
@@ -159,6 +164,9 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 			}
 			if isInserted && d.state == enterprisev1.NotificationDelivery_PENDING {
 				inserted = append(inserted, n.uid())
+			}
+			if isInserted && d.state == enterprisev1.NotificationDelivery_FAILED {
+				failed++
 			}
 		}
 
@@ -170,6 +178,11 @@ func (s *Server) processEvent(ctx context.Context, r *sourceReader, ev *rmetav1.
 	}); err != nil {
 		return err
 	}
+
+	for reason, count := range drops {
+		addDrops(ctx, reason, count)
+	}
+	addDeliveries(ctx, enterprisev1.NotificationDelivery_FAILED, failed)
 
 	if ev.Id != "" {
 		r.cursor = ev.Id

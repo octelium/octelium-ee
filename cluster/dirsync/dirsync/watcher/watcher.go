@@ -13,6 +13,7 @@ import (
 	"math/rand"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
@@ -43,6 +44,8 @@ type Watcher struct {
 
 	mu       sync.Mutex
 	schedule map[string]*scheduleEntry
+
+	oldestSyncAt atomic.Pointer[time.Time]
 }
 
 type scheduleEntry struct {
@@ -58,6 +61,8 @@ func New(octeliumC octeliumc.ClientInterface) *Watcher {
 }
 
 func (s *Watcher) Run(ctx context.Context) {
+	s.observeMetrics()
+
 	go func(ctx context.Context) {
 		if err := s.doRun(ctx); err != nil {
 			zap.L().Warn("Could not run watcher doRun", zap.Error(err))
@@ -86,6 +91,8 @@ func (s *Watcher) poll(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+
+	s.setOldestSyncAt(dps)
 
 	seen := make(map[string]struct{}, len(dps))
 	now := time.Now()

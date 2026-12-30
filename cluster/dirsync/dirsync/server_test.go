@@ -26,6 +26,7 @@ import (
 	"github.com/go-resty/resty/v2"
 	"github.com/gosimple/slug"
 	"github.com/octelium/octelium-ee/cluster/apiserver/apiserver/enterprise"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	otests "github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/corev1"
@@ -36,6 +37,8 @@ import (
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
 	"github.com/octelium/octelium/cluster/apiserver/apiserver/admin"
 	"github.com/octelium/octelium/cluster/common/apivalidation"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/cluster/common/tests"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -395,6 +398,7 @@ func TestDirectorySynchronizationRecordsPartialFailureAndRecovery(t *testing.T) 
 	require.NoError(t, err)
 	srv, err := newServer(t.Context(), tst.C.OcteliumC)
 	require.NoError(t, err)
+	m := metricstest.New(t)
 	err = srv.Synchronize(t.Context(), dp)
 	assert.ErrorContains(t, err, "invalid-email")
 	dp, err = tst.C.OcteliumC.EnterpriseC().GetDirectoryProvider(t.Context(), &rmetav1.GetOptions{Uid: dp.Metadata.Uid})
@@ -419,6 +423,13 @@ func TestDirectorySynchronizationRecordsPartialFailureAndRecovery(t *testing.T) 
 	users, err = tst.C.OcteliumC.EnterpriseC().ListDirectoryProviderUser(t.Context(), &rmetav1.ListOptions{})
 	require.NoError(t, err)
 	assert.Len(t, users.Items, 2)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	assert.NotNil(t, srv.Synchronize(ctx, dp))
+	for _, outcome := range []string{metrics.OutcomeSuccess, metrics.OutcomeFailure, metrics.OutcomeCancelled} {
+		assert.Equal(t, float64(1), m.GetValue(metricsee.DirectorySyncs.Definition, metrics.AttrOutcome.String(outcome)), outcome)
+	}
 }
 
 func newSCIMPatchTestServer(t *testing.T) (*server, http.Handler, *enterprisev1.DirectoryProvider) {

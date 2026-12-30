@@ -15,6 +15,7 @@ import (
 	"testing"
 	"time"
 
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/metrics"
 	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/stretchr/testify/assert"
@@ -258,12 +259,12 @@ func TestMetricStoreCountsTheReceivedPoints(t *testing.T) {
 
 	outcome := func(value string) attribute.KeyValue { return metrics.AttrOutcome.String(value) }
 	reason := func(value string) attribute.KeyValue { return metrics.AttrReason.String(value) }
-	assert.EqualValues(t, 4, c.GetValue(metricPoints.Definition, outcome(metrics.OutcomeSuccess)))
-	assert.EqualValues(t, 1, c.GetValue(metricPoints.Definition,
-		outcome(metrics.OutcomeRejected), reason(metricPointsReasonInvalid)))
-	assert.EqualValues(t, 5, c.GetValue(metricPoints.Definition,
-		outcome(metrics.OutcomeRejected), reason(metricPointsReasonQueueFull)))
-	assert.EqualValues(t, 3, c.GetValue(metricPoints.Definition,
-		outcome(metrics.OutcomeFailure), reason(metricPointsReasonStorage)))
-	assert.EqualValues(t, 2, c.GetValue(metricPoints.Definition, outcome(metrics.OutcomeCancelled)))
+	assert.EqualValues(t, 4, c.GetValue(metricsee.MetricStorePoints.Definition, outcome(metrics.OutcomeSuccess)))
+	assert.EqualValues(t, 1, c.GetValue(metricsee.MetricStorePoints.Definition,
+		outcome(metrics.OutcomeRejected), reason(metricsee.MetricStorePointReasonInvalid)))
+	assert.EqualValues(t, 5, c.GetValue(metricsee.MetricStorePoints.Definition,
+		outcome(metrics.OutcomeRejected), reason(metricsee.MetricStorePointReasonQueueFull)))
+	assert.EqualValues(t, 3, c.GetValue(metricsee.MetricStorePoints.Definition,
+		outcome(metrics.OutcomeFailure), reason(metricsee.MetricStorePointReasonStorage)))
+	assert.EqualValues(t, 2, c.GetValue(metricsee.MetricStorePoints.Definition, outcome(metrics.OutcomeCancelled)))
 }

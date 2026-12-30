@@ -21,6 +21,7 @@ import (
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/cluster/common/celengine"
+	"github.com/octelium/octelium/cluster/common/commoninit"
 	"github.com/octelium/octelium/cluster/common/healthcheck"
 	oc "github.com/octelium/octelium/cluster/common/octeliumc"
 	"github.com/octelium/octelium/cluster/common/spiffec"
@@ -130,6 +131,10 @@ func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface, db *sql
 }
 
 func Run(ctx context.Context) error {
+	if err := commoninit.Run(ctx, &commoninit.Opts{MetricsOnly: true}); err != nil {
+		return err
+	}
+
 	octeliumC, err := octeliumc.NewClient(ctx, nil)
 	if err != nil {
 		return err

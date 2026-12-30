@@ -9,8 +9,10 @@
 package ovutils
 
 import (
+	"context"
 	"runtime/debug"
 
+	"github.com/octelium/octelium/cluster/common/metrics"
 	"go.uber.org/zap"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -26,6 +28,7 @@ func RecoverErr(err *error, fields ...zap.Field) {
 		append(fields,
 			zap.Any("panic", r),
 			zap.ByteString("stack", debug.Stack()))...)
+	metrics.PanicRecoveries.Add(context.Background(), 1)
 
 	*err = status.Error(codes.Internal, "Internal error")
 }

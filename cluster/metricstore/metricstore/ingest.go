@@ -21,6 +21,7 @@ import (
 	"time"
 
 	duckdb "github.com/duckdb/duckdb-go/v2"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vmetricsv1"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
@@ -164,7 +165,7 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 				zap.Int64("rejected", rejected), zap.Error(rejectErr))
 			resp.PartialSuccess().SetRejectedDataPoints(rejected)
 			resp.PartialSuccess().SetErrorMessage(status.Convert(rejectErr).Message())
-			addRejectedMetricPoints(rejected, metricPointsReasonInvalid)
+			addRejectedMetricPoints(rejected, metricsee.MetricStorePointReasonInvalid)
 		}
 
 		points, estimatedBytes, err = inspectMetrics(metrics)
@@ -175,13 +176,13 @@ func (s *srvMetric) Export(ctx context.Context, req pmetricotlp.ExportRequest) (
 	}
 	if err != nil {
 		s.rejectedExports.Add(1)
-		addRejectedMetricPoints(int64(metrics.DataPointCount()), metricPointsReasonInvalid)
+		addRejectedMetricPoints(int64(metrics.DataPointCount()), metricsee.MetricStorePointReasonInvalid)
 		return pmetricotlp.NewExportResponse(), err
 	}
 
 	if !s.budget.reserve(points, estimatedBytes) {
 		s.rejectedExports.Add(1)
-		addRejectedMetricPoints(points, metricPointsReasonQueueFull)
+		addRejectedMetricPoints(points, metricsee.MetricStorePointReasonQueueFull)
 		return pmetricotlp.NewExportResponse(), status.Error(codes.Unavailable, "metricstore ingestion queue is full")
 	}
 

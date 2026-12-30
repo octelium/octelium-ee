@@ -21,6 +21,8 @@ import (
 	"slices"
 
 	"github.com/asaskevich/govalidator"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
+	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/metricutils"
 	"github.com/octelium/octelium-ee/cluster/dirsync/dirsync/middlewares"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
@@ -202,12 +204,15 @@ func (s *server) handleUpdateGroup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	oldGroup := pbutils.Clone(group).(*corev1.Group)
 	if err := s.setGroup(ctx, scimGroup, dpGroup, group, reqCtx.DirectoryProvider); err != nil {
 		s.setErrorInternal(w, err)
 		return
 	}
+	operation := metricutils.GetGroupOperation(group, oldGroup)
 
 	group, err = s.octeliumC.CoreC().UpdateGroup(ctx, group)
+	metricutils.AddChange(ctx, operation, err)
 	if err != nil {
 		s.setErrorInternal(w, err)
 		return
@@ -683,12 +688,16 @@ func (s *server) handlePatchGroup(w http.ResponseWriter, r *http.Request) {
 	memberErr := s.setGroupPatchMembers(ctx, patch, group, reqCtx.DirectoryProvider)
 
 	if patch.isUpdated {
+		oldGroup := pbutils.Clone(group).(*corev1.Group)
 		if err := s.setGroup(ctx, scimGroup, dpGroup, group, reqCtx.DirectoryProvider); err != nil {
 			s.setErrorInternal(w, err)
 			return
 		}
+		operation := metricutils.GetGroupOperation(group, oldGroup)
 
-		if _, err := s.octeliumC.CoreC().UpdateGroup(ctx, group); err != nil {
+		_, err := s.octeliumC.CoreC().UpdateGroup(ctx, group)
+		metricutils.AddChange(ctx, operation, err)
+		if err != nil {
 			s.setErrorInternal(w, err)
 			return
 		}
@@ -1007,11 +1016,10 @@ func (s *server) addGroupToUser(ctx context.Context, userUID string, grp *corev1
 	zap.L().Debug("Adding Group to User", zap.Any("group", grp), zap.Any("user", usr))
 
 	usr.Spec.Groups = append(usr.Spec.Groups, grp.Metadata.Name)
-	if _, err := s.updateUser(ctx, usr); err != nil {
-		return err
-	}
+	_, err = s.updateUser(ctx, usr)
+	metricutils.AddChange(ctx, metricsee.DirectoryChangeMembership, err)
 
-	return nil
+	return err
 }
 
 func (s *server) removeGroupFromUser(ctx context.Context, userUID string, grp *corev1.Group) error {
@@ -1041,11 +1049,10 @@ func (s *server) removeGroupFromUser(ctx context.Context, userUID string, grp *c
 		return itm == grp.Metadata.Name
 	})
 
-	if _, err := s.updateUser(ctx, usr); err != nil {
-		return err
-	}
+	_, err = s.updateUser(ctx, usr)
+	metricutils.AddChange(ctx, metricsee.DirectoryChangeMembership, err)
 
-	return nil
+	return err
 }
 
 func (s *server) removeGroupFromAllUsers(ctx context.Context, grp *corev1.Group) error {

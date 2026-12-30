@@ -317,12 +317,16 @@ func failInterruptedDeliveries(ctx context.Context, q dbQuerier, now time.Time) 
 	return err
 }
 
-func cancelPendingDeliveries(ctx context.Context, q dbQuerier, notificationUID string, now time.Time) error {
-	_, err := q.ExecContext(ctx,
+func cancelPendingDeliveries(ctx context.Context, q dbQuerier, notificationUID string, now time.Time) (int64, error) {
+	res, err := q.ExecContext(ctx,
 		`UPDATE delivery SET state = ?, next_attempt_at = NULL, updated_at = ? WHERE notification_uid = ? AND state = ?`,
 		uint8(enterprisev1.NotificationDelivery_CANCELLED), now.UTC(), notificationUID,
 		uint8(enterprisev1.NotificationDelivery_PENDING))
-	return err
+	if err != nil {
+		return 0, err
+	}
+
+	return res.RowsAffected()
 }
 
 func countPendingDeliveries(ctx context.Context, q dbQuerier) (map[string]int, error) {
@@ -518,16 +522,20 @@ func countDeliveriesByState(ctx context.Context, q dbQuerier,
 	return ret, rows.Err()
 }
 
-func expirePendingDeliveries(ctx context.Context, q dbQuerier, notificationUID string, before, now time.Time) error {
-	_, err := q.ExecContext(ctx,
+func expirePendingDeliveries(ctx context.Context, q dbQuerier, notificationUID string, before, now time.Time) (int64, error) {
+	res, err := q.ExecContext(ctx,
 		`UPDATE delivery SET state = ?, next_attempt_at = NULL, updated_at = ?
 WHERE notification_uid = ? AND state = ? AND created_at < ?`,
 		uint8(enterprisev1.NotificationDelivery_CANCELLED), now.UTC(), notificationUID,
 		uint8(enterprisev1.NotificationDelivery_PENDING), before.UTC())
-	return err
+	if err != nil {
+		return 0, err
+	}
+
+	return res.RowsAffected()
 }
 
-func cancelOrphanDeliveries(ctx context.Context, q dbQuerier, uids []string, now time.Time) error {
+func cancelOrphanDeliveries(ctx context.Context, q dbQuerier, uids []string, now time.Time) (int64, error) {
 	query := `UPDATE delivery SET state = ?, next_attempt_at = NULL, updated_at = ? WHERE state = ?`
 	args := []any{uint8(enterprisev1.NotificationDelivery_CANCELLED), now.UTC(),
 		uint8(enterprisev1.NotificationDelivery_PENDING)}
@@ -539,8 +547,12 @@ func cancelOrphanDeliveries(ctx context.Context, q dbQuerier, uids []string, now
 		}
 	}
 
-	_, err := q.ExecContext(ctx, query, args...)
-	return err
+	res, err := q.ExecContext(ctx, query, args...)
+	if err != nil {
+		return 0, err
+	}
+
+	return res.RowsAffected()
 }
 
 func deleteOldDeliveries(ctx context.Context, q dbQuerier, before time.Time) error {

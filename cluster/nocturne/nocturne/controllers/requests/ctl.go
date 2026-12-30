@@ -10,6 +10,7 @@ package requests
 
 import (
 	"context"
+	"sync"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/accesscmd"
@@ -36,6 +37,10 @@ type Controller struct {
 	celEngine     *celengine.CELEngine
 	evaluator     *accesscmd.Evaluator
 	clusterDomain string
+	startedAt     time.Time
+
+	mu       sync.Mutex
+	requests map[string]trackedRequest
 }
 
 func NewController(
@@ -53,18 +58,26 @@ func NewController(
 		celEngine:     celEngine,
 		evaluator:     accesscmd.NewEvaluator(octeliumC, celEngine),
 		clusterDomain: cc.Status.Domain,
+		startedAt:     time.Now(),
+		requests:      map[string]trackedRequest{},
 	}, nil
 }
 
 func (c *Controller) OnAdd(ctx context.Context, itm *accessv1.Request) error {
+	c.trackRequest(ctx, itm)
+
 	return c.reconcile(ctx, itm)
 }
 
 func (c *Controller) OnUpdate(ctx context.Context, new, old *accessv1.Request) error {
+	c.trackRequest(ctx, new)
+
 	return c.reconcile(ctx, new)
 }
 
 func (c *Controller) OnDelete(ctx context.Context, itm *accessv1.Request) error {
+	c.untrackRequest(itm)
+
 	if err := c.deleteIntegrationBindings(ctx, itm); err != nil {
 		return err
 	}

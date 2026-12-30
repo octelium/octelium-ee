@@ -398,6 +398,15 @@ export const latestValue = (
   return values.length > 0 ? sum(values) : undefined;
 };
 
+export const latestBy = (
+  data: MetricData | undefined,
+  key: string,
+): { key: string; value: number }[] =>
+  (data?.series ?? []).flatMap((series) => {
+    const point = seriesLatest(series, data!);
+    return point ? [{ key: series.labels[key] ?? "", value: point.value }] : [];
+  });
+
 export const isEverRecorded = (...results: MetricResult[]) =>
   results.some((result) => result.data?.isRecorded);
 

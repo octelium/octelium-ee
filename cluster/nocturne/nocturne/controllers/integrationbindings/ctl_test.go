@@ -19,12 +19,15 @@ import (
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/accessintg"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/tests"
 	"github.com/octelium/octelium/apis/main/accessv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
 	"github.com/octelium/octelium/pkg/common/pbutils"
@@ -740,4 +743,45 @@ func TestBindingRecipientCacheAndMissingUser(t *testing.T) {
 	binding.Status.ExternalRecipientID = ""
 	_, err = b.ctrl.getRecipientID(b.ctx, b.integration, nil, binding)
 	assert.ErrorContains(t, err, "no longer exists")
+}
+
+func TestBindingDeliveryMetrics(t *testing.T) {
+	b := newBindingTest(t)
+	m := metricstest.New(t)
+
+	getCount := func(outcome string) int {
+		return int(m.GetValue(metricsee.IntegrationDeliveries.Definition,
+			metricsee.AttrIntegrationType.String("SLACK"), metrics.AttrOutcome.String(outcome)))
+	}
+
+	req := b.createRequest(t)
+	binding := b.createBinding(t, req)
+
+	b.slack.fail.Store(true)
+	assert.Nil(t, b.ctrl.Reconcile(b.ctx, binding))
+	assert.Equal(t, 1, getCount("FAILURE"))
+
+	b.slack.fail.Store(false)
+	assert.Nil(t, b.ctrl.Reconcile(b.ctx, binding))
+	assert.Equal(t, 1, getCount("FAILURE"))
+	assert.Equal(t, 0, getCount("SUCCESS"))
+
+	binding = b.getBinding(t, binding.Metadata.Uid)
+	binding.Status.NextAttemptAt = nil
+	binding, err := b.octeliumC.AccessC().UpdateIntegrationBinding(b.ctx, binding)
+	assert.Nil(t, err, "%+v", err)
+	for range 2 {
+		assert.Nil(t, b.ctrl.Reconcile(b.ctx, binding))
+	}
+	assert.Equal(t, 1, getCount("SUCCESS"))
+
+	closed := b.createRequest(t)
+	closed.Status.State.Status = accessv1.Request_Status_State_REJECTED
+	closed, err = b.octeliumC.AccessC().UpdateRequest(b.ctx, closed)
+	assert.Nil(t, err, "%+v", err)
+	binding = b.createBinding(t, closed)
+	assert.Nil(t, b.ctrl.Reconcile(b.ctx, binding))
+	assert.Equal(t, accessv1.IntegrationBinding_Status_CLOSED, b.getBinding(t, binding.Metadata.Uid).Status.State)
+	assert.Equal(t, 1, getCount("SUCCESS"))
+	assert.Equal(t, 1, getCount("FAILURE"))
 }

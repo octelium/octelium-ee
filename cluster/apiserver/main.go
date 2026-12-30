@@ -10,15 +10,17 @@ package main
 
 import (
 	api "github.com/octelium/octelium-ee/cluster/apiserver/apiserver"
+	eec "github.com/octelium/octelium-ee/cluster/common/components"
 	"github.com/octelium/octelium/cluster/common/components"
 )
 
 func init() {
-	components.SetComponentNamespace("")
-	components.SetComponentNamespace(components.ComponentNamespaceOctelium)
-	components.SetComponentType(components.APIServer)
+	components.SetComponentNamespace(eec.ComponentNamespaceOcteliumEE)
+	components.SetComponentType(eec.APIServer)
 }
 
 func main() {
-	components.RunComponent(api.Run, nil)
+	components.RunComponent(api.Run, &components.RunComponentOpts{
+		CancelOnSIGTERM: true,
+	})
 }

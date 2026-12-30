@@ -1,11 +1,13 @@
 import { Panel } from "@/components/Dashboard/components";
 import Attention from "@/components/Metrics/Attention";
+import { statusColor } from "@/components/Metrics/colors";
 import { formatShare } from "@/components/Metrics/format";
 import MetricBars from "@/components/Metrics/MetricBars";
 import MetricChart from "@/components/Metrics/MetricChart";
-import { ATTR, eq, isNotIn, METRICS } from "@/components/Metrics/metrics";
+import { ATTR, eq, isIn, isNotIn, METRICS } from "@/components/Metrics/metrics";
 import MetricTile, { MetricTiles } from "@/components/Metrics/MetricTile";
 import {
+  isEverRecorded,
   latestValue,
   mergeSeries,
   sumBy,
@@ -16,7 +18,7 @@ import {
 } from "@/components/Metrics/query";
 import { STATUS_COLORS, useChartColorScheme } from "@/utils/charts/palette";
 import { QUERY_PRIORITY } from "@/utils/visibility/queue";
-import { Fingerprint, UsersRound } from "lucide-react";
+import { Fingerprint, FolderSync, UsersRound } from "lucide-react";
 
 type Labels = Record<string, string>;
 
@@ -45,6 +47,85 @@ const refusedReason = (series: MetricSeries) =>
 
 const isSessionActive = isActive(ATTR.sessionState);
 const isDeviceActive = isActive(ATTR.deviceState);
+
+const Directories = () => {
+  const changes = useMetric({
+    metric: METRICS.directoryChanges,
+    operation: "increase",
+    groupBy: [ATTR.operation, ATTR.outcome],
+  });
+  const syncs = useMetric({
+    metric: METRICS.directorySyncs,
+    operation: "increase",
+    groupBy: [ATTR.outcome],
+  });
+  const failures = useMetric({
+    metric: METRICS.directoryChanges,
+    operation: "increase",
+    window: "total",
+    groupBy: [ATTR.operation],
+    filters: [isIn(ATTR.outcome, ["REJECTED", "FAILURE"])],
+  });
+  const refusals = useMetric({
+    metric: METRICS.directorySCIMRejections,
+    operation: "increase",
+    window: "total",
+    groupBy: [ATTR.reason],
+  });
+
+  if (!isEverRecorded(changes, syncs, refusals)) return null;
+
+  return (
+    <Panel
+      icon={FolderSync}
+      title="Directories"
+      description="Changes of Users and Groups that the DirectoryProviders asked for"
+      to="/enterprise/directoryproviders"
+      toLabel="DirectoryProviders"
+    >
+      <div className="grid gap-6 lg:grid-cols-3">
+        <MetricChart
+          title="Applied changes, by type"
+          result={changes}
+          keyOf={(series) =>
+            isSuccess(series.labels)
+              ? (series.labels[ATTR.operation] ?? "")
+              : undefined
+          }
+          variant="bar"
+          isRare
+          emptyLabel="Nothing changed in this time range"
+        />
+        <MetricChart
+          title="Synchronizations, by result"
+          result={syncs}
+          groupBy={ATTR.outcome}
+          variant="bar"
+          isRare
+          emptyLabel="No directory was synchronized in this time range"
+        />
+        <div className="flex min-w-0 flex-col gap-6">
+          <MetricBars
+            title="Changes that were not applied"
+            items={totalsBy(failures.data, ATTR.operation)}
+            color={STATUS_COLORS.critical}
+            isLoading={failures.isLoading}
+            isError={failures.isError && !failures.data}
+            emptyLabel="Every change was applied"
+          />
+          <MetricBars
+            title="Refused SCIM requests, by reason"
+            items={totalsBy(refusals.data, ATTR.reason)}
+            color={STATUS_COLORS.warning}
+            isLoading={refusals.isLoading}
+            isError={refusals.isError && !refusals.data}
+            emptyLabel="No request was refused"
+          />
+        </div>
+      </div>
+    </Panel>
+  );
+};
 
 const Identity = () => {
   useChartColorScheme();
@@ -196,6 +277,7 @@ const Identity = () => {
             <MetricBars
               title="Token refreshes, by result"
               items={totalsBy(refreshes.data, ATTR.outcome)}
+              colorOf={statusColor}
               isLoading={refreshes.isLoading}
               isError={refreshes.isError && !refreshes.data}
             />
@@ -234,6 +316,8 @@ const Identity = () => {
           />
         </div>
       </Panel>
+
+      <Directories />
     </>
   );
 };

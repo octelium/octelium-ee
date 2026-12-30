@@ -10,17 +10,20 @@ package rscstore
 
 import (
 	"context"
+	"database/sql"
 	"net"
 	"testing"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/auditutils"
+	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
 	"github.com/octelium/octelium-ee/pkg/apiutils/uriskv1"
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/octelium/octelium/apis/main/metav1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/rsc/rmetav1"
+	"github.com/octelium/octelium/cluster/common/metrics/metricstest"
 	"github.com/octelium/octelium/cluster/common/vutils"
 	"github.com/octelium/octelium/pkg/apiutils/ucorev1"
 	"github.com/octelium/octelium/pkg/apiutils/umetav1"
@@ -994,4 +997,62 @@ func TestAuditLogClusterConfigsFromWatch(t *testing.T) {
 			assert.Zero(t, count)
 		})
 	}
+}
+
+type auditUnavailableClient struct {
+	plogotlp.GRPCClient
+}
+
+func (c *auditUnavailableClient) Export(context.Context, plogotlp.ExportRequest,
+	...grpc.CallOption) (plogotlp.ExportResponse, error) {
+	return plogotlp.NewExportResponse(), status.Error(codes.Unavailable, "unavailable")
+}
+
+func TestAuditExportMetrics(t *testing.T) {
+	env := newRscStoreTestEnv(t)
+	if env == nil {
+		return
+	}
+
+	require.NoError(t, env.srv.withTx(env.ctx, func(tx *sql.Tx) error {
+		var items []*enterprisev1.AuditLog
+		for range 3 {
+			items = append(items, auditutils.NewAuditLog(&auditutils.Opts{
+				Resource:  &corev1.User{Metadata: &metav1.Metadata{Uid: vutils.UUIDv4()}},
+				Operation: "octelium.api.main.core.v1.MainService/CreateUser",
+			}))
+		}
+		return auditutils.InsertAuditLogs(env.ctx, tx, items...)
+	}))
+
+	doRun := func(t *testing.T, client plogotlp.GRPCClient, pending, failures int) {
+		m := metricstest.New(t)
+		env.srv.client = client
+
+		ctx, cancel := context.WithCancel(env.ctx)
+		doneCh := make(chan struct{})
+		go func() {
+			defer close(doneCh)
+			env.srv.startExportAuditLogLoop(ctx)
+		}()
+
+		assert.Eventually(t, func() bool {
+			return len(m.ListPoints(metricsee.AuditPendingCount.Definition)) == 1 &&
+				countPendingAuditLogs(t, env) == pending &&
+				int(m.GetValue(metricsee.AuditPendingCount.Definition)) == pending
+		}, 5*time.Second, 10*time.Millisecond)
+
+		cancel()
+		<-doneCh
+		assert.EqualValues(t, failures, m.GetValue(metricsee.AuditExportFailures.Definition))
+	}
+
+	t.Run("unavailable", func(t *testing.T) {
+		doRun(t, &auditUnavailableClient{}, 3, 1)
+	})
+
+	t.Run("available", func(t *testing.T) {
+		setAuditCaptureClient(t, env)
+		doRun(t, env.srv.client, 0, 0)
+	})
 }

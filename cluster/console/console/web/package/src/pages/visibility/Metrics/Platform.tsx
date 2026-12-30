@@ -1,28 +1,36 @@
 import { EmptyHint, Panel } from "@/components/Dashboard/components";
 import Attention from "@/components/Metrics/Attention";
+import { statusColor } from "@/components/Metrics/colors";
 import { formatSeconds, formatShare } from "@/components/Metrics/format";
 import MetricBars from "@/components/Metrics/MetricBars";
 import MetricChart from "@/components/Metrics/MetricChart";
 import { ATTR, eq, METRICS } from "@/components/Metrics/metrics";
 import MetricTile, { MetricTiles } from "@/components/Metrics/MetricTile";
 import {
+  isEverRecorded,
+  latestBy,
   latestValue,
   mergeSeries,
-  seriesLatest,
   sumBy,
   totalsBy,
   useMetric,
-  type MetricData,
   type MetricQuery,
 } from "@/components/Metrics/query";
 import { STATUS_COLORS, useChartColorScheme } from "@/utils/charts/palette";
 import { QUERY_PRIORITY } from "@/utils/visibility/queue";
-import { BadgeCheck, Database, Rocket, Waypoints } from "lucide-react";
+import {
+  BadgeCheck,
+  BellRing,
+  Database,
+  Rocket,
+  Waypoints,
+} from "lucide-react";
 
 type Labels = Record<string, string>;
 
 const DAY = 86_400;
 const CERTIFICATE_WARNING = 14 * DAY;
+const LICENSE_WARNING = 30 * DAY;
 const CERTIFICATE_ROWS = 6;
 
 const keep = (key: string) => key;
@@ -30,12 +38,6 @@ const isFailure = (labels: Labels) => labels[ATTR.outcome] === "FAILURE";
 
 const printCertificate = (name: string) =>
   name === "ns-default" ? "ns-default (whole Cluster)" : name;
-
-const latestBy = (data: MetricData | undefined, key: string) =>
-  (data?.series ?? []).flatMap((series) => {
-    const point = seriesLatest(series, data!);
-    return point ? [{ key: series.labels[key] ?? "", value: point.value }] : [];
-  });
 
 const Certificates = () => {
   const validity = useMetric({
@@ -51,15 +53,43 @@ const Certificates = () => {
     window: "now",
     groupBy: [ATTR.signingKeyType],
   });
-  const items = latestBy(validity.data, ATTR.certificate).sort(
-    (a, b) => a.value - b.value,
-  );
+  const license = useMetric({
+    metric: METRICS.licenseValidity,
+    operation: "minimum",
+    window: "now",
+  });
+  const issuances = useMetric({
+    metric: METRICS.certificateIssuances,
+    operation: "increase",
+    window: "total",
+    groupBy: [ATTR.outcome],
+  });
+  const licenseValidity = latestValue(license.data);
+  const items = latestBy(validity.data, ATTR.certificate)
+    .map((item) => ({
+      ...item,
+      name: printCertificate(item.key),
+      warning: CERTIFICATE_WARNING,
+    }))
+    .concat(
+      licenseValidity === undefined
+        ? []
+        : [
+            {
+              key: "license",
+              name: "License of the Cluster",
+              value: licenseValidity,
+              warning: LICENSE_WARNING,
+            },
+          ],
+    )
+    .sort((a, b) => a.value - b.value);
 
   return (
     <Panel
       icon={BadgeCheck}
-      title="Certificates and signing keys"
-      description="The certificates that expire first, and the age of the keys that sign tokens"
+      title="Certificates, License and signing keys"
+      description="What expires first, whether certificates are issued, and the age of the keys that sign tokens"
     >
       <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
         {validity.isLoading ? (
@@ -77,7 +107,7 @@ const Certificates = () => {
             <table className="w-full min-w-[360px] text-left text-xs">
               <thead className="border-b border-slate-200 bg-slate-50/70 text-micro font-semibold uppercase tracking-[0.06em] text-slate-500">
                 <tr>
-                  <th className="px-3 py-2 font-semibold">Certificate</th>
+                  <th className="px-3 py-2 font-semibold">Name</th>
                   <th className="px-3 py-2 text-right font-semibold">
                     Expires in
                   </th>
@@ -87,15 +117,15 @@ const Certificates = () => {
                 {items.slice(0, CERTIFICATE_ROWS).map((item) => (
                   <tr
                     key={item.key}
-                    data-agent-label={item.key}
+                    data-agent-label={item.name}
                     data-agent-value={formatSeconds(item.value)}
                   >
                     <td className="max-w-72 truncate px-3 py-2.5 font-semibold text-slate-800">
-                      {printCertificate(item.key)}
+                      {item.name}
                     </td>
                     <td
                       className={`px-3 py-2.5 text-right ${
-                        item.value < CERTIFICATE_WARNING
+                        item.value < item.warning
                           ? "font-semibold text-red-700"
                           : ""
                       }`}
@@ -108,21 +138,100 @@ const Certificates = () => {
             </table>
             {items.length > CERTIFICATE_ROWS && (
               <p className="border-t border-slate-100 px-3 py-2 text-micro font-normal text-slate-500">
-                {(items.length - CERTIFICATE_ROWS).toLocaleString()} more
-                certificates expire later.
+                {(items.length - CERTIFICATE_ROWS).toLocaleString()} more expire
+                later.
               </p>
             )}
           </div>
         )}
-        <MetricBars
-          title="Age of the signing keys"
-          items={latestBy(keys.data, ATTR.signingKeyType)}
-          format="seconds"
-          hasShare={false}
-          isLoading={keys.isLoading}
-          isError={keys.isError && !keys.data}
-          emptyLabel="No signing key was reported yet"
+        <div className="flex min-w-0 flex-col gap-6">
+          <MetricBars
+            title="Age of the signing keys"
+            items={latestBy(keys.data, ATTR.signingKeyType)}
+            format="seconds"
+            hasShare={false}
+            isLoading={keys.isLoading}
+            isError={keys.isError && !keys.data}
+            emptyLabel="No signing key was reported yet"
+          />
+          {isEverRecorded(issuances) && (
+            <MetricBars
+              title="Issued certificates, by result"
+              items={totalsBy(issuances.data, ATTR.outcome)}
+              colorOf={statusColor}
+              emptyLabel="No certificate was issued in this time range"
+            />
+          )}
+        </div>
+      </div>
+    </Panel>
+  );
+};
+
+const Messages = () => {
+  const secrets = useMetric({
+    metric: METRICS.secretOperations,
+    operation: "increase",
+    groupBy: [ATTR.outcome],
+  });
+  const notifications = useMetric({
+    metric: METRICS.notificationDeliveries,
+    operation: "increase",
+    groupBy: [ATTR.outcome],
+  });
+  const integrations = useMetric({
+    metric: METRICS.integrationDeliveries,
+    operation: "increase",
+    groupBy: [ATTR.outcome],
+  });
+  const callbacks = useMetric({
+    metric: METRICS.integrationCallbacks,
+    operation: "increase",
+    window: "total",
+    groupBy: [ATTR.outcome],
+  });
+
+  return (
+    <Panel
+      icon={BellRing}
+      title="Secrets, Notifications and Integrations"
+      description="Whether Secrets can be read, and whether messages reach your team"
+    >
+      <div className="grid gap-6 lg:grid-cols-3">
+        <MetricChart
+          title="Secret operations, by result"
+          result={secrets}
+          groupBy={ATTR.outcome}
+          variant="bar"
+          isRare
+          emptyLabel="No Secret was used in this time range"
         />
+        <MetricChart
+          title="Notifications, by result"
+          result={notifications}
+          groupBy={ATTR.outcome}
+          variant="bar"
+          isRare
+          emptyLabel="Nothing was sent in this time range"
+        />
+        <div className="flex min-w-0 flex-col gap-6">
+          <MetricBars
+            title="Messages to Integrations, by result"
+            items={totalsBy(integrations.data, ATTR.outcome)}
+            colorOf={statusColor}
+            isLoading={integrations.isLoading}
+            isError={integrations.isError && !integrations.data}
+            emptyLabel="Nothing was sent in this time range"
+          />
+          <MetricBars
+            title="Answers from Integrations, by result"
+            items={totalsBy(callbacks.data, ATTR.outcome)}
+            colorOf={statusColor}
+            isLoading={callbacks.isLoading}
+            isError={callbacks.isError && !callbacks.data}
+            emptyLabel="No answer in this time range"
+          />
+        </div>
       </div>
     </Panel>
   );
@@ -215,13 +324,6 @@ const Platform = () => {
     operation: "increase",
     groupBy: [ATTR.outcome],
   });
-  const lostLogs = useMetric({
-    metric: METRICS.logRecords,
-    operation: "increase",
-    window: "total",
-    groupBy: [ATTR.logType],
-    filters: [eq(ATTR.outcome, "FAILURE")],
-  });
 
   const isRecorded = operations.data?.isRecorded ?? true;
   const failed = sumBy(operations.data, isFailure);
@@ -284,6 +386,7 @@ const Platform = () => {
           color={STATUS_COLORS.critical}
           points={mergeSeries(logs.data, isFailure)}
           footer={`${formatShare(lost, sumBy(logs.data))} of the records`}
+          to="/visibility/metrics/logs"
           results={[logs]}
         />
       </MetricTiles>
@@ -356,8 +459,8 @@ const Platform = () => {
 
       <Panel
         icon={Rocket}
-        title="Deployment and logs"
-        description="How Nocturne applies the resources, and whether every log record is exported"
+        title="Deployment"
+        description="How Nocturne applies the resources"
       >
         <div className="grid gap-6 lg:grid-cols-3">
           <MetricChart
@@ -373,29 +476,21 @@ const Platform = () => {
             result={queue}
             groupBy={ATTR.resourceKind}
           />
-          <div className="flex min-w-0 flex-col gap-6">
-            <MetricBars
-              title="Failing resources now"
-              items={latestBy(failing.data, ATTR.resourceKind).filter(
-                (item) => item.value > 0,
-              )}
-              color={STATUS_COLORS.warning}
-              hasShare={false}
-              isLoading={failing.isLoading}
-              isError={failing.isError && !failing.data}
-              emptyLabel="Every resource is applied"
-            />
-            <MetricBars
-              title="Lost log records, by type"
-              items={totalsBy(lostLogs.data, ATTR.logType)}
-              color={STATUS_COLORS.critical}
-              isLoading={lostLogs.isLoading}
-              isError={lostLogs.isError && !lostLogs.data}
-              emptyLabel="No record was lost"
-            />
-          </div>
+          <MetricBars
+            title="Failing resources now"
+            items={latestBy(failing.data, ATTR.resourceKind).filter(
+              (item) => item.value > 0,
+            )}
+            color={STATUS_COLORS.warning}
+            hasShare={false}
+            isLoading={failing.isLoading}
+            isError={failing.isError && !failing.data}
+            emptyLabel="Every resource is applied"
+          />
         </div>
       </Panel>
+
+      <Messages />
     </>
   );
 };
