@@ -6,8 +6,8 @@ require (
 	github.com/duckdb/duckdb-go/v2 v2.20000.0
 	github.com/octelium/octelium-ee/cluster/common v0.0.0-00010101000000-000000000000
 	github.com/octelium/octelium/apis v0.0.0-00010101000000-000000000000
-	github.com/octelium/octelium/cluster/common v0.0.0-20261230153049-861fbe7e76fc
-	github.com/octelium/octelium/pkg v0.0.0-20261230153049-861fbe7e76fc
+	github.com/octelium/octelium/cluster/common v0.0.0-20261231041559-df02ea5ad556
+	github.com/octelium/octelium/pkg v0.0.0-20261231041559-df02ea5ad556
 	github.com/stretchr/testify v1.12.1
 	go.opentelemetry.io/collector/pdata v1.71.0
 	go.opentelemetry.io/otel v1.47.0
