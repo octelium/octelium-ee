@@ -26,10 +26,10 @@ github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4 h1:9ZJYjPEJpcleIKcqysXOo1
 github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.4/go.mod h1:0xydIeg2omQ9DH6zYMP24Kk57793rnLUvP8fwdbFvz8=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 h1:vzlTzzi4tHLa/JQdIE5LeXw6SEX5EVVhq/VPqKHnKOk=
 github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0/go.mod h1:FHXQZnW5pA0txiMr3jApv9uNJzZ+7mYZd+u+PPenCFU=
-github.com/octelium/octelium/cluster/common v0.0.0-20261231055134-e4c04971808d h1:+ShCUUjOwW8Uem2Hs19egR90b5XHEIYmeeIzfQvr7xA=
-github.com/octelium/octelium/cluster/common v0.0.0-20261231055134-e4c04971808d/go.mod h1:OCq7a6J9ToR+Y0LVn1Oi98xFN4ZoYuRrdK+1qb482yE=
-github.com/octelium/octelium/pkg v0.0.0-20261231055134-e4c04971808d h1:rGc0hIznmlkXxhclRjLo819jHM3hjLtESZio8bFRD1I=
-github.com/octelium/octelium/pkg v0.0.0-20261231055134-e4c04971808d/go.mod h1:RVaUvNEIhTfsyZ/xdV91lFeFWdFYoS8sV3lQXFb7bZM=
+github.com/octelium/octelium/cluster/common v0.0.0-20261231090228-071499e2feb4 h1:q6RXOeKZpXrXkpDWQi9GAhi6sM52jYcwOMqsH1X/O4A=
+github.com/octelium/octelium/cluster/common v0.0.0-20261231090228-071499e2feb4/go.mod h1:OCq7a6J9ToR+Y0LVn1Oi98xFN4ZoYuRrdK+1qb482yE=
+github.com/octelium/octelium/pkg v0.0.0-20261231090228-071499e2feb4 h1:KAgx/ZJt3gvt8xRMPMzsP4FUdeKfwiIUTIERvyYu8/M=
+github.com/octelium/octelium/pkg v0.0.0-20261231090228-071499e2feb4/go.mod h1:RVaUvNEIhTfsyZ/xdV91lFeFWdFYoS8sV3lQXFb7bZM=
 github.com/patrickmn/go-cache v2.1.0+incompatible h1:HRMgzkcYKYpi3C8ajMPV8OFXaaRUnok+kx1WdO15EQc=
 github.com/patrickmn/go-cache v2.1.0+incompatible/go.mod h1:3Qf8kWWT7OJRJbdiICTKqZju1ZixQ/KpMGzzAfe6+WQ=
 github.com/pkg/errors v0.9.1 h1:FEBLx1zS214owpjy7qsBeixbURkuhQAwrK5UwLGTwt4=
