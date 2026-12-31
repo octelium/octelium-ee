@@ -22,7 +22,7 @@ import {
 } from "@/components/Metrics/query";
 import { STATUS_COLORS, useChartColorScheme } from "@/utils/charts/palette";
 import { QUERY_PRIORITY } from "@/utils/visibility/queue";
-import { Cable, Network, Router } from "lucide-react";
+import { Cable, Globe, Network, Router } from "lucide-react";
 
 type Labels = Record<string, string>;
 
@@ -174,6 +174,63 @@ const Gateways = () => {
           </table>
         </div>
       )}
+    </Panel>
+  );
+};
+
+const RESOLVER_SOURCES: Record<string, string> = {
+  CLUSTER: "Services",
+  CACHE: "Cache",
+  UPSTREAM: "Other DNS servers",
+};
+
+const PrivateDNS = () => {
+  const queries = useMetric({
+    metric: METRICS.resolverQueries,
+    operation: "increase",
+    groupBy: [ATTR.resolverSource],
+  });
+  const duration = useMetric({
+    metric: METRICS.resolverUpstreamDuration,
+    operation: { quantiles: [0.95] },
+  });
+  const failures = useMetric({
+    metric: METRICS.resolverUpstreamFailures,
+    operation: "increase",
+    groupBy: [ATTR.reason],
+  });
+
+  return (
+    <Panel
+      icon={Globe}
+      title="Private DNS"
+      description="Names that the clients resolved with the DNS server of the Cluster"
+      to="/core/clusterconfig"
+      toLabel="ClusterConfig"
+    >
+      <div className="grid gap-6 lg:grid-cols-3">
+        <MetricChart
+          title="Queries, by who answered"
+          result={queries}
+          groupBy={ATTR.resolverSource}
+          nameOf={(key) => RESOLVER_SOURCES[key] ?? "Refused"}
+          variant="bar"
+        />
+        <MetricChart
+          title="Time of the other DNS servers, p95"
+          result={duration}
+          format="seconds"
+        />
+        <MetricChart
+          title="Failed DNS servers, by reason"
+          result={failures}
+          groupBy={ATTR.reason}
+          variant="bar"
+          isRare
+          isProblem
+          emptyLabel="Every DNS server answered in this time range"
+        />
+      </div>
     </Panel>
   );
 };
@@ -387,6 +444,8 @@ const Connectivity = () => {
           </div>
         </div>
       </Panel>
+
+      <PrivateDNS />
     </>
   );
 };

@@ -18,7 +18,13 @@ var DirectoryChanges = metrics.NewCounter(&metrics.Opts{
 	Unit: "{change}",
 	Description: "Number of changes of Users, Groups and memberships that a DirectoryProvider asked for. " +
 		"A failed DEACTIVATE, DELETE or MEMBERSHIP can leave access that should be gone.",
+	Components: []string{componentDirSync},
 	Attributes: []attribute.Key{metrics.AttrOperation, metrics.AttrOutcome},
+	Values: metrics.Values{
+		metrics.AttrOperation: {DirectoryChangeCreate, DirectoryChangeUpdate, DirectoryChangeDeactivate,
+			DirectoryChangeDelete, DirectoryChangeMembership},
+		metrics.AttrOutcome: {metrics.OutcomeSuccess, metrics.OutcomeFailure, metrics.OutcomeCancelled},
+	},
 })
 
 const (
@@ -33,7 +39,11 @@ var DirectorySyncs = metrics.NewCounter(&metrics.Opts{
 	Name:        "octelium.directory.syncs",
 	Unit:        "{sync}",
 	Description: "Number of synchronizations of DirectoryProviders. SCIM has no synchronizations.",
+	Components:  []string{componentDirSync},
 	Attributes:  []attribute.Key{metrics.AttrOutcome},
+	Values: metrics.Values{
+		metrics.AttrOutcome: {metrics.OutcomeSuccess, metrics.OutcomeFailure, metrics.OutcomeCancelled},
+	},
 })
 
 var DirectorySyncAge = metrics.NewObservableGauge[float64](&metrics.Opts{
@@ -41,6 +51,7 @@ var DirectorySyncAge = metrics.NewObservableGauge[float64](&metrics.Opts{
 	Unit: "s",
 	Description: "Time since the last successful synchronization. It is the maximum over all enabled " +
 		"DirectoryProviders that synchronize on a schedule.",
+	Components: []string{componentDirSync},
 })
 
 var DirectorySCIMRejections = metrics.NewCounter(&metrics.Opts{
@@ -48,7 +59,12 @@ var DirectorySCIMRejections = metrics.NewCounter(&metrics.Opts{
 	Unit: "{request}",
 	Description: "Number of SCIM requests that were answered with an error. " +
 		"Reads of an entry that does not exist are left out.",
+	Components: []string{componentDirSync},
 	Attributes: []attribute.Key{metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrReason: {DirectorySCIMRejectionReasonUnauthenticated,
+			DirectorySCIMRejectionReasonInvalid, DirectorySCIMRejectionReasonInternal},
+	},
 })
 
 const (

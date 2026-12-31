@@ -14,6 +14,7 @@ var AuditPendingCount = metrics.NewObservableGauge[int64](&metrics.Opts{
 	Name:        "octelium.audit.pending.count",
 	Unit:        "{record}",
 	Description: "Number of audit logs that are stored and wait to be sent to the Collector.",
+	Components:  []string{componentRscStore, componentRiskMan},
 })
 
 var AuditExportFailures = metrics.NewCounter(&metrics.Opts{
@@ -21,4 +22,5 @@ var AuditExportFailures = metrics.NewCounter(&metrics.Opts{
 	Unit: "{failure}",
 	Description: "Number of failed attempts to send audit logs to the Collector. " +
 		"Each one is repeated and no audit log is lost.",
+	Components: []string{componentRscStore, componentRiskMan},
 })

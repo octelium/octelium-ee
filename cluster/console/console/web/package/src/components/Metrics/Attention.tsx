@@ -14,6 +14,7 @@ import {
   Crown,
   Database,
   FileWarning,
+  Globe,
   HardDrive,
   KeyRound,
   LaptopMinimal,
@@ -34,7 +35,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { Link } from "react-router";
-import { formatSeconds, humanizeValue } from "./format";
+import { formatSeconds, formatShare, humanizeValue } from "./format";
 import {
   ATTR,
   component,
@@ -75,6 +76,7 @@ type Check = {
 
 const DAY = 86_400;
 const HOUR = 3_600;
+const FAILED_QUERIES_SHARE = 0.05;
 
 const latest = (data: MetricData) =>
   data.series
@@ -314,6 +316,31 @@ const CHECKS: Check[] = [
       isLargestFirst: true,
     },
     evaluate: above(13 * HOUR, "Gateways with an old WireGuard key"),
+  },
+  {
+    area: "connectivity",
+    severity: "warning",
+    icon: Globe,
+    to: "/visibility/metrics/connectivity",
+    query: {
+      metric: METRICS.resolverQueries,
+      operation: "increase",
+      window: "total",
+      filters: [eq(ATTR.resolverSource, "UPSTREAM")],
+      groupBy: [ATTR.dnsCode],
+    },
+    evaluate: (data) => {
+      const failed = sumBy(
+        data,
+        (labels) => labels[ATTR.dnsCode] === "SERVFAIL",
+      );
+      const total = sumBy(data);
+      return {
+        count: failed > total * FAILED_QUERIES_SHARE ? failed : 0,
+        label: "Names that other DNS servers could not resolve",
+        detail: `${formatShare(failed, total)} of the queries that they got`,
+      };
+    },
   },
   {
     area: "platform",

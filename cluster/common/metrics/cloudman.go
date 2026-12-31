@@ -18,7 +18,13 @@ var CertificateIssuances = metrics.NewCounter(&metrics.Opts{
 	Unit: "{issuance}",
 	Description: "Number of attempts to issue or renew a managed Certificate. " +
 		"A Certificate that was issued but could not be stored is a failure.",
+	Components: []string{componentCloudMan},
 	Attributes: []attribute.Key{metrics.AttrOutcome, metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrOutcome: {metrics.OutcomeSuccess, metrics.OutcomeFailure, metrics.OutcomeCancelled},
+		metrics.AttrReason: {CertificateIssuanceReasonRateLimited, CertificateIssuanceReasonDNSChallenge,
+			CertificateIssuanceReasonStorage, CertificateIssuanceReasonOther},
+	},
 })
 
 const (
@@ -33,4 +39,5 @@ var CertificateRenewalOverdueCount = metrics.NewObservableGauge[int64](&metrics.
 	Unit: "{certificate}",
 	Description: "Current number of managed Certificates that should have been issued or renewed " +
 		"more than a day ago.",
+	Components: []string{componentCloudMan},
 })

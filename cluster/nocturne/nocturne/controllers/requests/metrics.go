@@ -79,9 +79,13 @@ func (c *Controller) trackRequest(ctx context.Context, itm *accessv1.Request) {
 		return
 	}
 
-	metricsee.AccessRequestTransitions.Add(ctx, 1,
-		metricsee.AttrAccessRequestStatus.String(state.Status.String()),
-		metrics.AttrReason.String(state.Reason.String()))
+	statusAttr := metricsee.AttrAccessRequestStatus.String(state.Status.String())
+	if state.Reason == accessv1.Request_Status_State_REASON_UNSET {
+		metricsee.AccessRequestTransitions.Add(ctx, 1, statusAttr)
+		return
+	}
+
+	metricsee.AccessRequestTransitions.Add(ctx, 1, statusAttr, metrics.AttrReason.String(state.Reason.String()))
 }
 
 func (c *Controller) untrackRequest(itm *accessv1.Request) {

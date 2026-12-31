@@ -18,7 +18,14 @@ var LogStoreRecords = metrics.NewCounter(&metrics.Opts{
 	Unit: "{record}",
 	Description: "Number of log records that LogStore received by their result. " +
 		"The Collector sends the records again when the queue is full or the storage fails.",
+	Components: []string{componentLogStore},
 	Attributes: []attribute.Key{metrics.AttrLogType, metrics.AttrOutcome, metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrLogType: {metrics.LogTypeAccess, metrics.LogTypeComponent, LogTypeAuthentication,
+			LogTypeAudit},
+		metrics.AttrReason: {LogStoreRecordReasonInvalid, LogStoreRecordReasonTooLarge,
+			LogStoreRecordReasonQueueFull, LogStoreRecordReasonStorage},
+	},
 })
 
 const (
@@ -33,7 +40,14 @@ var LogStoreTrimmedRecords = metrics.NewCounter(&metrics.Opts{
 	Unit: "{record}",
 	Description: "Number of the oldest log records that LogStore deleted, because their retention ended, " +
 		"because there were too many of them, or because its volume was nearly full.",
+	Components: []string{componentLogStore},
 	Attributes: []attribute.Key{metrics.AttrLogType, metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrLogType: {metrics.LogTypeAccess, metrics.LogTypeComponent, LogTypeAuthentication,
+			LogTypeAudit},
+		metrics.AttrReason: {LogStoreTrimReasonRetention, LogStoreTrimReasonCountLimit,
+			LogStoreTrimReasonStoragePressure},
+	},
 })
 
 const (
@@ -47,10 +61,12 @@ var LogStoreStorageUsage = metrics.NewObservableGauge[int64](&metrics.Opts{
 	Unit: "By",
 	Description: "Used space of the volume that LogStore writes to. " +
 		"Space that the database can use again counts as free.",
+	Components: []string{componentLogStore},
 })
 
 var LogStoreStorageLimit = metrics.NewObservableGauge[int64](&metrics.Opts{
 	Name:        "octelium.log_store.storage.limit",
 	Unit:        "By",
 	Description: "Size of the volume that LogStore writes to.",
+	Components:  []string{componentLogStore},
 })

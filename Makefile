@@ -2,7 +2,7 @@
 export GO111MODULE=on
 export PATH := $(PATH):$(shell go env GOPATH)/bin
 
-.PHONY: gen-api build-cli build-octelium clean fmt lint test unit vendor \
+.PHONY: gen-api gen-metrics build-cli build-octelium clean fmt lint test unit vendor \
 	install-cli e2e e2e-list e2e-test e2e-teardown
 
 REPOSITORY := github.com/octelium/octelium
@@ -250,6 +250,9 @@ gen-api-console-agent:
 gen-api: cp-pb gen-go-main gen-go-cluster gen-go-client gen-go-rsc gen-api-console gen-api-access-portal gen-api-console-agent gen-json-schema
 	rm -rf ./apis/protobuf
 	go run unsorted/licenser/main.go
+
+gen-metrics:
+	go run ./cluster/common/metrics/metricsgen cluster/common/metrics/metrics.json
 
 gen-json-schema:
 	go install github.com/chrusty/protoc-gen-jsonschema/cmd/protoc-gen-jsonschema@latest

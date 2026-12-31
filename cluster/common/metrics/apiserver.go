@@ -15,4 +15,5 @@ var LicenseValidityRemaining = metrics.NewObservableGauge[float64](&metrics.Opts
 	Unit: "s",
 	Description: "Time until the License of the Cluster expires. It is negative after that and 0 when the License " +
 		"cannot be verified. It is absent without a License and for a License that never expires.",
+	Components: []string{componentAPIServer},
 })

@@ -108,7 +108,10 @@ func (c *mockMetricComponent) addDeviceManagers() {
 		enterprisev1.DeviceManager_Status_CROWDSTRIKE, enterprisev1.DeviceManager_Status_MICROSOFT_INTUNE,
 	} {
 		typAttr := metricsee.AttrDeviceManagerType.String(typ.String())
-		c.addOutcomes(metricsee.DeviceManagerPolls.Definition, 1.0/900, typAttr)
+		c.add(metricsee.DeviceManagerPolls.Definition, mockWave(1.0/900, 0.8),
+			typAttr, metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+		c.add(metricsee.DeviceManagerPolls.Definition, mockWave(1.0/54000, 0.8),
+			typAttr, metrics.AttrOutcome.String(metrics.OutcomeFailure))
 		c.add(metricsee.DeviceManagerInventoryAge.Definition, mockWave(500, 0.9), typAttr)
 	}
 	for validity, count := range map[corev1.Device_Status_Binding_Validity]float64{

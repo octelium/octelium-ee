@@ -79,6 +79,11 @@ func TestTelemetryDestinations(t *testing.T) {
 			getTelemetryDestination(component.NewIDWithName(typ, "name")), typ.String())
 	}
 
+	defined := metrics.GetAttributeDefinition(metricsee.AttrTelemetryDestination).Values
+	for typ, destination := range telemetryDestinations {
+		assert.Contains(t, defined, destination, typ)
+	}
+
 	assert.Equal(t, []string{"LOG_STORE", "METRIC_STORE", "OTHER", "OTLP", "OTLP_HTTP", "OTHER", "OTHER"},
 		getTelemetryDestinations([]string{"octelium_otlp/logstore", "octelium_otlp/metricstore",
 			"octelium_otlp/extra", "otlp/uid", "otlp_http", "unknown/uid", "/"}))

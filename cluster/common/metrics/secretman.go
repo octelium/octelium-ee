@@ -18,7 +18,12 @@ var SecretOperations = metrics.NewCounter(&metrics.Opts{
 	Unit: "{operation}",
 	Description: "Number of operations on the encrypted data of Secrets. " +
 		"SYNC is a synchronization of a SecretStore.",
+	Components: []string{componentSecretMan},
 	Attributes: []attribute.Key{metrics.AttrOperation, metrics.AttrOutcome},
+	Values: metrics.Values{
+		metrics.AttrOperation: {SecretOperationGet, SecretOperationSet, SecretOperationDelete,
+			SecretOperationList, SecretOperationSync},
+	},
 })
 
 const (
@@ -34,5 +39,6 @@ var SecretStoreDuration = metrics.NewHistogram(&metrics.Opts{
 	Unit: "s",
 	Description: "Duration of the calls to a SecretStore that encrypt or decrypt a data encryption key. " +
 		"They take place at the start of the secret manager and at the synchronizations of a SecretStore.",
+	Components: []string{componentSecretMan},
 	Attributes: []attribute.Key{metrics.AttrOutcome},
 })

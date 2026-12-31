@@ -382,6 +382,7 @@ func (g *mockMetricGenerator) addComponents(svcs []*corev1.Service) {
 	g.addIngress()
 	g.addNocturne()
 	g.addGatewayAgent()
+	g.addDNSServer()
 	g.addEnterpriseComponents()
 }
 
@@ -466,7 +467,8 @@ func (g *mockMetricGenerator) addVigil(i int, svc *corev1.Service) {
 	}, svcAttrs...)
 	if i%17 == 5 {
 		c.add(metrics.UpstreamFailovers.Definition, mockConst(1.0/7000), with(
-			metrics.AttrServiceConfig.String("default"), metrics.AttrReason.String(metrics.UpstreamReasonDial))...)
+			metrics.AttrServiceConfig.String("default"),
+			metrics.AttrReason.String(corev1.AccessLog_Entry_Common_Upstream_Attempt_CONNECTION_ERROR.String()))...)
 	}
 
 	switch {
@@ -474,7 +476,7 @@ func (g *mockMetricGenerator) addVigil(i int, svc *corev1.Service) {
 		c.add(metrics.AccessRequestActive.Definition, mockWave(rate*3, 0.8), svcAttrs...)
 		c.addHTTP(mode, rate, with)
 	case mode == corev1.Service_Spec_DNS:
-		for _, typ := range []string{"A", "AAAA", "PTR"} {
+		for _, typ := range []string{"A", "AAAA", "OTHER"} {
 			for _, code := range []string{"NOERROR", "NXDOMAIN", "SERVFAIL"} {
 				share := map[string]float64{"NOERROR": 0.9, "NXDOMAIN": 0.09, "SERVFAIL": 0.01}[code]
 				outcome := metrics.OutcomeSuccess
@@ -568,12 +570,12 @@ func (c *mockMetricComponent) addHTTP(mode corev1.Service_Spec_Mode, rate float6
 		}
 		c.add(metrics.MCPOperations.Definition, mockWave(rate/8, 0.8), with(
 			metrics.AttrMCPMethod.String("tools/list"), metrics.AttrMCPError.String(metrics.MCPErrorNone))...)
-		c.addPlugins(rate, "OPA", with)
+		c.addPlugins(rate, "GUARDRAIL", with)
 	case corev1.Service_Spec_LLM:
 		for idx, model := range tstLLMModels[:4] {
 			share := rate / float64(idx+2)
 			modelAttr := metrics.AttrLLMModel.String(model)
-			operation := metrics.AttrLLMOperation.String("CHAT")
+			operation := metrics.AttrLLMOperation.String(corev1.Service_Spec_Config_LLM_GENERATE.String())
 			for reason, reasonShare := range map[string]float64{"stop": 0.8, "tool_calls": 0.17, "length": 0.03} {
 				c.add(metrics.LLMRequests.Definition, mockWave(share*reasonShare, 0.7), with(modelAttr, operation,
 					metrics.AttrLLMProtocol.String("OPENAI"), metrics.AttrLLMFinishReason.String(reason))...)
@@ -754,13 +756,13 @@ func (g *mockMetricGenerator) addIngress() {
 	c.add(metrics.IngressSnapshotUpdates.Definition, mockWave(0.01, 0.8), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
 	c.addDuration(metrics.IngressSnapshotDuration.Definition, 0.04, mockWave(0.01, 0.8))
 	c.add(metrics.IngressSnapshotAge.Definition, mockWave(150, 0.9))
-	for _, typ := range []string{"CLUSTER", "LISTENER", "ROUTE", "SECRET"} {
+	for _, typ := range []string{"Cluster", "Listener", "RouteConfiguration", "Secret"} {
 		c.add(metrics.IngressXDSStreamActive.Definition, mockConst(2), metrics.AttrIngressXDSType.String(typ))
 		c.add(metrics.IngressXDSResponses.Definition, mockWave(0.02, 0.8),
 			metrics.AttrIngressXDSType.String(typ), metrics.AttrOutcome.String(metrics.OutcomeSuccess))
 	}
 	c.add(metrics.IngressXDSResponses.Definition, mockConst(1.0/30000),
-		metrics.AttrIngressXDSType.String("LISTENER"), metrics.AttrOutcome.String(metrics.OutcomeRejected))
+		metrics.AttrIngressXDSType.String("Listener"), metrics.AttrOutcome.String(metrics.OutcomeRejected))
 	for name, days := range map[string]float64{"cluster": 61, "ns-default": 9, "ns-production": 44} {
 		c.add(metrics.CertificateValidityRemaining.Definition, mockConst(days*86400), metrics.AttrCertificateName.String(name))
 	}
@@ -846,6 +848,37 @@ func (g *mockMetricGenerator) addGatewayAgent() {
 			metrics.AttrOutcome.String(metrics.OutcomeRejected),
 			metrics.AttrReason.String(metrics.TunnelSetupReasonAccessTokenExpired))
 		c.add(metrics.TunnelKeyAge.Definition, mockAge(g.lastAt.Add(-30*time.Hour)))
+	}
+}
+
+func (g *mockMetricGenerator) addDNSServer() {
+	c := g.newComponent(ccomponents.DNSServer, ccomponents.ComponentNamespaceOctelium)
+	c.addWatches("Service", "ClusterConfig")
+
+	for _, itm := range []struct {
+		source string
+		rate   float64
+		codes  map[string]float64
+	}{
+		{metrics.ResolverSourceCluster, 14, map[string]float64{"NOERROR": 0.97, "NXDOMAIN": 0.03}},
+		{metrics.ResolverSourceCache, 9, map[string]float64{"NOERROR": 0.94, "NXDOMAIN": 0.06}},
+		{metrics.ResolverSourceUpstream, 3, map[string]float64{"NOERROR": 0.92, "NXDOMAIN": 0.07, "SERVFAIL": 0.01}},
+	} {
+		for code, share := range itm.codes {
+			c.add(metrics.ResolverQueries.Definition, mockWave(itm.rate*share, 0.7),
+				metrics.AttrResolverSource.String(itm.source), metrics.AttrDNSResponseCode.String(code))
+		}
+	}
+
+	c.addDuration(metrics.ResolverUpstreamDuration.Definition, 0.018, mockWave(3, 0.7),
+		metrics.AttrOutcome.String(metrics.OutcomeSuccess))
+	c.addDuration(metrics.ResolverUpstreamDuration.Definition, 1.6, mockWave(0.03, 0.7),
+		metrics.AttrOutcome.String(metrics.OutcomeFailure))
+	for reason, rate := range map[string]float64{
+		metrics.ResolverUpstreamFailureReasonTimeout:  0.02,
+		metrics.ResolverUpstreamFailureReasonServFail: 0.01,
+	} {
+		c.add(metrics.ResolverUpstreamFailures.Definition, mockWave(rate, 0.9), metrics.AttrReason.String(reason))
 	}
 }
 

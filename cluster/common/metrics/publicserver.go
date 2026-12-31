@@ -18,7 +18,12 @@ var IntegrationCallbacks = metrics.NewCounter(&metrics.Opts{
 	Unit: "{callback}",
 	Description: "Number of requests that external systems sent to an Integration. " +
 		"The type is left out when the request does not belong to an Integration.",
+	Components: []string{componentPublicServer},
 	Attributes: []attribute.Key{AttrIntegrationType, metrics.AttrOutcome, metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrReason: {IntegrationCallbackReasonUnauthenticated,
+			IntegrationCallbackReasonNotAccepted},
+	},
 })
 
 const (

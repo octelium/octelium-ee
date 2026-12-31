@@ -56,10 +56,6 @@ func getMockMetricGenerator(at time.Time) *mockMetricGenerator {
 func TestMockMetricsMatchTheirDefinitions(t *testing.T) {
 	g := getMockMetricGenerator(time.Now().UTC())
 
-	outcomes := []string{
-		metrics.OutcomeSuccess, metrics.OutcomeRejected, metrics.OutcomeFailure, metrics.OutcomeCancelled,
-	}
-
 	for _, c := range g.components {
 		seen := map[string]bool{}
 		for _, series := range c.series {
@@ -68,12 +64,8 @@ func TestMockMetricsMatchTheirDefinitions(t *testing.T) {
 				assert.True(t, slices.Contains(series.def.Attributes, attr.Key), "%s: %s", series.def.Name, attr.Key)
 				key = fmt.Sprintf("%s %s=%s", key, attr.Key, attr.Value.Emit())
 
-				switch attr.Key {
-				case metrics.AttrOutcome:
-					assert.Contains(t, outcomes, attr.Value.AsString(), series.def.Name)
-				case metrics.AttrAuthenticationType:
-					_, ok := corev1.Session_Status_Authentication_Info_Type_value[attr.Value.AsString()]
-					assert.True(t, ok, attr.Value.AsString())
+				if values := series.def.GetAttributeValues(attr.Key); len(values) > 0 {
+					assert.Contains(t, values, attr.Value.Emit(), "%s: %s", series.def.Name, attr.Key)
 				}
 			}
 			assert.False(t, seen[key], "%s: %s", c.typ, key)

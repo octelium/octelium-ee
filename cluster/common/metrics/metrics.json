@@ -1,0 +1,924 @@
+{
+  "namespace": "octeliumee",
+  "attributes": [
+    {
+      "name": "octelium.access_request.phase",
+      "description": "Whether the grant should become active or should be removed.",
+      "values": [
+        "ACTIVATE",
+        "REMOVE"
+      ]
+    },
+    {
+      "name": "octelium.access_request.status",
+      "description": "The status that the access Request reached.",
+      "values": [
+        "PENDING",
+        "APPROVED",
+        "REJECTED",
+        "REVOKED",
+        "EXPIRED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "name": "octelium.device.binding.validity",
+      "description": "Whether the link between the Device and the inventory entry can be used.",
+      "values": [
+        "VALID",
+        "SUSPENDED",
+        "LOST"
+      ]
+    },
+    {
+      "name": "octelium.device_manager.type",
+      "description": "The type of the DeviceManager.",
+      "values": [
+        "CROWDSTRIKE",
+        "SENTINELONE",
+        "MICROSOFT_INTUNE",
+        "JAMF_PRO",
+        "ONEPASSWORD",
+        "FLEETDM",
+        "HUNTRESS",
+        "IRU"
+      ]
+    },
+    {
+      "name": "octelium.integration.type",
+      "description": "The type of the Integration.",
+      "values": [
+        "SLACK",
+        "JIRA",
+        "WEBHOOK"
+      ]
+    },
+    {
+      "name": "octelium.log.type",
+      "description": "The type of the log."
+    },
+    {
+      "name": "octelium.operation",
+      "description": "The type of the operation."
+    },
+    {
+      "name": "octelium.outcome",
+      "description": "The result. REJECTED means that the request itself was refused, for example because it was invalid or not allowed. FAILURE means that something did not work. CANCELLED means that it ended early, for example because the client left.",
+      "values": [
+        "SUCCESS",
+        "REJECTED",
+        "FAILURE",
+        "CANCELLED"
+      ]
+    },
+    {
+      "name": "octelium.reason",
+      "description": "Why it happened. It is left out when there is nothing to explain, for example after a SUCCESS."
+    },
+    {
+      "name": "octelium.risk.action.effect",
+      "description": "What the ResponseAction does.",
+      "values": [
+        "RESTRICT_ACCESS",
+        "REVOKE_SESSIONS",
+        "REQUIRE_STEP_UP"
+      ]
+    },
+    {
+      "name": "octelium.risk.action.phase",
+      "description": "Whether the ResponseAction should be applied or reverted.",
+      "values": [
+        "APPLY",
+        "REVERT"
+      ]
+    },
+    {
+      "name": "octelium.risk.action.state",
+      "description": "The state that the ResponseAction reached.",
+      "values": [
+        "SIMULATED",
+        "PENDING_APPROVAL",
+        "APPROVED",
+        "APPLYING",
+        "APPLIED",
+        "COMPLETED",
+        "REJECTED",
+        "EXPIRED",
+        "REVERTING",
+        "REVERTED",
+        "FAILED",
+        "CANCELLED"
+      ]
+    },
+    {
+      "name": "octelium.risk.severity",
+      "description": "The severity of the Detection.",
+      "values": [
+        "LOW",
+        "MEDIUM",
+        "HIGH",
+        "CRITICAL"
+      ]
+    },
+    {
+      "name": "octelium.telemetry.destination",
+      "description": "Where the Collector sent them: LogStore, MetricStore or the type of the CollectorExporter.",
+      "values": [
+        "LOG_STORE",
+        "METRIC_STORE",
+        "OTLP",
+        "OTLP_HTTP",
+        "AWS_S3",
+        "AZURE_DATA_EXPLORER",
+        "AZURE_MONITOR",
+        "CLICKHOUSE",
+        "DATADOG",
+        "ELASTICSEARCH",
+        "INFLUXDB",
+        "KAFKA",
+        "LOGZIO",
+        "PROMETHEUS_REMOTE_WRITE",
+        "SPLUNK",
+        "SUMO_LOGIC",
+        "OTHER"
+      ]
+    },
+    {
+      "name": "octelium.telemetry.signal",
+      "description": "Whether these are logs or metrics.",
+      "values": [
+        "LOGS",
+        "METRICS"
+      ]
+    }
+  ],
+  "metrics": [
+    {
+      "name": "octelium.access_request.grant.overdue.count",
+      "type": "GAUGE",
+      "unit": "{grant}",
+      "description": "Number of approved grants that are not active 10 minutes after their start, and of ended grants that could not be removed.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.access_request.phase"
+        }
+      ]
+    },
+    {
+      "name": "octelium.access_request.pending.count",
+      "type": "GAUGE",
+      "unit": "{request}",
+      "description": "Number of access Requests that wait for a decision.",
+      "components": [
+        "octeliumee/nocturne"
+      ]
+    },
+    {
+      "name": "octelium.access_request.transitions",
+      "type": "COUNTER",
+      "unit": "{transition}",
+      "description": "Number of times that an access Request reached a status, with the reason.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.access_request.status"
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "SUBMITTED",
+            "AWAITING_REVIEW",
+            "NO_MATCHING_RULE",
+            "DENIED_BY_RULE",
+            "AUTO_APPROVED",
+            "APPROVED_BY_REVIEWERS",
+            "REJECTED_BY_REVIEWER",
+            "REVIEW_TIMED_OUT",
+            "DEADLINE_PASSED",
+            "CANCELLED_BY_USER",
+            "ACCESS_REVOKED",
+            "ACCESS_ENDED",
+            "ENDED_EARLY",
+            "PROVISIONING_FAILED",
+            "NOT_REQUESTABLE",
+            "SUPERSEDED",
+            "EVALUATION_FAILED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.audit.export.failures",
+      "type": "COUNTER",
+      "unit": "{failure}",
+      "description": "Number of failed attempts to send audit logs to the Collector. Each one is repeated and no audit log is lost.",
+      "components": [
+        "octeliumee/rscstore",
+        "octeliumee/riskman"
+      ]
+    },
+    {
+      "name": "octelium.audit.pending.count",
+      "type": "GAUGE",
+      "unit": "{record}",
+      "description": "Number of audit logs that are stored and wait to be sent to the Collector.",
+      "components": [
+        "octeliumee/rscstore",
+        "octeliumee/riskman"
+      ]
+    },
+    {
+      "name": "octelium.authentication.event.export.failures",
+      "type": "COUNTER",
+      "unit": "{failure}",
+      "description": "Number of failures while authentication logs are forwarded. A failed EXPORT is repeated, DECODE means a lost log and ACKNOWLEDGE a possible duplicate.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.reason",
+          "values": [
+            "EXPORT",
+            "DECODE",
+            "ACKNOWLEDGE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.certificate.issuances",
+      "type": "COUNTER",
+      "unit": "{issuance}",
+      "description": "Number of attempts to issue or renew a managed Certificate. A Certificate that was issued but could not be stored is a failure.",
+      "components": [
+        "octeliumee/cloudman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE",
+            "CANCELLED"
+          ]
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "RATE_LIMITED",
+            "DNS_CHALLENGE",
+            "STORAGE",
+            "OTHER"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.certificate.renewal.overdue.count",
+      "type": "GAUGE",
+      "unit": "{certificate}",
+      "description": "Current number of managed Certificates that should have been issued or renewed more than a day ago.",
+      "components": [
+        "octeliumee/cloudman"
+      ]
+    },
+    {
+      "name": "octelium.device.binding.count",
+      "type": "GAUGE",
+      "unit": "{device}",
+      "description": "Number of Devices that are linked to an inventory entry of a DeviceManager. The posture is only used while the link is VALID.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.device.binding.validity"
+        }
+      ]
+    },
+    {
+      "name": "octelium.device_manager.inventory.age",
+      "type": "GAUGE",
+      "unit": "s",
+      "description": "Time since the inventory of a DeviceManager was last read, or since the DeviceManager was created if it never was. It is the maximum over all enabled DeviceManagers of a type.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.device_manager.type"
+        }
+      ]
+    },
+    {
+      "name": "octelium.device_manager.polls",
+      "type": "COUNTER",
+      "unit": "{poll}",
+      "description": "Number of times that the inventory of a DeviceManager was read.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.device_manager.type"
+        },
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.directory.changes",
+      "type": "COUNTER",
+      "unit": "{change}",
+      "description": "Number of changes of Users, Groups and memberships that a DirectoryProvider asked for. A failed DEACTIVATE, DELETE or MEMBERSHIP can leave access that should be gone.",
+      "components": [
+        "octeliumee/dirsync"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.operation",
+          "values": [
+            "CREATE",
+            "UPDATE",
+            "DEACTIVATE",
+            "DELETE",
+            "MEMBERSHIP"
+          ]
+        },
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE",
+            "CANCELLED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.directory.scim.rejections",
+      "type": "COUNTER",
+      "unit": "{request}",
+      "description": "Number of SCIM requests that were answered with an error. Reads of an entry that does not exist are left out.",
+      "components": [
+        "octeliumee/dirsync"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.reason",
+          "values": [
+            "UNAUTHENTICATED",
+            "INVALID",
+            "INTERNAL"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.directory.sync.age",
+      "type": "GAUGE",
+      "unit": "s",
+      "description": "Time since the last successful synchronization. It is the maximum over all enabled DirectoryProviders that synchronize on a schedule.",
+      "components": [
+        "octeliumee/dirsync"
+      ]
+    },
+    {
+      "name": "octelium.directory.syncs",
+      "type": "COUNTER",
+      "unit": "{sync}",
+      "description": "Number of synchronizations of DirectoryProviders. SCIM has no synchronizations.",
+      "components": [
+        "octeliumee/dirsync"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE",
+            "CANCELLED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.integration.callbacks",
+      "type": "COUNTER",
+      "unit": "{callback}",
+      "description": "Number of requests that external systems sent to an Integration. The type is left out when the request does not belong to an Integration.",
+      "components": [
+        "octeliumee/publicserver"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.integration.type"
+        },
+        {
+          "name": "octelium.outcome"
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "UNAUTHENTICATED",
+            "NOT_ACCEPTED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.integration.deliveries",
+      "type": "COUNTER",
+      "unit": "{delivery}",
+      "description": "Number of attempts to show an access Request in an Integration. A failed delivery is repeated later.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.integration.type"
+        },
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.license.validity.remaining",
+      "type": "GAUGE",
+      "unit": "s",
+      "description": "Time until the License of the Cluster expires. It is negative after that and 0 when the License cannot be verified. It is absent without a License and for a License that never expires.",
+      "components": [
+        "octeliumee/apiserver"
+      ]
+    },
+    {
+      "name": "octelium.log_store.records",
+      "type": "COUNTER",
+      "unit": "{record}",
+      "description": "Number of log records that LogStore received by their result. The Collector sends the records again when the queue is full or the storage fails.",
+      "components": [
+        "octeliumee/logstore"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.log.type",
+          "values": [
+            "ACCESS",
+            "COMPONENT",
+            "AUTHENTICATION",
+            "AUDIT"
+          ]
+        },
+        {
+          "name": "octelium.outcome"
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "INVALID",
+            "TOO_LARGE",
+            "QUEUE_FULL",
+            "STORAGE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.log_store.storage.limit",
+      "type": "GAUGE",
+      "unit": "By",
+      "description": "Size of the volume that LogStore writes to.",
+      "components": [
+        "octeliumee/logstore"
+      ]
+    },
+    {
+      "name": "octelium.log_store.storage.usage",
+      "type": "GAUGE",
+      "unit": "By",
+      "description": "Used space of the volume that LogStore writes to. Space that the database can use again counts as free.",
+      "components": [
+        "octeliumee/logstore"
+      ]
+    },
+    {
+      "name": "octelium.log_store.trimmed_records",
+      "type": "COUNTER",
+      "unit": "{record}",
+      "description": "Number of the oldest log records that LogStore deleted, because their retention ended, because there were too many of them, or because its volume was nearly full.",
+      "components": [
+        "octeliumee/logstore"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.log.type",
+          "values": [
+            "ACCESS",
+            "COMPONENT",
+            "AUTHENTICATION",
+            "AUDIT"
+          ]
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "RETENTION",
+            "COUNT_LIMIT",
+            "STORAGE_PRESSURE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.metric_store.points",
+      "type": "COUNTER",
+      "unit": "{point}",
+      "description": "Number of metric data points that MetricStore received by their result. The Collector sends the points again when the queue is full or the storage fails.",
+      "components": [
+        "octeliumee/metricstore"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.outcome"
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "INVALID",
+            "QUEUE_FULL",
+            "STORAGE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.metric_store.storage.limit",
+      "type": "GAUGE",
+      "unit": "By",
+      "description": "Size of the volume that MetricStore writes to.",
+      "components": [
+        "octeliumee/metricstore"
+      ]
+    },
+    {
+      "name": "octelium.metric_store.storage.usage",
+      "type": "GAUGE",
+      "unit": "By",
+      "description": "Used space of the volume that MetricStore writes to. Space that the database can use again counts as free.",
+      "components": [
+        "octeliumee/metricstore"
+      ]
+    },
+    {
+      "name": "octelium.notification.deliveries",
+      "type": "COUNTER",
+      "unit": "{delivery}",
+      "description": "Number of final results of notification deliveries. Retries and test deliveries are left out. CANCELLED means that a Notification was deleted, or was disabled or suspended for too long.",
+      "components": [
+        "octeliumee/notificationman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE",
+            "CANCELLED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.notification.drops",
+      "type": "COUNTER",
+      "unit": "{event}",
+      "description": "Number of events that a Notification did not get. An interruption of the event source counts as one for each Notification, because the number of missed events is not known.",
+      "components": [
+        "octeliumee/notificationman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.reason",
+          "values": [
+            "SOURCE_TRIMMED",
+            "SOURCE_INTERRUPTED",
+            "QUEUE_FULL",
+            "SUSPENDED",
+            "INVALID_EVENT"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.action.overdue.count",
+      "type": "GAUGE",
+      "unit": "{action}",
+      "description": "Number of ResponseActions that are still not applied, or not reverted, 3 minutes after they should have been.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.risk.action.phase"
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.action.transitions",
+      "type": "COUNTER",
+      "unit": "{transition}",
+      "description": "Number of times that a ResponseAction reached a state. Simulated ResponseActions are left out.",
+      "components": [
+        "octeliumee/nocturne"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.risk.action.effect"
+        },
+        {
+          "name": "octelium.risk.action.state",
+          "values": [
+            "PENDING_APPROVAL",
+            "APPROVED",
+            "APPLYING",
+            "APPLIED",
+            "COMPLETED",
+            "REJECTED",
+            "EXPIRED",
+            "REVERTING",
+            "REVERTED",
+            "FAILED",
+            "CANCELLED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.detections",
+      "type": "COUNTER",
+      "unit": "{detection}",
+      "description": "Number of new Detections by severity. Detections of DetectionRules in the SIGNAL and TEST modes are left out.",
+      "components": [
+        "octeliumee/riskman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.risk.severity"
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.response.decisions",
+      "type": "COUNTER",
+      "unit": "{decision}",
+      "description": "Number of ResponsePolicy matches by what the risk engine decided to do.",
+      "components": [
+        "octeliumee/riskman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.reason",
+          "values": [
+            "PROTECTED",
+            "NO_TARGET",
+            "DISABLED",
+            "RATE_LIMITED",
+            "ALREADY_RESPONDED",
+            "SIMULATED",
+            "APPROVED",
+            "PENDING_APPROVAL"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.rule.behind.count",
+      "type": "GAUGE",
+      "unit": "{rule}",
+      "description": "Number of DetectionRules that have not evaluated all available logs, because their last run failed or could not catch up.",
+      "components": [
+        "octeliumee/riskman"
+      ]
+    },
+    {
+      "name": "octelium.risk.rule.duration",
+      "type": "HISTOGRAM",
+      "unit": "s",
+      "description": "Duration of the DetectionRule evaluations. An evaluation is stopped after 30 seconds.",
+      "components": [
+        "octeliumee/riskman"
+      ],
+      "buckets": [
+        0.0001,
+        0.00025,
+        0.0005,
+        0.001,
+        0.0025,
+        0.005,
+        0.01,
+        0.025,
+        0.05,
+        0.1,
+        0.25,
+        0.5,
+        1,
+        2.5,
+        5,
+        10,
+        30,
+        60
+      ]
+    },
+    {
+      "name": "octelium.risk.rule.runs",
+      "type": "COUNTER",
+      "unit": "{run}",
+      "description": "Number of DetectionRule evaluations by their result.",
+      "components": [
+        "octeliumee/riskman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.source.gaps",
+      "type": "COUNTER",
+      "unit": "{gap}",
+      "description": "Number of times that logs were gone before the risk engine could read them.",
+      "components": [
+        "octeliumee/riskman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.log.type",
+          "values": [
+            "ACCESS",
+            "AUTHENTICATION",
+            "AUDIT"
+          ]
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "RETENTION",
+            "RESET"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.risk.source.lag",
+      "type": "GAUGE",
+      "unit": "s",
+      "description": "How far the risk engine is behind the logs. It evaluates logs about one minute late by design, no detections mean no threats only while this stays small.",
+      "components": [
+        "octeliumee/riskman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.log.type",
+          "values": [
+            "ACCESS",
+            "AUTHENTICATION",
+            "AUDIT"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.secret.operations",
+      "type": "COUNTER",
+      "unit": "{operation}",
+      "description": "Number of operations on the encrypted data of Secrets. SYNC is a synchronization of a SecretStore.",
+      "components": [
+        "octeliumee/secretman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.operation",
+          "values": [
+            "GET",
+            "SET",
+            "DELETE",
+            "LIST",
+            "SYNC"
+          ]
+        },
+        {
+          "name": "octelium.outcome"
+        }
+      ]
+    },
+    {
+      "name": "octelium.secret_store.duration",
+      "type": "HISTOGRAM",
+      "unit": "s",
+      "description": "Duration of the calls to a SecretStore that encrypt or decrypt a data encryption key. They take place at the start of the secret manager and at the synchronizations of a SecretStore.",
+      "components": [
+        "octeliumee/secretman"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.outcome"
+        }
+      ],
+      "buckets": [
+        0.0001,
+        0.00025,
+        0.0005,
+        0.001,
+        0.0025,
+        0.005,
+        0.01,
+        0.025,
+        0.05,
+        0.1,
+        0.25,
+        0.5,
+        1,
+        2.5,
+        5,
+        10,
+        30,
+        60
+      ]
+    },
+    {
+      "name": "octelium.telemetry.pipeline.degraded",
+      "type": "GAUGE",
+      "unit": "1",
+      "description": "Whether the Collector runs without a part of its configuration, 1 or 0 for each reason. It is ready then too, but some destinations can get nothing.",
+      "components": [
+        "octeliumee/collector"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.reason",
+          "values": [
+            "EXPORTER_IGNORED",
+            "INLINE_CONFIG_IGNORED",
+            "INTERNAL_ONLY",
+            "MEMORY_QUEUE"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "octelium.telemetry.pipeline.records",
+      "type": "COUNTER",
+      "unit": "{record}",
+      "description": "Number of log records and metric data points that left the Collector by their final result. What goes to two destinations counts twice.",
+      "components": [
+        "octeliumee/collector"
+      ],
+      "attributes": [
+        {
+          "name": "octelium.telemetry.signal"
+        },
+        {
+          "name": "octelium.telemetry.destination"
+        },
+        {
+          "name": "octelium.outcome",
+          "values": [
+            "SUCCESS",
+            "FAILURE"
+          ]
+        },
+        {
+          "name": "octelium.reason",
+          "values": [
+            "QUEUE_FULL",
+            "MEMORY_LIMIT",
+            "NOT_READY",
+            "EXPORT",
+            "SHUTDOWN"
+          ]
+        }
+      ]
+    }
+  ]
+}

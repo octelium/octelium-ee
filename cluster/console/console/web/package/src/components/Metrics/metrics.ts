@@ -92,6 +92,9 @@ export const METRICS = {
   tunnelSetups: counter("octelium.tunnel.setups"),
   tunnelOperations: counter("octelium.tunnel.operations"),
   tunnelKeyAge: gauge("octelium.tunnel.key.age"),
+  resolverQueries: counter("octelium.resolver.queries"),
+  resolverUpstreamDuration: duration("octelium.resolver.upstream.duration"),
+  resolverUpstreamFailures: counter("octelium.resolver.upstream.failures"),
 
   resourceOperations: counter("octelium.resource.operations"),
   resourceOperationDuration: duration("octelium.resource.operation.duration"),
@@ -196,6 +199,7 @@ export const ATTR = {
   authenticationProvider: "octelium.authentication.provider.type",
   registrationType: "octelium.authentication.registration.type",
   peerState: "octelium.tunnel.peer.state",
+  resolverSource: "octelium.resolver.source",
   certificate: "octelium.certificate.name",
   sweepType: "octelium.sweep.type",
   signingKeyType: "octelium.signing_key.type",

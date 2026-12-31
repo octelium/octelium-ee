@@ -20,8 +20,15 @@ var TelemetryPipelineRecords = metrics.NewCounter(&metrics.Opts{
 	Unit: "{record}",
 	Description: "Number of log records and metric data points that left the Collector by their final result. " +
 		"What goes to two destinations counts twice.",
+	Components: []string{componentCollector},
 	Attributes: []attribute.Key{AttrTelemetrySignal, AttrTelemetryDestination,
 		metrics.AttrOutcome, metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrOutcome: {metrics.OutcomeSuccess, metrics.OutcomeFailure},
+		metrics.AttrReason: {TelemetryPipelineReasonQueueFull, TelemetryPipelineReasonMemoryLimit,
+			TelemetryPipelineReasonNotReady, TelemetryPipelineReasonExport,
+			TelemetryPipelineReasonShutdown},
+	},
 })
 
 const (
@@ -44,7 +51,13 @@ var TelemetryPipelineDegraded = metrics.NewObservableGauge[int64](&metrics.Opts{
 	Unit: "1",
 	Description: "Whether the Collector runs without a part of its configuration, 1 or 0 for each reason. " +
 		"It is ready then too, but some destinations can get nothing.",
+	Components: []string{componentCollector},
 	Attributes: []attribute.Key{metrics.AttrReason},
+	Values: metrics.Values{
+		metrics.AttrReason: {TelemetryPipelineDegradedReasonExporterIgnored,
+			TelemetryPipelineDegradedReasonInlineConfigIgnored,
+			TelemetryPipelineDegradedReasonInternalOnly, TelemetryPipelineDegradedReasonMemoryQueue},
+	},
 })
 
 const (

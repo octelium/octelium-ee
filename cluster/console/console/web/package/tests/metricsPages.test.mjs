@@ -247,6 +247,22 @@ describe("Metrics pages", () => {
       { name: "octelium.tunnel.running", value: 1 },
       { name: "octelium.tunnel.key.age", value: 3600 },
       {
+        name: "octelium.resolver.queries",
+        value: 96,
+        labels: {
+          "octelium.resolver.source": "UPSTREAM",
+          "octelium.dns.response_code": "NOERROR",
+        },
+      },
+      {
+        name: "octelium.resolver.queries",
+        value: 4,
+        labels: {
+          "octelium.resolver.source": "UPSTREAM",
+          "octelium.dns.response_code": "SERVFAIL",
+        },
+      },
+      {
         name: "octelium.certificate.validity.remaining",
         value: 60 * 86_400,
         labels: { "octelium.certificate.name": "cluster" },
@@ -305,6 +321,22 @@ describe("Metrics pages", () => {
         },
       },
       {
+        name: "octelium.resolver.queries",
+        value: 30,
+        labels: {
+          "octelium.resolver.source": "UPSTREAM",
+          "octelium.dns.response_code": "NOERROR",
+        },
+      },
+      {
+        name: "octelium.resolver.queries",
+        value: 10,
+        labels: {
+          "octelium.resolver.source": "UPSTREAM",
+          "octelium.dns.response_code": "SERVFAIL",
+        },
+      },
+      {
         name: "octelium.telemetry.log.records",
         value: 12,
         labels: { "octelium.outcome": "FAILURE" },
@@ -327,6 +359,7 @@ describe("Metrics pages", () => {
         ["Gateways that accept no tunnels", "1"],
         ["Lost firewall rules on Gateways", "2"],
         ["Lost log records", "12"],
+        ["Names that other DNS servers could not resolve", "10"],
         ["Certificates that expire within 14 days", "1"],
       ],
     );
@@ -478,7 +511,10 @@ describe("Metrics pages", () => {
       "identity",
       ["Sign-in attempts", "Identity providers, Sessions and Devices"],
     ],
-    ["connectivity", ["Gateways", "Client connections", "Tunnels"]],
+    [
+      "connectivity",
+      ["Gateways", "Client connections", "Tunnels", "Private DNS"],
+    ],
     ["enforcement", ["Policy decisions", "Freshness"]],
     [
       "platform",

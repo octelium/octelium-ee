@@ -9,6 +9,8 @@
 package metricstore
 
 import (
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/collector/pdata/pcommon"
 	"go.opentelemetry.io/collector/pdata/pmetric"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 func appendTestDefinition(sm pmetric.ScopeMetrics, definition *metrics.Definition, start, at time.Time,
@@ -74,6 +77,16 @@ func TestMetricCatalogItemsAnswerWithTheirDefinitions(t *testing.T) {
 			for _, filter := range entry.filters {
 				require.Contains(t, attrs, filter.Key)
 				attrs[filter.Key] = filter.Value.GetStringValue()
+
+				values := entry.definition.GetAttributeValues(attribute.Key(filter.Key))
+				if len(values) > 0 {
+					assert.Contains(t, values, filter.Value.GetStringValue())
+				}
+			}
+			for _, component := range entry.components {
+				assert.True(t, slices.ContainsFunc(entry.definition.Components, func(itm string) bool {
+					return strings.HasSuffix(itm, "/"+component)
+				}), "%s does not emit %s", component, entry.definition.Name)
 			}
 
 			componentType := "vigil"
@@ -144,6 +157,7 @@ func TestMetricCatalogComponentSelector(t *testing.T) {
 		{"rscserver", "resource_operations_rate", "access_decisions"},
 		{"authserver", "authentication_attempts", "tunnel_running"},
 		{"gwagent", "tunnel_running", "authentication_attempts"},
+		{"dnsserver", "resolver_queries_rate", "tunnel_running"},
 		{"collector", "process_memory", "access_decisions"},
 		{"collector", "telemetry_pipeline_degraded", "log_store_records"},
 		{"riskman", "risk_detections", "risk_actions_overdue"},
