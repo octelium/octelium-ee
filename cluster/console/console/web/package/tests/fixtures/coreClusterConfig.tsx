@@ -78,9 +78,15 @@ if (params.get("scenario") === "rules") {
   config.spec!.authenticator!.registrationEnforcementRules = [
     CoreP.ClusterConfig_Spec_Authenticator_EnforcementRule.create({ effect: CoreP.ClusterConfig_Spec_Authenticator_EnforcementRule_Effect.RECOMMEND, condition: condition("size(ctx.authenticatorList.items) == 0") }),
   ];
+  config.spec!.authentication!.login!.defaultServiceRules = [
+    CoreP.ClusterConfig_Spec_Authentication_Login_DefaultServiceRule.create({ name: "wiki.team", condition: condition('"admins" in ctx.user.spec.groups') }),
+  ];
 }
 if (params.get("scenario") === "config") {
   config.spec!.authentication!.login!.icon!.type = { oneofKind: "fromConfig", fromConfig: "brand-icon" };
+  config.spec!.authentication!.login!.defaultServiceRules = [
+    CoreP.ClusterConfig_Spec_Authentication_Login_DefaultServiceRule.create({ name: "dashboard.default", condition: { type: { oneofKind: "matchAny", matchAny: true } } }),
+  ];
   config.spec!.authentication!.geolocation!.type = { oneofKind: "mmdb", mmdb: { type: { oneofKind: "fromConfig", fromConfig: "geo-database" } } };
 }
 

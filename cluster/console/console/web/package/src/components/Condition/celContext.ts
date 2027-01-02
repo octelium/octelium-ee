@@ -19,6 +19,7 @@ export type CELContext =
   | "service"
   | "authenticatorEnforcement"
   | "authenticatorPostAuthentication"
+  | "loginDefaultService"
   | "identityProviderAAL"
   | "identityProviderPostAuthentication"
   | "deviceManager"
@@ -353,6 +354,32 @@ export const celContexts: Record<CELContext, CELContextDef> = {
       },
       { title: "User is in a Group", expr: '"admins" in ctx.user.spec.groups' },
       { title: "Client Sessions", expr: 'ctx.session.status.type == "CLIENT"' },
+    ],
+  },
+  loginDefaultService: {
+    schema: inputSchema(
+      "Ctx is the input of the login default Service rules.",
+      {
+        user: core("User", "User is the authenticated User."),
+        session: core("Session", "Session is the User's Session."),
+      },
+      [],
+    ),
+    blocks: false,
+    examples: [
+      { title: "User is in a Group", expr: '"admins" in ctx.user.spec.groups' },
+      {
+        title: "Email domain",
+        expr: 'ctx.user.spec.email.endsWith("@example.com")',
+      },
+      {
+        title: "IdentityProvider",
+        expr: 'ctx.session.status.initialAuthentication.info.identityProvider.identityProviderRef.name == "github"',
+      },
+      {
+        title: "Single-factor authentication",
+        expr: 'ctx.session.status.authentication.info.aal == "AAL1"',
+      },
     ],
   },
   identityProviderAAL: {

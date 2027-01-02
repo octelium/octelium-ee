@@ -1,4 +1,5 @@
 import * as CoreP from "@/apis/corev1/corev1";
+import { RuleList } from "@/components/Condition/RuleList";
 import DurationPicker from "@/components/DurationPicker";
 import EditItem from "@/components/EditItem";
 import ItemMessage from "@/components/ItemMessage";
@@ -206,5 +207,48 @@ export const LoginIcon = (props: {
         />
       )}
     </div>
+  );
+};
+
+export const LoginDefaultServiceRules = (props: {
+  rules: CoreP.ClusterConfig_Spec_Authentication_Login_DefaultServiceRule[];
+  onUpdate: (
+    rules: CoreP.ClusterConfig_Spec_Authentication_Login_DefaultServiceRule[],
+  ) => void;
+}) => {
+  const issues = props.rules.flatMap((rule, index) =>
+    rule.name ? [] : [`Select a Service for default Service rule ${index + 1}`],
+  );
+  if (props.rules.length > 256) {
+    issues.push("The login can contain up to 256 default Service rules");
+  }
+  useFormIssues(issues);
+
+  return (
+    <RuleList
+      title="Default Service Rules"
+      description="The first matching rule sets the Service that Users visit after a web login without a redirect. If no rule matches, Users go to the Portal. Conditions can use ctx.user and ctx.session."
+      context="loginDefaultService"
+      requireCondition
+      items={props.rules}
+      create={() =>
+        CoreP.ClusterConfig_Spec_Authentication_Login_DefaultServiceRule.create()
+      }
+      onChange={props.onUpdate}
+    >
+      {(rule, onChange) => (
+        <SelectResource
+          api="core"
+          kind="Service"
+          label="Service"
+          description="It must be public and use the WEB, HTTP or RDP_WEB mode."
+          required
+          defaultValue={rule.name}
+          onChange={(item) => {
+            onChange({ ...rule, name: item?.metadata?.name ?? "" });
+          }}
+        />
+      )}
+    </RuleList>
   );
 };

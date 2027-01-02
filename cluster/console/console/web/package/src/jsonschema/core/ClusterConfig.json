@@ -473,15 +473,36 @@
                     "additionalProperties": false,
                     "description": "Icon overrides the default Octelium logo that is shown on top of the web login page"
                 },
-                "defaultService": {
-                    "type": "string",
-                    "description": "DefaultService names the Service that Users visit after web login when no explicit redirect or client callback applies. Use a short name (e.g. dashboard) for the default Namespace or a full name (e.g. dashboard.team). The Service must be public and use WEB, HTTP or RDP_WEB mode. The authentication Service (default.default) cannot be used. If this field is unset or the Service is missing or no longer eligible, Users go to the Octelium Portal (portal.default). The destination Service's access policies still apply."
+                "defaultServiceRules": {
+                    "items": {
+                        "$ref": "#/definitions/octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule"
+                    },
+                    "additionalProperties": false,
+                    "type": "array",
+                    "description": "DefaultServiceRules is the list of the rules that decide the Service that Users visit after the web login when no explicit redirect or client callback applies. The rules are evaluated in order and the first rule whose Condition matches is used. If no rule matches, a Condition fails to evaluate, or the Service of the matching rule is missing or no longer eligible, then Users go to the Octelium Portal (portal.default). The destination Service's access policies still apply."
                 }
             },
             "additionalProperties": false,
             "type": "object",
             "title": "Login",
             "description": "Login sets the options of the Cluster's web login page"
+        },
+        "octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule": {
+            "properties": {
+                "condition": {
+                    "$ref": "#/definitions/octelium.api.main.core.v1.Condition",
+                    "additionalProperties": false,
+                    "description": "Condition is the rule's Condition. The authenticated User and the Session are available as `ctx.user` and `ctx.session` respectively."
+                },
+                "name": {
+                    "type": "string",
+                    "description": "Name is the name of the Service that Users visit when the Condition matches. Use a short name (e.g. dashboard) for the default Namespace or a full name (e.g. dashboard.team). The Service must be public and use WEB, HTTP or RDP_WEB mode. The authentication Service (default.default) cannot be used."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object",
+            "title": "Default Service Rule",
+            "description": "DefaultServiceRule sets the Service that Users visit after the web login once its Condition matches"
         },
         "octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon": {
             "properties": {

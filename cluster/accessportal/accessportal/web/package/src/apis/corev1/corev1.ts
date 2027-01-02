@@ -18107,19 +18107,18 @@ export interface ClusterConfig_Spec_Authentication_Login {
      */
     icon?: ClusterConfig_Spec_Authentication_Login_Icon;
     /**
-     * DefaultService names the Service that Users visit after web login
-     * when no explicit redirect or client callback applies. Use a short
-     * name (e.g. dashboard) for the default Namespace or a full name
-     * (e.g. dashboard.team). The Service must be public and use WEB,
-     * HTTP or RDP_WEB mode. The authentication Service (default.default)
-     * cannot be used. If this field is unset or the Service is missing
-     * or no longer eligible, Users go to the Octelium Portal
+     * DefaultServiceRules is the list of the rules that decide the Service
+     * that Users visit after the web login when no explicit redirect or
+     * client callback applies. The rules are evaluated in order and the
+     * first rule whose Condition matches is used. If no rule matches, a
+     * Condition fails to evaluate, or the Service of the matching rule is
+     * missing or no longer eligible, then Users go to the Octelium Portal
      * (portal.default). The destination Service's access policies still
      * apply.
      *
-     * @generated from protobuf field: string defaultService = 2
+     * @generated from protobuf field: repeated octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule defaultServiceRules = 2
      */
-    defaultService: string;
+    defaultServiceRules: ClusterConfig_Spec_Authentication_Login_DefaultServiceRule[];
 }
 /**
  * Icon overrides the default Octelium logo that is shown on top of the
@@ -18168,6 +18167,31 @@ export interface ClusterConfig_Spec_Authentication_Login_Icon {
     } | {
         oneofKind: undefined;
     };
+}
+/**
+ * DefaultServiceRule sets the Service that Users visit after the web
+ * login once its Condition matches
+ *
+ * @generated from protobuf message octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule
+ */
+export interface ClusterConfig_Spec_Authentication_Login_DefaultServiceRule {
+    /**
+     * Condition is the rule's Condition. The authenticated User and the
+     * Session are available as `ctx.user` and `ctx.session` respectively.
+     *
+     * @generated from protobuf field: octelium.api.main.core.v1.Condition condition = 1
+     */
+    condition?: Condition;
+    /**
+     * Name is the name of the Service that Users visit when the Condition
+     * matches. Use a short name (e.g. dashboard) for the default
+     * Namespace or a full name (e.g. dashboard.team). The Service must be
+     * public and use WEB, HTTP or RDP_WEB mode. The authentication
+     * Service (default.default) cannot be used.
+     *
+     * @generated from protobuf field: string name = 2
+     */
+    name: string;
 }
 /**
  * Status is the current status of the ClusterConfig
@@ -46992,12 +47016,12 @@ class ClusterConfig_Spec_Authentication_Login$Type extends MessageType<ClusterCo
     constructor() {
         super("octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login", [
             { no: 1, name: "icon", kind: "message", T: () => ClusterConfig_Spec_Authentication_Login_Icon },
-            { no: 2, name: "defaultService", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+            { no: 2, name: "defaultServiceRules", kind: "message", repeat: 2 /*RepeatType.UNPACKED*/, T: () => ClusterConfig_Spec_Authentication_Login_DefaultServiceRule }
         ]);
     }
     create(value?: PartialMessage<ClusterConfig_Spec_Authentication_Login>): ClusterConfig_Spec_Authentication_Login {
         const message = globalThis.Object.create((this.messagePrototype!));
-        message.defaultService = "";
+        message.defaultServiceRules = [];
         if (value !== undefined)
             reflectionMergePartial<ClusterConfig_Spec_Authentication_Login>(this, message, value);
         return message;
@@ -47010,8 +47034,8 @@ class ClusterConfig_Spec_Authentication_Login$Type extends MessageType<ClusterCo
                 case /* octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon icon */ 1:
                     message.icon = ClusterConfig_Spec_Authentication_Login_Icon.internalBinaryRead(reader, reader.uint32(), options, message.icon);
                     break;
-                case /* string defaultService */ 2:
-                    message.defaultService = reader.string();
+                case /* repeated octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule defaultServiceRules */ 2:
+                    message.defaultServiceRules.push(ClusterConfig_Spec_Authentication_Login_DefaultServiceRule.internalBinaryRead(reader, reader.uint32(), options));
                     break;
                 default:
                     let u = options.readUnknownField;
@@ -47028,9 +47052,9 @@ class ClusterConfig_Spec_Authentication_Login$Type extends MessageType<ClusterCo
         /* octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon icon = 1; */
         if (message.icon)
             ClusterConfig_Spec_Authentication_Login_Icon.internalBinaryWrite(message.icon, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
-        /* string defaultService = 2; */
-        if (message.defaultService !== "")
-            writer.tag(2, WireType.LengthDelimited).string(message.defaultService);
+        /* repeated octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule defaultServiceRules = 2; */
+        for (let i = 0; i < message.defaultServiceRules.length; i++)
+            ClusterConfig_Spec_Authentication_Login_DefaultServiceRule.internalBinaryWrite(message.defaultServiceRules[i], writer.tag(2, WireType.LengthDelimited).fork(), options).join();
         let u = options.writeUnknownFields;
         if (u !== false)
             (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
@@ -47111,6 +47135,60 @@ class ClusterConfig_Spec_Authentication_Login_Icon$Type extends MessageType<Clus
  * @generated MessageType for protobuf message octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.Icon
  */
 export const ClusterConfig_Spec_Authentication_Login_Icon = new ClusterConfig_Spec_Authentication_Login_Icon$Type();
+// @generated message type with reflection information, may provide speed optimized methods
+class ClusterConfig_Spec_Authentication_Login_DefaultServiceRule$Type extends MessageType<ClusterConfig_Spec_Authentication_Login_DefaultServiceRule> {
+    constructor() {
+        super("octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule", [
+            { no: 1, name: "condition", kind: "message", T: () => Condition },
+            { no: 2, name: "name", kind: "scalar", T: 9 /*ScalarType.STRING*/ }
+        ]);
+    }
+    create(value?: PartialMessage<ClusterConfig_Spec_Authentication_Login_DefaultServiceRule>): ClusterConfig_Spec_Authentication_Login_DefaultServiceRule {
+        const message = globalThis.Object.create((this.messagePrototype!));
+        message.name = "";
+        if (value !== undefined)
+            reflectionMergePartial<ClusterConfig_Spec_Authentication_Login_DefaultServiceRule>(this, message, value);
+        return message;
+    }
+    internalBinaryRead(reader: IBinaryReader, length: number, options: BinaryReadOptions, target?: ClusterConfig_Spec_Authentication_Login_DefaultServiceRule): ClusterConfig_Spec_Authentication_Login_DefaultServiceRule {
+        let message = target ?? this.create(), end = reader.pos + length;
+        while (reader.pos < end) {
+            let [fieldNo, wireType] = reader.tag();
+            switch (fieldNo) {
+                case /* octelium.api.main.core.v1.Condition condition */ 1:
+                    message.condition = Condition.internalBinaryRead(reader, reader.uint32(), options, message.condition);
+                    break;
+                case /* string name */ 2:
+                    message.name = reader.string();
+                    break;
+                default:
+                    let u = options.readUnknownField;
+                    if (u === "throw")
+                        throw new globalThis.Error(`Unknown field ${fieldNo} (wire type ${wireType}) for ${this.typeName}`);
+                    let d = reader.skip(wireType);
+                    if (u !== false)
+                        (u === true ? UnknownFieldHandler.onRead : u)(this.typeName, message, fieldNo, wireType, d);
+            }
+        }
+        return message;
+    }
+    internalBinaryWrite(message: ClusterConfig_Spec_Authentication_Login_DefaultServiceRule, writer: IBinaryWriter, options: BinaryWriteOptions): IBinaryWriter {
+        /* octelium.api.main.core.v1.Condition condition = 1; */
+        if (message.condition)
+            Condition.internalBinaryWrite(message.condition, writer.tag(1, WireType.LengthDelimited).fork(), options).join();
+        /* string name = 2; */
+        if (message.name !== "")
+            writer.tag(2, WireType.LengthDelimited).string(message.name);
+        let u = options.writeUnknownFields;
+        if (u !== false)
+            (u == true ? UnknownFieldHandler.onWrite : u)(this.typeName, message, writer);
+        return writer;
+    }
+}
+/**
+ * @generated MessageType for protobuf message octelium.api.main.core.v1.ClusterConfig.Spec.Authentication.Login.DefaultServiceRule
+ */
+export const ClusterConfig_Spec_Authentication_Login_DefaultServiceRule = new ClusterConfig_Spec_Authentication_Login_DefaultServiceRule$Type();
 // @generated message type with reflection information, may provide speed optimized methods
 class ClusterConfig_Status$Type extends MessageType<ClusterConfig_Status> {
     constructor() {

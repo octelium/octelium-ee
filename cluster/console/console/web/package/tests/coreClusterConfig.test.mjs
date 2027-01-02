@@ -109,13 +109,40 @@ describe("Core ClusterConfig", () => {
     assert.ok(calls.every((call) => call.service === "octelium.api.main.core.v1.MainService"));
   });
 
-  it("sets and clears the default Service of the web login", async () => {
+  it("adds, reorders and removes the default Service rules of the web login", async () => {
     await load();
-    await section("Login").getByText("Select a Service…", { exact: true }).click();
-    await page.getByRole("option").filter({ has: page.getByText("wiki.team", { exact: true }) }).click();
-    assert.deepEqual((await save()).spec.authentication.login, { icon: { inline: await page.getByLabel("SVG content", { exact: true }).inputValue() }, defaultService: "wiki.team" });
-    await section("Login").getByRole("button", { name: /clear/i }).first().click();
-    assert.equal((await save()).spec.authentication.login.defaultService, undefined);
+    const rules = section("Default Service Rules");
+    const saveButton = page.getByRole("button", { name: "Save changes", exact: true });
+    const pickService = async (name) => {
+      await rules.getByText("Select a Service…", { exact: true }).click();
+      await page.getByRole("option").filter({ has: page.getByText(name, { exact: true }) }).click();
+    };
+    const every = { matchAny: true };
+    const admins = { match: '"admins" in ctx.user.spec.groups' };
+
+    await rules.getByRole("button", { name: "Add", exact: true }).click();
+    await rules.getByRole("button", { name: "Match every request", exact: true }).click();
+    assert.equal(await saveButton.isDisabled(), true);
+    await pickService("dashboard.default");
+    const icon = { inline: await page.getByLabel("SVG content", { exact: true }).inputValue() };
+    assert.deepEqual((await save()).spec.authentication.login, { icon, defaultServiceRules: [{ condition: every, name: "dashboard.default" }] });
+
+    await rules.getByRole("button", { name: "Add", exact: true }).click();
+    await pickService("wiki.team");
+    assert.equal(await saveButton.isDisabled(), true);
+    const cel = rules.getByRole("radio", { name: "CEL", exact: true }).last();
+    await page.locator(`label[for="${await cel.getAttribute("id")}"]`).click();
+    await rules.getByRole("textbox", { name: "Condition as CEL", exact: true }).fill(admins.match);
+    await rules.getByRole("button", { name: "Move rule 2 up" }).click();
+    assert.deepEqual((await save()).spec.authentication.login.defaultServiceRules, [
+      { condition: admins, name: "wiki.team" },
+      { condition: every, name: "dashboard.default" },
+    ]);
+
+    await rules.getByRole("button", { name: "Remove rule 1" }).click();
+    assert.deepEqual((await save()).spec.authentication.login.defaultServiceRules, [{ condition: every, name: "dashboard.default" }]);
+    await rules.getByRole("button", { name: "Remove rule 1" }).click();
+    assert.deepEqual((await save()).spec.authentication.login, { icon });
   });
 
   it("rejects oversized uploads and invalid UTF-8 without replacing the icon", async () => {
@@ -242,13 +269,14 @@ describe("Core ClusterConfig", () => {
     });
   }
 
-  it("completes each authenticator rule condition with the input that the authserver evaluates it with", async () => {
+  it("completes each rule condition with the input that the authserver evaluates it with", async () => {
     await load({ scenario: "rules" });
     const menu = page.locator(".cm-tooltip-autocomplete");
     for (const [title, expected] of [
       ["Post-Authentication Rules", ["authenticator", "info", "session", "user"]],
       ["Authentication Enforcement Rules", ["authenticatorList", "identityProvider", "session", "user"]],
       ["Registration Enforcement Rules", ["authenticatorList", "identityProvider", "session", "user"]],
+      ["Default Service Rules", ["session", "user"]],
     ]) {
       const rules = section(title);
       const id = await rules.getByRole("radio", { name: "CEL", exact: true }).first().getAttribute("id");

@@ -30,7 +30,12 @@ import { useQuery } from "@tanstack/react-query";
 import * as React from "react";
 import { notifications } from "@mantine/notifications";
 import { match } from "ts-pattern";
-import { CertificateList, DNSZoneFields, LoginIcon } from "./fields";
+import {
+  CertificateList,
+  DNSZoneFields,
+  LoginDefaultServiceRules,
+  LoginIcon,
+} from "./fields";
 
 const Edit = (props: {
   item: CoreP.ClusterConfig;
@@ -1390,18 +1395,13 @@ const Edit = (props: {
                   {req.spec!.authentication.login && (
                     <>
                       <div className="mb-4">
-                        <SelectResource
-                          api="core"
-                          kind="Service"
-                          label="Default Service"
-                          description="The Service that Users visit after a web login without a redirect. It must be public and use the WEB, HTTP or RDP_WEB mode. The Portal is used by default."
-                          clearable
-                          defaultValue={
-                            req.spec!.authentication.login.defaultService
+                        <LoginDefaultServiceRules
+                          rules={
+                            req.spec!.authentication.login.defaultServiceRules
                           }
-                          onChange={(item) => {
-                            req.spec!.authentication!.login!.defaultService =
-                              item?.metadata?.name ?? "";
+                          onUpdate={(v) => {
+                            req.spec!.authentication!.login!.defaultServiceRules =
+                              v;
                             updateReq();
                           }}
                         />
