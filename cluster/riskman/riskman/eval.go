@@ -787,9 +787,19 @@ type gapRange struct {
 }
 
 func (s *Server) getGaps(ctx context.Context, q queryer, kinds []riskv1.Event_Kind, now time.Time) ([]*gapRange, error) {
+	trimmedBefore, err := getEventsTrimmedBefore(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+
+	retainedFrom := now.Add(-s.eventRetention)
+	if trimmedBefore.After(retainedFrom) {
+		retainedFrom = trimmedBefore
+	}
+
 	ret := []*gapRange{
 		{
-			to: now.Add(-s.eventRetention),
+			to: retainedFrom,
 		},
 	}
 

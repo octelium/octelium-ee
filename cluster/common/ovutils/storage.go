@@ -11,7 +11,9 @@ package ovutils
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"syscall"
@@ -26,6 +28,7 @@ type StorageUsage struct {
 	TotalBytes     uint64
 	AvailableBytes uint64
 	ReusableBytes  uint64
+	DatabaseBytes  uint64
 }
 
 func (u *StorageUsage) FreeBytes() uint64 {
@@ -45,6 +48,14 @@ func (u *StorageUsage) UsedRatio() float64 {
 		return 0
 	}
 	return float64(u.TotalBytes-free) / float64(u.TotalBytes)
+}
+
+func (u *StorageUsage) DataBytes() uint64 {
+	return u.DatabaseBytes - min(u.ReusableBytes, u.DatabaseBytes)
+}
+
+func (u *StorageUsage) IsShared() bool {
+	return uint64(u.UsedBytes()) > 2*u.DataBytes()
 }
 
 func (u *StorageUsage) ZapFields() []zap.Field {
@@ -103,11 +114,34 @@ func ReadStorageUsage(ctx context.Context, db *sql.DB, databasePath string,
 		return nil, err
 	}
 
+	databaseBytes, err := readDatabaseBytes(databasePath)
+	if err != nil {
+		return nil, err
+	}
+
 	return &StorageUsage{
 		TotalBytes:     totalBytes,
 		AvailableBytes: availableBytes,
 		ReusableBytes:  reusableBytes,
+		DatabaseBytes:  databaseBytes,
 	}, nil
+}
+
+func readDatabaseBytes(databasePath string) (uint64, error) {
+	ret := uint64(0)
+
+	for _, pth := range []string{databasePath, databasePath + ".wal"} {
+		info, err := os.Stat(pth)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			return 0, err
+		}
+		ret += uint64(info.Size())
+	}
+
+	return ret, nil
 }
 
 func CheckpointDuckDB(ctx context.Context, db *sql.DB, forceTimeout time.Duration) error {

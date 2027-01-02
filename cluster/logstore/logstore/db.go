@@ -15,11 +15,14 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 
 	"go.uber.org/zap"
 	"golang.org/x/mod/semver"
 )
+
+const zstdMinStringLength = 512
 
 func openLogStoreDB(ctx context.Context, dsn string) (*sql.DB, error) {
 	database, rawQuery, _ := strings.Cut(dsn, "?")
@@ -28,6 +31,7 @@ func openLogStoreDB(ctx context.Context, dsn string) (*sql.DB, error) {
 		return nil, err
 	}
 	values.Set("storage_compatibility_version", "v2.0.0")
+	values.Set("zstd_min_string_length", strconv.Itoa(zstdMinStringLength))
 	dsn = database + "?" + values.Encode()
 
 	db, err := sql.Open("duckdb", dsn)

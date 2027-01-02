@@ -32,6 +32,7 @@ const (
 	maxFilterValues                 = 128
 	maxGroupByAttributes            = 8
 	minimumQueryStep                = time.Second
+	maximumQueryTimeRange           = 48 * time.Hour
 	minimumBaselineLookback         = time.Hour
 	maximumSourceSeries             = 20000
 	maximumRawHistogramRowsPerQuery = 200000
@@ -112,8 +113,8 @@ func (s *srvMetric) validateQueryRequest(ctx context.Context,
 	if !to.After(from) {
 		return nil, status.Error(codes.InvalidArgument, "timeRange.to must be after timeRange.from")
 	}
-	if to.Sub(from) > rawMetricRetention {
-		return nil, status.Error(codes.InvalidArgument, "query time range exceeds available raw retention")
+	if to.Sub(from) > maximumQueryTimeRange {
+		return nil, status.Error(codes.InvalidArgument, "query time range is too long")
 	}
 	if to.After(time.Now().UTC().Add(maximumFutureSkew)) {
 		return nil, status.Error(codes.InvalidArgument, "timeRange.to is too far in the future")
@@ -155,8 +156,8 @@ func (s *srvMetric) validateQueryRequest(ctx context.Context,
 		if !to.After(from) {
 			return nil, status.Error(codes.InvalidArgument, "query time range is shorter than a single step")
 		}
-		if to.Sub(from) > rawMetricRetention {
-			return nil, status.Error(codes.InvalidArgument, "query time range exceeds available raw retention")
+		if to.Sub(from) > maximumQueryTimeRange {
+			return nil, status.Error(codes.InvalidArgument, "query time range is too long")
 		}
 
 		requestedPoints := int(to.Sub(from) / step)

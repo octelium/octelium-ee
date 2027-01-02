@@ -19,7 +19,6 @@ import (
 	"github.com/octelium/octelium-ee/cluster/common/logutils"
 	"github.com/octelium/octelium-ee/cluster/common/octeliumc"
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
-	"github.com/octelium/octelium-ee/cluster/common/riskutils"
 	"github.com/octelium/octelium/apis/cluster/criskv1"
 	"github.com/octelium/octelium/apis/main/riskv1"
 	"github.com/octelium/octelium/apis/main/visibilityv1/vriskv1"
@@ -61,7 +60,9 @@ type Server struct {
 	maxPreviewMatches  int
 	maxPreviewDuration time.Duration
 
-	dbMu sync.Mutex
+	dbPath   string
+	statfsFn func(path string) (uint64, uint64, error)
+	dbMu     sync.Mutex
 
 	exprMu         sync.Mutex
 	exprs          map[string]*matchExpr
@@ -94,7 +95,7 @@ func newServer(octeliumC octeliumc.ClientInterface, tailC criskv1.LogTailService
 		db:                 db,
 		lateness:           time.Minute,
 		correctionHorizon:  time.Hour,
-		eventRetention:     riskutils.MaxLearningPeriod + 24*time.Hour,
+		eventRetention:     180 * 24 * time.Hour,
 		detectionRetention: 90 * 24 * time.Hour,
 		tailLimit:          1000,
 		maxRunEvents:       100000,
@@ -146,7 +147,8 @@ func Run(ctx context.Context) error {
 	}
 	defer conn.Close()
 
-	db, err := sql.Open("duckdb", ovutils.GetDuckDBDSNWithOpts(&ovutils.DuckDBOpts{}))
+	dsn := ovutils.GetDuckDBDSNWithOpts(&ovutils.DuckDBOpts{})
+	db, err := sql.Open("duckdb", dsn)
 	if err != nil {
 		return err
 	}
@@ -157,6 +159,7 @@ func Run(ctx context.Context) error {
 	db.SetConnMaxLifetime(0)
 
 	s := newServer(octeliumC, criskv1.NewLogTailServiceClient(conn), db)
+	s.dbPath = ovutils.GetDuckDBDatabasePath(dsn)
 	s.logC, err = logutils.NewClient(ctx)
 	if err != nil {
 		return err
@@ -179,7 +182,7 @@ func Run(ctx context.Context) error {
 
 	var wg sync.WaitGroup
 	for _, fn := range []func(ctx context.Context){
-		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runResponses, s.runAuditLogs,
+		s.runIngest, s.runUsers, s.runScheduler, s.runCleanup, s.runStoragePressure, s.runResponses, s.runAuditLogs,
 	} {
 		wg.Go(func() {
 			fn(ctx)

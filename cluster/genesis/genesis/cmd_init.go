@@ -370,7 +370,7 @@ func (g *Genesis) createDefaultCertificateIssuer(ctx context.Context) error {
 
 func (g *Genesis) setVolumes(ctx context.Context) error {
 
-	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-logstore", 20000, "")); err != nil {
+	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-logstore", 50000, "")); err != nil {
 		return err
 	}
 
@@ -378,11 +378,11 @@ func (g *Genesis) setVolumes(ctx context.Context) error {
 		return err
 	}
 
-	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-metricstore", 5000, "")); err != nil {
+	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-metricstore", 20000, "")); err != nil {
 		return err
 	}
 
-	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-riskman", 5000, "")); err != nil {
+	if err := g.createOrUpdatePVC(ctx, g.getPVC("octelium-riskman", 20000, "")); err != nil {
 		return err
 	}
 
@@ -394,7 +394,7 @@ func (g *Genesis) setVolumes(ctx context.Context) error {
 }
 
 func (g *Genesis) getPVC(name string, size int64, storageClass string) *k8scorev1.PersistentVolumeClaim {
-	storageReq := getResourceQuantity(fmt.Sprintf("%dMi", int64((5000))))
+	storageReq := getResourceQuantity(fmt.Sprintf("%dMi", size))
 
 	return &k8scorev1.PersistentVolumeClaim{
 		ObjectMeta: k8smetav1.ObjectMeta{

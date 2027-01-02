@@ -241,7 +241,7 @@ func TestRunRuleGaps(t *testing.T) {
 	require.Nil(t, err)
 	assert.False(t, hasGap(gaps, testBase.Add(5*time.Minute), testBase.Add(10*time.Minute)))
 	assert.True(t, hasGap(gaps, testBase.Add(-4*time.Hour), testBase))
-	assert.True(t, hasGap(gaps, testBase.Add(-40*24*time.Hour), testBase.Add(-39*24*time.Hour)))
+	assert.True(t, hasGap(gaps, testBase.Add(-190*24*time.Hour), testBase.Add(-189*24*time.Hour)))
 
 	ts.setWatermarks(t, testBase.Add(16*time.Minute))
 	for _, rule := range []*riskv1.DetectionRule{threshold, newCountry} {
@@ -478,6 +478,7 @@ func TestRunRuleUsers(t *testing.T) {
 
 func TestCleanup(t *testing.T) {
 	ts := newTestServer(t)
+	ts.srv.eventRetention = minEventRetention
 	now := testBase.Add(100 * 24 * time.Hour)
 
 	ts.insert(t,

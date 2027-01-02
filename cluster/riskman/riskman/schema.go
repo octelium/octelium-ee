@@ -314,6 +314,10 @@ func resetDB(ctx context.Context, tx *sql.Tx) error {
 		}
 	}
 
+	if _, err := tx.ExecContext(ctx, `DELETE FROM schema_meta WHERE key = ?`, metaEventsTrimmedBefore); err != nil {
+		return err
+	}
+
 	for key, value := range map[string]string{
 		"version":    schemaVersion,
 		"feed_epoch": utilrand.GetRandomStringCanonical(8),

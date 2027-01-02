@@ -251,10 +251,10 @@ func TestGetStatusEventCount(t *testing.T) {
 	assert.Equal(t, uint64(0), getSource().EventCount)
 
 	ts.insert(t,
-		newTestAuth(testBase.Add(-40*24*time.Hour), "alice", riskv1.Event_FAILURE, ""),
+		newTestAuth(testBase.Add(-190*24*time.Hour), "alice", riskv1.Event_FAILURE, ""),
 		newTestAuth(testBase, "alice", riskv1.Event_FAILURE, ""))
 	assert.Equal(t, uint64(2), getSource().EventCount)
-	assert.Equal(t, testBase.Add(-40*24*time.Hour), getSource().OldestEventAt.AsTime())
+	assert.Equal(t, testBase.Add(-190*24*time.Hour), getSource().OldestEventAt.AsTime())
 
 	require.Nil(t, ts.srv.cleanup(ts.ctx, testBase))
 	assert.Equal(t, uint64(1), getSource().EventCount)
@@ -320,8 +320,8 @@ func TestPreviewDetectionRule(t *testing.T) {
 
 	resp, err = ts.srv.previewDetectionRule(ts.ctx, &riskv1.PreviewDetectionRuleRequest{
 		Spec: newFailureThresholdSpec(3),
-		From: pbutils.Timestamp(testBase.Add(-40 * 24 * time.Hour)),
-		To:   pbutils.Timestamp(testBase.Add(-39 * 24 * time.Hour)),
+		From: pbutils.Timestamp(testBase.Add(-190 * 24 * time.Hour)),
+		To:   pbutils.Timestamp(testBase.Add(-189 * 24 * time.Hour)),
 	}, testBase.Add(time.Hour))
 	require.Nil(t, err)
 	assert.True(t, resp.IsPartial)

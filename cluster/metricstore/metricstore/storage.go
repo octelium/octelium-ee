@@ -17,11 +17,10 @@ import (
 )
 
 const (
-	storagePressureInterval    = 2 * time.Minute
-	storagePressureHighRatio   = 0.9
-	storagePressureTargetRatio = 0.8
-	minimumRawMetricRetention  = time.Hour
-	forceCheckpointTimeout     = 2 * time.Minute
+	storagePressureInterval   = 2 * time.Minute
+	pressureMetricRetention   = 48*time.Hour + retentionInterval
+	minimumRawMetricRetention = time.Hour
+	forceCheckpointTimeout    = 2 * time.Minute
 )
 
 func (s *Server) readStorageUsage(ctx context.Context) (*ovutils.StorageUsage, error) {
@@ -61,62 +60,46 @@ func (s *Server) applyStoragePressureRetention(ctx context.Context) error {
 	s.retentionMu.Lock()
 	defer s.retentionMu.Unlock()
 
-	usage, err := s.readStorageUsage(ctx)
-	if err != nil {
+	var cutoff time.Time
+	deleted, err := ovutils.TrimStorage(ctx, &ovutils.TrimStorageOpts{
+		ReadUsage: s.readStorageUsage,
+		Trim: func(ctx context.Context, ratio float64, isFull bool) (int64, error) {
+			at, deleted, err := s.trimOldestMetricPoints(ctx, ratio, isFull)
+			if deleted > 0 {
+				cutoff = at
+			}
+			return deleted, err
+		},
+		Checkpoint: s.checkpointStorage,
+	})
+	if err != nil || deleted == 0 {
 		return err
 	}
-	if usage.UsedRatio() < storagePressureHighRatio {
-		return nil
+
+	return s.deleteOrphanedMetricMetadata(ctx, cutoff)
+}
+
+func (s *Server) trimOldestMetricPoints(ctx context.Context,
+	ratio float64, isFull bool) (time.Time, int64, error) {
+	var ingestedAt int64
+	if ok, err := ovutils.ReadStorageTrimCutoff(ctx, s.database(),
+		"ingested_at", metricPointTables, ratio, &ingestedAt); err != nil || !ok {
+		return time.Time{}, 0, err
 	}
 
-	zap.L().Warn("MetricStore storage is nearly full. Trimming the oldest metric data points",
-		usage.ZapFields()...)
-
-	for retention := rawMetricRetention / 2; ; retention = retention / 2 {
-		if retention < minimumRawMetricRetention {
-			retention = minimumRawMetricRetention
-		}
-
-		cutoff := time.Now().UTC().Add(-retention)
-		deleted, err := s.deleteMetricPointsBefore(ctx, cutoff)
-		if err != nil {
-			return err
-		}
-
-		if deleted > 0 {
-			if err := s.deleteOrphanedMetricMetadata(ctx, cutoff); err != nil {
-				return err
-			}
-			if err := s.checkpointStorage(ctx); err != nil {
-				return err
-			}
-
-			usage, err = s.readStorageUsage(ctx)
-			if err != nil {
-				return err
-			}
-
-			zap.L().Info("Trimmed the oldest metricstore data points",
-				append([]zap.Field{
-					zap.Duration("retention", retention),
-					zap.Int64("deletedDataPoints", deleted),
-				}, usage.ZapFields()...)...)
-
-			if usage.UsedRatio() <= storagePressureTargetRatio {
-				return nil
-			}
-		}
-
-		if retention <= minimumRawMetricRetention {
-			break
-		}
+	retention := pressureMetricRetention
+	if isFull {
+		retention = minimumRawMetricRetention
 	}
 
-	zap.L().Warn("MetricStore storage is still nearly full after trimming the oldest metric data points",
-		append([]zap.Field{zap.Duration("minimumRetention", minimumRawMetricRetention)},
-			usage.ZapFields()...)...)
+	cutoff := time.Now().UTC().Add(-retention)
+	if at := metricTimeFromDB(ingestedAt); at.Before(cutoff) {
+		cutoff = at
+	}
 
-	return nil
+	deleted, err := s.deleteMetricPointsBefore(ctx, cutoff)
+
+	return cutoff, deleted, err
 }
 
 func (s *Server) checkpointStorage(ctx context.Context) error {

@@ -153,20 +153,17 @@ func TestTrimMetricsStoragePressure(t *testing.T) {
 	}
 
 	m := metricstest.New(t)
-	setTestCleanupMaxCounts(t, 2*minimumCleanupLimit, 100, 100, 100, 100)
 	ts.srv.observeMetrics()
 	assert.Empty(t, m.ListPoints(metricsee.LogStoreStorageUsage.Definition))
 
-	_, err := ts.srv.db.ExecContext(ts.ctx, `
-INSERT INTO access_logs (rsc, created_at)
-SELECT json_object('n', i), TIMESTAMP '2026-01-01' + INTERVAL (i) SECOND
-FROM range(1100) tbl(i)`)
-	assert.Nil(t, err, "%+v", err)
+	now := time.Now().UTC()
+	insertTestLogRows(t, ts.srv, "access_logs", 300000, now.Add(-24*time.Hour), now)
 
 	ts.srv.statfsFn = fixedTestStatfs(1<<40, 1<<34)
 	assert.Nil(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
-	assert.Equal(t, minimumCleanupLimit, getTableCount(t, ts.srv, "access_logs"))
-	assert.Equal(t, 100, getTrimmedCount(m, "ACCESS", "STORAGE_PRESSURE"))
+	trimmed := 300000 - getTableCount(t, ts.srv, "access_logs")
+	assert.NotZero(t, trimmed)
+	assert.Equal(t, trimmed, getTrimmedCount(m, "ACCESS", "STORAGE_PRESSURE"))
 
 	assert.EqualValues(t, 1<<40, m.GetValue(metricsee.LogStoreStorageLimit.Definition))
 	usage := m.GetValue(metricsee.LogStoreStorageUsage.Definition)

@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sort"
 	"testing"
@@ -244,7 +245,7 @@ func TestApplyRetentionWithActiveWriteTransaction(t *testing.T) {
 	s := newTestStorageServer(t)
 	ctx := context.Background()
 
-	seedTestMetricPoints(t, s, "series-1", 72*time.Hour, time.Minute)
+	seedTestMetricPoints(t, s, "series-1", rawMetricRetention+24*time.Hour, time.Minute)
 
 	conn := beginBlockingMetadataTx(t, s)
 	defer conn.Close()
@@ -266,15 +267,15 @@ func TestApplyRetentionRemovesExpiredPointsAndOrphanedMetadata(t *testing.T) {
 	s := newTestStorageServer(t)
 	ctx := context.Background()
 
-	oldAt := time.Now().UTC().Add(-72 * time.Hour)
+	oldAt := time.Now().UTC().Add(-rawMetricRetention - 24*time.Hour)
 	seedTestMetricMetadata(t, s, "descriptor-1", "series-1", oldAt)
 	seedTestMetricMetadata(t, s, "descriptor-2", "series-2", oldAt)
-	seedTestMetricPoints(t, s, "series-1", 49*time.Hour, 47*time.Hour, time.Minute)
-	seedTestMetricPoints(t, s, "series-2", 49*time.Hour)
+	seedTestMetricPoints(t, s, "series-1", rawMetricRetention+time.Hour, rawMetricRetention-time.Hour, time.Minute)
+	seedTestMetricPoints(t, s, "series-2", rawMetricRetention+time.Hour)
 
 	require.Nil(t, s.applyRetention(ctx))
 
-	assert.Equal(t, []string{"series-1-1m0s", "series-1-47h0m0s"}, testMetricPointIDs(t, s))
+	assert.Equal(t, []string{"series-1-1m0s", "series-1-335h0m0s"}, testMetricPointIDs(t, s))
 
 	for _, table := range []string{
 		"metric_series", "metric_series_attributes", "metric_descriptors", "metric_attribute_keys",
@@ -312,64 +313,162 @@ func TestApplyStoragePressureRetentionWithoutStatfs(t *testing.T) {
 	require.Nil(t, s.applyStoragePressureRetention(context.Background()))
 }
 
-func TestApplyStoragePressureRetentionTrimsOldestDataPoints(t *testing.T) {
-	s := newTestStorageServer(t)
+func seedTestMetricHistory(t *testing.T, s *Server, count int, history time.Duration) {
+	t.Helper()
+	ctx := context.Background()
 
-	seedTestMetricPoints(t, s, "series-1",
-		47*time.Hour, 30*time.Hour, 20*time.Hour, 10*time.Hour, 5*time.Hour, 30*time.Minute)
+	now := time.Now().UTC()
+	_, err := s.database().ExecContext(ctx, fmt.Sprintf(`
+INSERT INTO metric_number_points
+SELECT md5(i::VARCHAR), ts, ts, NULL, 'series-' || i %% 100, i, NULL
+FROM (SELECT i, %d + i * %d AS ts FROM range(%d) tbl(i))`,
+		metricTimeToDB(now.Add(-history)), history.Nanoseconds()/int64(count), count))
+	require.NoError(t, err)
+	require.NoError(t, s.checkpointStorage(ctx))
+}
 
-	reads := 0
-	s.statfsFn = func(string) (uint64, uint64, error) {
-		reads++
-		if reads > 2 {
-			return 100 << 20, 50 << 20, nil
+func setTestVolumeUsage(t *testing.T, s *Server, ratio float64) {
+	t.Helper()
+
+	getSize := func() uint64 {
+		ret := uint64(0)
+		for _, pth := range []string{s.dbConfig.database, s.dbConfig.database + ".wal"} {
+			if info, err := os.Stat(pth); err == nil {
+				ret += uint64(info.Size())
+			}
 		}
-		return 100 << 20, 1 << 20, nil
+		return ret
 	}
 
-	require.Nil(t, s.applyStoragePressureRetention(context.Background()))
+	total := uint64(float64(getSize()) / ratio)
+	s.statfsFn = func(string) (uint64, uint64, error) {
+		return total, total - min(getSize(), total), nil
+	}
+}
 
-	assert.Equal(t, []string{"series-1-10h0m0s", "series-1-30m0s", "series-1-5h0m0s"},
-		testMetricPointIDs(t, s))
-	assert.Equal(t, 3, reads)
+func testOldestMetricPoint(t *testing.T, s *Server) time.Time {
+	t.Helper()
+
+	var ret int64
+	require.NoError(t, s.database().QueryRow(`SELECT MIN(ingested_at) FROM metric_number_points`).Scan(&ret))
+
+	return metricTimeFromDB(ret)
+}
+
+func TestApplyStoragePressureRetentionTrimsOldestDataPoints(t *testing.T) {
+	s := newTestStorageServer(t)
+	ctx := context.Background()
+
+	seedTestMetricHistory(t, s, 1500000, 40*time.Hour)
+	setTestVolumeUsage(t, s, 0.95)
+
+	require.NoError(t, s.applyStoragePressureRetention(ctx))
+
+	usage, err := s.readStorageUsage(ctx)
+	require.NoError(t, err)
+	assert.Less(t, usage.UsedRatio(), 0.85)
+	assert.Greater(t, usage.UsedRatio(), 0.6)
+
+	age := time.Since(testOldestMetricPoint(t, s))
+	assert.Less(t, age, 38*time.Hour)
+	assert.Greater(t, age, 25*time.Hour)
+}
+
+func TestApplyStoragePressureRetentionKeepsTheLastTwoDays(t *testing.T) {
+	s := newTestStorageServer(t)
+
+	seedTestMetricHistory(t, s, 1500000, 60*time.Hour)
+	setTestVolumeUsage(t, s, 0.89)
+
+	for range 3 {
+		require.NoError(t, s.applyStoragePressureRetention(context.Background()))
+	}
+
+	age := time.Since(testOldestMetricPoint(t, s))
+	assert.InDelta(t, pressureMetricRetention.Hours(), age.Hours(), 0.5)
 }
 
 func TestApplyStoragePressureRetentionStopsAtMinimumRetention(t *testing.T) {
 	s := newTestStorageServer(t)
 
-	seedTestMetricPoints(t, s, "series-1",
-		47*time.Hour, 30*time.Hour, 20*time.Hour, 10*time.Hour, 5*time.Hour,
-		2*time.Hour, 90*time.Minute, 30*time.Minute)
-	s.statfsFn = fixedTestStatfs(100<<20, 1<<20)
+	seedTestMetricHistory(t, s, 500000, 30*time.Minute)
+	setTestVolumeUsage(t, s, 0.95)
 
-	require.Nil(t, s.applyStoragePressureRetention(context.Background()))
+	require.NoError(t, s.applyStoragePressureRetention(context.Background()))
 
-	assert.Equal(t, []string{"series-1-30m0s"}, testMetricPointIDs(t, s))
+	assert.Equal(t, int64(500000), testTableCount(t, s, "metric_number_points"))
+}
+
+func TestApplyStoragePressureRetentionOnASharedDisk(t *testing.T) {
+	s := newTestStorageServer(t)
+
+	seedTestMetricHistory(t, s, 1500000, 40*time.Hour)
+	s.statfsFn = fixedTestStatfs(160<<30, 10<<30)
+
+	for range 5 {
+		require.NoError(t, s.applyStoragePressureRetention(context.Background()))
+	}
+
+	assert.Greater(t, testTableCount(t, s, "metric_number_points"), int64(1200000))
+	assert.Less(t, testTableCount(t, s, "metric_number_points"), int64(1500000))
 }
 
 func TestApplyStoragePressureRetentionRemovesOrphanedMetadata(t *testing.T) {
 	s := newTestStorageServer(t)
+	ctx := context.Background()
 
-	seedTestMetricMetadata(t, s, "descriptor-1", "series-1", time.Now().UTC().Add(-47*time.Hour))
-	seedTestMetricPoints(t, s, "series-1", 47*time.Hour)
-	s.statfsFn = fixedTestStatfs(100<<20, 1<<20)
+	seedTestMetricMetadata(t, s, "descriptor-1", "orphaned", time.Now().UTC().Add(-45*time.Hour))
+	seedTestMetricMetadata(t, s, "descriptor-2", "series-1", time.Now().UTC().Add(-45*time.Hour))
+	seedTestMetricHistory(t, s, 1000000, 40*time.Hour)
+	setTestVolumeUsage(t, s, 0.95)
 
-	require.Nil(t, s.applyStoragePressureRetention(context.Background()))
+	require.NoError(t, s.applyStoragePressureRetention(ctx))
 
-	assert.Empty(t, testMetricPointIDs(t, s))
 	for _, table := range []string{
 		"metric_series", "metric_series_attributes", "metric_descriptors", "metric_attribute_keys",
 	} {
-		assert.Zero(t, testTableCount(t, s, table), table)
+		assert.Equal(t, int64(1), testTableCount(t, s, table), table)
 	}
+
+	var id string
+	require.NoError(t, s.database().QueryRow(`SELECT id FROM metric_series`).Scan(&id))
+	assert.Equal(t, "series-1", id)
+}
+
+func TestListOrphanedMetricSeries(t *testing.T) {
+	s := newTestStorageServer(t)
+	ctx := context.Background()
+
+	now := time.Now().UTC()
+	cutoff := now.Add(-time.Hour)
+
+	ids, err := s.listOrphanedMetricSeries(ctx, cutoff)
+	require.NoError(t, err)
+	assert.Empty(t, ids)
+
+	seedTestMetricMetadata(t, s, "descriptor-1", "stale", now.Add(-2*time.Hour))
+	seedTestMetricMetadata(t, s, "descriptor-2", "stored", now.Add(-2*time.Hour))
+	seedTestMetricMetadata(t, s, "descriptor-3", "recent", now)
+	seedTestMetricMetadata(t, s, "descriptor-4", "attributes", now.Add(-2*time.Hour))
+	_, err = s.database().Exec(`DELETE FROM metric_series WHERE id = 'attributes'`)
+	require.NoError(t, err)
+	seedTestMetricPoints(t, s, "stored", 30*time.Minute)
+
+	ids, err = s.listOrphanedMetricSeries(ctx, cutoff)
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []string{"stale", "attributes"}, ids)
+
+	require.NoError(t, s.deleteOrphanedMetricMetadata(ctx, cutoff))
+	assert.Equal(t, int64(2), testTableCount(t, s, "metric_series"))
+	assert.Equal(t, int64(2), testTableCount(t, s, "metric_series_attributes"))
 }
 
 func TestApplyRetentionKeepsRecentlyUpdatedOrphanedMetadata(t *testing.T) {
 	s := newTestStorageServer(t)
 
 	seedTestMetricMetadata(t, s, "descriptor-1", "series-1", time.Now().UTC())
-	seedTestMetricMetadata(t, s, "descriptor-2", "series-2", time.Now().UTC().Add(-72*time.Hour))
-	seedTestMetricPoints(t, s, "series-3", 49*time.Hour)
+	seedTestMetricMetadata(t, s, "descriptor-2", "series-2", time.Now().UTC().Add(-rawMetricRetention-24*time.Hour))
+	seedTestMetricPoints(t, s, "series-3", rawMetricRetention+time.Hour)
 
 	require.Nil(t, s.applyRetention(context.Background()))
 
@@ -468,7 +567,7 @@ func TestRetentionRunsAlongsideConcurrentIngestion(t *testing.T) {
 	srv := &srvMetric{s: s}
 	ctx := context.Background()
 
-	seedTestMetricPoints(t, s, "series-1", 72*time.Hour, 60*time.Hour)
+	seedTestMetricPoints(t, s, "series-1", rawMetricRetention+24*time.Hour, rawMetricRetention+12*time.Hour)
 	s.statfsFn = fixedTestStatfs(100<<20, 1<<20)
 
 	ingestErr := make(chan error, 1)

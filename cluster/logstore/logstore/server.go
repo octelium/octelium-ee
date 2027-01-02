@@ -55,6 +55,14 @@ const (
 	otlpLogsServicePrefix = "/opentelemetry.proto.collector.logs.v1.LogsService/"
 )
 
+const (
+	minLogRetention       = 30 * 24 * time.Hour
+	accessLogRetention    = 180 * 24 * time.Hour
+	componentLogRetention = 30 * 24 * time.Hour
+	maxLogRetention       = 365 * 24 * time.Hour
+	minRetentionLogs      = 100_000
+)
+
 type Server struct {
 	octeliumC octeliumc.ClientInterface
 
@@ -78,7 +86,7 @@ func newServer(ctx context.Context, octeliumC octeliumc.ClientInterface) (*Serve
 	ret := &Server{
 		octeliumC:       octeliumC,
 		genCache:        cache.New(cache.NoExpiration, 1*time.Minute),
-		cleanupDuration: 30 * 24 * time.Hour,
+		cleanupDuration: maxLogRetention,
 		querySem:        make(chan struct{}, maxConcurrentQueries),
 	}
 
@@ -392,10 +400,10 @@ func (s *Server) startCleanupLoop(ctx context.Context) {
 }
 
 var maxDBAccessLogs = 2_000_000
-var maxDBAuthenticationLogs = 100_000
-var maxDBAuthenticationLogsFailure = 25_000
-var maxDBAuditLogs = 100_000
-var maxDBComponentLogs = 100_000
+var maxDBAuthenticationLogs = 1_000_000
+var maxDBAuthenticationLogsFailure = 250_000
+var maxDBAuditLogs = 1_000_000
+var maxDBComponentLogs = 1_000_000
 var maxDBComponentLogsDebug = 10_000
 
 type maxCleanup struct {
@@ -424,12 +432,24 @@ func getCleanupMaxCounts() []*maxCleanup {
 	}
 }
 
+func (s *Server) getLogRetention(table string) time.Duration {
+	switch table {
+	case "access_logs":
+		return min(accessLogRetention, s.cleanupDuration)
+	case "component_logs":
+		return min(componentLogRetention, s.cleanupDuration)
+	default:
+		return s.cleanupDuration
+	}
+}
+
 func (s *Server) doCleanup(ctx context.Context) error {
-	monthAgo := pbutils.Now().AsTime().Add(-1 * s.cleanupDuration).UTC()
+	now := pbutils.Now().AsTime().UTC()
 
 	{
 		for _, table := range getLogTables() {
-			count, err := s.deleteLogs(ctx, table, fmt.Sprintf(`%s < $1`, colCreatedAt), monthAgo)
+			count, err := s.deleteLogs(ctx, table,
+				fmt.Sprintf(`%s < $1`, colCreatedAt), now.Add(-1*s.getLogRetention(table)))
 			if err != nil {
 				zap.L().Warn("Could not cleanup logs", zap.String("table", table), zap.Error(err))
 				continue
@@ -439,7 +459,8 @@ func (s *Server) doCleanup(ctx context.Context) error {
 	}
 
 	if _, err := s.db.ExecContext(ctx,
-		fmt.Sprintf(`DELETE FROM %s WHERE updated_at < ?`, tableSessionLocations), monthAgo); err != nil {
+		fmt.Sprintf(`DELETE FROM %s WHERE updated_at < ?`, tableSessionLocations),
+		now.Add(-1*minLogRetention)); err != nil {
 		zap.L().Warn("Could not cleanup Session locations", zap.Error(err))
 	}
 

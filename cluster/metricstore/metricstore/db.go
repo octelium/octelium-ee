@@ -15,6 +15,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"time"
 
 	"github.com/octelium/octelium-ee/cluster/common/ovutils"
@@ -23,9 +24,10 @@ import (
 
 const (
 	metricStoreSchemaVersion = 5
-	rawMetricRetention       = 48 * time.Hour
+	rawMetricRetention       = 14 * 24 * time.Hour
 	retentionInterval        = 30 * time.Minute
 	retentionDeleteChunkSize = 50000
+	orphanedSeriesChunkSize  = 5000
 	databaseRecoveryInterval = 5 * time.Second
 )
 
@@ -490,33 +492,70 @@ func (s *Server) deleteMetricPointsBeforeFromTable(ctx context.Context,
 	}
 }
 
+func (s *Server) listOrphanedMetricSeries(ctx context.Context, cutoff time.Time) ([]string, error) {
+	const staleSeries = `
+SELECT id FROM metric_series WHERE updated_at < ?
+UNION SELECT series_id FROM metric_series_attributes WHERE updated_at < ?`
+
+	at := metricTimeToDB(cutoff)
+
+	var count int64
+	if err := s.database().QueryRowContext(ctx,
+		fmt.Sprintf(`SELECT COUNT(*) FROM (%s)`, staleSeries), at, at).Scan(&count); err != nil || count == 0 {
+		return nil, err
+	}
+
+	rows, err := s.database().QueryContext(ctx, fmt.Sprintf(`SELECT id FROM (%s) WHERE id NOT IN (
+	SELECT series_id FROM metric_number_points
+	UNION SELECT series_id FROM metric_histogram_points
+	UNION SELECT series_id FROM metric_exponential_histogram_points
+)`, staleSeries), at, at)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ret []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ret = append(ret, id)
+	}
+
+	return ret, rows.Err()
+}
+
 func (s *Server) deleteOrphanedMetricMetadata(ctx context.Context, cutoff time.Time) error {
+	orphaned, err := s.listOrphanedMetricSeries(ctx, cutoff)
+	if err != nil {
+		return err
+	}
+
 	s.metadataMu.Lock()
 	defer s.metadataMu.Unlock()
 	defer s.metadataCache.reset()
 
-	cleanupStatements := []string{
-		`DELETE FROM metric_series_attributes
-		 WHERE updated_at < ? AND series_id NOT IN (
-			SELECT series_id FROM metric_number_points
-			UNION SELECT series_id FROM metric_histogram_points
-			UNION SELECT series_id FROM metric_exponential_histogram_points
-		 )`,
-		`DELETE FROM metric_series
-		 WHERE updated_at < ? AND id NOT IN (
-			SELECT series_id FROM metric_number_points
-			UNION SELECT series_id FROM metric_histogram_points
-			UNION SELECT series_id FROM metric_exponential_histogram_points
-		 )`,
+	for batch := range slices.Chunk(orphaned, orphanedSeriesChunkSize) {
+		for _, statement := range []string{
+			`DELETE FROM metric_series_attributes WHERE updated_at < ? AND series_id IN (SELECT unnest(?))`,
+			`DELETE FROM metric_series WHERE updated_at < ? AND id IN (SELECT unnest(?))`,
+		} {
+			if _, err := s.database().ExecContext(ctx, statement, metricTimeToDB(cutoff), batch); err != nil {
+				return err
+			}
+		}
+	}
+
+	for _, statement := range []string{
 		`DELETE FROM metric_attribute_keys
 		 WHERE last_seen_at < ? AND (descriptor_id, key) NOT IN (
 			SELECT DISTINCT descriptor_id, key FROM metric_series_attributes
 		 )`,
 		`DELETE FROM metric_descriptors
 		 WHERE updated_at < ? AND id NOT IN (SELECT DISTINCT descriptor_id FROM metric_series)`,
-	}
-
-	for _, statement := range cleanupStatements {
+	} {
 		if _, err := s.database().ExecContext(ctx, statement, metricTimeToDB(cutoff)); err != nil {
 			return err
 		}

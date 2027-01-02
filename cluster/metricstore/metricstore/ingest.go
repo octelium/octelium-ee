@@ -46,7 +46,7 @@ const (
 	maxMetricUnitLength     = 64
 	maxMetricDescriptionLen = 1024
 	maximumFutureSkew       = 10 * time.Minute
-	maximumPastSkew         = rawMetricRetention + 10*time.Minute
+	maximumPastSkew         = 48*time.Hour + 10*time.Minute
 
 	maxIngestBatchExports = 8
 	maxIngestBatchPoints  = 100000

@@ -119,6 +119,9 @@ func TestMetricQueryValidationBoundaries(t *testing.T) {
 		{"Old", func(r *vmetricsv1.QueryMetricsRequest) {
 			r.TimeRange = testMetricTimeRange(time.Now().Add(-rawMetricRetention-time.Hour), base)
 		}},
+		{"LongRange", func(r *vmetricsv1.QueryMetricsRequest) {
+			r.TimeRange = testMetricTimeRange(base.Add(-maximumQueryTimeRange-time.Hour), base)
+		}},
 		{"NoOperation", func(r *vmetricsv1.QueryMetricsRequest) { r.Operation = nil }},
 		{"SmallStep", func(r *vmetricsv1.QueryMetricsRequest) {
 			r.Step = &metav1.Duration{Type: &metav1.Duration_Milliseconds{Milliseconds: 1}}

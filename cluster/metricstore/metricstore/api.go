@@ -25,7 +25,7 @@ import (
 const (
 	maxDescriptorResults      = 5000
 	maxDescriptorCandidates   = 8
-	attributeEstimateLookback = rawMetricRetention
+	attributeEstimateLookback = 48 * time.Hour
 )
 
 func (s *srvMetric) ListMetricDescriptors(ctx context.Context,
@@ -552,7 +552,7 @@ func (s *srvMetric) GetMetricsCapabilities(ctx context.Context,
 
 	return &vmetricsv1.GetMetricsCapabilitiesResponse{
 		QueryLimits: &vmetricsv1.QueryLimits{
-			MaximumTimeRange:         durationPB(rawMetricRetention),
+			MaximumTimeRange:         durationPB(maximumQueryTimeRange),
 			MinimumStep:              durationPB(minimumQueryStep),
 			MaximumSeries:            maxSeriesPerQuery,
 			MaximumPointsPerSeries:   maxPointsPerSeries,

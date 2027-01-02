@@ -159,6 +159,64 @@ func TestOpenLogStoreDBKeepsAnExistingV2Database(t *testing.T) {
 	assert.True(t, preserved)
 }
 
+func TestOpenLogStoreDBCompressesNewLogsOfAnExistingDatabase(t *testing.T) {
+	ctx := context.Background()
+	database := filepath.Join(t.TempDir(), "store.db")
+
+	db, err := sql.Open("duckdb", database+"?storage_compatibility_version=v2.0.0")
+	require.NoError(t, err)
+	srv := &Server{db: db, dbPath: database}
+	require.NoError(t, srv.initDB(ctx))
+
+	insert := func(offset int) int64 {
+		before, err := os.Stat(database)
+		require.NoError(t, err)
+		_, err = srv.db.Exec(`
+INSERT INTO access_logs (rsc, created_at)
+SELECT json_object('n', i, 'path', '/api/v1/projects/' || md5(i::VARCHAR), 'agent', repeat('Mozilla/5.0 (X11; Linux x86_64) ', 50),
+	'body', CASE WHEN i % 5000 = 0 THEN repeat('0123456789abcdef', 1200) ELSE '' END), now()::TIMESTAMP
+FROM range($1::BIGINT, $1::BIGINT + 20000) tbl(i)`, offset)
+		require.NoError(t, err)
+		require.NoError(t, srv.checkpointStorage(ctx))
+		after, err := os.Stat(database)
+		require.NoError(t, err)
+		return after.Size() - before.Size()
+	}
+	getCompressions := func() []string {
+		rows, err := srv.db.Query(`
+SELECT DISTINCT compression FROM pragma_storage_info('access_logs')
+WHERE column_name = 'rsc' AND segment_type <> 'VALIDITY' ORDER BY 1`)
+		require.NoError(t, err)
+		defer rows.Close()
+		var ret []string
+		for rows.Next() {
+			var item string
+			require.NoError(t, rows.Scan(&item))
+			ret = append(ret, item)
+		}
+		return ret
+	}
+
+	oldBytes := insert(0)
+	assert.NotContains(t, getCompressions(), "ZSTD")
+	require.NoError(t, srv.db.Close())
+
+	srv.db, err = openLogStoreDB(ctx, database)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = srv.db.Close() })
+	require.NoError(t, srv.initDB(ctx))
+	assert.Equal(t, 20000, getTableCount(t, srv, "access_logs"))
+
+	newBytes := insert(20000)
+	assert.Contains(t, getCompressions(), "ZSTD")
+	assert.Less(t, 4*newBytes, oldBytes)
+
+	var count int
+	require.NoError(t, srv.db.QueryRow(
+		`SELECT COUNT(DISTINCT CAST(rsc->>'n' AS BIGINT)) FROM access_logs WHERE rsc->>'agent' LIKE 'Mozilla%'`).Scan(&count))
+	assert.Equal(t, 40000, count)
+}
+
 func TestOpenLogStoreDBKeepsAV2WAL(t *testing.T) {
 	if database := os.Getenv("OCTELIUM_LOGSTORE_TEST_WAL"); database != "" {
 		db, err := openLogStoreDB(context.Background(), database+"?threads=1")

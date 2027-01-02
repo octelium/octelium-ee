@@ -11,6 +11,8 @@ package logstore
 import (
 	"context"
 	"database/sql"
+	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -18,6 +20,7 @@ import (
 	"github.com/octelium/octelium/apis/main/corev1"
 	"github.com/octelium/octelium/apis/main/enterprisev1"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 )
 
 func fixedTestStatfs(totalBytes, availableBytes uint64) func(string) (uint64, uint64, error) {
@@ -207,91 +210,173 @@ func TestApplyStoragePressureCleanupBelowWatermark(t *testing.T) {
 	assert.Equal(t, 60, getTableCount(t, ts.srv, "access_logs"))
 }
 
+func insertTestLogRows(t *testing.T, srv *Server, table string, count int, from, to time.Time) {
+	t.Helper()
+
+	_, err := srv.db.Exec(fmt.Sprintf(`
+INSERT INTO %s (rsc, created_at)
+SELECT json_object('n', i, 'v', md5((i*7)::VARCHAR), 'w', md5((i*13)::VARCHAR)),
+	$1::TIMESTAMP + to_microseconds(CAST(i * $2 AS BIGINT))
+FROM range(%d) tbl(i)`, table, count), from.UTC(), float64(to.Sub(from).Microseconds())/float64(count))
+	require.NoError(t, err)
+	require.NoError(t, srv.checkpointStorage(context.Background()))
+}
+
+func setTestVolumeUsage(t *testing.T, srv *Server, ratio float64) {
+	t.Helper()
+
+	getSize := func() uint64 {
+		ret := uint64(0)
+		for _, pth := range []string{srv.dbPath, srv.dbPath + ".wal"} {
+			if info, err := os.Stat(pth); err == nil {
+				ret += uint64(info.Size())
+			}
+		}
+		return ret
+	}
+
+	total := uint64(float64(getSize()) / ratio)
+	srv.statfsFn = func(string) (uint64, uint64, error) {
+		return total, total - min(getSize(), total), nil
+	}
+}
+
+func getTestLogRange(t *testing.T, srv *Server, table string) (time.Time, time.Time) {
+	t.Helper()
+
+	var oldest, newest time.Time
+	require.NoError(t, srv.db.QueryRow(
+		fmt.Sprintf(`SELECT min(created_at), max(created_at) FROM %s`, table)).Scan(&oldest, &newest))
+
+	return oldest, newest
+}
+
 func TestApplyStoragePressureCleanupTrimsOldestLogs(t *testing.T) {
 	ts := newTestServer(t)
 	if ts == nil {
 		return
 	}
 
-	setTestCleanupMaxCounts(t, 4000, 4000, 4000, 4000, 4000)
-
 	now := time.Now().UTC().Truncate(time.Second)
-	insertTestAccessLogs(t, ts.srv, 3000, now)
-	ts.srv.statfsFn = fixedTestStatfs(100<<20, 1<<20)
+	from := now.Add(-10 * 24 * time.Hour)
+	insertTestLogRows(t, ts.srv, "access_logs", 600000, from, now)
+	insertTestLogRows(t, ts.srv, "audit_logs", 1000, from.Add(-24*time.Hour), now)
+	insertTestLogRows(t, ts.srv, "authentication_logs", 1000, from.Add(-24*time.Hour), now)
+	_, newest := getTestLogRange(t, ts.srv, "access_logs")
+	setTestVolumeUsage(t, ts.srv, 0.95)
 
-	assert.Nil(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
+	require.NoError(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
 
-	assert.Equal(t, minimumCleanupLimit, getTableCount(t, ts.srv, "access_logs"))
+	usage, err := ts.srv.readStorageUsage(ts.ctx)
+	require.NoError(t, err)
+	assert.Less(t, usage.UsedRatio(), 0.85)
+	assert.Greater(t, usage.UsedRatio(), 0.5)
 
-	var oldest string
-	assert.Nil(t, ts.srv.db.QueryRowContext(ts.ctx,
-		`SELECT min(rsc->'metadata'->>'createdAt') FROM access_logs`).Scan(&oldest))
+	oldest, latest := getTestLogRange(t, ts.srv, "access_logs")
+	assert.True(t, oldest.After(from.Add(24*time.Hour)))
+	assert.Equal(t, newest, latest)
+	assert.Greater(t, getTableCount(t, ts.srv, "access_logs"), 350000)
+	assert.Equal(t, 1000, getTableCount(t, ts.srv, "audit_logs"))
+	assert.Equal(t, 1000, getTableCount(t, ts.srv, "authentication_logs"))
 
-	oldestAt, err := time.Parse(time.RFC3339Nano, oldest)
-	assert.Nil(t, err, "%+v", err)
-	assert.False(t, oldestAt.Before(now.Add(2000*time.Second)))
+	count := getTableCount(t, ts.srv, "access_logs")
+	require.NoError(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
+	assert.Equal(t, count, getTableCount(t, ts.srv, "access_logs"))
 }
 
-func TestApplyStoragePressureCleanupStopsWhenPressureIsRelieved(t *testing.T) {
+func TestApplyStoragePressureCleanupKeepsTheMinimumRetention(t *testing.T) {
 	ts := newTestServer(t)
 	if ts == nil {
 		return
 	}
 
-	setTestCleanupMaxCounts(t, 4000, 4000, 4000, 4000, 4000)
-	insertTestAccessLogs(t, ts.srv, 3000, time.Now().UTC().Truncate(time.Second))
+	now := time.Now().UTC().Truncate(time.Second)
+	insertTestLogRows(t, ts.srv, "access_logs", 400000, now.Add(-40*24*time.Hour), now)
+	setTestVolumeUsage(t, ts.srv, 0.85)
 
-	reads := 0
-	ts.srv.statfsFn = func(string) (uint64, uint64, error) {
-		reads++
-		if reads > 1 {
-			return 100 << 20, 50 << 20, nil
-		}
-		return 100 << 20, 1 << 20, nil
+	for range 3 {
+		require.NoError(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
 	}
 
-	assert.Nil(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
-
-	assert.Equal(t, 2000, getTableCount(t, ts.srv, "access_logs"))
-	assert.Equal(t, 2, reads)
+	oldest, _ := getTestLogRange(t, ts.srv, "access_logs")
+	assert.WithinDuration(t, now.Add(-minLogRetention), oldest, time.Hour)
+	assert.InDelta(t, 300000, getTableCount(t, ts.srv, "access_logs"), 1000)
 }
 
-func TestApplyStoragePressureCleanupTrimsEveryLogTable(t *testing.T) {
+func TestApplyStoragePressureCleanupKeepsTheMinimumCount(t *testing.T) {
 	ts := newTestServer(t)
 	if ts == nil {
 		return
 	}
 
-	setTestCleanupMaxCounts(t, 2400, 2400, 2400, 2400, 2200)
+	now := time.Now().UTC().Truncate(time.Second)
+	insertTestLogRows(t, ts.srv, "audit_logs", 400000, now.Add(-10*24*time.Hour), now)
+	setTestVolumeUsage(t, ts.srv, 0.85)
+
+	for range 4 {
+		require.NoError(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
+	}
+
+	assert.GreaterOrEqual(t, getTableCount(t, ts.srv, "audit_logs"), minRetentionLogs)
+	assert.Less(t, getTableCount(t, ts.srv, "audit_logs"), 400000)
+}
+
+func TestApplyStoragePressureCleanupOnASharedDisk(t *testing.T) {
+	ts := newTestServer(t)
+	if ts == nil {
+		return
+	}
 
 	now := time.Now().UTC().Truncate(time.Second)
-	for idx := range 1400 {
-		createdAt := now.Add(time.Duration(idx) * time.Second)
-		insertLogJSON(t, ts.srv, "access_logs",
-			marshalLog(t, newAccessLog(&accessLogOptions{CreatedAt: createdAt})))
-		insertLogJSON(t, ts.srv, "authentication_logs",
-			marshalLog(t, newAuthenticationLog(&authenticationLogOptions{CreatedAt: createdAt})))
-		insertLogJSON(t, ts.srv, "audit_logs",
-			marshalLog(t, newAuditLog(&auditLogOptions{CreatedAt: createdAt})))
-		insertLogJSON(t, ts.srv, "component_logs",
-			marshalLog(t, newComponentLog(createdAt, corev1.ComponentLog_Entry_DEBUG, "debug")))
+	insertTestLogRows(t, ts.srv, "access_logs", 600000, now.Add(-10*24*time.Hour), now)
+
+	ts.srv.statfsFn = fixedTestStatfs(160<<30, 30<<30)
+	require.NoError(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
+	assert.Equal(t, 600000, getTableCount(t, ts.srv, "access_logs"))
+
+	ts.srv.statfsFn = fixedTestStatfs(160<<30, 10<<30)
+	for range 5 {
+		require.NoError(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
+	}
+	assert.Greater(t, getTableCount(t, ts.srv, "access_logs"), 450000)
+
+	usage, err := ts.srv.readStorageUsage(ts.ctx)
+	require.NoError(t, err)
+	assert.NotZero(t, usage.ReusableBytes)
+
+	size := usage.DatabaseBytes
+	count := getTableCount(t, ts.srv, "access_logs")
+	insertTestLogRows(t, ts.srv, "access_logs", 20000, now, now.Add(time.Hour))
+	assert.Equal(t, count+20000, getTableCount(t, ts.srv, "access_logs"))
+
+	usage, err = ts.srv.readStorageUsage(ts.ctx)
+	require.NoError(t, err)
+	assert.Equal(t, size, usage.DatabaseBytes)
+}
+
+func TestGetLogRetention(t *testing.T) {
+	ts := newTestServer(t)
+	if ts == nil {
+		return
 	}
 
-	reads := 0
-	ts.srv.statfsFn = func(string) (uint64, uint64, error) {
-		reads++
-		if reads > 1 {
-			return 100 << 20, 50 << 20, nil
-		}
-		return 100 << 20, 1 << 20, nil
+	now := time.Now().UTC()
+	for table, retention := range map[string]time.Duration{
+		"access_logs":         180 * 24 * time.Hour,
+		"component_logs":      30 * 24 * time.Hour,
+		"authentication_logs": 365 * 24 * time.Hour,
+		"audit_logs":          365 * 24 * time.Hour,
+	} {
+		assert.Equal(t, retention, ts.srv.getLogRetention(table), table)
+		insertTestLogRows(t, ts.srv, table, 10, now.Add(-retention-2*time.Hour), now.Add(-retention-time.Hour))
+		insertTestLogRows(t, ts.srv, table, 5, now.Add(-retention+time.Hour), now.Add(-retention+2*time.Hour))
 	}
 
-	assert.Nil(t, ts.srv.applyStoragePressureCleanup(ts.ctx))
+	require.NoError(t, ts.srv.doCleanup(ts.ctx))
 
-	for _, table := range []string{"access_logs", "authentication_logs", "audit_logs"} {
-		assert.Equal(t, 1200, getTableCount(t, ts.srv, table), table)
+	for _, table := range getLogTables() {
+		assert.Equal(t, 5, getTableCount(t, ts.srv, table), table)
 	}
-	assert.Equal(t, 1100, getTableCount(t, ts.srv, "component_logs"))
 }
 
 func TestApplyStoragePressureCleanupWithoutTrimmableLogs(t *testing.T) {

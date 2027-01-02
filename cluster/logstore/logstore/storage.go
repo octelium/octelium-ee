@@ -10,6 +10,9 @@ package logstore
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"time"
 
 	metricsee "github.com/octelium/octelium-ee/cluster/common/metrics"
@@ -18,12 +21,8 @@ import (
 )
 
 const (
-	storagePressureInterval    = 2 * time.Minute
-	storagePressureHighRatio   = 0.9
-	storagePressureTargetRatio = 0.8
-	maximumCleanupDivisor      = 128
-	minimumCleanupLimit        = 1000
-	forceCheckpointTimeout     = 2 * time.Minute
+	storagePressureInterval = 2 * time.Minute
+	forceCheckpointTimeout  = 2 * time.Minute
 )
 
 func (s *Server) readStorageUsage(ctx context.Context) (*ovutils.StorageUsage, error) {
@@ -53,66 +52,80 @@ func (s *Server) startStoragePressureLoop(ctx context.Context) {
 }
 
 func (s *Server) applyStoragePressureCleanup(ctx context.Context) error {
-	usage, err := s.readStorageUsage(ctx)
-	if err != nil {
-		return err
+	_, err := ovutils.TrimStorage(ctx, &ovutils.TrimStorageOpts{
+		ReadUsage:  s.readStorageUsage,
+		Trim:       s.trimOldestLogs,
+		Checkpoint: s.checkpointStorage,
+	})
+
+	return err
+}
+
+func (s *Server) trimOldestLogs(ctx context.Context, ratio float64, isFull bool) (int64, error) {
+	for _, tables := range [][]string{
+		{"access_logs", "component_logs"},
+		{"authentication_logs", "audit_logs"},
+	} {
+		deleted, err := s.trimOldestLogsFromTables(ctx, tables, ratio, isFull)
+		if err != nil || deleted > 0 {
+			return deleted, err
+		}
 	}
 
-	zap.L().Debug("LogStore storage usage", usage.ZapFields()...)
+	return 0, nil
+}
 
-	if usage.UsedRatio() < storagePressureHighRatio {
-		return nil
+func (s *Server) trimOldestLogsFromTables(ctx context.Context,
+	tables []string, ratio float64, isFull bool) (int64, error) {
+	var cutoff time.Time
+	if ok, err := ovutils.ReadStorageTrimCutoff(ctx, s.db, colCreatedAt, tables, ratio, &cutoff); err != nil || !ok {
+		return 0, err
 	}
 
-	zap.L().Warn("LogStore storage is nearly full. Trimming the oldest logs", usage.ZapFields()...)
+	total := int64(0)
 
-	for divisor := 2; ; divisor *= 2 {
-		deleted := int64(0)
-
-		for _, c := range getCleanupMaxCounts() {
-			limit := c.limit / divisor
-			if limit < minimumCleanupLimit {
-				limit = minimumCleanupLimit
-			}
-
-			count, err := s.cleanupByMaxCount(ctx, c.table, c.where, limit)
+	for _, table := range tables {
+		tableCutoff := cutoff
+		if !isFull {
+			minCutoff, err := s.getMinRetentionCutoff(ctx, table)
 			if err != nil {
-				zap.L().Warn("Could not trim logs by max count",
-					zap.String("table", c.table), zap.String("where", c.where), zap.Error(err))
-				continue
+				return total, err
 			}
-			addTrimmedRecords(ctx, c.table, count, metricsee.LogStoreTrimReasonStoragePressure)
-			deleted += count
-		}
-
-		if deleted > 0 {
-			if err := s.checkpointStorage(ctx); err != nil {
-				return err
-			}
-
-			usage, err = s.readStorageUsage(ctx)
-			if err != nil {
-				return err
-			}
-
-			zap.L().Info("Trimmed the oldest logs",
-				append([]zap.Field{zap.Int("limitDivisor", divisor), zap.Int64("deletedLogs", deleted)},
-					usage.ZapFields()...)...)
-
-			if usage.UsedRatio() <= storagePressureTargetRatio {
-				return nil
+			if minCutoff.Before(tableCutoff) {
+				tableCutoff = minCutoff
 			}
 		}
 
-		if divisor >= maximumCleanupDivisor {
-			break
+		deleted, err := s.deleteLogs(ctx, table, fmt.Sprintf(`%s < $1`, colCreatedAt), tableCutoff)
+		if err != nil {
+			return total, err
 		}
+		addTrimmedRecords(ctx, table, deleted, metricsee.LogStoreTrimReasonStoragePressure)
+		total += deleted
 	}
 
-	zap.L().Warn("LogStore storage is still nearly full after trimming the oldest logs",
-		usage.ZapFields()...)
+	return total, nil
+}
 
-	return nil
+func (s *Server) getMinRetentionCutoff(ctx context.Context, table string) (time.Time, error) {
+	ret := time.Now().UTC().Add(-minLogRetention)
+	if table == "access_logs" {
+		return ret, nil
+	}
+
+	var cutoff time.Time
+	err := s.db.QueryRowContext(ctx, fmt.Sprintf(`SELECT %[1]s FROM %[2]s ORDER BY %[1]s DESC LIMIT 1 OFFSET %[3]d`,
+		colCreatedAt, table, minRetentionLogs-1)).Scan(&cutoff)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return ret, nil
+	case err != nil:
+		return time.Time{}, err
+	case cutoff.After(ret):
+		return cutoff, nil
+	default:
+		return ret, nil
+	}
 }
 
 func (s *Server) checkpointStorage(ctx context.Context) error {
